@@ -26,6 +26,13 @@ current native `SessionTicket`, metadata card, `MMPhotoTile`, `MMButton`,
   declining, or removing a guest detaches that person's session-photo slot.
 - The host's existing completion and Activity publishing flow is preserved.
   Replacing/removing a session photo does not rewrite a published Activity image.
+- Posting a participant photo creates an in-app notification for the organizer
+  and queues a push through the existing notification worker (respecting push
+  settings and blocks). Both open the session. Each new upload, including a
+  replacement, notifies once; retries or reselecting the same media do not.
+  Preparing, failing or removing a photo and the host's own photos stay quiet.
+  This requires migration `20261107230006_participant_photo_notifications.sql`
+  and the app version that recognizes the `session_photo` notification kind.
 
 ## Data and access
 
@@ -51,6 +58,11 @@ references and account cleanup. This change does not delete storage objects
 directly in SQL or make the bucket public.
 
 ## Rollout
+
+Organizer photo notifications were deployed to the live Mat Mind database on
+November 7, 2026 (UTC), as migration `20261107230006`. The enabled trigger and
+private helper permissions were verified after deployment. The app changes
+recognizing `session_photo` must ship for correct in-app and push navigation.
 
 The migration was deployed to the live Mat Mind backend on November 6, 2026
 (Pacific), with the user's authorization. Its filename matches the version

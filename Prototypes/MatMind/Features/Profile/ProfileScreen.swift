@@ -974,7 +974,7 @@ private struct NotificationRow: View {
         case .invite: ("calendar", MMColor.accent)
         case .joined: ("user-check", MMColor.mint500)
         case .comment, .mention: ("message-circle", MMColor.sky500)
-        case .published: ("images", MMColor.plum500)
+        case .published, .sessionPhoto: ("images", MMColor.plum500)
         case .like: ("heart", MMColor.coral500)
         case .friend: ("user-plus", MMColor.sun600)
         case .goalShare, .goalUpdate: ("notebook-pen", MMColor.sky500)

@@ -181,6 +181,8 @@ struct TrainingInvitation: Identifiable, Hashable {
 struct AppNotification: Identifiable, Hashable {
     enum Kind: String {
         case invite, joined, comment, published, like, friend, mention
+        /// A participant posted a photo; `session` holds the session's id.
+        case sessionPhoto = "session_photo"
         /// Someone shared a goal with you; `session` holds the shared goal's id.
         case goalShare = "goal_share"
         /// The owner updated a goal you've accepted; `session` holds its shared id.
@@ -206,7 +208,7 @@ struct AppNotification: Identifiable, Hashable {
     static func destination(kind: Kind, entityID: String?) -> Route? {
         guard let id = entityID, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         switch kind {
-        case .invite, .joined: return .session(id: id)
+        case .invite, .joined, .sessionPhoto: return .session(id: id)
         case .comment, .published, .like, .mention: return .post(id: id)
         case .friend: return .friend(id: id)
         case .goalShare, .goalUpdate: return .sharedGoal(id: id)
