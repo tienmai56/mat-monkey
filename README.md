@@ -2,6 +2,8 @@
 
 Native SwiftUI app for planning training with partners, sharing completed sessions and maintaining weekly friendship streaks.
 
+Participants can choose **Take photo** or **Choose from library** when adding or replacing their session photo. Both sources use the same preview and **Post photo** action; camera access can be enabled in Settings if denied. This client change requires a new iOS build. See [participant photo checks](docs/participant-session-photos.md).
+
 The host share composer supports up to five photos/videos combined, with ordered thumbnails and removal. Activity and post detail show a swipeable gallery with a counter and page dots; videos have a poster, duration and tap-to-play. Videos use MP4/MOV/M4V up to 50 MB each. Apply `20261107175852_session_media_gallery.sql` before shipping the client; this PR does not deploy it. See [gallery review and acceptance checks](docs/session-media-gallery.md).
 
 New session and goal links use `https://mymatmonkey.com/` when copied or shared to Messages and other apps. Existing Lovable invitations and native QR codes remain readable. This requires a new iOS build and publishing the matching website with `mymatmonkey.com` connected; see [shared-link rollout](website-link-handoff/README.md).

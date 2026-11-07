@@ -1,16 +1,22 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import AVFoundation
 
 /// A participant's one session photo. Picking a replacement is only a local draft
 /// until Post/Replace succeeds; the host's Activity composer remains separate.
 struct ParticipantPhotoComposer: View {
     @Environment(AppModel.self) private var mm
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     let draft: ParticipantPhotoDraft
     private var sessionID: String { draft.sessionID }
     private var replacingPhotoID: String? { draft.replacingPhotoID }
     @State private var library = false
+    @State private var photoSource = false
+    @State private var camera = false
+    @State private var requestingCamera = false
+    @State private var cameraAccessDenied = false
     @State private var samplePicker = false
     @State private var pickerItem: PhotosPickerItem?
     @State private var photo: String?
@@ -72,24 +78,54 @@ struct ParticipantPhotoComposer: View {
                 }
             }
             .interactiveDismissDisabled(posting)
+            .confirmationDialog("Choose a photo source", isPresented: $photoSource, titleVisibility: .visible) {
+                Button("Take photo") { takePhoto() }
+                Button("Choose from library") { chooseFromLibrary() }
+                Button("Cancel", role: .cancel) {}
+            }
             .photosPicker(isPresented: $library, selection: $pickerItem, matching: .images)
+            .sheet(isPresented: $camera) {
+                MMTrainingCamera { image in
+                    if let image { storePhoto(image) }
+                    camera = false
+                }
+                .ignoresSafeArea()
+            }
+            .alert("Camera access needed", isPresented: $cameraAccessDenied) {
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Allow camera access in Settings to take a photo, or choose a photo from your library.")
+            }
             .task { choosePhoto() }
+            .task(id: requestingCamera) {
+                guard requestingCamera else { return }
+                reading = true
+                defer { reading = false; requestingCamera = false }
+                let status = AVCaptureDevice.authorizationStatus(for: .video)
+                let allowed: Bool
+                if status == .notDetermined {
+                    allowed = await AVCaptureDevice.requestAccess(for: .video)
+                } else {
+                    allowed = status == .authorized
+                }
+                guard !Task.isCancelled else { return }
+                if allowed { camera = true }
+                else { cameraAccessDenied = true }
+            }
             .task(id: pickerItem) {
                 guard let pickerItem else { return }
                 reading = true
-                defer { reading = false }
+                defer { reading = false; self.pickerItem = nil }
                 do {
                     guard let data = try await pickerItem.loadTransferable(type: Data.self),
-                          !Task.isCancelled, let image = UIImage(data: data),
-                          let jpeg = AppModel.goalPhotoJPEG(image) else {
+                          !Task.isCancelled, let image = UIImage(data: data) else {
                         if !Task.isCancelled { error = "Couldn't read that photo. Choose another." }
                         return
                     }
-                    let url = FileManager.default.temporaryDirectory.appendingPathComponent("participant-\(UUID().uuidString).jpg")
-                    try jpeg.write(to: url, options: .atomic)
-                    draftFiles.append(url)
-                    photo = url.path
-                    error = nil
+                    storePhoto(image)
                 } catch { if !Task.isCancelled { self.error = "Couldn't read that photo. Choose another." } }
             }
             .mmSheet(isPresented: $samplePicker, title: "Recent photos", description: "Sample photos for the app preview.") {
@@ -116,7 +152,34 @@ struct ParticipantPhotoComposer: View {
     }
 
     private func choosePhoto() {
+        photoSource = true
+    }
+
+    private func chooseFromLibrary() {
         if mm.isLive { library = true } else { samplePicker = true }
+    }
+
+    private func takePhoto() {
+        guard mm.isLive else { samplePicker = true; return }
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            error = "Camera isn't available on this device. Choose a photo from your library."
+            return
+        }
+        requestingCamera = true
+    }
+
+    private func storePhoto(_ image: UIImage) {
+        guard let jpeg = AppModel.goalPhotoJPEG(image) else {
+            error = "Couldn't read that photo. Choose another."
+            return
+        }
+        do {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("participant-\(UUID().uuidString).jpg")
+            try jpeg.write(to: url, options: .atomic)
+            draftFiles.append(url)
+            photo = url.path
+            error = nil
+        } catch { self.error = "Couldn't save that photo. Try again, or choose another." }
     }
 
     private func summaryRow(_ icon: String, _ text: String) -> some View {
