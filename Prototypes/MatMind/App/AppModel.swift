@@ -519,13 +519,13 @@ final class AppModel {
         return trainingSessions(past: true, relativeTo: now).contains { $0.id == current.id }
     }
 
-    /// Personal open plans remain in Activity until attendance is confirmed, including after their start.
+    /// Coming up includes only future personal plans whose attendance is not yet confirmed.
     func activityPlans(at now: Date = Date()) -> [Session] {
         var seen: Set<String> = []
         return (calendarSessions + discoverableSessions)
             .filter { seen.insert($0.id).inserted }
             .filter { trainingCompletionStatus($0) == nil && $0.status(of: "me") != .declined && $0.status(of: "me") != .invited && ($0.organizer == "me" || $0.status(of: "me") == .going) }
-            .filter { quickTrainingLogEnabled || startDate(of: $0) > now }
+            .filter { startDate(of: $0) > now }
             .sorted {
                 let first = startDate(of: $0), second = startDate(of: $1)
                 return first == second ? $0.id < $1.id : first < second

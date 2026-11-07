@@ -199,22 +199,28 @@ final class IntentionalTrainingNotesTests: XCTestCase {
     }
 
     @MainActor
-    func testActivityPlansKeepPersonalPlansUntilAttendanceWithoutChangingMemories() {
+    func testActivityPlansExcludePastAndStartedPlansWithoutChangingMemories() {
         let ui = AppModel(live: true)
         ui.quickTrainingLogBackendAvailable = true
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let now = ISO8601DateFormatter().date(from: "2026-11-07T12:00:00Z")!
         func plan(_ id: String, privacy: Privacy = .link, rsvp: RSVP = .going, offset: TimeInterval = 60) -> Session {
             Session(id: id, title: id, day: "Fri", date: 15, month: "Jan", time: "6:00 PM", gym: "Gym",
                     organizer: "me", privacy: privacy, people: [Attendee(id: "me", status: rsvp)],
                     startsAt: now.addingTimeInterval(offset))
         }
         ui.upcoming = [plan("private", privacy: .friends), plan("later", offset: 120), plan("started", offset: 0),
-                       plan("declined", rsvp: .declined), plan("earlier")]
-        XCTAssertEqual(ui.activityPlans(at: now).map(\.id), ["started", "earlier", "private", "later"])
-        XCTAssertEqual(ui.activityPlans(at: now.addingTimeInterval(120)).count, 4, "Open plans stay visible after their start")
+                       plan("yesterday", offset: -86400), plan("declined", rsvp: .declined), plan("earlier")]
+        for enabled in [false, true] {
+            ui.quickTrainingLogBackendAvailable = enabled
+            XCTAssertEqual(ui.activityPlans(at: now).map(\.id), ["earlier", "private", "later"])
+            XCTAssertTrue(ui.activityPlans(at: now.addingTimeInterval(120)).isEmpty,
+                          "Plans leave Coming up at their scheduled start, regardless of quick logs")
+            XCTAssertEqual(Set(ui.trainingSessions(past: true, relativeTo: now).map(\.id)),
+                           Set(["yesterday", "started"]), "Past plans remain accessible in Training")
+        }
         XCTAssertTrue(ui.posts.isEmpty, "An upcoming entry never creates a completed memory")
         ui.upcoming.removeAll { $0.id == "earlier" }
-        XCTAssertEqual(ui.activityPlans(at: now).map(\.id), ["started", "private", "later"], "Cancelling removes the plan from Activity")
+        XCTAssertEqual(ui.activityPlans(at: now).map(\.id), ["private", "later"], "Cancelling removes the plan from Activity")
     }
 
     @MainActor
@@ -4065,7 +4071,7 @@ extension TrainingCalendarTests {
 }
 
 extension TrainingCalendarTests {
-    @MainActor func testQuickLogsStayOnActivityAndKeepStartedPlanInComingUp() async {
+    @MainActor func testQuickLogsStayOnActivityWithoutReturningPastPlansToComingUp() async {
         let ui = AppModel(live: false)
         let plan = Session(id: "c", title: "Rolls", day: "Wed", date: 4, month: "Nov", time: "19:00", gym: "Gym", organizer: "me",
                            people: [Attendee(id: "me", status: .going)], startsAt: Date().addingTimeInterval(-60))
@@ -4081,7 +4087,7 @@ extension TrainingCalendarTests {
         XCTAssertEqual(ui.trainedDays(TrainingCalendar.week(Date())), 1)
         XCTAssertEqual(ui.trainingTap(Date()), .entries)
         XCTAssertEqual(ui.trainingTap(Date(), isActivity: true), .quickLog, "Every tap adds a quick log, planned or not")
-        XCTAssertEqual(ui.activityPlans().map(\.id), [plan.id])
+        XCTAssertTrue(ui.activityPlans().isEmpty, "Quick logging does not return a past plan to Coming up")
         await ui.undoTrainingToast(ui.toast!.id)
         XCTAssertEqual(ui.entryCount(Date()), 1)
         XCTAssertEqual(ui.upcoming.first, plan)
