@@ -220,6 +220,7 @@ final class IntentionalTrainingNotesTests: XCTestCase {
     func testNotificationDestinationsUseTheirOwnEntityIDs() {
         let cases: [(AppNotification.Kind, Route)] = [
             (.invite, .session(id: "target")), (.joined, .session(id: "target")),
+            (.sessionPhoto, .session(id: "target")),
             (.comment, .post(id: "target")), (.published, .post(id: "target")),
             (.like, .post(id: "target")), (.mention, .post(id: "target")),
             (.friend, .friend(id: "actor")), (.goalShare, .sharedGoal(id: "target")),
@@ -238,7 +239,7 @@ final class IntentionalTrainingNotesTests: XCTestCase {
     }
 
     func testNotificationsWithoutTargetsNeverFallBackToAnotherActivity() {
-        for kind: AppNotification.Kind in [.invite, .joined, .comment, .published, .like, .mention, .friend, .goalShare, .goalUpdate] {
+        for kind: AppNotification.Kind in [.invite, .joined, .sessionPhoto, .comment, .published, .like, .mention, .friend, .goalShare, .goalUpdate] {
             for entityID: String? in [nil, "", "  "] {
                 XCTAssertNil(AppNotification.destination(kind: kind, entityID: entityID))
             }
