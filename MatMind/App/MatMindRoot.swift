@@ -1133,6 +1133,43 @@ final class LiveMatMindRuntime: AppRuntime {
         guard model.userID == owner else { throw CancellationError() }
         return rows.map(person)
     }
+    func matchContacts(_ phones: [String]) async throws -> [ContactPhoneMatch] {
+        guard let owner = model.userID else { throw CancellationError() }
+        let rows: [SocialRow]
+        do { rows = try await model.backend.matchContacts(phones) }
+        catch { throw RollCallError.failed((error as? CloudError)?.message ?? "Check your connection and try again.") }
+        guard model.userID == owner else { throw CancellationError() }
+        return rows.map { ContactPhoneMatch(phone: $0.text("phone"), person: person($0)) }
+    }
+    func contactDiscovery() async -> ContactDiscovery? {
+        try? await model.backend.contactDiscovery()
+    }
+    func setContactDiscovery(_ enabled: Bool) async -> ContactDiscovery? {
+        try? await model.backend.setContactDiscovery(enabled)
+    }
+    func sendPhoneCode(_ phone: String) async -> String? {
+        do { try await model.backend.requestPhoneChange(phone); return nil }
+        catch { return Self.phoneProblem(error) }
+    }
+    func confirmPhoneCode(_ phone: String, code: String) async -> String? {
+        do { try await model.backend.verifyPhoneChange(phone, code: code); return nil }
+        catch { return Self.phoneProblem(error) }
+    }
+    private static func phoneProblem(_ error: Error) -> String {
+        guard let cloud = error as? CloudError else { return "Check your connection and try again." }
+        switch cloud.code {
+        case "otp_expired", "invalid_otp": return "That code didn't work. Check it, or send a new one."
+        case "phone_exists": return "That number is already on another Mat Monkey account."
+        case "over_sms_send_rate_limit", "over_request_rate_limit": return "Too many codes for now. Try again in a few minutes."
+        case "sms_send_failed", "phone_provider_disabled": return "Couldn't text that number right now. Try again later."
+        default: return cloud.message
+        }
+    }
+    func friendInviteURL() async -> URL? {
+        guard let result = await model.perform("friend_token", [:], blocking: false, refresh: false),
+              let token = result["token"]?.string else { return nil }
+        return model.link(kind: "friend", token: token)
+    }
     func scannerView(found: @escaping (String) -> Void) -> AnyView { AnyView(LiveScannerView(found: found)) }
     func exportView() -> AnyView {
         AnyView(NavigationStack { PreviousTrainingDataScreen(model: model.archive, exportOnly: true) })

@@ -4901,3 +4901,85 @@ final class OptimisticFocusChecklistTests: XCTestCase {
         XCTAssertTrue(ui.focusCheckSaves.isEmpty)
     }
 }
+
+final class RollCallTests: XCTestCase {
+    func testPhoneNumbersNormalizeToE164() {
+        XCTAssertEqual(PhoneNumbers.e164("(555) 123-4567", callingCode: "1"), "+15551234567")
+        XCTAssertEqual(PhoneNumbers.e164("1 555 123 4567", callingCode: "1"), "+15551234567")
+        XCTAssertEqual(PhoneNumbers.e164("+1 (555) 123-4567 ext. 89", callingCode: "44"), "+15551234567")
+        XCTAssertEqual(PhoneNumbers.e164("011 44 20 7946 0958", callingCode: "1"), "+442079460958")
+        XCTAssertEqual(PhoneNumbers.e164("07700 900123", callingCode: "44"), "+447700900123")
+        XCTAssertEqual(PhoneNumbers.e164("00 33 6 12 34 56 78", callingCode: "44"), "+33612345678")
+        XCTAssertEqual(PhoneNumbers.e164("06 1234 5678", callingCode: "39"), "+390612345678")
+        XCTAssertEqual(PhoneNumbers.e164("8 912 345-67-89", callingCode: "7"), "+79123456789")
+        XCTAssertNil(PhoneNumbers.e164("555-1234", callingCode: "1"), "local numbers without an area code can't match")
+        XCTAssertNil(PhoneNumbers.e164("1-800-FLOWERS", callingCode: "1"), "vanity numbers are skipped")
+        XCTAssertNil(PhoneNumbers.e164("07700 900123", callingCode: nil), "national numbers need a region")
+        XCTAssertNil(PhoneNumbers.e164("+0 123 456 789", callingCode: "1"))
+        XCTAssertNil(PhoneNumbers.e164("", callingCode: "1"))
+        XCTAssertEqual(PhoneNumbers.callingCode(region: "gb"), "44")
+        XCTAssertEqual(PhoneNumbers.callingCode(region: "US"), "1")
+        XCTAssertNil(PhoneNumbers.callingCode(region: nil))
+    }
+
+    @MainActor
+    func testRollCallResultKeepsOneCardPerMemberAndInvitesTheRest() {
+        let dani = Person(id: "dani", name: "Dani Ruiz", belt: .blue, stripes: 0, gym: "Northside", hue: .mint, username: "dani")
+        let marcus = Person(id: "marcus", name: "Marcus Okafor", belt: .brown, stripes: 1, gym: "Atlas", hue: .sky, username: "marcus")
+        let entries = [
+            ContactBook.Entry(id: "c1", name: "Dani nogi Tues", phones: ["+15550000001"]),
+            ContactBook.Entry(id: "c2", name: "Dani work", phones: ["+15550000002", "+15550000001"]),
+            ContactBook.Entry(id: "c3", name: "Marcus", phones: ["+15550000003"]),
+            ContactBook.Entry(id: "c4", name: "Nina Larsen", phones: ["+15550000004", "+15550000005"])
+        ]
+        let result = AppModel.rollCallResult(entries: entries,
+                                             matched: ["+15550000001": dani, "+15550000003": marcus],
+                                             following: ["marcus"])
+        XCTAssertEqual(result.matches, [RollCallMatch(person: dani, contactName: "Dani nogi Tues")])
+        XCTAssertEqual(result.invites, [RollCallContact(id: "c4", name: "Nina Larsen", phone: "+15550000004")])
+    }
+
+    @MainActor
+    func testDemoRollCallFollowsEveryPickWithOneTap() async throws {
+        let ui = AppModel(live: false)
+        let result = try await ui.runRollCall()
+        XCTAssertFalse(result.matches.isEmpty)
+        XCTAssertFalse(result.invites.isEmpty)
+        XCTAssertTrue(result.matches.allSatisfy { !ui.isFollowing($0.id) && ui.canFollow($0.id) })
+        ui.followFromRollCall(result.matches.map(\.id))
+        XCTAssertTrue(result.matches.allSatisfy { ui.isFollowing($0.id) })
+        let again = try await ui.runRollCall()
+        XCTAssertTrue(again.matches.isEmpty, "people you follow don't come back as matches")
+    }
+
+    @MainActor
+    func testFindMeByNumberNeedsAConfirmedNumber() async {
+        let ui = AppModel(live: false)
+        await ui.loadContactDiscovery()
+        XCTAssertEqual(ui.contactDiscovery, .unconfirmed)
+        let switchedOn = await ui.setContactDiscovery(true)
+        XCTAssertFalse(switchedOn)
+        let badCode = await ui.confirmPhone("+15550001234", code: "12")
+        XCTAssertNotNil(badCode)
+        let confirmed = await ui.confirmPhone("+15550001234", code: "123456")
+        XCTAssertNil(confirmed)
+        XCTAssertEqual(ui.contactDiscovery, ContactDiscovery(phoneConfirmed: true, phoneHint: "1234", discoverable: true))
+        let switchedOff = await ui.setContactDiscovery(false)
+        XCTAssertTrue(switchedOff)
+        XCTAssertEqual(ui.contactDiscovery?.discoverable, false)
+    }
+
+    func testContactDiscoveryDecodesServerStatus() throws {
+        let status = try JSONDecoder().decode(ContactDiscovery.self,
+            from: Data(#"{"phone_confirmed":true,"phone_hint":"4567","discoverable":false}"#.utf8))
+        XCTAssertEqual(status, ContactDiscovery(phoneConfirmed: true, phoneHint: "4567", discoverable: false))
+    }
+
+    @MainActor
+    func testRollCallNamesCelebratePeople() {
+        XCTAssertEqual(RollCallScreen.names(["Dani"]), "Dani")
+        XCTAssertEqual(RollCallScreen.names(["Dani", "Marcus"]), "Dani & Marcus")
+        XCTAssertEqual(RollCallScreen.names(["Dani", "Marcus", "Priya"]), "Dani, Marcus & Priya")
+        XCTAssertEqual(RollCallScreen.names(["Dani", "Marcus", "Priya", "Jess", "Ali"]), "Dani, Marcus & 3 more")
+    }
+}

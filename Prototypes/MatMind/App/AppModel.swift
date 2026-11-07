@@ -12,6 +12,16 @@ protocol AppRuntime: AnyObject {
     /// Someone's training partners, or nil when you can't see their list.
     func partners(of personID: String) async -> [Person]?
     func searchUsernames(_ query: String) async throws -> [Person]
+    /// Roll call: members whose confirmed number is among these E.164 numbers and who let
+    /// people with their number find them. Up to 1000 numbers per call.
+    func matchContacts(_ phones: [String]) async throws -> [ContactPhoneMatch]
+    func contactDiscovery() async -> ContactDiscovery?
+    func setContactDiscovery(_ enabled: Bool) async -> ContactDiscovery?
+    /// Texts a code to confirm the number. Returns nil when sent, or the message to show.
+    func sendPhoneCode(_ phone: String) async -> String?
+    func confirmPhoneCode(_ phone: String, code: String) async -> String?
+    /// Your reusable friend link as an HTTPS URL that opens the invitation page.
+    func friendInviteURL() async -> URL?
     /// Asks for push permission and registers this device. Returns nil on success, or the
     /// message to show, so a caller inside a sheet can display it (the app-level alert sits under sheets).
     func enableNotifications() async -> String?
@@ -42,6 +52,12 @@ protocol AppRuntime: AnyObject {
 }
 
 extension AppRuntime {
+    func matchContacts(_ phones: [String]) async throws -> [ContactPhoneMatch] { [] }
+    func contactDiscovery() async -> ContactDiscovery? { nil }
+    func setContactDiscovery(_ enabled: Bool) async -> ContactDiscovery? { nil }
+    func sendPhoneCode(_ phone: String) async -> String? { "Adding a number isn't available yet." }
+    func confirmPhoneCode(_ phone: String, code: String) async -> String? { "Adding a number isn't available yet." }
+    func friendInviteURL() async -> URL? { nil }
     func saveSessionMedia(_ sessionID: String, media: [String]) async -> Bool { false }
     func publish(_ sessionID: String, media: [String], caption: String, people: [String]) async -> PublishResult? { nil }
 
@@ -253,7 +269,17 @@ final class AppModel {
 
     func resetPeopleLookup() {
         usernamePeople = [:]; pendingFollows = []; followGeneration = UUID()
+        contactDiscovery = nil
     }
+
+    /// Roll call matches are an explicit lookup too: you have their number, so Follow uses their
+    /// username exactly like a username search would.
+    func rememberContactMatches(_ found: [Person]) {
+        for p in found where p.id != "me" && !p.username.isEmpty { usernamePeople[p.id] = p }
+    }
+
+    /// "Let people with my number find me". nil until loaded.
+    var contactDiscovery: ContactDiscovery?
     var posts: [Post] = []
     var upcoming: [Session] = []
     var completedSessions: [Session] = []

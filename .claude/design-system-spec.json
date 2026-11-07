@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "Mat Monkey Design System",
-  "version": "1.4.0",
-  "updated": "2026-11-06",
+  "version": "1.5.0",
+  "updated": "2026-11-07",
   "platform": {
     "primary": "iOS (SwiftUI)",
     "designWidth": 390,

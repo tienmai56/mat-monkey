@@ -2,7 +2,7 @@
 
 > **Source of truth.** Future Claude (and human) sessions should read this file first. When this file and any other doc disagree, this file wins; when this file and the token CSS disagree, the CSS in `design-system/tokens/` wins and this file should be updated.
 >
-> Version 1.4.0 · Last updated 2026-11-06
+> Version 1.5.0 · Last updated 2026-11-07
 
 ## Contents
 1. Product
@@ -340,6 +340,7 @@ All upcoming sessions appear under Coming up in the host's and accepted guests' 
 | 8 | Notifications | `ui_kits/app/Me.jsx` |
 | 9 | Search & discover people | `Prototypes/MatMind/Features/Friends/FriendsScreen.swift` (`PeopleSearchScreen`) |
 | 10 | Someone else's profile | `Prototypes/MatMind/Features/Profile/ProfileScreen.swift` (`PersonProfileScreen`) |
+| 11 | Roll call: find your crew in your contacts | `Prototypes/MatMind/Features/Friends/RollCallScreen.swift` (`RollCallScreen`, `FindMeByNumberSection`) |
 
 Journeys:
 - **A — Plan together:** Training → Plan a training → gym/date/time → invite → friends join → session shows participants.
@@ -507,7 +508,7 @@ Implementation: website repository `your-note-haven`, with the read-only
 
 ### Search & people profiles
 
-**Your circle** is your training partners plus the people they train with (one shared partner is enough). Suggestions and name search come from it. Explicit username search can find someone outside your circle; following that account has the same behavior as scanning their code. Circle members can see each other's name, belt, gym and photo.
+**Your circle** is your training partners plus the people they train with (one shared partner is enough). Suggestions and name search come from it. Explicit username search can find someone outside your circle; following that account has the same behavior as scanning their code. **Roll call** (below) is the other opt-in way to find someone outside it: people whose number is already in your phone and who let people with their number find them. Circle members can see each other's name, belt, gym and photo.
 
 - **Profile navigation:** tapping a member name or avatar in a post, comment, participant list or shared-goal sender opens that member's profile. Inline names keep their existing typography and link by member ID; tapping your own name opens your Profile tab. In Notifications, names and avatars are plain content: tapping them opens the notification's destination, just like the rest of the row. Comment expansion, RSVP and guest selection keep their separate actions.
 - **Entry:** a round paper-2 **Search** button (Lucide `search`) in Activity, Training, Goals and Friends headers, before Notifications and My code. It pushes Search from the current screen; Back returns there.
@@ -517,6 +518,20 @@ Implementation: website repository `your-note-haven`, with the read-only
 - **Following** and QR scanning create the same mutual training-partner connection, instantly and without approval. Both partners see each other's activity, can invite each other, and can explicitly share notes and goals. Unfollowing removes the connection both ways; blocking also prevents reconnection. Tapping anyone, training partners included, opens this same profile page. A training partner's version adds your streak line under the header ("8-week streak together · 31 sessions together", flame only while the streak is live) and a secondary **Invite to train** beside Follow, which keeps the streak journey (Stats → Friends → partner → invite).
 
 Native: `PeopleSearchScreen`, `PersonProfileScreen`, `AppModel.circle` / `following`. Backend: `supabase/migrations/20261104150000_people_and_follows.sql` (`follows`, `in_circle`, `my_circle`, `set_follow`), `20261104160000_partner_lists.sql` (`partners_of`) and `20261105181902_username_people_search.sql` (`search_usernames`, `follow_username`).
+
+### Roll call: contacts
+
+Roll call finds training partners who are already in your phone. It is opt-in on both sides: you choose to check your contacts, and you only show up for someone who has your number if you turned on **Let people with my number find me**. Nothing connects until you tap Follow, and nobody is told that you looked.
+
+- **Entry:** a white card under the QR prompt on Friends ("Find your crew in your contacts" · "See who in your phone already trains here.", `users` icon, chevron), and in Search (a secondary pill under Suggested for you; a primary **Check my contacts** beside Share my code when there are no suggestions).
+- **Intro:** a 264pt paper-2 panel (radius 28) with the Silverback mark among five friend-hue person bubbles, then "Who do you already roll with?" (36pt), "Your teammates might already be on the mat. Check your contacts and follow your crew in one go." and a paper-2 privacy note with `lock`: "Numbers are checked once and never stored. Nobody's told you looked, and nothing happens until you tap Follow." Footer: primary **Find my training partners**, ghost **Add by code instead** (opens Scan). If Contacts is already allowed, Roll call skips the intro and checks right away. Denied access shows "Contacts are off for Mat Monkey" with **Open Settings**.
+- **Picks:** "6 people in your phone are already on the mat" (28pt; one match reads "Dani's already on the mat") and "Tap anyone to leave them out." with a coral text **Clear all** / **Select all**. A two-column grid of white cards (radius 22): a 60pt avatar with belt ring, name (display 16) with monkey, gym, and the name saved in your phone in quotes ("“Dani nogi Tues”"). **Everyone starts picked**: a 2pt coral ring and a 24pt round coral check (bounce on toggle); a card left out loses both and shows an empty ring. People you already follow, and yourself, never appear. The full-width primary reads **Follow 6 partners**, **Follow Dani** or (none picked, disabled) "Pick someone to follow". Each follow is the explicit username follow, so it's instant and mutual, exactly like scanning a code. Toast: "Following 6 new partners".
+- **Invite the rest:** the people you just followed as a 44pt avatar stack and "You're on the mat with Dani, Marcus & 3 more" (no matches: "No teammates here yet"), then "When they join with your link, you're training partners straight away." A white **Your invite link** card shows the link in mono coral with a secondary **Copy**. **Not on Mat Monkey yet** lists contacts with a number A–Z: 44pt paper-3 initials, name, "From your contacts", and a secondary **Invite** pill with `send`. Invite opens Messages addressed to that contact with "Come roll with me on Mat Monkey. Tap this and we're training partners: {link}", which they can edit; Mat Monkey never sends texts itself (devices that can't text get the share sheet). After sending, the row reads "Invited just now" in mint-700 with a check, later "Invited 3 days ago" in ink-500, and the pill becomes a paper-2 **Invite again**. Toast: "Invite sent to Nina". A paper-2 note with `mail` explains this under the list. If your own number isn't findable yet, a compact "Let teammates find you too" switch closes the screen. Footer: primary **Done**.
+- **After the invite:** the link is your reusable friend link (the same one as your QR code) with the generic branded link preview. Nina taps it, installs, signs in and opens it again; you're connected straight away, with no requests. She lands on your profile with the toast "You & Sam are training partners" and **Invite Sam to train**. You get the existing "Nina added you as a training partner" notification, and she shows up under New friends.
+- **Let people with my number find me:** in Account under **Find me by number**, for everyone. A paper-2 panel (radius 22) with the `MMSwitch` ("Teammates who have your number see you in Roll call. They see your name, gym and belt, never your number."), and once confirmed, "Number ending 4567" with a Confirmed success badge and a secondary **Change**. Under it, a `lock` line: "Private. Mat Monkey keeps only a scrambled copy for matching and never texts your contacts. Turning this off takes you out of matches straight away." Turning it on without a confirmed number opens a two-step sheet: **Add your number** (mobile number field; numbers without a country code use your region's) → **Send code**, then **Check your texts** (6-digit code, one-time-code autofill) → **Confirm my number**, which also switches findability on. Confirming proves the number is yours, so no one can pose as you in someone else's contacts.
+- **Privacy:** contacts are read on the device. Only phone numbers, normalized to E.164, are sent, at most 1000 per check and 5000 per day, and they're compared against keyed hashes and never stored. Your own number is matched only while it is confirmed through Supabase Auth and the setting is on. A changed number needs switching on again. Matches carry name, @username, belt, stripes, gym and monkey only, and blocked people in either direction never match. Matching widens nothing else: profile RLS, circle suggestions and name search stay as they are. The invited list is kept on the device only.
+
+Native: `RollCallScreen`, `FindMeByNumberSection` (also in the Account sheet), `App/ContactRollCall.swift` (`PhoneNumbers`, `ContactBook`, `AppModel.runRollCall`), `LiveMatMindRuntime.matchContacts`. Backend: `supabase/migrations/20261107213000_contact_roll_call.sql` (`match_contacts`, `contact_discovery`, `set_contact_discovery`). Setup: `docs/contact-roll-call.md`.
 
 ### Monkeys
 
@@ -556,7 +571,7 @@ Two independent widget kinds, each small (5 weeks) and medium (12 weeks), with n
 
 **Never**
 - Free-form posts.
-- Public browsing or matching. Suggestions and name search stay inside your circle; explicit username lookup is available to follow someone as you would by scanning their code.
+- Public browsing or matching. Suggestions and name search stay inside your circle; explicit username lookup is available to follow someone as you would by scanning their code, and Roll call matches only people whose number is in your contacts and who turned on Let people with my number find me.
 - Group chat / DMs.
 - Daily streaks.
 - Leaderboards.
