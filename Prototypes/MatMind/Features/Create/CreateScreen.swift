@@ -616,10 +616,11 @@ private struct InviteFriendsSheet: View {
     }
 }
 
-// MARK: - Month calendar
+// MARK: - Planning calendar
 
-/// Pick any number of upcoming days, up to a year ahead. Weeks run Monday to
-/// Sunday like streak weeks; today has a coral ring and picked days fill ink.
+/// Pick any number of upcoming days, up to a year ahead. Collapsed it shows
+/// two Monday-to-Sunday weeks (like streak weeks); the grab handle opens the
+/// whole month. Today has a coral ring and picked days fill ink.
 private struct SessionMonthCalendar: View {
     @Binding var selection: SessionDaySelection
 
@@ -628,13 +629,22 @@ private struct SessionMonthCalendar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
-                Text(selection.monthTitle())
-                    .mmFont(.display, 18, tracking: -0.02, lineHeight: 1)
-                    .foregroundStyle(MMColor.ink900)
-                    .accessibilityAddTraits(.isHeader)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(selection.title)
+                        .mmFont(.display, 18, tracking: -0.02, lineHeight: 1)
+                        .foregroundStyle(MMColor.ink900)
+                    if let range = selection.collapsedRange {
+                        Text(range)
+                            .mmFont(.body, 13, .semibold, lineHeight: 1)
+                            .foregroundStyle(MMColor.textTertiary)
+                    }
+                }
+                .lineLimit(1)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
-                monthButton("chevron-left", label: "Previous month", offset: -1, enabled: selection.canShowPreviousMonth)
-                monthButton("chevron-right", label: "Next month", offset: 1, enabled: selection.canShowNextMonth)
+                pageButton(forward: false)
+                pageButton(forward: true)
             }
             .padding(.leading, 8)
 
@@ -651,7 +661,7 @@ private struct SessionMonthCalendar: View {
             .accessibilityHidden(true)
 
             LazyVGrid(columns: columns, spacing: 2) {
-                ForEach(Array(selection.monthGrid().enumerated()), id: \.offset) { _, day in
+                ForEach(Array(selection.visibleGrid().enumerated()), id: \.offset) { _, day in
                     if let day {
                         dayCell(day)
                     } else {
@@ -665,20 +675,39 @@ private struct SessionMonthCalendar: View {
                     .padding(.top, 10)
                     .padding(.leading, 8)
             }
+
+            expandHandle
         }
         .padding(.horizontal, 8)
         .padding(.top, 8)
-        .padding(.bottom, 12)
         .mmCardSurface()
         .sensoryFeedback(.selection, trigger: selection.selectedDates)
     }
 
-    private func monthButton(_ icon: String, label: String, offset: Int, enabled: Bool) -> some View {
-        MMIconButton(icon, iconSize: 18, label: label) {
-            withAnimation(MMMotion.easeOut(MMMotion.fast)) { selection.showMonth(offset: offset) }
+    private func pageButton(forward: Bool) -> some View {
+        let enabled = forward ? selection.canPageForward : selection.canPageBack
+        let unit = selection.isExpanded ? "month" : "two weeks"
+        return MMIconButton(forward ? "chevron-right" : "chevron-left", iconSize: 18,
+                            label: forward ? "Next \(unit)" : "Previous \(unit)") {
+            withAnimation(MMMotion.easeOut(MMMotion.fast)) { selection.page(forward: forward) }
         }
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.3)
+    }
+
+    /// Grab handle: tap to show the whole month, tap again for two weeks.
+    private var expandHandle: some View {
+        Button {
+            withAnimation(MMMotion.easeOut()) { selection.setExpanded(!selection.isExpanded) }
+        } label: {
+            Capsule()
+                .fill(MMColor.ink200)
+                .frame(width: 36, height: 4)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(MMPressStyle(scale: 0.9))
+        .accessibilityLabel(selection.isExpanded ? "Show two weeks" : "Show whole month")
     }
 
     private func dayCell(_ day: Date) -> some View {
@@ -692,6 +721,14 @@ private struct SessionMonthCalendar: View {
                 .mmFont(.display, 16, tracking: -0.02, lineHeight: 1)
                 .foregroundStyle(on ? MMColor.paper : enabled ? MMColor.ink900 : MMColor.textDisabled)
                 .frame(width: 40, height: 40)
+                .overlay(alignment: .top) {
+                    if let marker = selection.monthMarker(for: day) {
+                        Text(marker.uppercased())
+                            .mmFont(.body, 9, .bold, lineHeight: 1)
+                            .foregroundStyle(on ? MMColor.ink300 : MMColor.coral700)
+                            .offset(y: -3)
+                    }
+                }
                 .background {
                     if on {
                         Circle().fill(MMColor.ink900)

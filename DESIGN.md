@@ -367,7 +367,15 @@ Streak rule: a week counts when two friends both participate in ≥1 **completed
 
 ### Planning calendar
 
-**Upcoming** picks dates on a month calendar instead of a one-week carousel, so you can plan up to 12 months ahead. It is one white card (22pt radius, card shadow, no border): the month name (display 18; the year shows only outside the current year) with 44pt ghost chevron buttons on the right, a Monday-first row of single-letter weekdays (12pt bold, ink-500), then seven equal columns of 40pt date circles in 44pt rows. Today has a 1.5pt coral ring; picked days fill ink-900 with paper numbers and pop with `--ease-bounce`; days before today or past the horizon are ink-300 and disabled. Tap as many days as you like across months. The **When** hint counts every pick ("5 selected"), and picks in other months show under the grid as "Also 2 in Dec, 1 in Jan". The chevrons fade to 30% at the first and last months. Each picked day becomes its own session at the chosen time, as before. **Already happened** keeps the five-day strip of recent days.
+**Upcoming** picks dates on a calendar card that stays short until you need more, and reaches up to 12 months ahead. It is one white card (22pt radius, card shadow, no border). The header shows a title (display 18) with a 13pt ink-500 range beside it, plus 44pt ghost chevron buttons on the right. Below are a Monday-first row of single-letter weekdays (12pt bold, ink-500) and seven equal columns of 40pt date circles in 44pt rows.
+
+- **Collapsed (default):** two Monday–Sunday weeks, so there are always at least eight days you can pick. The title reads **Next 2 weeks** on the first page, otherwise the month the weeks start in, with the range beside it ("Nov 30 – Dec 13"). The chevrons page two weeks at a time. When a week crosses into a new month, the 1st carries a 9pt coral-700 month label ("DEC") above its number.
+- **Expanded:** the whole month. The title is the month name (the year shows only outside the current year), and the chevrons page a month at a time.
+- **Grab handle:** a 36×4pt ink-200 capsule in a 44pt tap row at the bottom of the card toggles between the two (VoiceOver: "Show whole month" / "Show two weeks"), animated with `--ease-out`. Expanding opens the month of the visible weeks. Collapsing returns to the first two weeks on the current month, otherwise to that month's first week.
+- **Day states:** today has a 1.5pt coral ring. Picked days fill ink-900 with paper numbers and pop with `--ease-bounce`. Days before today or past the horizon are ink-300 and disabled. The chevrons fade to 30% at either end of the range.
+- **Picks:** tap as many days as you like. The **When** hint counts every pick ("5 selected"). Picks the card isn't showing are listed under the grid ("Also 2 in Dec, 1 in Jan"). Each picked day becomes its own session at the chosen time.
+
+**Already happened** keeps the five-day strip of recent days.
 
 ### Session focus outline
 

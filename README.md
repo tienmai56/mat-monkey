@@ -30,7 +30,7 @@ Taking or uploading a post-training photo saves it to the training session immed
 
 Planning and logging a session start with **Jiu-Jitsu training** filled in as the title. The small X on the right clears it and focuses the field for a custom title. Keeping the default needs no typing; submitting a cleared title also uses **Jiu-Jitsu training**.
 
-**Plan a training** now picks dates on a month calendar instead of a one-week carousel: flip forward up to 12 months and tap as many days as you like, across months. Each picked day becomes its own session at the chosen time. **Already happened** keeps the recent-days strip. This client change requires a new iOS build.
+**Plan a training** now picks dates on a compact calendar instead of a one-week carousel. It shows the next two weeks by default; tap the grab handle at the bottom to see the whole month. Page forward up to 12 months and tap as many days as you like, across months. Each picked day becomes its own session at the chosen time. **Already happened** keeps the recent-days strip. This client change requires a new iOS build.
 
 The session date picker uses the device’s local calendar and refreshes when the screen reappears, the app becomes active, the day changes, or the time zone changes. Selected dates stay on the same calendar days while they remain in range. A partly saved batch keeps its original dates for retrying.
 
