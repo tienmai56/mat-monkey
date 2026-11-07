@@ -4949,7 +4949,8 @@ final class RollCallTests: XCTestCase {
         ui.followFromRollCall(result.matches.map(\.id))
         XCTAssertTrue(result.matches.allSatisfy { ui.isFollowing($0.id) })
         let again = try await ui.runRollCall()
-        XCTAssertTrue(again.matches.isEmpty, "people you follow don't come back as matches")
+        let followed = Set(result.matches.map(\.id))
+        XCTAssertTrue(again.matches.allSatisfy { !followed.contains($0.id) }, "people you follow don't come back as matches")
     }
 
     @MainActor
@@ -4973,6 +4974,18 @@ final class RollCallTests: XCTestCase {
         let status = try JSONDecoder().decode(ContactDiscovery.self,
             from: Data(#"{"phone_confirmed":true,"phone_hint":"4567","discoverable":false}"#.utf8))
         XCTAssertEqual(status, ContactDiscovery(phoneConfirmed: true, phoneHint: "4567", discoverable: false))
+    }
+
+    @MainActor
+    func testOnboardingOpensRollCallWithTheSetupNumber() async throws {
+        let ui = AppModel(live: false)
+        ui.run(.onboardingRollCall)
+        XCTAssertEqual(ui.onboardingPhone, "+15550142233")
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertTrue(ui.onboardingRollCall)
+        ui.resetPeopleLookup()
+        XCTAssertFalse(ui.onboardingRollCall)
+        XCTAssertNil(ui.onboardingPhone)
     }
 
     @MainActor

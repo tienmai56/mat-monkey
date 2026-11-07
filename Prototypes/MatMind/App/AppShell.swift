@@ -20,19 +20,13 @@ struct MMAppShell: View {
                     .transition(.opacity)
             }
         }
-        .overlay(alignment: .top) {
-            if let toast = mm.toast, !toast.inline {
-                MMToast(message: toast.message, variant: toast.variant,
-                        actionLabel: mm.canUndoTrainingToast(toast.id) ? "Undo" : nil,
-                        action: mm.canUndoTrainingToast(toast.id) ? { _ = mm.undoTrainingToastNow(toast.id) } : nil)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 6)
-                    .id(toast.id)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .onTapGesture { mm.toast = nil }
-            }
+        .modifier(ShellToast())
+        // New members meet Roll call right after Complete my profile.
+        .fullScreenCover(isPresented: $mm.onboardingRollCall) {
+            RollCallScreen(onboarding: true)
+                .environment(mm)
+                .modifier(ShellToast())
         }
-        .animation(MMMotion.bounce(MMMotion.slow), value: mm.toast)
 #if DEBUG || MAT_MIND_PROTOTYPE
         .sheet(isPresented: $mm.showDemoPanel) {
             if !mm.isLive { DemoPanel() }
@@ -162,5 +156,27 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
 
     public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         viewControllers.count > 1
+    }
+}
+
+/// Top toasts, on the app and over full-screen covers (which sit above the app's own overlay).
+private struct ShellToast: ViewModifier {
+    @Environment(AppModel.self) private var mm
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .top) {
+                if let toast = mm.toast, !toast.inline {
+                    MMToast(message: toast.message, variant: toast.variant,
+                            actionLabel: mm.canUndoTrainingToast(toast.id) ? "Undo" : nil,
+                            action: mm.canUndoTrainingToast(toast.id) ? { _ = mm.undoTrainingToastNow(toast.id) } : nil)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 6)
+                        .id(toast.id)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .onTapGesture { mm.toast = nil }
+                }
+            }
+            .animation(MMMotion.bounce(MMMotion.slow), value: mm.toast)
     }
 }

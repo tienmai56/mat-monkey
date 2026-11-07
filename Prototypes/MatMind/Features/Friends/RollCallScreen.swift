@@ -4,11 +4,17 @@ import UIKit
 
 /// Roll call: who in your contacts already trains on Mat Monkey. Everyone found starts picked;
 /// tap to leave someone out, follow the rest in one go, then invite the contacts who aren't here yet.
+///
+/// In onboarding (right after Complete my profile) it runs intro → picks → "Let teammates find
+/// you", every step skippable, and closes onto the app. Invites wait for Friends.
 struct RollCallScreen: View {
     @Environment(AppModel.self) private var mm
     @Environment(\.openURL) private var openURL
+    let onboarding: Bool
 
-    private enum Stage: Equatable { case intro, checking, picks, invite, denied, failed(String) }
+    init(onboarding: Bool = false) { self.onboarding = onboarding }
+
+    private enum Stage: Equatable { case intro, checking, picks, invite, findMe, denied, failed(String) }
 
     @State private var stage: Stage = .intro
     @State private var result = RollCallResult(matches: [], invites: [])
@@ -24,15 +30,26 @@ struct RollCallScreen: View {
 
     var body: some View {
         MMScreen {
-            MMHeader(title: stage == .intro || stage == .checking ? "" : "Roll call", leading: {
-                MMIconButton("chevron-left", label: "Back") { mm.back() }
-            })
+            if onboarding {
+                HStack {
+                    Spacer()
+                    MMButton("Skip", variant: .ghost) { finishOnboarding() }
+                        .accessibilityHint("Finishes setup. Roll call stays in Friends.")
+                }
+                .padding(.horizontal, 6)
+                .frame(height: MMLayout.headerHeight)
+            } else {
+                MMHeader(title: stage == .intro || stage == .checking ? "" : "Roll call", leading: {
+                    MMIconButton("chevron-left", label: "Back") { mm.back() }
+                })
+            }
         } content: {
             switch stage {
             case .intro: intro
             case .checking: checking
             case .picks: pickGrid
             case .invite: inviteList
+            case .findMe: findMe
             case .denied: denied
             case .failed(let message): failed(message)
             }
@@ -40,8 +57,10 @@ struct RollCallScreen: View {
             footer
         }
         .task {
-            // Already allowed: skip the explainer and check straight away.
-            if mm.isLive, ContactBook.isAuthorized, stage == .intro { await check() }
+            // Already allowed: skip the explainer and check straight away. Onboarding always
+            // shows the intro first, so a new member knows what's being checked.
+            if !onboarding, mm.isLive, ContactBook.isAuthorized, stage == .intro { await check() }
+            if onboarding { await mm.loadContactDiscovery() }
         }
         .sheet(item: $composing) { draft in
             RollCallMessageComposer(draft: draft) { sent in finishInvite(draft, sent: sent) }
@@ -58,6 +77,13 @@ struct RollCallScreen: View {
 
     private var intro: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if onboarding {
+                HStack(spacing: 6) {
+                    MMIcon("circle-check", size: 16, weight: .bold, color: MMColor.mint700)
+                    Text("Your profile's set").mmFont(.body, 13, .semibold).foregroundStyle(MMColor.mint700)
+                }
+                .padding(.bottom, 12)
+            }
             RollCallArt()
                 .padding(.top, 4)
             VStack(alignment: .leading, spacing: 10) {
@@ -69,8 +95,50 @@ struct RollCallScreen: View {
             .padding(.top, 28)
             RollCallPrivacyNote(text: "Numbers are checked once and never stored. Nobody's told you looked, and nothing happens until you tap Follow.")
                 .padding(.top, 20)
+            if onboarding { pasteInvite.padding(.top, 16) }
         }
         .padding(.horizontal, MMLayout.gutter)
+    }
+
+    /// Someone texted you their link before you had the app: paste it here instead of going
+    /// back to the message. Friend links connect you straight away, like scanning a code.
+    private var pasteInvite: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Got an invite link?").mmFont(.display, 16, tracking: -0.015, lineHeight: 1.2).foregroundStyle(MMColor.ink900)
+                Text("Copy it from the message, then paste it here.").mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            PasteButton(payloadType: String.self) { texts in
+                Task { @MainActor in await redeemPasted(texts.first) }
+            }
+            .buttonBorderShape(.capsule)
+            .labelStyle(.titleAndIcon)
+            .tint(MMColor.ink900)
+        }
+        .padding(14)
+        .mmCardSurface()
+    }
+
+    /// Onboarding's last step: confirm the number from setup so teammates can find you.
+    @ViewBuilder
+    private var findMe: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(followed.isEmpty ? "Let teammates find you" : "Let the rest find you too")
+                .mmFont(.display, 28, tracking: -0.03, lineHeight: 1.05).foregroundStyle(MMColor.ink900)
+            Text("Confirm your number and teammates who have it will see you in Roll call. They see your name, gym and belt, never your number.")
+                .mmFont(.body, 15, lineHeight: 1.45).foregroundStyle(MMColor.textSecondary)
+        }
+        .padding(.horizontal, MMLayout.gutter)
+        .padding(.top, 8)
+        PhoneConfirmFlow(initialPhone: mm.onboardingPhone, showsIntro: false, cancelTitle: "Skip for now") { finishOnboarding() }
+            .padding(.horizontal, MMLayout.gutter)
+            .padding(.top, MMLayout.sectionGap)
+        Text("Invite contacts who aren't here yet anytime from Friends › Find your crew in your contacts.")
+            .mmFont(.body, 13, lineHeight: 1.4).foregroundStyle(MMColor.textTertiary)
+            .padding(.horizontal, MMLayout.gutter)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
     }
 
     private var checking: some View {
@@ -219,9 +287,13 @@ struct RollCallScreen: View {
         case .intro:
             VStack(spacing: 6) {
                 MMButton("Find my training partners", size: .lg, fullWidth: true) { Task { await check() } }
-                MMButton("Add by code instead", variant: .ghost, fullWidth: true) { mm.replace(.qr(scan: true)) }
+                if onboarding {
+                    MMButton("Not now", variant: .ghost, fullWidth: true) { afterPicks() }
+                } else {
+                    MMButton("Add by code instead", variant: .ghost, fullWidth: true) { mm.replace(.qr(scan: true)) }
+                }
             }
-        case .checking:
+        case .checking, .findMe:
             EmptyView()
         case .picks:
             MMButton(followLabel, size: .lg, fullWidth: true) { followPicks() }
@@ -233,13 +305,23 @@ struct RollCallScreen: View {
                 MMButton("Open Settings", size: .lg, fullWidth: true) {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
-                MMButton("Add by code instead", variant: .ghost, fullWidth: true) { mm.replace(.qr(scan: true)) }
+                fallback
             }
         case .failed:
             VStack(spacing: 6) {
                 MMButton("Try again", size: .lg, fullWidth: true) { Task { await check() } }
-                MMButton("Add by code instead", variant: .ghost, fullWidth: true) { mm.replace(.qr(scan: true)) }
+                fallback
             }
+        }
+    }
+
+    /// Onboarding moves on to the number step; elsewhere, scanning a code is the fallback.
+    @ViewBuilder
+    private var fallback: some View {
+        if onboarding {
+            MMButton("Not now", variant: .ghost, fullWidth: true) { afterPicks() }
+        } else {
+            MMButton("Add by code instead", variant: .ghost, fullWidth: true) { mm.replace(.qr(scan: true)) }
         }
     }
 
@@ -258,8 +340,11 @@ struct RollCallScreen: View {
         do {
             result = try await mm.runRollCall()
             leftOut = []
-            stage = result.matches.isEmpty ? .invite : .picks
-            if result.matches.isEmpty { await prepareInvites() }
+            if result.matches.isEmpty {
+                if onboarding { afterPicks() } else { stage = .invite; await prepareInvites() }
+            } else {
+                stage = .picks
+            }
         } catch RollCallError.accessDenied {
             stage = .denied
         } catch {
@@ -272,8 +357,35 @@ struct RollCallScreen: View {
         mm.followFromRollCall(chosen.map(\.id))
         followed = chosen
         mm.showToast(chosen.count == 1 ? "Following \(chosen[0].firstName)" : "Following \(chosen.count) new partners", .friend)
+        if onboarding { afterPicks(); return }
         stage = .invite
         Task { await prepareInvites() }
+    }
+
+    /// Onboarding: ask for the number unless they're already findable, then close.
+    private func afterPicks() {
+        if mm.contactDiscovery?.discoverable == true { finishOnboarding() } else { stage = .findMe }
+    }
+
+    private func finishOnboarding() {
+        mm.onboardingRollCall = false
+        mm.onboardingPhone = nil
+    }
+
+    private func redeemPasted(_ text: String?) async {
+        guard let text, let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme != nil else {
+            mm.showToast("That isn't an invite link. Copy the whole link from the message.", .danger)
+            return
+        }
+        guard let runtime = mm.runtime else {
+            mm.showToast("Invite links connect in the live app.", .neutral)
+            return
+        }
+        guard let friendID = await runtime.connect(url.absoluteString) else { return }
+        let person = mm.person(friendID)
+        if !followed.contains(where: { $0.id == friendID }) { followed.append(person) }
+        mm.showToast("You & \(person.firstName) are training partners", .friend)
     }
 
     private func prepareInvites() async {
@@ -545,6 +657,8 @@ struct FindMeByNumberSection: View {
 /// Number, then the texted code. Confirming switches "Let people with my number find me" on.
 private struct PhoneConfirmFlow: View {
     @Environment(AppModel.self) private var mm
+    var showsIntro = true
+    var cancelTitle = "Cancel"
     let done: () -> Void
     @State private var phone = ""
     @State private var code = ""
@@ -552,7 +666,12 @@ private struct PhoneConfirmFlow: View {
     @State private var busy = false
     @State private var problem: String?
 
-    init(done: @escaping () -> Void) { self.done = done }
+    init(initialPhone: String? = nil, showsIntro: Bool = true, cancelTitle: String = "Cancel", done: @escaping () -> Void) {
+        self._phone = State(initialValue: initialPhone ?? "")
+        self.showsIntro = showsIntro
+        self.cancelTitle = cancelTitle
+        self.done = done
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -569,11 +688,13 @@ private struct PhoneConfirmFlow: View {
                     .disabled(busy || code.filter(\.isNumber).count != 6)
                 MMButton("Use a different number", variant: .ghost, fullWidth: true) { self.sentTo = nil; code = ""; problem = nil }
             } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Step 1 of 2").mmFont(.body, 13, .semibold).foregroundStyle(MMColor.textTertiary)
-                    Text("Add your number").mmFont(.display, 28, tracking: -0.03, lineHeight: 1.05).foregroundStyle(MMColor.ink900)
-                    Text("Confirming proves the number is yours, so no one can pose as you in someone else's contacts.")
-                        .mmFont(.body, 15, lineHeight: 1.45).foregroundStyle(MMColor.textSecondary)
+                if showsIntro {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Step 1 of 2").mmFont(.body, 13, .semibold).foregroundStyle(MMColor.textTertiary)
+                        Text("Add your number").mmFont(.display, 28, tracking: -0.03, lineHeight: 1.05).foregroundStyle(MMColor.ink900)
+                        Text("Confirming proves the number is yours, so no one can pose as you in someone else's contacts.")
+                            .mmFont(.body, 15, lineHeight: 1.45).foregroundStyle(MMColor.textSecondary)
+                    }
                 }
                 MMTextField(label: "Mobile number", placeholder: "+1 555 123 4567", text: $phone,
                             hint: "Leave off the country code and your region's is used.", error: problem, autoFocus: true)
@@ -581,7 +702,7 @@ private struct PhoneConfirmFlow: View {
                     .textContentType(.telephoneNumber)
                 MMButton("Send code", size: .lg, fullWidth: true) { send() }
                     .disabled(busy || phone.filter(\.isNumber).count < 7)
-                MMButton("Cancel", variant: .ghost, fullWidth: true, action: done)
+                MMButton(cancelTitle, variant: .ghost, fullWidth: true, action: done)
             }
         }
     }

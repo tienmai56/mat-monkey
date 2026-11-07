@@ -269,7 +269,7 @@ final class AppModel {
 
     func resetPeopleLookup() {
         usernamePeople = [:]; pendingFollows = []; followGeneration = UUID()
-        contactDiscovery = nil
+        contactDiscovery = nil; onboardingRollCall = false; onboardingPhone = nil
     }
 
     /// Roll call matches are an explicit lookup too: you have their number, so Follow uses their
@@ -280,6 +280,11 @@ final class AppModel {
 
     /// "Let people with my number find me". nil until loaded.
     var contactDiscovery: ContactDiscovery?
+    /// New members meet Roll call right after "Complete my profile": find your crew, then
+    /// let teammates find you. Shown full screen, once, over the app.
+    var onboardingRollCall = false
+    /// The optional number from profile setup, prefilled when confirming it in onboarding.
+    var onboardingPhone: String?
     var posts: [Post] = []
     var upcoming: [Session] = []
     var completedSessions: [Session] = []
@@ -1763,7 +1768,7 @@ final class AppModel {
     /// Deep links from the web prototype's review panel (`index.html#…`).
     enum Preset: String, CaseIterable, Identifiable {
         case welcome, activity, training, create, complete, friends, qr, profile, notifications
-        case people, person, monkeyExtras
+        case people, person, monkeyExtras, onboardingRollCall
         case empty, firstSession, awaitingPhoto, focusPlan, participantPhotos, invite, active, broken, scan, post
         var id: String { rawValue }
     }
@@ -1793,6 +1798,15 @@ final class AppModel {
         case .notifications: setTab(.activity); go(.notifications())
         case .post: setTab(.activity); go(.post(id: "p1"))
         case .people: setTab(.activity); go(.people)
+        case .onboardingRollCall:
+            // A new member who just tapped Complete my profile, with a number from setup.
+            setTab(.activity)
+            onboardingPhone = "+15550142233"
+            // Wait for the review panel to finish closing before covering the screen.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(0.6))
+                onboardingRollCall = true
+            }
         case .person: setTab(.activity); go(.people); go(.person(id: "rafa"))
         case .monkeyExtras:
             // A member whose monkey predates extras: the new-gear sheet on Activity.
