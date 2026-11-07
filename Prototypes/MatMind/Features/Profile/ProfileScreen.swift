@@ -997,15 +997,17 @@ private struct NotificationRow: View {
             VStack(alignment: .leading, spacing: 0) {
                 if note.kind == .invite, let invitation = mm.pendingTrainingInvitations.first(where: { $0.id == note.session }) {
                     if let title = invitation.title {
-                        message(from: p, runs: [.body(" invited you to ", 15), .body(title, 15, .bold)])
+                        message(from: p, runs: [.body("invited you to ", 15), .body(title, 15, .bold)])
                     } else {
-                        message(from: p, runs: [.body(" invited you to train", 15, .bold)])
+                        message(from: p, runs: [.body("invited you to train", 15, .bold)])
                     }
                     Text(invitation.gym ?? "You're invited to train.").mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
+                        .padding(.top, 6)
                     MMButton("View details", variant: .ghost, size: .sm) { mm.go(.session(id: invitation.id)) }
                 } else if note.kind == .invite, let s = session {
-                    message(from: p, runs: [.body(" invited you to ", 15), .body(s.title, 15, .bold)])
+                    message(from: p, runs: [.body("invited you to ", 15), .body(s.title, 15, .bold)])
                     Text("\(s.day), \(s.month) \(s.date) · \(s.time) · \(s.gym)").mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
+                        .padding(.top, 6)
                     if s.status(of: "me") == .invited {
                         MMButton("View details", variant: .ghost, size: .sm) { mm.go(.session(id: s.id)) }
                             .padding(.top, 10)
@@ -1015,12 +1017,12 @@ private struct NotificationRow: View {
                             .padding(.top, 8)
                     }
                 } else {
-                    message(from: p, runs: [.body(note.kind == .invite ? " invited you to train" : " \(note.text)", 15)])
+                    message(from: p, runs: [.body(note.kind == .invite ? "invited you to train" : note.text, 15)])
                     if let quote = note.quote {
                         Text("“\(quote)”").mmFont(.body, 14).foregroundStyle(MMColor.textSecondary).padding(.top, 4)
                     }
                 }
-                Text(note.time).mmFont(.body, 12, .semibold).foregroundStyle(MMColor.textTertiary).padding(.top, 2)
+                Text(note.time).mmFont(.body, 12, .semibold).foregroundStyle(MMColor.textTertiary).padding(.top, 6)
             }
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1043,6 +1045,7 @@ private struct NotificationRow: View {
         // lines use the full column width, including under a long name.
         (mmRich([.body(person.firstName, 15, .bold)])
             + mmMonkeyText(person.monkey, size: 18)
+            + mmRich([.body("\u{2002}", 15)])
             + mmRich(runs))
             .mmFont(.body, 15)
             .fixedSize(horizontal: false, vertical: true)
