@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		670A1C2D3E4F5A6B7C8D9E01 /* GoalVideoPreparation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670A1C2D3E4F5A6B7C8D9E02 /* GoalVideoPreparation.swift */; };
+		670A1C2D3E4F5A6B7C8D9E11 /* GoalVideoPreparationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670A1C2D3E4F5A6B7C8D9E12 /* GoalVideoPreparationTests.swift */; };
 		01A049C2A1DE317C6E2DBB0B /* SpeechRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 033943B6A8C0B326294C38AA /* SpeechRecognizer.swift */; };
 		01B84C0DA344D2644DC4C29B /* Bounty.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0234C4F8FEEA9BBC16BFD3B /* Bounty.swift */; };
 		09CFF7D809FA5BB1F920C67C /* Prototypes/MatMind/Resources/Fonts/Archivo-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = C755D63629D9085C443F6B20 /* Prototypes/MatMind/Resources/Fonts/Archivo-SemiBold.ttf */; };
@@ -168,6 +170,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		670A1C2D3E4F5A6B7C8D9E02 /* GoalVideoPreparation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Goals/GoalVideoPreparation.swift; sourceTree = SOURCE_ROOT; };
+		670A1C2D3E4F5A6B7C8D9E12 /* GoalVideoPreparationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntentionalTrainingNotesTests/GoalVideoPreparationTests.swift; sourceTree = SOURCE_ROOT; };
 		00D9410DAE471A52E02E873C /* Formatters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Formatters.swift; path = IntentionalTrainingNotes/Core/Foundation/Formatters.swift; sourceTree = SOURCE_ROOT; };
 		01874984A7A67C246DE559D8 /* AppTypography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppTypography.swift; path = IntentionalTrainingNotes/Core/DesignSystem/AppTypography.swift; sourceTree = SOURCE_ROOT; };
 		033943B6A8C0B326294C38AA /* SpeechRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SpeechRecognizer.swift; path = IntentionalTrainingNotes/Core/Services/SpeechRecognizer.swift; sourceTree = SOURCE_ROOT; };
@@ -534,6 +538,7 @@
 				D4176253C4E816229200FDAC /* Prototypes/MatMind/Resources/Fonts/Archivo-Bold.ttf */,
 				977657C94B85D16C36551670 /* Prototypes/MatMind/Resources/Fonts/BricolageGrotesque-Bold.ttf */,
 				F53A8B15C380716E617782C8 /* IntentionalTrainingNotesTests/LegacyArchiveTests.swift */,
+				670A1C2D3E4F5A6B7C8D9E12 /* GoalVideoPreparationTests.swift */,
 			);
 			name = "Recovered References";
 			sourceTree = "<group>";
@@ -603,6 +608,7 @@
 				D7F285EF93474C48B1273D02 /* Prototypes/MatMind/Features/Training/ParticipantPhotoComposer.swift */,
 				6F0A1C2D3E4F5A6B7C8D9E02 /* Prototypes/MatMind/Features/Goals/GoalsScreen.swift */,
 				6F0A1C2D3E4F5A6B7C8D9E12 /* Prototypes/MatMind/Features/Goals/GoalSharing.swift */,
+				670A1C2D3E4F5A6B7C8D9E02 /* GoalVideoPreparation.swift */,
 				422A1AEEAD6C015FED0939DF /* Prototypes/MatMind/Features/Welcome/WelcomeScreen.swift */,
 			);
 			name = "Shared Mat Monkey UI";
@@ -922,6 +928,7 @@
 				D7F285EF93474C48B1273D01 /* Prototypes/MatMind/Features/Training/ParticipantPhotoComposer.swift in Sources */,
 				6F0A1C2D3E4F5A6B7C8D9E01 /* Prototypes/MatMind/Features/Goals/GoalsScreen.swift in Sources */,
 				6F0A1C2D3E4F5A6B7C8D9E11 /* Prototypes/MatMind/Features/Goals/GoalSharing.swift in Sources */,
+				670A1C2D3E4F5A6B7C8D9E01 /* GoalVideoPreparation.swift in Sources */,
 				9BD7C9D1D6E4215CC06CA25C /* Prototypes/MatMind/Features/Welcome/WelcomeScreen.swift in Sources */,
 
 				111111111111111111111101 /* AppDelegate.swift in Sources */,
@@ -999,6 +1006,7 @@
 			files = (
 				111111111111111111111105 /* IntentionalTrainingNotesTests.swift in Sources */,
 				59C22185C8FCBF95BB4F07BA /* IntentionalTrainingNotesTests/LegacyArchiveTests.swift in Sources */,
+				670A1C2D3E4F5A6B7C8D9E11 /* GoalVideoPreparationTests.swift in Sources */,
 				57494447455400000000001A /* WidgetSnapshotTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
