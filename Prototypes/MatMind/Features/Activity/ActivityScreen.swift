@@ -215,7 +215,7 @@ private struct PeekingInviteTile: View {
 }
 
 /// Coming soon: free open mats in town. A quiet card above Coming up in every Activity
-/// state. Notify me puts this account on the launch waitlist; Undo takes it off.
+/// state. Notify me puts this account on the launch waitlist. There is no undo on the card.
 private struct FreeOpenMatsCard: View {
     @Environment(AppModel.self) private var mm
 
@@ -267,31 +267,19 @@ private struct FreeOpenMatsCard: View {
         .accessibilityHint("Free open mats are coming soon. You'll get a notification when they're live.")
     }
 
+    /// A status, not a control: once you're on the list the card just confirms it.
     private var onTheList: some View {
         HStack(spacing: MMSpace.s4) {
-            HStack(spacing: MMSpace.s4) {
-                MMIcon("check", size: 16, weight: .bold)
-                Text("You're on the list")
-                    .mmFont(.display, 15, .bold, tracking: -0.01, lineHeight: 1)
-                    .lineLimit(1)
-            }
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: MMSpace.s4)
-            Button("Undo") {
-                Task { await mm.setOpenMatsWaitlist(false) }
-            }
-            .mmFont(.body, 13, .semibold, lineHeight: 1)
-            .padding(.horizontal, MMSpace.s5)
-            .frame(minHeight: MMLayout.tapTarget)
-            .contentShape(Rectangle())
-            .buttonStyle(.plain)
-            .accessibilityLabel("Undo, stop free open mats notifications")
+            MMIcon("check", size: 16, weight: .bold)
+            Text("You're on the list")
+                .mmFont(.display, 15, .bold, tracking: -0.01, lineHeight: 1)
+                .lineLimit(1)
         }
         .foregroundStyle(MMColor.mint700)
-        .padding(.leading, MMSpace.s6)
-        .padding(.trailing, MMSpace.s2)
-        .frame(minHeight: MMLayout.tapTarget)
+        .padding(.horizontal, MMSpace.s6)
+        .frame(maxWidth: .infinity, minHeight: MMLayout.tapTarget)
         .background(Capsule().fill(MMColor.mint100))
+        .accessibilityElement(children: .combine)
         .transition(.scale(scale: 0.9).combined(with: .opacity))
     }
 }
@@ -392,7 +380,7 @@ private struct OpenMatsMap: View {
                         SpringKeyframe(0, duration: 0.5, spring: .bouncy)
                     }
                 }
-            Text(joined ? "See you there" : "Coming soon")
+            Text(joined ? "Loading… coming soon…" : "Coming soon")
                 .mmFont(.display, 14, tracking: -0.02, lineHeight: 1.15)
                 .foregroundStyle(MMColor.textSecondary)
                 .lineLimit(1)
