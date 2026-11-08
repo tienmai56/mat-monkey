@@ -75,4 +75,16 @@ select pg_temp.assert_true((select count(*)=0 from public.notifications where ki
 select pg_temp.assert_true((select not exists(select 1 from jsonb_array_elements(public.snapshot()->'notifications') e where e->>'kind'='session_today')),'snapshot leaves them out');
 select pg_temp.assert_true((select count(*)>0 from public.notifications),'other notifications still show');
 reset role;
+-- Fixed ID: the LA and Tokyo local dates hash to different quips before the fix.
+insert into public.sessions(id,organizer,title,starts_at,timezone,venue)
+ select '10000000-0000-0000-0000-000000008001',organizer,title,starts_at,timezone,venue
+ from public.sessions where id=:'sid'::uuid;
+insert into public.session_participants(session_id,user_id,rsvp)
+ select '10000000-0000-0000-0000-000000008001',user_id,rsvp
+ from public.session_participants where session_id=:'sid'::uuid;
+select public.queue_session_day_reminders('2030-03-14T07:01:00Z');
+select public.queue_session_day_reminders('2030-03-14T15:01:00Z');
+select pg_temp.assert_true((select count(*)=3 and count(distinct split_part(message,'Atos SF. ',2))=1
+ from public.notifications where kind='session_today' and entity_id='10000000-0000-0000-0000-000000008001'),
+ 'LA and Tokyo receive the same quip despite different local session dates');
 rollback;

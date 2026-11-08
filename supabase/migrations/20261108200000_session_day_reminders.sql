@@ -45,7 +45,8 @@ language plpgsql security definer set search_path='' as $$
  declare queued int:=0; r record; n uuid;
  begin
  for r in
-  select p.user_id, s.id, s.title, s.venue, s.starts_at, z.zone, (at at time zone z.zone)::date as day
+  select p.user_id, s.id, s.title, s.venue, s.starts_at, z.zone, (at at time zone z.zone)::date as day,
+   (s.starts_at at time zone s.timezone)::date as session_day
   from public.sessions s
   join public.session_participants p on p.session_id=s.id and p.rsvp='going'
   left join public.account_settings a on a.user_id=p.user_id
@@ -57,7 +58,7 @@ language plpgsql security definer set search_path='' as $$
  loop
   insert into public.notifications(recipient,actor,kind,entity_id,title,message,read_at,dedupe_key)
   values(r.user_id,null,'session_today',r.id,'Today: '||r.title,
-   to_char(r.starts_at at time zone r.zone,'FMHH12:MI AM')||' at '||r.venue||'. '||public.session_day_quip(r.id::text||r.day::text),
+   to_char(r.starts_at at time zone r.zone,'FMHH12:MI AM')||' at '||r.venue||'. '||public.session_day_quip(r.id::text||r.session_day::text),
    now(),r.id::text||r.user_id::text||r.day::text||'session_today')
   on conflict(dedupe_key) do nothing returning id into n;
   if n is not null then insert into public.notification_outbox(id) values(n); queued:=queued+1; end if;

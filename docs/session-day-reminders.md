@@ -12,10 +12,14 @@ details live in `DESIGN.md` › Session-day push.
    session's timezone) is between 12:01 and 1:00 AM, it inserts a
    `session_today` notification and queues it in the outbox. The dedupe key
    (session + member + local date) makes the rest of the hour's runs no-ops and
-   lets the job catch up if a run is missed.
+   lets the job catch up if a run is missed. Quips use the session's date in its
+   own timezone, so attendees receive the same quip across local date boundaries.
 2. The existing `notification-worker` (also every minute) delivers it, using the
    new `notifications.title` column as the push title, with `interruption-level:
-   passive` and no sound. Members with push turned off are skipped as usual.
+   passive` and no sound. Before each delivery attempt, it checks that the session
+   is still planned and has not started, and that the recipient is still going.
+   Ineligible reminders are completed without sending; failed eligibility reads
+   are retried. Members with push turned off are skipped as usual.
 3. RLS hides `session_today` rows from members, so they never show in
    Notifications or the unread count. Tapping the push opens the session.
 
