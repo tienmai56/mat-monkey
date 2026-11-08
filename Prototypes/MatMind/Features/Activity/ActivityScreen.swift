@@ -1527,15 +1527,29 @@ struct TrainingWeekCard: View {
     @State private var trainingSaveFailed = false
     @State private var followUp: QuickLogFollowUp?
     @State private var loggedTaps = 0
-    private var days: [Date] { TrainingCalendar.week(anchor) }
+    @State private var weekOffset = 0
+    @ScaledMetric(relativeTo: .body) private var weekStripHeight: CGFloat = 82
+    // Match the loaded 17-week history, with a year ahead for viewing plans.
+    private let weekOffsets = -16...52
+    private func weekDays(_ offset: Int) -> [Date] {
+        let date = TrainingCalendar.calendar.date(byAdding: .weekOfYear, value: offset, to: anchor) ?? anchor
+        return TrainingCalendar.week(date)
+    }
+    private var days: [Date] { weekDays(isActivity ? weekOffset : 0) }
+    private var weekTitle: String {
+        switch weekOffset {
+        case 0: "This week"
+        case 1: "Next week"
+        case -1: "Last week"
+        default: "Week of \(days[0].formatted(.dateTime.month(.abbreviated).day()))"
+        }
+    }
     var body: some View {
         let planDays = mm.rhythmPlanDays()
         VStack(alignment: .leading, spacing: 12) {
             header(planDays: planDays)
             if isActivity {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 0) {
-                    ForEach(days, id: \.self) { day in activityTile(day) }
-                }
+                activityWeekSlider
                 if days.contains(where: { !mm.openPlans($0).isEmpty }) {
                     HStack(spacing: MMSpace.s2) {
                         MMIcon("calendar", size: 12, color: MMColor.ink300)
@@ -1580,6 +1594,12 @@ struct TrainingWeekCard: View {
             }
         }
         .onChange(of: selected) { _, _ in trainingSaveFailed = false }
+        .onChange(of: weekOffset) { _, _ in
+            // Keep technique prompts attached to the week where the log was made.
+            if let followUp, !days.contains(where: { TrainingCalendar.calendar.isDate($0, inSameDayAs: followUp.date) }) {
+                self.followUp = nil
+            }
+        }
         // Felt at the same moment the day fills, and again if a save fails and the log comes back off.
         .sensoryFeedback(.impact(weight: .light), trigger: loggedTaps)
         .sensoryFeedback(trigger: mm.toast?.id) { _, _ in
@@ -1593,6 +1613,7 @@ struct TrainingWeekCard: View {
     private func openWidgetQuickLog() {
         guard isActivity, mm.widgetQuickLogRequest != nil else { return }
         mm.widgetQuickLogRequest = nil
+        weekOffset = 0
         let today = Date()
         guard days.contains(where: { TrainingCalendar.calendar.isDate($0, inSameDayAs: today) }) else { return }
         Task { @MainActor in
@@ -1600,6 +1621,61 @@ struct TrainingWeekCard: View {
             try? await Task.sleep(nanoseconds: 350_000_000)
             if selected == nil { log(today) }
         }
+    }
+
+    private var activityWeekSlider: some View {
+        VStack(spacing: MMSpace.s0) {
+            // Native paging follows a held finger and cancels day-button taps once dragging begins.
+            // Keep badges inset from the pager's clipping bounds.
+            TabView(selection: $weekOffset) {
+                ForEach(weekOffsets, id: \.self) { offset in
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 0) {
+                        ForEach(weekDays(offset), id: \.self) { day in activityTile(day) }
+                    }
+                    .padding(.vertical, MMSpace.s4)
+                    .padding(.horizontal, MMSpace.s4)
+                    .tag(offset)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(height: weekStripHeight)
+            .padding(.horizontal, -MMSpace.s4)
+            .accessibilityIdentifier("quick-log-week-slider")
+
+            HStack(spacing: MMSpace.s2) {
+                MMIconButton("chevron-left", variant: .inverse, label: "Previous week") {
+                    showWeek(weekOffset - 1)
+                }
+                .disabled(weekOffset == weekOffsets.lowerBound)
+                Spacer(minLength: MMSpace.s0)
+                Button { showWeek(0) } label: {
+                    VStack(spacing: MMSpace.s1) {
+                        Text(days[0].formatted(.dateTime.month(.abbreviated).day()) + " – " + days[6].formatted(.dateTime.month(.abbreviated).day().year()))
+                            .mmFont(.body, 12)
+                            .foregroundStyle(MMColor.ink300)
+                        Text(weekOffset == 0 ? "Swipe to change week" : "Back to this week")
+                            .mmFont(.body, 11, .semibold)
+                            .foregroundStyle(MMColor.paper)
+                    }
+                    .frame(minHeight: MMLayout.tapTarget)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(weekOffset == 0)
+                .accessibilityLabel("\(weekTitle), \(days[0].formatted(.dateTime.month(.wide).day().year())) through \(days[6].formatted(.dateTime.month(.wide).day().year()))")
+                .accessibilityHint(weekOffset == 0 ? "" : "Returns to this week")
+                Spacer(minLength: MMSpace.s0)
+                MMIconButton("chevron-right", variant: .inverse, label: "Next week") {
+                    showWeek(weekOffset + 1)
+                }
+                .disabled(weekOffset == weekOffsets.upperBound)
+            }
+        }
+    }
+
+    private func showWeek(_ offset: Int) {
+        guard weekOffsets.contains(offset) else { return }
+        withAnimation(reduceMotion ? nil : MMMotion.easeOut()) { weekOffset = offset }
     }
 
     @ViewBuilder
@@ -1611,7 +1687,7 @@ struct TrainingWeekCard: View {
             let confirmation = toast.flatMap { $0.message == "Training logged" ? nil : $0 }
             VStack(alignment: .leading, spacing: MMSpace.s2) {
                 HStack(spacing: MMSpace.s3) {
-                    Text("This week")
+                    Text(weekTitle)
                         .mmFont(.display, 18)
                         .foregroundStyle(MMColor.paper)
                     Spacer(minLength: MMSpace.s3)
@@ -1619,7 +1695,7 @@ struct TrainingWeekCard: View {
                     inlineUndo(undoToast)
                 }
                 ZStack(alignment: .leading) {
-                    Text("Tap a day you trained. It counts right away.")
+                    Text(weekOffset > 0 ? "Future days are here to view your plans." : "Tap a day you trained. It counts right away.")
                         .mmFont(.body, 13)
                         .foregroundStyle(MMColor.ink200)
                         .fixedSize(horizontal: false, vertical: true)
