@@ -2070,7 +2070,7 @@ final class SessionDaySelectionTests: XCTestCase {
         XCTAssertFalse(selection.canShowPreviousMonth)
         XCTAssertEqual(civil(selection.sortedSelectedDates), ["2026-12-15"])
         XCTAssertEqual(civil([selection.visibleWeekStart]), ["2026-11-30"], "Collapsed weeks start at the week of the new today")
-        XCTAssertEqual(selection.title, "Next 2 weeks")
+        XCTAssertEqual(selection.title, "Nov 30 – Dec 13")
     }
 
     func testCollapsedShowsTwoWeeksAndExpandsToMonth() {
@@ -2082,12 +2082,12 @@ final class SessionDaySelectionTests: XCTestCase {
         XCTAssertEqual(civil([grid.first!, grid.last!]), ["2026-11-2", "2026-11-15"])
         XCTAssertEqual(selection.visibleGrid().count, 14)
         XCTAssertEqual(grid.filter { selection.isPlannable($0) }.count, 9, "Even on a Saturday, nine days can be picked")
-        XCTAssertEqual(selection.title, "Next 2 weeks")
+        XCTAssertEqual(selection.title, "Nov 2–15")
         XCTAssertEqual(selection.collapsedRange, "Nov 2–15")
         XCTAssertFalse(selection.canPageBack)
 
         selection.page(forward: true)
-        XCTAssertEqual(selection.title, "November")
+        XCTAssertEqual(selection.title, "Nov 16–29")
         XCTAssertEqual(selection.collapsedRange, "Nov 16–29")
         selection.page(forward: true)
         XCTAssertEqual(selection.collapsedRange, "Nov 30 – Dec 13")
@@ -2111,7 +2111,7 @@ final class SessionDaySelectionTests: XCTestCase {
         selection.page(forward: false)
         XCTAssertEqual(selection.title, "November")
         selection.setExpanded(false)
-        XCTAssertEqual(selection.title, "Next 2 weeks", "Collapsing the current month returns to the first weeks")
+        XCTAssertEqual(selection.title, "Nov 2–15", "Collapsing the current month returns to the first weeks")
         XCTAssertEqual(selection.selectionElsewhereSummary, "Also 1 in Dec")
 
         selection.showWeeks(offset: 200)

@@ -629,19 +629,11 @@ private struct SessionMonthCalendar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(selection.title)
-                        .mmFont(.display, 18, tracking: -0.02, lineHeight: 1)
-                        .foregroundStyle(MMColor.ink900)
-                    if let range = selection.collapsedRange {
-                        Text(range)
-                            .mmFont(.body, 13, .semibold, lineHeight: 1)
-                            .foregroundStyle(MMColor.textTertiary)
-                    }
-                }
-                .lineLimit(1)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
+                Text(selection.title)
+                    .mmFont(.display, 18, tracking: -0.02, lineHeight: 1)
+                    .foregroundStyle(MMColor.ink900)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 pageButton(forward: false)
                 pageButton(forward: true)

@@ -130,13 +130,12 @@ struct SessionDaySelection {
         return day >= visibleWeekStart && day < end
     }
 
-    /// Header title: "Next 2 weeks" on the first page, else the month the weeks start in.
+    /// Header title: the visible date range when collapsed, or the expanded month.
     var title: String {
-        if isExpanded { return monthTitle() }
-        return visibleWeekStart == firstWeekStart ? "Next 2 weeks" : monthTitle(Self.monthStart(of: visibleWeekStart, in: calendar))
+        collapsedRange ?? monthTitle()
     }
 
-    /// Collapsed range under the title, e.g. "Nov 2–15" or "Nov 30 – Dec 13".
+    /// Collapsed title range, e.g. "Nov 2–15" or "Nov 30 – Dec 13".
     var collapsedRange: String? {
         guard !isExpanded, let last = collapsedGrid().last else { return nil }
         let formatter = Self.formatter(for: calendar)
