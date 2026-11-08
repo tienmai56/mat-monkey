@@ -44,11 +44,12 @@ import SwiftData
     func attendees(_ session: String) -> [SocialRow] { snapshot.participants.filter { $0.text("session_id") == session } }
     func session(_ id: String) -> SocialRow? { snapshot.sessions.first { $0.id == id } ?? snapshot.activity_sessions?.first { $0.id == id } }
     func postPeople(_ id: String) -> [String] { snapshot.tags.filter { $0.text("post_id") == id }.map { $0.text("user_id") } }
+    /// Restore local identity and content first; the root refreshes after showing the cache.
     func start() async {
         await archive.discover()
         userID = await backend.identity()
         accountEmail = await backend.accountEmail()
-        if let userID { restoreCache(userID); await refresh() }
+        if let userID { restoreCache(userID) }
     }
     func refresh(force: Bool = false) async {
         guard userID != nil else { return }

@@ -2,6 +2,8 @@
 
 Native SwiftUI app for planning training with partners, sharing completed sessions and maintaining weekly friendship streaks.
 
+Reopening the app shows a neutral loading screen while the saved account is restored, then opens cached content before refreshing in the background. Welcome and profile setup wait until the account and profile state are known. This client fix requires a new iOS build.
+
 Account settings show your sign-in email in the read-only Email field, including for existing saved sign-ins. The email stays private to your account. This client fix requires a new iOS build.
 
 Participants can choose **Take photo** or **Choose from library** when adding or replacing their session photo. Both sources use the same preview and **Post photo** action; camera access can be enabled in Settings if denied. This client change requires a new iOS build. See [participant photo checks](docs/participant-session-photos.md).
