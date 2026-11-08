@@ -1237,7 +1237,7 @@ private struct PostOptionsModifier: ViewModifier {
                                 panel = .delete
                             }
                         case .edit:
-                            MMTextField(placeholder: "Caption · @tag a partner", text: $caption, multiline: true, rows: 3)
+                            MMTextField(placeholder: "Caption · @tag a partner", text: $caption, multiline: true, rows: 8)
                                 .disabled(saving)
                             MentionSuggestions(text: $caption, people: mm.mentionCandidates(for: post))
                                 .disabled(saving)
