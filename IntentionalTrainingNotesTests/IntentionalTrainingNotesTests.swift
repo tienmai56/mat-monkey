@@ -3514,6 +3514,55 @@ final class MonkeyTests: XCTestCase {
         XCTAssertFalse(noMonkey.shouldAnnounceExtras, "no monkey yet: they get Your monkey's waiting instead")
     }
 
+    func testWidgetSheetComesOnceTheMonkeySheetsAreAnswered() {
+        let ui = AppModel(live: false)
+        ui.run(.widgetAnnouncement)
+        XCTAssertTrue(ui.shouldAnnounceWidget, "Quick Log, no Your rhythm widget: the sheet waits on Activity")
+        ui.go(.notifications())
+        XCTAssertFalse(ui.shouldAnnounceWidget, "never over a pushed screen")
+        ui.back()
+        ui.setTab(.goals)
+        XCTAssertFalse(ui.shouldAnnounceWidget, "only on Activity")
+        ui.setTab(.activity)
+        ui.hasRhythmWidget = true
+        XCTAssertFalse(ui.shouldAnnounceWidget, "already on a home screen")
+        ui.hasRhythmWidget = nil
+        XCTAssertFalse(ui.shouldAnnounceWidget, "never on a guess before WidgetKit answers")
+        ui.hasRhythmWidget = false
+        XCTAssertTrue(ui.shouldAnnounceWidget)
+        ui.answerWidgetPrompt()
+        XCTAssertFalse(ui.shouldAnnounceWidget, "Got it or Maybe later: it doesn't come back")
+    }
+
+    func testWhatsNewShowsOneSheetPerLaunch() {
+        let extras = AppModel(live: false)
+        extras.run(.monkeyExtras)
+        XCTAssertTrue(extras.shouldAnnounceExtras)
+        extras.noteAnnouncementShown()
+        XCTAssertFalse(extras.shouldAnnounceExtras, "a sheet already showed this launch")
+
+        let ui = AppModel(live: false)
+        ui.run(.widgetAnnouncement)
+        ui.noteAnnouncementShown()
+        XCTAssertFalse(ui.shouldAnnounceWidget, "never right after another sheet in the same launch")
+
+        let skipped = AppModel(live: false)
+        skipped.run(.widgetAnnouncement)
+        skipped.me.monkey = nil
+        XCTAssertTrue(skipped.shouldAnnounceWidget, "Maybe later on the monkey still hears about the widget")
+    }
+
+    func testNewMembersHearAboutTheWidgetOnALaterLaunch() {
+        let ui = AppModel(live: false)
+        ui.run(.widgetAnnouncement)
+        ui.noteAnnouncementShown()
+        XCTAssertFalse(ui.shouldAnnounceWidget, "not in the launch where they set up their profile")
+
+        let later = AppModel(live: false)
+        later.run(.widgetAnnouncement)
+        XCTAssertTrue(later.shouldAnnounceWidget, "the widget prompt stays unanswered, so a later launch shows it")
+    }
+
     func testMaybeLaterStopsTheInvitation() {
         let ui = AppModel(live: false)
         ui.enterDemo()

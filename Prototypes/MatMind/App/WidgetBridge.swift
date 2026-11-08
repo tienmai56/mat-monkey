@@ -65,6 +65,17 @@ extension AppModel {
         }
     }
 
+    /// Asks WidgetKit whether Your rhythm is on a home screen, for the what's-new sheet.
+    /// Installed app only; a failed answer leaves it unknown, so the sheet stays away.
+    func refreshWidgetPresence() {
+        guard isLive else { return }
+        WidgetCenter.shared.getCurrentConfigurations { [weak self] result in
+            guard case let .success(widgets) = result else { return }
+            let hasRhythm = widgets.contains { $0.kind == WidgetStore.rhythmKind }
+            Task { @MainActor in self?.hasRhythmWidget = hasRhythm }
+        }
+    }
+
     /// A widget tap. Each lands on an existing screen; logging stays the app's own flow.
     func openWidget(_ destination: WidgetDestination) {
         guard isSignedIn else { return }

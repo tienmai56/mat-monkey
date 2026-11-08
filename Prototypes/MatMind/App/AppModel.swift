@@ -213,6 +213,7 @@ final class AppModel {
         notifications = []; drafts = []; path = []; toast = nil; highlight = nil; fresh = nil
         editingMonkey = false; monkeyPromptVisible = false; monkeyPromptAnswered = true; monkeyAccount = nil
         extrasPromptVisible = false; extrasPromptAnswered = true; monkeyEditorStartsOnExtras = false
+        widgetPromptVisible = false; widgetPromptAnswered = true; hasRhythmWidget = nil; announcedThisLaunch = false
         goals = []; sessionGoals = [:]; goalAccount = nil
         sharedGoals = []; sharedGoalIDs = [:]; goalRecipients = [:]; goalPublishes = [:]
         widgetQuickLogRequest = nil; widgetProfileSectionRequest = nil
@@ -733,10 +734,25 @@ final class AppModel {
     var monkeyEditorStartsOnExtras = false
     @ObservationIgnored private var monkeyAccount: String?
 
+    // MARK: What's new
+
+    /// The one-time "Log training in one tap" sheet for members without Your rhythm.
+    var widgetPromptVisible = false
+    /// Whether this account already answered it (Got it, Maybe later or a swipe).
+    private(set) var widgetPromptAnswered = true
+    /// Whether a Your rhythm widget is on a home screen. Nil until WidgetKit answers,
+    /// and the sheet never shows on a guess.
+    var hasRhythmWidget: Bool?
+    /// What's-new sheets show one per launch, so they never stack. Never saved.
+    private(set) var announcedThisLaunch = false
+
+    /// Called as a what's-new sheet appears.
+    func noteAnnouncementShown() { announcedThisLaunch = true }
+
     /// Ask once, on Activity with nothing pushed, after the profile exists.
     var shouldAskForMonkey: Bool {
         isSignedIn && !me.name.isEmpty && me.monkey == nil && !monkeyPromptAnswered
-            && path.isEmpty && tab == .activity && !editingMonkey
+            && path.isEmpty && tab == .activity && !editingMonkey && !announcedThisLaunch
     }
 
     /// Ask once, on Activity with nothing pushed, if their monkey has no extras yet.
@@ -744,10 +760,23 @@ final class AppModel {
     var shouldAnnounceExtras: Bool {
         isSignedIn && !me.name.isEmpty && me.monkey?.hasExtras == false && !extrasPromptAnswered
             && path.isEmpty && tab == .activity && !editingMonkey && !monkeyPromptVisible
+            && !announcedThisLaunch
+    }
+
+    /// The monkey sheets come first. Once they're answered, a later launch tells members
+    /// with Quick Log about Your rhythm, unless the widget is already on a home screen.
+    var shouldAnnounceWidget: Bool {
+        isSignedIn && !me.name.isEmpty && !widgetPromptAnswered && quickTrainingLogEnabled
+            && hasRhythmWidget == false && !announcedThisLaunch
+            && (me.monkey != nil || monkeyPromptAnswered)
+            && (me.monkey?.hasExtras != false || extrasPromptAnswered)
+            && path.isEmpty && tab == .activity && !editingMonkey
+            && !monkeyPromptVisible && !extrasPromptVisible
     }
 
     private static func monkeyPromptKey(_ account: String) -> String { "matmonkeys.monkeyPrompt.\(account)" }
     private static func extrasPromptKey(_ account: String) -> String { "matmonkeys.extrasPrompt.\(account)" }
+    private static func widgetPromptKey(_ account: String) -> String { "matmonkeys.widgetPrompt.\(account)" }
 
     /// Installed app: reads whether the signed-in account already answered the invitations.
     /// Someone still setting up their profile meets extras in the builder, so they're
@@ -757,7 +786,16 @@ final class AppModel {
         monkeyAccount = account
         monkeyPromptAnswered = UserDefaults.standard.bool(forKey: Self.monkeyPromptKey(account))
         extrasPromptAnswered = UserDefaults.standard.bool(forKey: Self.extrasPromptKey(account))
-        if settingUp { answerExtrasPrompt() }
+        widgetPromptAnswered = UserDefaults.standard.bool(forKey: Self.widgetPromptKey(account))
+        // Someone setting up meets extras in the builder. They hear about the widget too,
+        // but on a later launch, never right on top of profile setup.
+        if settingUp { answerExtrasPrompt(); announcedThisLaunch = true }
+    }
+
+    /// Got it, Maybe later or a swipe: either way the widget sheet doesn't come back.
+    func answerWidgetPrompt() {
+        widgetPromptAnswered = true
+        if isLive, let monkeyAccount { UserDefaults.standard.set(true, forKey: Self.widgetPromptKey(monkeyAccount)) }
     }
 
     /// Try on extras or Maybe later: either way the sheet doesn't come back.
@@ -1763,12 +1801,16 @@ final class AppModel {
         extrasPromptVisible = false
         extrasPromptAnswered = true
         monkeyEditorStartsOnExtras = false
+        widgetPromptVisible = false
+        widgetPromptAnswered = true
+        hasRhythmWidget = nil
+        announcedThisLaunch = false
     }
 
     /// Deep links from the web prototype's review panel (`index.html#…`).
     enum Preset: String, CaseIterable, Identifiable {
         case welcome, activity, training, create, complete, friends, qr, profile, notifications
-        case people, person, monkeyExtras, onboardingRollCall
+        case people, person, monkeyExtras, widgetAnnouncement, onboardingRollCall
         case empty, firstSession, awaitingPhoto, focusPlan, participantPhotos, invite, active, broken, scan, post
         var id: String { rawValue }
     }
@@ -1813,6 +1855,14 @@ final class AppModel {
             monkeyPromptAnswered = true
             me.monkey = MMMonkeyLook(mood: .happy, fur: .midnight, haircut: .fringe)
             extrasPromptAnswered = false
+            setTab(.activity)
+        case .widgetAnnouncement:
+            // A member who answered the monkey sheets and has no Your rhythm widget yet.
+            monkeyPromptAnswered = true
+            me.monkey = MMMonkeyLook(mood: .happy, fur: .midnight, haircut: .fringe)
+            extrasPromptAnswered = true
+            widgetPromptAnswered = false
+            hasRhythmWidget = false
             setTab(.activity)
         case .empty:
             upcoming = []
