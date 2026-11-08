@@ -37,8 +37,22 @@ struct ProfileScreen: View {
                 HStack(spacing: 16) {
                     MMAvatar(name: me.name, photo: me.photo, size: 80, belt: me.belt)
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(me.name).mmFont(.display, 28, tracking: -0.03, lineHeight: 1.05).foregroundStyle(MMColor.ink900)
-                            .mmMonkey(me.monkey, size: 28)
+                        HStack(spacing: 7) {
+                            Text(me.name).mmFont(.display, 28, tracking: -0.03, lineHeight: 1.05).foregroundStyle(MMColor.ink900)
+                            if let monkey = me.monkey {
+                                Button {
+                                    mm.monkeyEditorStartsOnExtras = false
+                                    mm.editingMonkey = true
+                                } label: {
+                                    MMMonkey(look: monkey, size: 28)
+                                        .frame(minWidth: 44, minHeight: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Edit my monkey")
+                                .accessibilityIdentifier("profile-edit-monkey")
+                            }
+                        }
                         if !me.username.isEmpty {
                             Text("@" + me.username).mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
                         }
