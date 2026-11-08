@@ -758,6 +758,10 @@ struct SessionDetailScreen: View {
                                 else { MMPhotoTile(photo: nil, height: 240, radius: MMRadius.md) }
                             }
                                 .accessibilityLabel("Session photo from \(mm.person(photo.author).name)")
+                            if !photo.comment.isEmpty {
+                                Text(photo.comment).mmFont(.body, 15).foregroundStyle(MMColor.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
                 }

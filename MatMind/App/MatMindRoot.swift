@@ -606,7 +606,13 @@ final class LiveMatMindRuntime: AppRuntime {
                         caption: row.text("caption"), likes: model.snapshot.likes.filter { $0.text("post_id") == row.id }.map { localID($0.text("user_id")) }, extraLikes: 0,
                         comments: model.snapshot.comments.filter { $0.text("post_id") == row.id && !deletingComments.contains($0.id) }.map { Comment(who: localID($0.text("author")), text: $0.text("body"), cloudID: $0.id, createdAt: $0.date("created_at")) },
                         focusItems: model.session(row.text("session_id")).map { SessionNoteCodec.decode($0.text("note")).focus } ?? [],
-                        occurredAt: date, media: (row.values["media_ids"]?.strings ?? []).compactMap { photos[$0] })
+                        occurredAt: date, media: (row.values["media_ids"]?.strings ?? []).compactMap { photos[$0] },
+                        photoContributions: model.snapshot.media.filter {
+                            $0.text("session_id") == row.text("session_id") && $0.flag("session_photo")
+                                && $0.text("state") == "ready" && $0.text("owner") != row.text("author")
+                        }.sorted { $0.id < $1.id }.map {
+                            SessionPhoto(id: $0.id, author: localID($0.text("owner")), source: photos[$0.id], comment: $0.text("comment"))
+                        })
         }
         ui.toComplete = ui.upcoming.filter { session in
             session.organizer == "me" && (session.startsAt ?? .distantFuture) <= now
@@ -681,7 +687,7 @@ final class LiveMatMindRuntime: AppRuntime {
             .sorted {
                 let a = $0.text("owner") == row.text("organizer"), b = $1.text("owner") == row.text("organizer")
                 return a != b ? a : $0.id < $1.id
-            }.map { SessionPhoto(id: $0.id, author: localID($0.text("owner")), source: photos[$0.id]) }
+            }.map { SessionPhoto(id: $0.id, author: localID($0.text("owner")), source: photos[$0.id], comment: $0.text("comment")) }
         if let galleryIDs {
             contributions.insert(contentsOf: galleryIDs.map { SessionPhoto(id: $0, author: localID(row.text("organizer")), source: photos[$0]) }, at: 0)
         }
@@ -918,12 +924,17 @@ final class LiveMatMindRuntime: AppRuntime {
         } catch { if model.userID == owner { model.error = error.localizedDescription }; return false }
     }
 
-    func postParticipantPhoto(_ sessionID: String, photo: String, replacing photoID: String?) async -> Bool {
+    func postParticipantPhoto(_ sessionID: String, photo: String, comment: String = "", replacing photoID: String?) async -> Bool {
+        guard comment.unicodeScalars.count <= 2000 else { return false }
+        guard comment.isEmpty || model.snapshot.participant_photo_comments_available == true else {
+            model.error = "Photo comments aren’t available yet. Please try again after updating."
+            return false
+        }
         let owner = model.userID
         do {
             let id = try await uploadSessionPhoto(sessionID, photo: photo, participant: true)
             guard model.userID == owner else { return false }
-            let payload: [String: Any] = ["session_id": sessionID, "media_id": id,
+            let payload: [String: Any] = ["session_id": sessionID, "media_id": id, "comment": comment,
                                           "expected_media_id": photoID.map { $0 as Any } ?? NSNull()]
             guard await model.perform("post_participant_photo", payload, key: UUID(uuidString: id) ?? UUID()) != nil,
                   model.userID == owner else { return false }

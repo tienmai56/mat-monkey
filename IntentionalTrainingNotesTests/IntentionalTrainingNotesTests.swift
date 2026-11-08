@@ -102,6 +102,22 @@ final class IntentionalTrainingNotesTests: XCTestCase {
     }
 
     @MainActor
+    func testParticipantPhotoCommentSurvivesReplacementAndValidation() async throws {
+        let ui = AppModel(live: false)
+        ui.run(.participantPhotos)
+        let saved = await ui.postParticipantPhoto("participant-photos", photo: "group-class", comment: " Great rounds! ", replacing: nil)
+        XCTAssertTrue(saved)
+        let first = try XCTUnwrap(ui.findSession("participant-photos")?.sessionPhotos.first { $0.author == "me" })
+        XCTAssertEqual(first.comment, "Great rounds!")
+        let refused = await ui.postParticipantPhoto("participant-photos", photo: "coach-help", comment: String(repeating: "a", count: 2001), replacing: first.id)
+        XCTAssertFalse(refused)
+        XCTAssertEqual(ui.findSession("participant-photos")?.sessionPhotos.first { $0.author == "me" }, first)
+        let replaced = await ui.postParticipantPhoto("participant-photos", photo: "coach-help", comment: "New memory", replacing: first.id)
+        XCTAssertTrue(replaced)
+        XCTAssertEqual(ui.findSession("participant-photos")?.sessionPhotos.first { $0.author == "me" }?.comment, "New memory")
+    }
+
+    @MainActor
     func testParticipantPhotoSlotPreservesTheHostPhotoAttendanceAndMemory() async throws {
         let ui = AppModel(live: false)
         ui.run(.participantPhotos)
@@ -232,9 +248,9 @@ final class IntentionalTrainingNotesTests: XCTestCase {
          "sessions":[{"id":"session","organizer":"host","status":"completed","starts_at":"2026-11-04T20:00:00Z"}],
          "participants":[{"session_id":"session","user_id":"host","rsvp":"going","attended":true},
                          {"session_id":"session","user_id":"guest","rsvp":"going","attended":true}],
-         "posts":[],"tags":[],"likes":[],"comments":[],"credits":[],"notifications":[],
+         "posts":[{"id":"memory","session_id":"session","author":"host"}],"tags":[],"likes":[],"comments":[],"credits":[],"notifications":[],
          "media":[{"id":"host-image","owner":"host","session_id":"session","state":"ready","session_photo":true,"object_key":"host/image.jpg"},
-                  {"id":"guest-image","owner":"guest","session_id":"session","state":"ready","session_photo":true,"object_key":"guest/image.jpg"},
+                  {"id":"guest-image","owner":"guest","session_id":"session","state":"ready","session_photo":true,"comment":"Great rounds!","object_key":"guest/image.jpg"},
                   {"id":"replaced","owner":"guest","session_id":"session","state":"ready","session_photo":false,"object_key":"guest/old.jpg"}]}
         """#.utf8))
         let ui = AppModel(live: true)
@@ -242,10 +258,14 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         runtime.sync()
         let loading = try XCTUnwrap(ui.findSession("session"))
         XCTAssertEqual(loading.sessionPhotos.map(\.author), ["host", "me"])
+        XCTAssertEqual(loading.sessionPhotos.first { $0.author == "me" }?.comment, "Great rounds!")
+        XCTAssertEqual(ui.post("memory")?.photoContributions.map(\.comment), ["Great rounds!"])
+        XCTAssertEqual(ui.post("memory")?.photoContributions.map(\.id), ["guest-image"])
         XCTAssertTrue(loading.sessionPhotos.allSatisfy { $0.source == nil }, "Loading never hides an existing slot or its author")
         await runtime.loadPhotos()
         let loaded = try XCTUnwrap(ui.findSession("session"))
         XCTAssertEqual(loaded.sessionPhotos.count, 2, "Detached images cannot reappear after refresh")
+        XCTAssertEqual(loaded.sessionPhotos.first { $0.author == "me" }?.comment, "Great rounds!")
         XCTAssertTrue(loaded.sessionPhotos.allSatisfy { $0.source != nil })
         XCTAssertEqual(loaded.photos.count, 1, "The host's composer must not preselect a guest photo")
         XCTAssertEqual(try String(contentsOfFile: XCTUnwrap(loaded.photos.first), encoding: .utf8), "host/image.jpg")
@@ -4215,7 +4235,7 @@ private final class TrainingRuntimeStub: AppRuntime {
     func enableNotifications() async -> String? { nil }
     func create(_ draft: SessionDraft, key: UUID) async -> String? { nil }
     func saveSessionPhoto(_ sessionID: String, photo: String) async -> Bool { false }
-    func postParticipantPhoto(_ sessionID: String, photo: String, replacing: String?) async -> Bool { false }
+    func postParticipantPhoto(_ sessionID: String, photo: String, comment: String, replacing: String?) async -> Bool { false }
     func removeParticipantPhoto(_ sessionID: String, photoID: String) async -> Bool { false }
     func publish(_ sessionID: String, photo: String?, caption: String, people: [String]) async -> PublishResult? { nil }
     func saveAvatar(_ jpeg: Data) async -> Bool { false }

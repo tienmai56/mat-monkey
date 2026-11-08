@@ -31,7 +31,7 @@ protocol AppRuntime: AnyObject {
     func saveSessionMedia(_ sessionID: String, media: [String]) async -> Bool
     func publish(_ sessionID: String, media: [String], caption: String, people: [String]) async -> PublishResult?
     func saveSessionPhoto(_ sessionID: String, photo: String) async -> Bool
-    func postParticipantPhoto(_ sessionID: String, photo: String, replacing: String?) async -> Bool
+    func postParticipantPhoto(_ sessionID: String, photo: String, comment: String, replacing: String?) async -> Bool
     func removeParticipantPhoto(_ sessionID: String, photoID: String) async -> Bool
     func publish(_ sessionID: String, photo: String?, caption: String, people: [String]) async -> PublishResult?
     /// Uploads a square JPEG (from `AppModel.avatarJPEG`) and makes it the signed-in member's profile photo.
@@ -1252,16 +1252,16 @@ final class AppModel {
     }
 
     @discardableResult
-    func postParticipantPhoto(_ sessionID: String, photo: String, replacing photoID: String?) async -> Bool {
-        guard let session = findSession(sessionID), canPostParticipantPhoto(session),
+    func postParticipantPhoto(_ sessionID: String, photo: String, comment: String = "", replacing photoID: String?) async -> Bool {
+        guard comment.unicodeScalars.count <= 2000, let session = findSession(sessionID), canPostParticipantPhoto(session),
               session.sessionPhotos.first(where: { $0.author == "me" })?.id == photoID else { return false }
         if let runtime {
-            return await runtime.postParticipantPhoto(sessionID, photo: photo, replacing: photoID)
+            return await runtime.postParticipantPhoto(sessionID, photo: photo, comment: comment, replacing: photoID)
         }
         guard !isLive else { return false }
         updateSession(sessionID) { session in
             var contributions = session.sessionPhotos.filter { $0.author != "me" }
-            contributions.append(SessionPhoto(id: UUID().uuidString, author: "me", source: photo))
+            contributions.append(SessionPhoto(id: UUID().uuidString, author: "me", source: photo, comment: comment.trimmingCharacters(in: .whitespacesAndNewlines)))
             session.photoContributions = contributions
             if session.organizer == "me" { session.photos = [photo] }
         }
