@@ -36,6 +36,18 @@ contacts. The design is in `DESIGN.md` › Roll call: contacts.
 
 ## Limits and behavior
 
+- Roll call searches loaded contacts as you type, on the device. The invite
+  list supports names (ignoring case and accents) and full or partial phone
+  numbers, including pasted spaces, brackets and dashes. Search shows the
+  filtered count, a clear button and an empty state when nothing matches.
+  The picks grid also searches saved contact names, profile names and usernames;
+  selecting or clearing search results affects only visible picks. Hidden picks
+  stay selected, and the Follow button still counts every selected new partner.
+- Sync includes already-followed contacts under **Your training partners**, using
+  the same profile rows and Following control as the training-partner lists.
+  They remain searchable and visible after continuing to invites, and never enter
+  the bulk-follow picks. With only existing partners, the footer reads Continue.
+  Resync preserves these matches; following changes update the sections immediately.
 - Up to 1000 numbers per check and 5000 per member per rolling day, so the
   feature can't be used to look up arbitrary numbers in bulk.
 - A member is matched only while their Supabase Auth number is confirmed, their
