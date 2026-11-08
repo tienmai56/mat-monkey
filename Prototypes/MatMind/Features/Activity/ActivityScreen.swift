@@ -894,6 +894,19 @@ struct PostDetailScreen: View {
                         Text("What we worked on").mmFont(.display, 16).padding(.top, MMSpace.s8)
                         TrainingFocusNames(items: post.focusItems, wraps: true).padding(.top, MMSpace.s5)
                     }
+                    ForEach(post.photoContributions) { contribution in
+                        VStack(alignment: .leading, spacing: MMSpace.s4) {
+                            PersonProfileButton(person: mm.person(contribution.author)) {
+                                Text(mm.person(contribution.author).name).mmFont(.body, 15, .bold)
+                            }
+                            MMPhotoTile(photo: contribution.source, height: 240, radius: MMRadius.md)
+                            if !contribution.comment.isEmpty {
+                                Text(contribution.comment).mmFont(.body, 15).foregroundStyle(MMColor.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .padding(.top, MMLayout.sectionGap)
+                    }
                     Text("On the mat").mmFont(.display, 16).padding(.top, 18)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(alignment: .top, spacing: 14) {

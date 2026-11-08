@@ -13,12 +13,13 @@ struct ParticipantPhotoComposer: View {
     private var sessionID: String { draft.sessionID }
     private var replacingPhotoID: String? { draft.replacingPhotoID }
     @State private var library = false
-    @State private var photoSource = false
+    @State private var cameraAfterLibrary = false
     @State private var camera = false
     @State private var requestingCamera = false
     @State private var cameraAccessDenied = false
-    @State private var samplePicker = false
     @State private var pickerItem: PhotosPickerItem?
+    @State private var comment = ""
+    @State private var initializedComment = false
     @State private var photo: String?
     @State private var draftFiles: [URL] = []
     @State private var reading = false
@@ -60,6 +61,14 @@ struct ParticipantPhotoComposer: View {
                     Text("\(mm.me.name) (you)").mmFont(.body, 15, .bold).padding(.top, MMSpace.s5)
                     Text("One photo per person, per session.")
                         .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary).padding(.top, MMSpace.s4)
+                    MMTextField(label: "Comment (optional)", placeholder: "Add a few words about your photo",
+                                text: $comment, multiline: true, rows: 2)
+                        .disabled(posting)
+                        .padding(.top, MMSpace.s5)
+                    if comment.unicodeScalars.count > 2000 {
+                        Text("Keep your comment to 2,000 characters.")
+                            .mmFont(.body, 13).foregroundStyle(MMColor.danger500)
+                    }
                     if reading { ProgressView("Reading photo…").padding(.top, MMSpace.s5) }
                     if let error {
                         Text(error).mmFont(.body, 13).foregroundStyle(MMColor.danger500)
@@ -70,20 +79,28 @@ struct ParticipantPhotoComposer: View {
                 .padding(.bottom, MMSpace.s6)
             } footer: {
                 VStack(spacing: MMSpace.s4) {
-                    Text("Shared with the same people as this session.")
+                    Text(session.privacy == .link ? "Photo and comment follow this post’s link access." : "Photo and comment are shared with this post’s friends-only audience.")
                         .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary).multilineTextAlignment(.center)
                     MMButton(posting ? "Posting…" : replacingPhotoID == nil ? "Post photo" : "Replace photo",
                              size: .lg, iconLeft: "check", fullWidth: true) { post() }
-                        .disabled(photo == nil || reading || posting || mm.busy || !mm.canPostParticipantPhoto(session))
+                        .disabled(photo == nil || comment.unicodeScalars.count > 2000 || reading || posting || mm.busy || !mm.canPostParticipantPhoto(session))
                 }
             }
-            .interactiveDismissDisabled(posting)
-            .confirmationDialog("Choose a photo source", isPresented: $photoSource, titleVisibility: .visible) {
-                Button("Take photo") { takePhoto() }
-                Button("Choose from library") { chooseFromLibrary() }
-                Button("Cancel", role: .cancel) {}
+            .onAppear {
+                guard !initializedComment else { return }
+                initializedComment = true
+                comment = session.sessionPhotos.first { $0.id == replacingPhotoID }?.comment ?? ""
             }
-            .photosPicker(isPresented: $library, selection: $pickerItem, matching: .images)
+            .interactiveDismissDisabled(posting)
+            .sheet(isPresented: $library, onDismiss: {
+                // Wait for the album sheet to close before presenting camera or permission UI.
+                if cameraAfterLibrary {
+                    cameraAfterLibrary = false
+                    takePhoto()
+                }
+            }) {
+                photoLibrary
+            }
             .sheet(isPresented: $camera) {
                 MMTrainingCamera { image in
                     if let image { storePhoto(image) }
@@ -99,7 +116,6 @@ struct ParticipantPhotoComposer: View {
             } message: {
                 Text("Allow camera access in Settings to take a photo, or choose a photo from your library.")
             }
-            .task { choosePhoto() }
             .task(id: requestingCamera) {
                 guard requestingCamera else { return }
                 reading = true
@@ -115,6 +131,9 @@ struct ParticipantPhotoComposer: View {
                 if allowed { camera = true }
                 else { cameraAccessDenied = true }
             }
+            .onChange(of: pickerItem) { _, item in
+                if item != nil { library = false }
+            }
             .task(id: pickerItem) {
                 guard let pickerItem else { return }
                 reading = true
@@ -128,22 +147,6 @@ struct ParticipantPhotoComposer: View {
                     storePhoto(image)
                 } catch { if !Task.isCancelled { self.error = "Couldn't read that photo. Choose another." } }
             }
-            .mmSheet(isPresented: $samplePicker, title: "Recent photos", description: "Sample photos for the app preview.") {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: MMSpace.s3), count: 3), spacing: MMSpace.s3) {
-                    ForEach(mm.cameraRoll, id: \.self) { source in
-                        Button {
-                            photo = source
-                            error = nil
-                            samplePicker = false
-                        } label: {
-                            Color.clear.aspectRatio(1, contentMode: .fit)
-                                .overlay { Image(source).resizable().scaledToFill() }
-                                .clipShape(RoundedRectangle(cornerRadius: MMRadius.sm))
-                        }
-                        .accessibilityLabel("Choose training photo")
-                    }
-                }
-            }
             .onDisappear {
                 // The runtime keeps the successful source as its private image cache.
                 for file in draftFiles where !posted || file.path != photo { try? FileManager.default.removeItem(at: file) }
@@ -151,16 +154,56 @@ struct ParticipantPhotoComposer: View {
         }
     }
 
-    private func choosePhoto() {
-        photoSource = true
+    /// Open the album directly; camera capture is an action within this picker.
+    private var photoLibrary: some View {
+        VStack(spacing: MMSpace.s5) {
+            MMHeader(title: "Choose a photo", leading: {
+                MMIconButton("x", label: "Cancel photo selection") { library = false }
+            })
+            MMButton("Take photo", variant: .secondary, iconLeft: "camera", fullWidth: true) {
+                cameraAfterLibrary = true
+                library = false
+            }
+            .padding(.horizontal, MMSpace.s6)
+
+            if mm.isLive {
+                PhotosPicker(selection: $pickerItem, matching: .images) {
+                    EmptyView()
+                }
+                .photosPickerStyle(.inline)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: MMSpace.s3), count: 3), spacing: MMSpace.s3) {
+                        ForEach(mm.cameraRoll, id: \.self) { source in
+                            Button {
+                                photo = source
+                                error = nil
+                                library = false
+                            } label: {
+                                Color.clear.aspectRatio(1, contentMode: .fit)
+                                    .overlay { Image(source).resizable().scaledToFill() }
+                                    .clipShape(RoundedRectangle(cornerRadius: MMRadius.sm))
+                            }
+                            .accessibilityLabel("Choose training photo")
+                        }
+                    }
+                    .padding(.horizontal, MMSpace.s6)
+                }
+            }
+        }
+        .padding(.top, MMSpace.s5)
+        .background(MMColor.bgApp)
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
     }
 
-    private func chooseFromLibrary() {
-        if mm.isLive { library = true } else { samplePicker = true }
+    private func choosePhoto() {
+        library = true
     }
 
     private func takePhoto() {
-        guard mm.isLive else { samplePicker = true; return }
+        guard mm.isLive else { library = true; return }
         guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
             error = "Camera isn't available on this device. Choose a photo from your library."
             return
@@ -194,7 +237,7 @@ struct ParticipantPhotoComposer: View {
         posting = true
         error = nil
         Task {
-            let saved = await mm.postParticipantPhoto(sessionID, photo: photo, replacing: replacingPhotoID)
+            let saved = await mm.postParticipantPhoto(sessionID, photo: photo, comment: comment, replacing: replacingPhotoID)
             posting = false
             if saved { posted = true; dismiss() }
             else { error = "Couldn't post your photo. Try again, or reopen the session if it changed." }

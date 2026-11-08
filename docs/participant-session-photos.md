@@ -10,8 +10,9 @@ current native `SessionTicket`, metadata card, `MMPhotoTile`, `MMButton`,
 
 - Guest session details retain Completed and I didn't attend, with Add photo
   until that guest has a photo. Photos sit after the existing focus outline.
-- The separate composer offers **Take photo** and **Choose from library** when
-  adding or changing a photo. Take photo uses the native still camera and asks
+- **Choose a photo** opens an album sheet directly, with **Take photo** above
+  the native inline picker. There is no automatic source pop-up on entry.
+  Take photo uses the native still camera and asks
   for camera permission on first use; denied access offers Settings, and devices
   without a camera can still use the library. Preview mode uses sample photos.
   Both sources use the same single-image preview and JPEG draft, which
@@ -21,6 +22,16 @@ current native `SessionTicket`, metadata card, `MMPhotoTile`, `MMButton`,
   immutable draft, so Replace always opens in replacement mode, including on the
   first presentation. Reopening creates a fresh draft; refreshing an open draft
   does not silently change which photo it replaces.
+- The composer includes an optional comment (up to 2,000 characters). Text and
+  photo are saved atomically; replacement opens with the current comment and
+  failures retain the draft. The comment appears below the attributed photo in
+  session details and the parent Activity post's detail view.
+- A published guest photo and its comment inherit the parent post's audience.
+  Friends-only retains the existing participant/friend rules. Link mode is
+  available to signed-in viewers; anonymous web viewing is not implemented here.
+  Blocking, removal, replacement and changing privacy apply to both metadata
+  and private image bytes. Before the host publishes, accepted-session access
+  remains in effect. Detached guest photos are not added to a published gallery.
 - Each photo shows its author's name above the image, including while the image
   downloads. Name and image sit directly on the paper canvas, with no white
   wrapper or shadow. A 24pt gap separates contributions; photos retain their
@@ -52,10 +63,10 @@ an active session and no block with its host. Finalization checks the uploaded
 object, owner, session and expected previous media ID. The unique index also
 enforces the limit independently of the UI.
 
-The current slot uses the existing private `session-photos` bucket. Both media
-RLS and object RLS require accepted session access, with blocks respected for
-the host and the photo's author. Pending invitations, declined participants,
-followers and unrelated people cannot read the new photos. Owners retain access
+The current slot uses the existing private `session-photos` bucket. Before
+publication, media RLS and object RLS require accepted session access, with blocks
+respected for the host and photo author. After publication, guest slots and their
+comments share the parent post's audience (see Photo comment rollout below). Owners retain access
 to their private uploads. Replacement/removal detaches the previous image from
 the session; its private media row/object remains for retries, existing Activity
 references and account cleanup. This change does not delete storage objects
@@ -98,7 +109,9 @@ disposable local PostgreSQL container. `participant_photos.sql` covers:
   stale replacement/removal, forged ownership and cross-session media.
 - Private metadata/object reads for accepted attendees versus invitations,
   declines, blocks, followers and unrelated users; independent storage access
-  with media RLS disabled; no direct helper/anonymous execution.
+  with media RLS disabled; no direct helper/anonymous execution. Published guest
+  contributions now share their parent post's audience, with comment/image parity,
+  link/friends transitions and atomic length validation covered by the same suite.
 - Future and unconfirmed attendance rejection, photo-only removal preserving
   attendance, attendance correction clearing a slot, and host Activity images
   surviving session-photo removal.
@@ -109,7 +122,10 @@ refresh and keeping guest images out of the host's composer selection.
 
 For device review, use two signed-in accounts. Join and confirm attendance on a
 past session, add a photo as the guest, refresh the host and verify its author.
-Try both Take photo and Choose from library, including a portrait camera shot.
+Tap Choose a photo and verify the album opens directly with Take photo inside.
+Add a comment, post it, refresh, and check it below the image in session and post
+  details. Test replacement with retained/edited text and a 2,001-character comment.
+Try both the album and Take photo, including a portrait camera shot.
 Verify first-use camera permission, denied permission with Settings recovery,
 and the library fallback on a simulator without a camera. Cancel the camera
 while changing a selected draft and verify the draft is retained; then take a
@@ -120,3 +136,12 @@ Cancel a replacement, then post one; remove it and verify attendance remains.
 Confirm a pending invitation cannot upload/read it. Also review the prototype's
 Participant photos preset at narrow widths and with larger text. The native
 app/prototype builds and XCTest suite run in the existing macOS CI workflow.
+
+## Photo comment rollout
+
+`20261108181850_participant_photo_comments.sql` is prepared locally and has not
+been deployed to the hosted database. Deploy it with the client changes. The
+optional `participant_photo_comments_available` snapshot flag prevents the new
+client from silently submitting a comment to an older server. Existing clients
+can still upload without a comment. Native build and device checks require
+Xcode on macOS; the local SQL regression suite exercises database behavior.

@@ -78,6 +78,7 @@ struct Post: Identifiable, Hashable {
 
     /// Ordered photos and videos. Older posts keep using `photo`.
     var media: [String] = []
+    var photoContributions: [SessionPhoto] = []
     var gallery: [String] { media.isEmpty ? photo.map { [$0] } ?? [] : media }
 
     var timeText: String? {
@@ -119,6 +120,7 @@ struct SessionPhoto: Identifiable, Hashable {
     let author: String
     /// Nil while the private image is downloading; keep the author and slot visible.
     var source: String?
+    var comment: String = ""
 }
 
 /// Present the sheet and its expected photo version as one immutable value.

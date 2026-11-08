@@ -89,6 +89,14 @@ import SwiftData
             func merged(_ old: [SocialRow], _ new: [SocialRow]) -> [SocialRow] { old.filter { item in !new.contains(where:{$0.id==item.id}) } + new }
             snapshot.posts = merged(snapshot.posts,rows["posts"] ?? [])
             snapshot.profiles = merged(snapshot.profiles,rows["profiles"] ?? [])
+            // Detail media is authoritative for current guest slots. Do not keep a
+            // replaced/removed contribution alive by merging its old cached row.
+            if let post = rows["posts"]?.first, !post.text("session_id").isEmpty {
+                snapshot.media.removeAll {
+                    $0.text("session_id") == post.text("session_id") && $0.flag("session_photo")
+                        && $0.text("owner") != post.text("author")
+                }
+            }
             snapshot.media = merged(snapshot.media,rows["media"] ?? [])
             snapshot.comments = merged(snapshot.comments,rows["comments"] ?? [])
             // Details are authoritative for this post, including an empty likes list.
