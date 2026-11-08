@@ -41,20 +41,23 @@ struct ActivityScreen: View {
                     .padding(.top, mm.quickTrainingLogEnabled ? MMSpace.s0 : MMSpace.s5)
                     .padding(.bottom, MMSpace.s5)
             }
+            MMEyebrow("Free open mats", topPadding: MMSpace.s4)
+            FreeOpenMatsCard()
+                .padding(.horizontal, MMSpace.s6)
+                .padding(.bottom, MMSpace.s6)
             if mm.feedPosts.isEmpty && plans.isEmpty {
                 EmptyActivity(prompt: prompt, now: now)
             } else {
                 if !plans.isEmpty {
                     MMEyebrow("Coming up", topPadding: MMSpace.s4)
-                    Group {
-                        if plans.count > 1 {
-                            ComingUpDeck(plans: plans)
-                        } else if let session = plans.first {
-                            ActivityPlanCard(session: session)
-                        }
+                    if plans.count > 1 {
+                        ComingUpCarousel(plans: plans)
+                            .padding(.bottom, MMSpace.s6)
+                    } else if let session = plans.first {
+                        ActivityPlanCard(session: session)
+                            .padding(.horizontal, MMSpace.s6)
+                            .padding(.bottom, MMSpace.s6)
                     }
-                    .padding(.horizontal, MMSpace.s6)
-                    .padding(.bottom, MMSpace.s6)
                 }
                 if !mm.feedPosts.isEmpty {
                     MMEyebrow("Activity", topPadding: MMSpace.s4)
@@ -210,15 +213,247 @@ private struct PeekingInviteTile: View {
     }
 }
 
+/// Coming soon: free open mats in town. A quiet card above Coming up in every Activity
+/// state. Notify me puts this account on the launch waitlist. There is no undo on the card,
+/// and on later visits it shrinks to just the map.
+private struct FreeOpenMatsCard: View {
+    @Environment(AppModel.self) private var mm
+
+    var body: some View {
+        let joined = mm.openMatsWaitlisted
+        // Back on a later visit: only the map, no copy or confirmation.
+        if joined && !mm.openMatsConfirmationVisible {
+            OpenMatsMap(joined: true)
+                .padding(MMSpace.s4)
+                .mmCardSurface(radius: MMRadius.lg)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Free open mats are coming soon. You're on the list.")
+        } else {
+            VStack(alignment: .leading, spacing: MMSpace.s5) {
+                OpenMatsMap(joined: joined)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Free open mats in town")
+                        .mmFont(.display, 16, tracking: -0.015, lineHeight: 1.25)
+                        .foregroundStyle(MMColor.textPrimary)
+                    Text(joined
+                         ? "Soon you'll see every free mat near you and who from your crew is going."
+                         : "Every free mat near you on one map.")
+                        .mmFont(.body, 13, lineHeight: 1.4)
+                        .foregroundStyle(MMColor.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 10)
+                Group {
+                    if joined { onTheList } else { notifyButton }
+                }
+                .padding(.horizontal, 10)
+                .disabled(mm.savingOpenMatsWaitlist)
+            }
+            .padding(.top, MMSpace.s4)
+            .padding(.horizontal, MMSpace.s4)
+            .padding(.bottom, 14)
+            .mmCardSurface(radius: MMRadius.lg)
+            .animation(MMMotion.easeOut(), value: joined)
+        }
+    }
+
+    private var notifyButton: some View {
+        Button {
+            Task { await mm.setOpenMatsWaitlist(true) }
+        } label: {
+            HStack(spacing: MMSpace.s4) {
+                MMIcon("bell", size: 16, weight: .bold)
+                Text("Notify me when it's live")
+                    .mmFont(.display, 15, .bold, tracking: -0.01, lineHeight: 1)
+                    .lineLimit(1)
+            }
+            .foregroundStyle(MMColor.textPrimary)
+            .frame(maxWidth: .infinity, minHeight: MMLayout.tapTarget)
+            .background(Capsule().fill(MMColor.surfaceSunken))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(MMPressStyle(scale: 0.97))
+        .accessibilityHint("Free open mats are coming soon. You'll get a notification when they're live.")
+    }
+
+    /// A status, not a control: once you're on the list the card just confirms it.
+    private var onTheList: some View {
+        HStack(spacing: MMSpace.s4) {
+            MMIcon("check", size: 16, weight: .bold)
+            Text("You're on the list")
+                .mmFont(.display, 15, .bold, tracking: -0.01, lineHeight: 1)
+                .lineLimit(1)
+        }
+        .foregroundStyle(MMColor.mint700)
+        .padding(.horizontal, MMSpace.s6)
+        .frame(maxWidth: .infinity, minHeight: MMLayout.tapTarget)
+        .background(Capsule().fill(MMColor.mint100))
+        .accessibilityElement(children: .combine)
+        .transition(.scale(scale: 0.9).combined(with: .opacity))
+    }
+}
+
+/// The teaser's map. Before Notify me: grey pins and the Silverback behind a "Coming soon"
+/// sign, tilting now and then. After: the Silverback hops, the pins drop in one by one and
+/// placeholder crew monkeys pop up beside two of them (who's going, once it's live).
+/// Reduce Motion shows each state without movement.
+private struct OpenMatsMap: View {
+    let joined: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Pin positions as fractions of the map; the crew bubbles sit by the second and fourth.
+    private static let pins: [CGPoint] = [
+        CGPoint(x: 0.13, y: 0.22), CGPoint(x: 0.85, y: 0.2),
+        CGPoint(x: 0.21, y: 0.76), CGPoint(x: 0.88, y: 0.78)
+    ]
+    private static let crew: [Int] = [1, 3]
+
+    private struct Tilt {
+        var angle: Double = 0
+        var lift: CGFloat = 0
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            ZStack {
+                streets(size)
+                ForEach(Self.pins.indices, id: \.self) { index in
+                    pin(index)
+                        .position(x: Self.pins[index].x * size.width, y: Self.pins[index].y * size.height)
+                }
+                ForEach(Self.crew, id: \.self) { index in
+                    crewBubble(order: index)
+                        .position(x: Self.pins[index].x * size.width - 22, y: Self.pins[index].y * size.height - 10)
+                }
+                silverback
+                    .position(x: size.width / 2, y: size.height / 2 + 4)
+            }
+        }
+        .frame(height: 116)
+        .background(MMColor.surfaceSunken)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityHidden(true)
+    }
+
+    private func streets(_ size: CGSize) -> some View {
+        Canvas { context, canvas in
+            let w = canvas.width, h = canvas.height
+            func road(_ points: [(CGFloat, CGFloat)], width: CGFloat) {
+                var path = Path()
+                path.move(to: CGPoint(x: points[0].0 * w, y: points[0].1 * h))
+                path.addQuadCurve(to: CGPoint(x: points[2].0 * w, y: points[2].1 * h),
+                                  control: CGPoint(x: points[1].0 * w, y: points[1].1 * h))
+                context.stroke(path, with: .color(MMColor.white), style: StrokeStyle(lineWidth: width, lineCap: .round))
+            }
+            road([(-0.05, 0.34), (0.5, 0.2), (1.05, 0.26)], width: 8)
+            road([(-0.05, 0.8), (0.5, 0.9), (1.05, 0.72)], width: 7)
+            road([(0.27, -0.1), (0.22, 0.5), (0.31, 1.1)], width: 7)
+            road([(0.76, -0.1), (0.8, 0.5), (0.74, 1.1)], width: 8)
+            for block in [CGRect(x: 0.05, y: 0.42, width: 0.15, height: 0.26), CGRect(x: 0.83, y: 0.42, width: 0.13, height: 0.24)] {
+                let rect = CGRect(x: block.minX * w, y: block.minY * h, width: block.width * w, height: block.height * h)
+                context.fill(Path(roundedRect: rect, cornerRadius: 8, style: .continuous), with: .color(MMColor.paper3))
+            }
+        }
+    }
+
+    /// Grey and still before; ink and dropped in, one after another, once you're on the list.
+    private func pin(_ index: Int) -> some View {
+        MMIcon("map-pin", size: 22, weight: .bold, color: joined ? MMColor.ink900 : MMColor.ink300)
+            .modifier(DropIn(active: joined && !reduceMotion, delay: 0.25 + Double(index) * 0.16))
+    }
+
+    /// A placeholder monkey (not anyone real yet) in a white bubble: "who's going" to come.
+    private func crewBubble(order index: Int) -> some View {
+        let shown = joined
+        return ZStack {
+            Circle().fill(MMColor.white).mmShadowCard()
+            MMMonkey(look: MMMonkeyLook(), size: 20, placeholder: true)
+        }
+        .frame(width: 28, height: 28)
+        .scaleEffect(shown ? 1 : 0.2)
+        .opacity(shown ? 1 : 0)
+        .animation(reduceMotion ? nil : MMMotion.bounce(MMMotion.slow).delay(shown ? 1.0 + Double(index) * 0.12 : 0), value: shown)
+    }
+
+    private var silverback: some View {
+        VStack(spacing: -12) {
+            mark
+                .frame(width: 46, height: 52)
+                .keyframeAnimator(initialValue: CGFloat(0), trigger: joined) { content, lift in
+                    content.offset(y: reduceMotion ? 0 : lift)
+                } keyframes: { _ in
+                    // The hop when you join (and again if you undo and rejoin).
+                    KeyframeTrack {
+                        CubicKeyframe(-12, duration: 0.18)
+                        SpringKeyframe(0, duration: 0.5, spring: .bouncy)
+                    }
+                }
+            Text(joined ? "Loading… coming soon…" : "Coming soon")
+                .mmFont(.display, 14, tracking: -0.02, lineHeight: 1.15)
+                .foregroundStyle(MMColor.textSecondary)
+                .lineLimit(1)
+                .padding(.horizontal, MMSpace.s5)
+                .padding(.vertical, MMSpace.s3)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(MMColor.white))
+                .rotationEffect(.degrees(-2))
+                .contentTransition(.opacity)
+        }
+    }
+
+    /// The Silverback as drawn, tilting now and then: about a 6s loop.
+    @ViewBuilder
+    private var mark: some View {
+        let image = Image("SilverbackMark").resizable().scaledToFit()
+        if reduceMotion {
+            image
+        } else {
+            image.keyframeAnimator(initialValue: Tilt(), repeating: true) { content, tilt in
+                content
+                    .rotationEffect(.degrees(tilt.angle), anchor: .bottom)
+                    .offset(y: tilt.lift)
+            } keyframes: { _ in
+                KeyframeTrack(\.angle) {
+                    LinearKeyframe(0, duration: 4.2)
+                    CubicKeyframe(-6, duration: 0.35)
+                    CubicKeyframe(5, duration: 0.4)
+                    CubicKeyframe(0, duration: 0.4)
+                    LinearKeyframe(0, duration: 0.65)
+                }
+                KeyframeTrack(\.lift) {
+                    LinearKeyframe(0, duration: 4.2)
+                    CubicKeyframe(-3, duration: 0.35)
+                    LinearKeyframe(-3, duration: 0.4)
+                    CubicKeyframe(0, duration: 0.4)
+                    LinearKeyframe(0, duration: 0.65)
+                }
+            }
+        }
+    }
+}
+
+/// Drops a pin in from above with a bounce, after `delay`, whenever `active` turns on.
+private struct DropIn: ViewModifier {
+    let active: Bool
+    let delay: Double
+    @State private var landed = false
+
+    func body(content: Content) -> some View {
+        content
+            .offset(y: active && !landed ? -18 : 0)
+            .opacity(active && !landed ? 0 : 1)
+            .onChange(of: active, initial: true) { _, on in
+                guard on else { landed = false; return }
+                landed = false
+                withAnimation(MMMotion.bounce(MMMotion.slow).delay(delay)) { landed = true }
+            }
+    }
+}
+
 /// An invitation to train, using the same ticket as Training and session details.
 private struct ActivityPlanCard: View {
     @Environment(AppModel.self) private var mm
     let session: Session
-    /// Ticket roll only: sessions whose blank sheets peek out under this ticket.
-    var peeking: [Session] = []
-    var ticketOffset: CGFloat = 0
-    var ticketRotation: Double = 0
-    var ticketScale: CGFloat = 1
 
     var body: some View {
         VStack(alignment: .leading, spacing: MMSpace.s4) {
@@ -232,20 +467,6 @@ private struct ActivityPlanCard: View {
                 }
             }
             SessionTicket(session: session) { mm.go(.session(id: session.id)) }
-                .scaleEffect(ticketScale, anchor: .bottom)
-                .rotationEffect(.degrees(ticketRotation), anchor: .bottom)
-                .offset(x: ticketOffset)
-                .background(alignment: .bottom) {
-                    // Sheets stay put while the top ticket is dragged away from them.
-                    ZStack(alignment: .bottom) {
-                        ForEach(Array(peeking.enumerated()).reversed(), id: \.element.id) { depth, sheet in
-                            DeckSheet(session: sheet)
-                                .scaleEffect(1 - 0.05 * CGFloat(depth + 1), anchor: .bottom)
-                                .offset(y: 10 * CGFloat(depth + 1))
-                        }
-                    }
-                }
-                .padding(.bottom, CGFloat(peeking.count) * 10)
             if session.organizer != "me" && session.status(of: "me") != .going {
                 MMButton("Join session", size: .sm, iconLeft: "check", fullWidth: true) {
                     mm.rsvp(session.id, .going)
@@ -256,126 +477,55 @@ private struct ActivityPlanCard: View {
     }
 }
 
-/// Two or more upcoming plans: a ticket roll. The next session sits on top and the
-/// following ones peek out underneath. Swipe left for the next ticket, right to go back.
-private struct ComingUpDeck: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+/// Two or more upcoming plans: a horizontal carousel of tickets at 90% width, so the
+/// next one peeks in from the right. Cards snap into place; dots show the position.
+private struct ComingUpCarousel: View {
     let plans: [Session]
 
-    @State private var topID: Session.ID?
-    @State private var dragX: CGFloat = 0
-    @State private var isDragging = false
-    @State private var isAnimating = false
-    @State private var dealScale: CGFloat = 1
+    @State private var visibleID: Session.ID?
 
-    /// Sheets drawn under the top ticket; more would only add noise.
-    private let peekCount = 2
-    private let flyDistance: CGFloat = 480
-    private let swipeThreshold: CGFloat = 80
-
-    private var index: Int { plans.firstIndex { $0.id == topID } ?? 0 }
-    private var top: Session { plans[index] }
-
-    private var peeking: [Session] {
-        (1...min(peekCount, plans.count - 1)).map { plans[(index + $0) % plans.count] }
-    }
+    private var index: Int { plans.firstIndex { $0.id == visibleID } ?? 0 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: MMSpace.s4) {
-            ActivityPlanCard(session: top, peeking: peeking, ticketOffset: dragX,
-                             ticketRotation: reduceMotion ? 0 : Double(dragX / 24), ticketScale: dealScale)
-                .simultaneousGesture(swipe)
-
-            HStack {
-                Text("\(index + 1) of \(plans.count)")
-                    .mmFont(.body, 13, .medium)
-                    .foregroundStyle(MMColor.textTertiary)
-                    .monospacedDigit()
-                Spacer()
-                Button { advance(by: 1) } label: {
-                    HStack(spacing: MMSpace.s2) {
-                        Text("Next session").mmFont(.display, 13, tracking: -0.01, lineHeight: 1)
-                        MMIcon("chevron-right", size: 14, color: MMColor.textPrimary)
+        VStack(spacing: MMSpace.s5) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: MMSpace.s5) {
+                    ForEach(plans) { session in
+                        ActivityPlanCard(session: session)
+                            .containerRelativeFrame(.horizontal) { width, _ in width * 0.9 }
                     }
-                    .foregroundStyle(MMColor.textPrimary)
-                    .frame(minHeight: MMLayout.tapTarget)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .disabled(isAnimating)
+                .scrollTargetLayout()
             }
-            .padding(.top, MMSpace.s2)
-        }
-        .sensoryFeedback(.selection, trigger: topID)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Coming up, session \(index + 1) of \(plans.count)")
-        .accessibilityAction(named: Text("Next session")) { advance(by: 1) }
-        .accessibilityAction(named: Text("Previous session")) { advance(by: -1) }
-    }
+            .contentMargins(.horizontal, MMLayout.gutter, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: $visibleID)
+            // Keep card shadows and ticket notches from being clipped at the edges.
+            .scrollClipDisabled()
 
-    private var swipe: some Gesture {
-        DragGesture(minimumDistance: 16)
-            .onChanged { value in
-                guard !isAnimating else { return }
-                // Leave vertical drags to the feed's scroll view.
-                if !isDragging {
-                    guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                    isDragging = true
-                }
-                dragX = value.translation.width
-            }
-            .onEnded { value in
-                guard isDragging else { return }
-                isDragging = false
-                let travel = value.predictedEndTranslation.width
-                if value.translation.width < -swipeThreshold || travel < -swipeThreshold * 2 {
-                    advance(by: 1)
-                } else if value.translation.width > swipeThreshold || travel > swipeThreshold * 2 {
-                    advance(by: -1)
-                } else {
-                    withAnimation(MMMotion.bounce()) { dragX = 0 }
-                }
-            }
-    }
-
-    /// Forward tosses the top ticket off to the left; back deals the previous one in from the left.
-    private func advance(by step: Int) {
-        guard plans.count > 1, !isAnimating else { return }
-        let next = plans[(index + step + plans.count) % plans.count].id
-        if reduceMotion {
-            withAnimation(MMMotion.easeOut()) { dragX = 0; topID = next }
-            return
+            ComingUpDots(count: plans.count, index: index)
         }
-        isAnimating = true
-        if step > 0 {
-            withAnimation(MMMotion.easeOut(MMMotion.base)) { dragX = -flyDistance } completion: {
-                topID = next
-                dragX = 0
-                dealScale = 0.95
-                withAnimation(MMMotion.bounce()) { dealScale = 1 } completion: { isAnimating = false }
-            }
-        } else {
-            topID = next
-            dragX = -flyDistance
-            withAnimation(MMMotion.bounce()) { dragX = 0 } completion: { isAnimating = false }
-        }
+        .sensoryFeedback(.selection, trigger: visibleID)
     }
 }
 
-/// A blank ticket under the top of the roll, tinted with its session's stub hue.
-private struct DeckSheet: View {
-    @Environment(AppModel.self) private var mm
-    let session: Session
+/// Page dots under the Coming up carousel: the current card's dot stretches into a pill.
+private struct ComingUpDots: View {
+    let count: Int
+    let index: Int
 
     var body: some View {
-        let hue: FriendHue = session.organizer == "me" ? .coral : mm.person(session.organizer).hue
-        HStack(spacing: 0) {
-            hue.tint.frame(width: 84)
-            MMColor.surfaceCard
+        HStack(spacing: MMSpace.s3) {
+            ForEach(0..<count, id: \.self) { i in
+                Capsule()
+                    .fill(i == index ? MMColor.ink900 : MMColor.ink200)
+                    .frame(width: i == index ? 18 : 6, height: 6)
+            }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .mmShadowCard()
-        .accessibilityHidden(true)
+        .animation(MMMotion.easeOut(), value: index)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Session \(index + 1) of \(count)")
     }
 }
 

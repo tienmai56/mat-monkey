@@ -47,7 +47,7 @@ struct DemoPanel: View {
         (.broken, "Broken streak"), (.scan, "Scan → instant friends"), (.post, "Post detail + comments"),
         (.monkeyExtras, "Monkey extras · new-gear sheet for existing members"),
         (.widgetAnnouncement, "Log training widget · what's-new sheet"),
-        (.onboardingRollCall, "Onboarding · Roll call after Complete my profile"),
+        (.onboardingRollCall, "Onboarding · Roll call → home-screen widgets"),
     ]
 
     var body: some View {

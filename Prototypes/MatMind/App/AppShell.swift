@@ -21,7 +21,7 @@ struct MMAppShell: View {
             }
         }
         .modifier(ShellToast())
-        // New members meet Roll call right after Complete my profile.
+        // New members meet Roll call, then widgets, right after Complete my profile.
         .fullScreenCover(isPresented: $mm.onboardingRollCall) {
             RollCallScreen(onboarding: true)
                 .environment(mm)
@@ -109,6 +109,7 @@ private struct MonkeyPresentation: ViewModifier {
             .task(id: scenePhase) {
                 // Someone may have added or removed the widget while the app was away.
                 if scenePhase == .active { mm.refreshWidgetPresence() }
+                if scenePhase == .background { mm.settleOpenMatsConfirmation() }
             }
             .task(id: mm.shouldAnnounceWidget) {
                 guard mm.shouldAnnounceWidget else { return }

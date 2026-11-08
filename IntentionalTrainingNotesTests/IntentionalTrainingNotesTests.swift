@@ -158,6 +158,55 @@ final class IntentionalTrainingNotesTests: XCTestCase {
     }
 
     @MainActor
+    func testOpenMatsWaitlistSavesPerAccountAndKeepsStateOnFailure() async {
+        let account = "open-mats-\(UUID().uuidString)"
+        let key = "matmonkeys.openMatsWaitlist.\(account)"
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        let ui = AppModel(live: true), runtime = TrainingRuntimeStub()
+        var calls: [(String, Bool?)] = []
+        var succeeds = true
+        runtime.command = { operation, payload in
+            calls.append((operation, payload["joined"] as? Bool))
+            return succeeds
+        }
+        ui.runtime = runtime
+        ui.loadMonkeyPrompt(account: account)
+        XCTAssertFalse(ui.openMatsWaitlisted, "A new account isn't on the list")
+
+        await ui.setOpenMatsWaitlist(true)
+        XCTAssertTrue(ui.openMatsWaitlisted)
+        XCTAssertEqual(calls.map(\.0), ["set_open_mat_waitlist"])
+        XCTAssertEqual(calls.last?.1, true)
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: key), "The answer is remembered for this account")
+        XCTAssertTrue(ui.openMatsConfirmationVisible, "The visit where you join shows the confirmation")
+        ui.settleOpenMatsConfirmation()
+        XCTAssertFalse(ui.openMatsConfirmationVisible, "Leaving the app shrinks the card to its map")
+        XCTAssertTrue(ui.openMatsWaitlisted, "Still on the list")
+
+        await ui.setOpenMatsWaitlist(true)
+        XCTAssertEqual(calls.count, 1, "Joining again sends nothing")
+
+        succeeds = false
+        await ui.setOpenMatsWaitlist(false)
+        XCTAssertTrue(ui.openMatsWaitlisted, "A failed undo keeps the member on the list")
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: key))
+
+        succeeds = true
+        await ui.setOpenMatsWaitlist(false)
+        XCTAssertFalse(ui.openMatsWaitlisted)
+        XCTAssertEqual(calls.last?.1, false)
+        XCTAssertFalse(UserDefaults.standard.bool(forKey: key))
+
+        await ui.setOpenMatsWaitlist(true)
+        ui.clearLiveData()
+        XCTAssertFalse(ui.openMatsWaitlisted, "Signing out forgets the card state")
+        ui.runtime = runtime
+        ui.loadMonkeyPrompt(account: account)
+        XCTAssertTrue(ui.openMatsWaitlisted, "Signing back in restores it")
+        XCTAssertFalse(ui.openMatsConfirmationVisible, "A later visit shows just the map")
+    }
+
+    @MainActor
     func testParticipantPhotoFailureAndAttendanceCorrectionKeepSlotsConsistent() async throws {
         let ui = AppModel(live: false)
         ui.run(.participantPhotos)
@@ -1978,6 +2027,48 @@ final class SessionDaySelectionTests: XCTestCase {
         }
     }
 
+    func testEditingRevealsSavedDayAndKeepsExactlyOneSelection() {
+        let saved = day(2027, 3, 15)
+        var selection = SessionDaySelection(editing: saved, now: date("2026-11-05T21:42:00Z"), calendar: calendar)
+        XCTAssertEqual(selection.selectedDates, [saved])
+        XCTAssertTrue(selection.upcoming.isVisible(saved, calendar: calendar))
+        selection.pick(saved, mode: .upcoming)
+        XCTAssertEqual(selection.selectedDates, [saved], "Tapping the saved date cannot clear it")
+        let replacement = day(2027, 4, 2)
+        selection.pick(replacement, mode: .upcoming)
+        XCTAssertEqual(selection.selectedDates, [replacement])
+    }
+
+    func testEditingCanMoveBetweenPastAndUpcomingWithoutChangingCreationLimits() {
+        let now = date("2026-11-05T21:42:00Z")
+        var editing = SessionDaySelection(editing: day(2026, 11, 21), now: now, calendar: calendar)
+        editing.pick(day(2026, 11, 1), mode: .upcoming)
+        XCTAssertEqual(editing.selectedDates, [day(2026, 11, 1)])
+        editing.pick(day(2026, 12, 1), mode: .upcoming)
+        XCTAssertEqual(editing.selectedDates, [day(2026, 12, 1)])
+        let creating = SessionDaySelection(now: now, calendar: calendar)
+        XCTAssertFalse(creating.isPlannable(day(2026, 11, 1)))
+    }
+
+    func testEditingPreservesOriginalOutsideNormalRangeAndAcrossMidnight() {
+        let saved = day(2024, 1, 10)
+        var selection = SessionDaySelection(editing: saved, now: date("2026-11-05T21:42:00Z"), calendar: calendar)
+        XCTAssertTrue(selection.isPlannable(saved))
+        XCTAssertTrue(selection.upcoming.isVisible(saved, calendar: calendar))
+        selection.refresh(now: date("2026-11-06T21:42:00Z"), calendar: calendar)
+        XCTAssertEqual(selection.selectedDates, [saved])
+        XCTAssertTrue(selection.isPlannable(saved))
+    }
+
+    func testEditingRefreshKeepsCivilDateAcrossTimeZones() {
+        var selection = SessionDaySelection(editing: day(2026, 11, 21), now: date("2026-11-05T21:42:00Z"), calendar: calendar)
+        var tokyo = calendar
+        tokyo.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        selection.refresh(now: date("2026-11-05T21:42:00Z"), calendar: tokyo)
+        XCTAssertEqual(civil(selection.sortedSelectedDates, in: tokyo), ["2026-11-21"])
+        XCTAssertTrue(selection.upcoming.isVisible(selection.sortedSelectedDates[0], calendar: tokyo))
+    }
+
     func testPastDefaultsToYesterdayAndShowsTheLastTwoWeeks() {
         // Thursday, November 5, 2026.
         let selection = SessionDaySelection(now: date("2026-11-05T21:42:00Z"), calendar: calendar)
@@ -3695,15 +3786,13 @@ final class MonkeyTests: XCTestCase {
         XCTAssertTrue(skipped.shouldAnnounceWidget, "Maybe later on the monkey still hears about the widget")
     }
 
-    func testNewMembersHearAboutTheWidgetOnALaterLaunch() {
+    func testWidgetAnnouncementDoesNotAppearOverOnboarding() {
         let ui = AppModel(live: false)
         ui.run(.widgetAnnouncement)
-        ui.noteAnnouncementShown()
-        XCTAssertFalse(ui.shouldAnnounceWidget, "not in the launch where they set up their profile")
-
-        let later = AppModel(live: false)
-        later.run(.widgetAnnouncement)
-        XCTAssertTrue(later.shouldAnnounceWidget, "the widget prompt stays unanswered, so a later launch shows it")
+        ui.onboardingRollCall = true
+        XCTAssertFalse(ui.shouldAnnounceWidget, "onboarding presents its own widget introduction")
+        ui.finishProfileOnboarding()
+        XCTAssertFalse(ui.shouldAnnounceWidget, "finishing onboarding answers the widget introduction")
     }
 
     func testMaybeLaterStopsTheInvitation() {
@@ -3752,7 +3841,7 @@ final class MonkeyTests: XCTestCase {
         }
     }
 
-    func testProfileSetupStillSkipsExtrasAndDefersWidget() {
+    func testInterruptedProfileSetupKeepsWidgetAnnouncementAsFallback() {
         withWhatsNewAccount { account in
             let setup = liveWhatsNewModel(account: account, settingUp: true)
             XCTAssertFalse(setup.shouldAnnounceExtras)
@@ -3761,6 +3850,28 @@ final class MonkeyTests: XCTestCase {
             let nextLaunch = liveWhatsNewModel(account: account)
             XCTAssertFalse(nextLaunch.shouldAnnounceExtras, "New members meet extras in the builder")
             XCTAssertTrue(nextLaunch.shouldAnnounceWidget)
+        }
+    }
+
+    func testOnboardingWidgetAnswerSurvivesRelaunchAndStaysScopedToAccount() {
+        withWhatsNewAccount { account in
+            let setup = liveWhatsNewModel(account: account, settingUp: true)
+            setup.onboardingRollCall = true
+            setup.onboardingPhone = "+15550142233"
+            // Got it, Maybe later and swipe dismissal all use this completion action.
+            setup.finishProfileOnboarding()
+            XCTAssertFalse(setup.onboardingRollCall)
+            XCTAssertNil(setup.onboardingPhone)
+            XCTAssertTrue(setup.widgetPromptAnswered)
+
+            let nextLaunch = liveWhatsNewModel(account: account)
+            XCTAssertTrue(nextLaunch.widgetPromptAnswered)
+            XCTAssertFalse(nextLaunch.shouldAnnounceWidget, "onboarding already introduced widgets")
+
+            withWhatsNewAccount { otherAccount in
+                let other = liveWhatsNewModel(account: otherAccount, settingUp: true)
+                XCTAssertFalse(other.widgetPromptAnswered, "another new member still gets an introduction")
+            }
         }
     }
 

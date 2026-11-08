@@ -58,3 +58,28 @@ contacts. The design is in `DESIGN.md` › Roll call: contacts.
   same explicit, instant and mutual connection as scanning a code.
 - Invites are sent by the member from Messages with their reusable friend link.
   Mat Monkey never texts contacts. Who was invited is kept on the device only.
+
+## Widget onboarding checks
+
+New members finish with the existing widget introduction after Roll call and
+optional phone confirmation. Adding a widget remains a manual home-screen action.
+This client change requires a new iOS build.
+
+On an iOS simulator/device, check:
+
+- Complete a new profile, then **Skip** Roll call: the widget introduction opens.
+- Continue through contact matching, then confirm the phone number or choose
+  **Skip for now**: both lead to the widget introduction. An already-findable
+  member reaches it immediately after contact matching.
+- Choose **Show me how**: the three setup instructions appear; **Got it** closes
+  onboarding onto the app. **Maybe later** or swiping the sheet away does too.
+- Relaunch with the same account: the widget announcement does not repeat.
+  A different new account still gets the onboarding introduction.
+- Open Roll call from Friends as an existing member: its normal invite/phone
+  flow does not introduce widgets. The existing Activity announcement remains
+  available to eligible members who have not answered it.
+
+For a UI preview without signup, use **Preview without signing in**, long-press
+the Activity wordmark, and choose **Onboarding · Roll call → home-screen widgets**.
+Account persistence requires a live account. `MonkeyTests` in the app test target
+covers announcement suppression and persistence across account model recreation.

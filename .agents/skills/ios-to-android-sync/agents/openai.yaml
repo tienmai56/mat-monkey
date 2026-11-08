@@ -1,0 +1,4 @@
+interface:
+  display_name: "iOS to Android Sync"
+  short_description: "Port iOS changes to Android and verify the build"
+  default_prompt: "Use $ios-to-android-sync to implement the requested Mat Monkey iOS changes in Android, complete the necessary tests, update authorized staging if needed, and deliver an APK, PR, and verification report."

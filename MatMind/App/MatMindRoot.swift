@@ -823,9 +823,12 @@ final class LiveMatMindRuntime: AppRuntime {
         // Acknowledging a suggestion is bookkeeping. It can be triggered by Undo's
         // follow-up sync and must never turn that local action into a global spinner.
         let acknowledgingMatch = operation == "acknowledge_log_match"
+        // The open mats waitlist is bookkeeping too: the card shows its own state and
+        // nothing in the snapshot changes, so it neither locks the app nor reloads.
+        let waitlist = operation == "set_open_mat_waitlist"
         let result = await model.perform(operation, body, key: receiptKey,
-                                         blocking: deleting == nil && deletingComment == nil && !quickLog && !acknowledgingMatch && !["share_goal", "set_follow", "follow_username"].contains(operation),
-                                         refresh: !quickLog && !acknowledgingMatch)
+                                         blocking: deleting == nil && deletingComment == nil && !quickLog && !acknowledgingMatch && !waitlist && !["share_goal", "set_follow", "follow_username"].contains(operation),
+                                         refresh: !quickLog && !acknowledgingMatch && !waitlist)
         if acknowledgingMatch, result != nil, let id = body["id"] as? String {
             model.snapshot.log_matches?.removeAll { $0.id == id }
         }
