@@ -658,7 +658,8 @@ final class LiveMatMindRuntime: AppRuntime {
                 people: participants.map { Attendee(id: localID($0.text("user_id")), status: RSVP(rawValue: $0.text("rsvp")) ?? .invited) },
                 note: content.note.isEmpty ? nil : content.note, focusItems: content.focus, startsAt: date)
         }
-        ui.notifications = model.snapshot.notifications.map { row in
+        // Session-day reminders are push-only (the server hides them too).
+        ui.notifications = model.snapshot.notifications.filter { $0.text("kind") != "session_today" }.map { row in
             AppNotification(id: row.id, kind: AppNotification.Kind(rawValue: row.text("kind")) ?? .published,
                             who: localID(row.text("actor")), session: row.text("entity_id"), text: row.text("message"),
                             time: RelativeDateTimeFormatter().localizedString(for: row.date("created_at") ?? Date(), relativeTo: Date()), unread: row.text("read_at").isEmpty)

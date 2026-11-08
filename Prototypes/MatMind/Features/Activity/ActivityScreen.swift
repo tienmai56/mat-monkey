@@ -3,10 +3,20 @@ import SwiftUI
 /// Tab 1: open upcoming plans and completed memories from your crew.
 struct ActivityScreen: View {
     @Environment(AppModel.self) private var mm
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
-            feed(at: context.date)
+        ScrollViewReader { proxy in
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                feed(at: context.date)
+            }
+            .onChange(of: mm.calendarStampFocusRequest, initial: true) { _, request in
+                guard request != nil else { return }
+                withAnimation(reduceMotion ? nil : MMMotion.easeOut()) {
+                    proxy.scrollTo("activity-training-calendar", anchor: .top)
+                }
+                mm.calendarStampFocusRequest = nil
+            }
         }
     }
 
@@ -26,6 +36,8 @@ struct ActivityScreen: View {
         } content: {
             if mm.quickTrainingLogEnabled {
                 TrainingWeekCard(anchor: now, isActivity: true)
+                    .id("activity-training-calendar")
+                    .accessibilityIdentifier("activity-training-calendar")
                     .padding(.horizontal, MMSpace.s6)
                     .padding(.top, MMSpace.s2)
                     .padding(.bottom, MMSpace.s6)
@@ -433,92 +445,20 @@ private struct PeekingInviteTile: View {
     }
 }
 
-/// Coming soon: free open mats in town. A quiet card above Coming up in every Activity
-/// state. Notify me puts this account on the launch waitlist. There is no undo on the card,
-/// and on later visits it shrinks to just the map.
+/// A coming-soon map above Coming up for every account and Activity state.
 private struct FreeOpenMatsCard: View {
-    @Environment(AppModel.self) private var mm
-
     var body: some View {
-        let joined = mm.openMatsWaitlisted
-        // Back on a later visit: only the map, no copy or confirmation.
-        if joined && !mm.openMatsConfirmationVisible {
-            OpenMatsMap(joined: true)
-                .padding(MMSpace.s4)
-                .mmCardSurface(radius: MMRadius.lg)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Free open mats are coming soon. You're on the list.")
-        } else {
-            VStack(alignment: .leading, spacing: MMSpace.s5) {
-                OpenMatsMap(joined: joined)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Free open mats in town")
-                        .mmFont(.display, 16, tracking: -0.015, lineHeight: 1.25)
-                        .foregroundStyle(MMColor.textPrimary)
-                    Text(joined
-                         ? "Soon you'll see every free mat near you and who from your crew is going."
-                         : "Every free mat near you on one map.")
-                        .mmFont(.body, 13, lineHeight: 1.4)
-                        .foregroundStyle(MMColor.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.horizontal, 10)
-                Group {
-                    if joined { onTheList } else { notifyButton }
-                }
-                .padding(.horizontal, 10)
-                .disabled(mm.savingOpenMatsWaitlist)
-            }
-            .padding(.top, MMSpace.s4)
-            .padding(.horizontal, MMSpace.s4)
-            .padding(.bottom, 14)
+        OpenMatsMap()
+            .padding(MMSpace.s4)
             .mmCardSurface(radius: MMRadius.lg)
-            .animation(MMMotion.easeOut(), value: joined)
-        }
-    }
-
-    private var notifyButton: some View {
-        Button {
-            Task { await mm.setOpenMatsWaitlist(true) }
-        } label: {
-            HStack(spacing: MMSpace.s4) {
-                MMIcon("bell", size: 16, weight: .bold)
-                Text("Notify me when it's live")
-                    .mmFont(.display, 15, .bold, tracking: -0.01, lineHeight: 1)
-                    .lineLimit(1)
-            }
-            .foregroundStyle(MMColor.textPrimary)
-            .frame(maxWidth: .infinity, minHeight: MMLayout.tapTarget)
-            .background(Capsule().fill(MMColor.surfaceSunken))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(MMPressStyle(scale: 0.97))
-        .accessibilityHint("Free open mats are coming soon. You'll get a notification when they're live.")
-    }
-
-    /// A status, not a control: once you're on the list the card just confirms it.
-    private var onTheList: some View {
-        HStack(spacing: MMSpace.s4) {
-            MMIcon("check", size: 16, weight: .bold)
-            Text("You're on the list")
-                .mmFont(.display, 15, .bold, tracking: -0.01, lineHeight: 1)
-                .lineLimit(1)
-        }
-        .foregroundStyle(MMColor.mint700)
-        .padding(.horizontal, MMSpace.s6)
-        .frame(maxWidth: .infinity, minHeight: MMLayout.tapTarget)
-        .background(Capsule().fill(MMColor.mint100))
-        .accessibilityElement(children: .combine)
-        .transition(.scale(scale: 0.9).combined(with: .opacity))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Free open mats. Loading, coming soon.")
     }
 }
 
-/// The teaser's map. Before Notify me: grey pins and the Silverback behind a "Coming soon"
-/// sign, tilting now and then. After: the Silverback hops, the pins drop in one by one and
-/// placeholder crew monkeys pop up beside two of them (who's going, once it's live).
-/// Reduce Motion shows each state without movement.
+/// The Silverback tilts behind a loading sign on the teaser map for everyone.
+/// Reduce Motion keeps the same illustration without movement.
 private struct OpenMatsMap: View {
-    let joined: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Pin positions as fractions of the map; the crew bubbles sit by the second and fourth.
@@ -543,7 +483,7 @@ private struct OpenMatsMap: View {
                         .position(x: Self.pins[index].x * size.width, y: Self.pins[index].y * size.height)
                 }
                 ForEach(Self.crew, id: \.self) { index in
-                    crewBubble(order: index)
+                    crewBubble
                         .position(x: Self.pins[index].x * size.width - 22, y: Self.pins[index].y * size.height - 10)
                 }
                 silverback
@@ -577,39 +517,26 @@ private struct OpenMatsMap: View {
         }
     }
 
-    /// Grey and still before; ink and dropped in, one after another, once you're on the list.
+    /// Ink pins drop in one after another when the map appears.
     private func pin(_ index: Int) -> some View {
-        MMIcon("map-pin", size: 22, weight: .bold, color: joined ? MMColor.ink900 : MMColor.ink300)
-            .modifier(DropIn(active: joined && !reduceMotion, delay: 0.25 + Double(index) * 0.16))
+        MMIcon("map-pin", size: 22, weight: .bold, color: MMColor.ink900)
+            .modifier(DropIn(active: !reduceMotion, delay: 0.25 + Double(index) * 0.16))
     }
 
     /// A placeholder monkey (not anyone real yet) in a white bubble: "who's going" to come.
-    private func crewBubble(order index: Int) -> some View {
-        let shown = joined
-        return ZStack {
+    private var crewBubble: some View {
+        ZStack {
             Circle().fill(MMColor.white).mmShadowCard()
             MMMonkey(look: MMMonkeyLook(), size: 20, placeholder: true)
         }
         .frame(width: 28, height: 28)
-        .scaleEffect(shown ? 1 : 0.2)
-        .opacity(shown ? 1 : 0)
-        .animation(reduceMotion ? nil : MMMotion.bounce(MMMotion.slow).delay(shown ? 1.0 + Double(index) * 0.12 : 0), value: shown)
     }
 
     private var silverback: some View {
         VStack(spacing: -12) {
             mark
                 .frame(width: 46, height: 52)
-                .keyframeAnimator(initialValue: CGFloat(0), trigger: joined) { content, lift in
-                    content.offset(y: reduceMotion ? 0 : lift)
-                } keyframes: { _ in
-                    // The hop when you join (and again if you undo and rejoin).
-                    KeyframeTrack {
-                        CubicKeyframe(-12, duration: 0.18)
-                        SpringKeyframe(0, duration: 0.5, spring: .bouncy)
-                    }
-                }
-            Text(joined ? "Loading… coming soon…" : "Coming soon")
+            Text("Loading... coming soon...")
                 .mmFont(.display, 14, tracking: -0.02, lineHeight: 1.15)
                 .foregroundStyle(MMColor.textSecondary)
                 .lineLimit(1)
@@ -617,7 +544,6 @@ private struct OpenMatsMap: View {
                 .padding(.vertical, MMSpace.s3)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(MMColor.white))
                 .rotationEffect(.degrees(-2))
-                .contentTransition(.opacity)
         }
     }
 
