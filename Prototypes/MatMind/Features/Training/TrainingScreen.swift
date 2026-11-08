@@ -757,17 +757,17 @@ struct SessionDetailScreen: View {
                                 }
                             }
                             .frame(minHeight: MMLayout.tapTarget)
-                            Group {
-                                if let source = photo.source { MMSessionMediaTile(source: source, height: 240, radius: MMRadius.md) }
-                                else { MMPhotoTile(photo: nil, height: 240, radius: MMRadius.md) }
-                            }
-                                .accessibilityLabel("Session photo from \(mm.person(photo.author).name)")
                             if mm.photoCommentsAvailable || !mm.isLive {
                                 SessionPhotoComments(photo: photo, host: session.organizer)
                             } else if !photo.comment.isEmpty {
                                 Text(photo.comment).mmFont(.body, 15).foregroundStyle(MMColor.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
+                            Group {
+                                if let source = photo.source { MMSessionMediaTile(source: source, height: 240, radius: MMRadius.md) }
+                                else { MMPhotoTile(photo: nil, height: 240, radius: MMRadius.md) }
+                            }
+                                .accessibilityLabel("Session photo from \(mm.person(photo.author).name)")
                         }
                     }
                 }

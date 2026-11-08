@@ -1131,13 +1131,13 @@ struct PostDetailScreen: View {
                             PersonProfileButton(person: mm.person(contribution.author)) {
                                 Text(mm.person(contribution.author).name).mmFont(.body, 15, .bold)
                             }
-                            MMPhotoTile(photo: contribution.source, height: 240, radius: MMRadius.md)
                             if mm.photoCommentsAvailable || !mm.isLive {
                                 SessionPhotoComments(photo: contribution, host: post.organizer)
                             } else if !contribution.comment.isEmpty {
                                 Text(contribution.comment).mmFont(.body, 15).foregroundStyle(MMColor.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
+                            MMPhotoTile(photo: contribution.source, height: 240, radius: MMRadius.md)
                         }
                         .padding(.top, MMLayout.sectionGap)
                     }

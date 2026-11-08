@@ -5,7 +5,7 @@ has passed, including when the host has not completed or published the session.
 This implements the participant-photo design reviewed in PR #102 using the
 current native `SessionTicket`, metadata card, `MMPhotoTile`, `MMButton`,
 `MMScreen` and empty-photo reminder. Participants can include a comment with
-their upload and continue a discussion beneath the photo.
+their upload and continue a discussion above the photo.
 
 ## Photo comments and shared audience
 
@@ -25,7 +25,7 @@ the bucket stayed private, and security advisory findings matched the baseline.
   comments. Selecting Everyone does not publish a draft or expose invitation
   details, training notes, or the guest list to nonmembers.
 - After publication, participant photos and their comments appear in the memory
-  detail and follow its audience. The same thread appears beneath the photo in
+  detail and follow its audience. The same thread appears above the photo in
   session details. Changes to the shared audience apply to the post, photo
   metadata, private image bytes, reading comments and adding comments.
 - Post photo saves the image and optional comment atomically. Each photo has a
@@ -64,8 +64,8 @@ without session access, refresh and sign-out. The native suite runs in macOS CI.
   does not silently change which photo it replaces.
 - The composer includes an optional comment (up to 2,000 characters). Text and
   photo are saved atomically; replacement opens with the current comment and
-  failures retain the draft. The comment appears below the attributed photo in
-  session details and the parent Activity post's detail view.
+  failures retain the draft. The comment appears between the author's name and
+  their photo in session details and the parent Activity post's detail view.
 - A published guest photo and its comment inherit the parent post's audience.
   Friends-only retains the existing participant/friend rules. Link mode is
   available to signed-in viewers; anonymous web viewing is not implemented here.
@@ -163,8 +163,9 @@ refresh and keeping guest images out of the host's composer selection.
 For device review, use two signed-in accounts. Join and confirm attendance on a
 past session, add a photo as the guest, refresh the host and verify its author.
 Tap Choose a photo and verify the album opens directly with Take photo inside.
-Add a comment, post it, refresh, and check it below the image in session and post
-  details. Test replacement with retained/edited text and a 2,001-character comment.
+Add a comment, post it, refresh, and check it between the author's name and the
+image in session and post details. Also check that an empty comment leaves no
+extra gap. Test replacement with retained/edited text and a 2,001-character comment.
 Try both the album and Take photo, including a portrait camera shot.
 Verify first-use camera permission, denied permission with Settings recovery,
 and the library fallback on a simulator without a camera. Cancel the camera
