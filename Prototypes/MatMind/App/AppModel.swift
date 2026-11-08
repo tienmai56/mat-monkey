@@ -282,10 +282,17 @@ final class AppModel {
     /// "Let people with my number find me". nil until loaded.
     var contactDiscovery: ContactDiscovery?
     /// New members meet Roll call right after "Complete my profile": find your crew, then
-    /// let teammates find you. Shown full screen, once, over the app.
+    /// let teammates find you, then meet the widgets. Shown full screen, once, over the app.
     var onboardingRollCall = false
     /// The optional number from profile setup, prefilled when confirming it in onboarding.
     var onboardingPhone: String?
+
+    /// The final widget step was dismissed. Its answer is shared with the what's-new sheet.
+    func finishProfileOnboarding() {
+        answerWidgetPrompt()
+        onboardingPhone = nil
+        onboardingRollCall = false
+    }
     var posts: [Post] = []
     var upcoming: [Session] = []
     var completedSessions: [Session] = []
@@ -763,14 +770,14 @@ final class AppModel {
             && !announcedThisLaunch
     }
 
-    /// The monkey sheets come first. Once they're answered, a later launch tells members
-    /// with Quick Log about Your rhythm, unless the widget is already on a home screen.
+    /// Existing members (or an interrupted setup) hear about Your rhythm after the monkey
+    /// sheets, unless they already answered in onboarding or have the widget on a home screen.
     var shouldAnnounceWidget: Bool {
         isSignedIn && !me.name.isEmpty && !widgetPromptAnswered && quickTrainingLogEnabled
             && hasRhythmWidget == false && !announcedThisLaunch
             && (me.monkey != nil || monkeyPromptAnswered)
             && (me.monkey?.hasExtras != false || extrasPromptAnswered)
-            && path.isEmpty && tab == .activity && !editingMonkey
+            && path.isEmpty && tab == .activity && !editingMonkey && !onboardingRollCall
             && !monkeyPromptVisible && !extrasPromptVisible
     }
 
@@ -790,8 +797,8 @@ final class AppModel {
         monkeyPromptAnswered = UserDefaults.standard.bool(forKey: Self.monkeyPromptKey(account))
         extrasPromptAnswered = UserDefaults.standard.bool(forKey: Self.extrasPromptKey(account))
         widgetPromptAnswered = UserDefaults.standard.bool(forKey: Self.widgetPromptKey(account))
-        // Someone setting up meets extras in the builder. They hear about the widget too,
-        // but on a later launch, never right on top of profile setup.
+        // Someone setting up meets extras in the builder and widgets after Roll call.
+        // Suppress what's-new sheets while that onboarding flow is in progress.
         if settingUp { answerExtrasPrompt(); announcedThisLaunch = true }
     }
 

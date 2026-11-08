@@ -6,7 +6,7 @@ import UIKit
 /// tap to leave someone out, follow the rest in one go, then invite the contacts who aren't here yet.
 ///
 /// In onboarding (right after Complete my profile) it runs intro → picks → "Let teammates find
-/// you", every step skippable, and closes onto the app. Invites wait for Friends.
+/// you", then the widget introduction. Every step is skippable. Invites wait for Friends.
 struct RollCallScreen: View {
     @Environment(AppModel.self) private var mm
     @Environment(\.openURL) private var openURL
@@ -25,6 +25,7 @@ struct RollCallScreen: View {
     @State private var inviteURL: URL?
     @State private var composing: RollCallInviteDraft?
     @State private var sharing: RollCallInviteDraft?
+    @State private var showingWidgetIntro = false
 
     private var picks: [RollCallMatch] { result.matches.filter { !leftOut.contains($0.id) } }
 
@@ -33,8 +34,8 @@ struct RollCallScreen: View {
             if onboarding {
                 HStack {
                     Spacer()
-                    MMButton("Skip", variant: .ghost) { finishOnboarding() }
-                        .accessibilityHint("Finishes setup. Roll call stays in Friends.")
+                    MMButton("Skip", variant: .ghost) { continueToWidget() }
+                        .accessibilityHint("Skips Roll call and continues to widget setup. Roll call stays in Friends.")
                 }
                 .padding(.horizontal, 6)
                 .frame(height: MMLayout.headerHeight)
@@ -69,6 +70,12 @@ struct RollCallScreen: View {
         .sheet(item: $sharing) { draft in
             RollCallShareSheet(text: draft.body) { shared in finishInvite(draft, sent: shared) }
                 .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showingWidgetIntro, onDismiss: {
+            // Got it, Maybe later and a swipe all finish setup and prevent a later repeat.
+            mm.finishProfileOnboarding()
+        }) {
+            WidgetPromptSheet(onDone: { showingWidgetIntro = false })
         }
         .animation(MMMotion.easeOut(), value: stage)
     }
@@ -120,7 +127,7 @@ struct RollCallScreen: View {
         .mmCardSurface()
     }
 
-    /// Onboarding's last step: confirm the number from setup so teammates can find you.
+    /// Confirm the number from setup so teammates can find you, then introduce widgets.
     @ViewBuilder
     private var findMe: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -131,7 +138,7 @@ struct RollCallScreen: View {
         }
         .padding(.horizontal, MMLayout.gutter)
         .padding(.top, 8)
-        PhoneConfirmFlow(initialPhone: mm.onboardingPhone, showsIntro: false, cancelTitle: "Skip for now") { finishOnboarding() }
+        PhoneConfirmFlow(initialPhone: mm.onboardingPhone, showsIntro: false, cancelTitle: "Skip for now") { continueToWidget() }
             .padding(.horizontal, MMLayout.gutter)
             .padding(.top, MMLayout.sectionGap)
         Text("Invite contacts who aren't here yet anytime from Friends › Find your crew in your contacts.")
@@ -362,14 +369,13 @@ struct RollCallScreen: View {
         Task { await prepareInvites() }
     }
 
-    /// Onboarding: ask for the number unless they're already findable, then close.
+    /// Onboarding: ask for the number unless they're already findable, then introduce widgets.
     private func afterPicks() {
-        if mm.contactDiscovery?.discoverable == true { finishOnboarding() } else { stage = .findMe }
+        if mm.contactDiscovery?.discoverable == true { continueToWidget() } else { stage = .findMe }
     }
 
-    private func finishOnboarding() {
-        mm.onboardingRollCall = false
-        mm.onboardingPhone = nil
+    private func continueToWidget() {
+        showingWidgetIntro = true
     }
 
     private func redeemPasted(_ text: String?) async {
