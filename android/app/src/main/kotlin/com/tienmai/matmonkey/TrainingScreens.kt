@@ -1,0 +1,290 @@
+package com.tienmai.matmonkey
+
+import android.content.Context
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavHostController
+import com.tienmai.matmonkey.data.PhotoPipeline
+import com.tienmai.matmonkey.design.*
+import com.tienmai.matmonkey.model.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.*
+import java.time.*
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+
+private fun Set<String>.takeLastDate(): Set<String> = maxOrNull()?.let(::setOf).orEmpty()
+fun displayDate(value: String): String = runCatching { Instant.parse(value).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE, MMM d · h:mm a")) }.getOrDefault(value)
+@Composable fun SessionTicket(session: JsonObject, snapshot: SocialSnapshot, onClick: () -> Unit) {
+    val date = session.instant("starts_at")?.atZone(ZoneId.systemDefault())
+    MMCard(Modifier.clickable(onClick = onClick)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.background(MMColor.mint100, RoundedCornerShape(10.dp)).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(date?.dayOfWeek?.name?.take(3).orEmpty(), color = MMColor.mint700, style = MaterialTheme.typography.bodySmall)
+                Text(date?.dayOfMonth?.toString().orEmpty(), style = MaterialTheme.typography.headlineMedium, color = MMColor.mint700)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(session.text("title"), style = MaterialTheme.typography.titleMedium)
+                Text(session.text("venue"), style = MaterialTheme.typography.bodySmall)
+                Text(displayDate(session.text("starts_at")), style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+                Text("With ${snapshot.name(session.text("organizer"))}", style = MaterialTheme.typography.bodySmall)
+            }
+            MMIcon("chevron-right", "Open training")
+        }
+    }
+}
+@Composable fun TrainingScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, nav: NavHostController) {
+    var past by rememberSaveable { mutableStateOf(false) }
+    ScreenContent("Training", action = { IconButton(model::refresh) { MMIcon("repeat-2", "Refresh training") } }) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(!past, { past = false }, { Text("Upcoming") })
+            FilterChip(past, { past = true }, { Text("Past") })
+        }
+        if (!past) snapshot.pendingInvitations(owner).forEach { invite -> InvitationCard(model, invite, snapshot.invitationPreview(invite.id)) { nav.navigate(TrainingDetail(invite.id)) } }
+        val mine = snapshot.sessions.filter { session ->
+            val participant = snapshot.participants.firstOrNull { it.text("session_id") == session.id && it.text("user_id") == owner }
+            session.text("status") != "cancelled" && participant?.text("rsvp") != "declined" && participant?.text("rsvp") != "invited" &&
+                if (past) session.text("status") == "completed" || (session.instant("starts_at")?.isBefore(Instant.now()) == true)
+                else session.text("status") == "planned" && session.instant("starts_at")?.isBefore(Instant.now()) != true
+        }.sortedBy { it.text("starts_at") }.let { if (past) it.reversed() else it }
+        if (mine.isEmpty()) MMEmpty(if (past) "The good rolls are ahead" else "Make room for a roll", if (past) "Your completed training will land here." else "Pick a time, invite your partners, and get something on the calendar.", "calendar", "Plan a training", { nav.navigate(Create) })
+        mine.forEach { SessionTicket(it, snapshot) { nav.navigate(TrainingDetail(it.id)) } }
+    }
+}
+@Serializable data class PlanDraft(
+    val intent: String = UUID.randomUUID().toString(), val title: String = "Open mat", val gym: String = "", val note: String = "",
+    val date: String = LocalDate.now().plusDays(1).toString(), val time: String = "18:00", val privacy: String = "friends",
+    val invited: Set<String> = emptySet(), val focus: List<TrainingFocus> = emptyList(),
+    val dates: Set<String> = emptySet(), val past: Boolean = false, val locked: Boolean = false, val created: Map<String, String> = emptyMap(),
+)
+@Composable fun CreateScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, back: () -> Unit, created: (String) -> Unit, editing: JsonObject? = null) {
+    val initial = remember(editing?.id) {
+        if (editing == null) PlanDraft(gym = snapshot.person(owner)?.text("gym").orEmpty())
+        else {
+            val start = editing.instant("starts_at")!!.atZone(ZoneId.systemDefault())
+            val note = SessionNoteCodec.decode(editing.text("note"))
+            PlanDraft(title = editing.text("title"), gym = editing.text("venue"), date = start.toLocalDate().toString(), past = start.toLocalDate().isBefore(LocalDate.now()), time = start.toLocalTime().withSecond(0).withNano(0).toString(), note = note.note, focus = note.focus, privacy = editing.text("join_mode"), invited = snapshot.participants.filter { it.text("session_id") == editing.id && it.text("user_id") != owner }.map { it.text("user_id") }.toSet())
+        }
+    }
+    val draftKey = editing?.let { "edit:${it.id}" } ?: "plan"
+    var raw by rememberSaveable { mutableStateOf(wireJson.encodeToString(PlanDraft.serializer(), initial)) }
+    var loaded by remember { mutableStateOf(false) }
+    val draft = remember(raw) { wireJson.decodeFromString<PlanDraft>(raw) }
+    fun update(value: PlanDraft, force: Boolean = false) { if (!draft.locked || force) raw = wireJson.encodeToString(PlanDraft.serializer(), value) }
+    val context = LocalContext.current
+    val busy by model.busy.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { model.repository.draft(draftKey)?.let { if (runCatching { wireJson.decodeFromString<PlanDraft>(it) }.isSuccess) raw = it }; loaded = true }
+    LaunchedEffect(raw, loaded) { if (loaded) { delay(350); model.repository.saveDraft(draftKey, raw) } }
+    ScreenContent(if (editing == null) "Plan a training" else "Edit training", back) {
+        Text("Get the crew on the mat.", style = MaterialTheme.typography.headlineMedium)
+        MMInput(draft.title, { update(draft.copy(title = it)) }, "What are you planning?")
+        if (editing == null && !draft.locked) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(!draft.past, { update(draft.copy(past = false, dates = emptySet())) }, { Text("Upcoming") })
+            FilterChip(draft.past, { update(draft.copy(past = true, dates = setOf(LocalDate.now().minusDays(1).toString()))) }, { Text("Already happened") })
+        }
+        Text("When", style = MaterialTheme.typography.titleMedium)
+        SessionCalendar(draft.dates.ifEmpty { setOf(draft.date) }, draft.past, !draft.locked) { selected ->
+            update(draft.copy(dates = if (editing != null) selected.takeLastDate() else selected))
+        }
+        MMButton(draft.time, {
+            val t = LocalTime.parse(draft.time)
+            TimePickerDialog(context, { _, h, m -> update(draft.copy(time = LocalTime.of(h, m).toString())) }, t.hour, t.minute, false).show()
+        }, primary = false, enabled = !draft.locked)
+        MMInput(draft.gym, { update(draft.copy(gym = it)) }, "Gym or venue")
+        MMInput(draft.note, { update(draft.copy(note = it)) }, "Anything your partners should know?", singleLine = false)
+        Text("What are we working on?", style = MaterialTheme.typography.titleMedium)
+        val localGoals by model.goals.collectAsStateWithLifecycle()
+        localGoals.forEach { goal -> TextButton({ update(draft.copy(focus = draft.focus + TrainingFocus(title = goal.title, goalID = goal.id))) }) { Text("Add ${goal.title}") } }
+        FocusEditor(draft.focus, onChange = { update(draft.copy(focus = it)) })
+        Text("Bring your people", style = MaterialTheme.typography.titleMedium)
+        if (snapshot.inviteeIDs(owner).isEmpty()) Text("Connect with a partner from your Profile to invite them.", color = MMColor.textTertiary)
+        (snapshot.inviteeIDs(owner) + draft.invited).distinct().forEach { id ->
+            Row(Modifier.fillMaxWidth().clickable { update(draft.copy(invited = if (id in draft.invited) draft.invited-id else draft.invited+id)) }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                MMAvatar(snapshot.name(id)); Text(snapshot.name(id), Modifier.weight(1f).padding(start = 12.dp)); Checkbox(id in draft.invited, { checked -> update(draft.copy(invited = if (checked) draft.invited+id else draft.invited-id)) })
+            }
+        }
+        Text("Who can join?", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(draft.privacy == "friends", { update(draft.copy(privacy = "friends")) }, { Text("Invited partners") })
+            FilterChip(draft.privacy == "link", { update(draft.copy(privacy = "link")) }, { Text("Anyone with the link") })
+        }
+        MMButton(if (editing != null) "Save training" else if (draft.locked) "Retry remaining sessions" else if (draft.past) "Log a past session" else "Plan a training", { model.run {
+            val chosen = draft.dates.ifEmpty { setOf(draft.date) }.sorted()
+            require(chosen.isNotEmpty()) { "Choose at least one day." }
+            val window = CalendarWindow(LocalDate.now(), draft.past)
+            val starts = chosen.associateWith { date -> LocalDateTime.of(LocalDate.parse(date), LocalTime.parse(draft.time)).atZone(ZoneId.systemDefault()).toInstant() }
+            require(editing != null || draft.locked || chosen.all { window.contains(LocalDate.parse(it)) }) { "The calendar changed. Check your dates and try again." }
+            require(editing != null || draft.locked || starts.values.all { if (draft.past) it.isBefore(Instant.now()) else it.isAfter(Instant.now()) }) { "Choose a future time for your plan, or log a past session." }
+            val focus = FocusTree.optional(draft.focus)
+            require(FocusTree.valid(focus)) { "Give each focus item a title." }
+            val note = SessionNoteCodec.encode(draft.note, focus)
+            require(note.length <= 4000) { "Shorten your note or focus outline before saving." }
+            val fields = jsonObject("title" to draft.title.trim(), "starts_at" to starts.getValue(chosen.first()).toString(), "timezone" to model.timezone, "venue" to draft.gym.trim(), "note" to note, "invited" to if (draft.past) emptySet<String>() else draft.invited, "join_mode" to draft.privacy)
+            if (editing == null) {
+                var progress = draft.copy(locked = true, dates = chosen.toSet())
+                update(progress, force = true)
+                model.repository.saveDraft(draftKey, wireJson.encodeToString(PlanDraft.serializer(), progress))
+                for (date in chosen) {
+                    var id = progress.created[date]
+                    if (id == null) {
+                        val perDay = JsonObject(fields + jsonObject("starts_at" to starts.getValue(date).toString()))
+                        id = model.command("create_session", perDay, "plan:${draft.intent}:$date", refresh = false).text("id")
+                        progress = progress.copy(created = progress.created + (date to id))
+                        model.repository.saveDraft(draftKey, wireJson.encodeToString(PlanDraft.serializer(), progress)); update(progress, force = true)
+                    }
+                    if (draft.past) for (guest in draft.invited) model.command("manage_participant", jsonObject("session_id" to id, "user_id" to guest, "remove" to false), "past:${draft.intent}:$guest:$date", refresh = false)
+                }
+                model.repository.refresh(); model.repository.clearDraft(draftKey)
+                created(progress.created.getValue(chosen.first()))
+            } else {
+                val guests = snapshot.participants.filter { it.text("session_id") == editing.id && it.text("user_id") != owner }.map { it.text("user_id") }.toSet()
+                val payload = JsonObject(fields + jsonObject("session_id" to editing.id, "version" to editing.number("version"), "added_guests" to (draft.invited-guests), "removed_guests" to (guests-draft.invited)))
+                model.command("edit_session_details", payload, "edit:${editing.id}:${draft.intent}")
+                model.repository.clearDraft(draftKey); created(editing.id)
+            }
+        } }, Modifier.fillMaxWidth(), enabled = !busy && loaded && draft.title.isNotBlank() && draft.gym.isNotBlank())
+    }
+}
+@Composable private fun FocusEditor(items: List<TrainingFocus>, onChange: (List<TrainingFocus>) -> Unit, depth: Int = 0) {
+    Column(Modifier.padding(start = if (depth == 0) 0.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.forEach { item -> key(item.id) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MMInput(item.title, { title -> onChange(items.map { if (it.id == item.id) it.copy(title = title) else it }) }, if (depth == 0) "Focus on…" else "Break it down…", Modifier.weight(1f))
+                IconButton({ onChange(items.filterNot { it.id == item.id }) }) { MMIcon("x", "Remove focus item") }
+            }
+            if (depth < 3) FocusEditor(item.children, { children -> onChange(items.map { if (it.id == item.id) it.copy(children = children) else it }) }, depth+1)
+        } }
+        TextButton({ onChange(items + TrainingFocus()) }) { Text(if (depth == 0) "+ Add focus" else "+ Add detail") }
+    }
+}
+@Composable fun SessionScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, id: String, nav: NavHostController) {
+    val session = snapshot.session(id)
+    var cancel by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val busy by model.busy.collectAsStateWithLifecycle()
+    ScreenContent("Training", { nav.popBackStack() }) {
+        if (snapshot.pendingInvitations(owner).any { it.id == id }) {
+            val invite = snapshot.pendingInvitations(owner).first { it.id == id }
+            val preview = snapshot.invitationPreview(id)
+            Text("${invite.text("organizer_name")} invited you to train", style = MaterialTheme.typography.titleLarge)
+            if (preview != null) {
+                Text(preview.text("title"), style = MaterialTheme.typography.headlineMedium)
+                Text(preview.text("venue")); Text(displayDate(preview.text("starts_at")))
+                val note = SessionNoteCodec.decode(preview.text("note"))
+                if (note.note.isNotBlank()) Text(note.note)
+                FocusTree.rows(note.focus).forEach { (item, depth) -> Text(item.title, Modifier.padding(start = (depth * 16).dp)) }
+                Text("The crew", style = MaterialTheme.typography.titleMedium)
+                (preview["participants"] as? JsonArray).orEmpty().forEach { p -> Text("${p.jsonObject.text("name")} · ${p.jsonObject.text("rsvp")}") }
+            } else Text("The host hasn't shared a preview with this version yet.")
+            MMButton("Accept invitation", { model.run { model.command("set_rsvp", jsonObject("session_id" to id, "rsvp" to "going")) } }, enabled = !busy)
+            TextButton({ model.run { model.command("set_rsvp", jsonObject("session_id" to id, "rsvp" to "declined")); nav.popBackStack() } }, enabled = !busy) { Text("Decline") }
+            return@ScreenContent
+        }
+        if (session == null) { MMEmpty("Training unavailable", "Refresh your training or ask the host for a new invitation.", action = "Refresh", onAction = model::refresh); return@ScreenContent }
+        SessionTicket(session, snapshot) { }
+        val content = SessionNoteCodec.decode(session.text("note"))
+        if (content.note.isNotBlank()) Text(content.note)
+        FocusTree.rows(content.focus).forEach { (item, depth) -> Row(Modifier.padding(start = (depth * 16).dp), verticalAlignment = Alignment.CenterVertically) {
+            if (session.text("organizer") == owner) Checkbox(item.isCompleted, { checked ->
+                model.saveFocus(id, FocusTree.update(content.focus, item.id) { it.copy(isCompleted = checked) })
+            })
+            Text(item.title, style = (if (depth == 0) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium).copy(textDecoration = if (item.isCompleted) TextDecoration.LineThrough else TextDecoration.None))
+        } }
+        if (session.instant("starts_at")?.isAfter(Instant.now()) == false && session.text("status") != "cancelled") {
+            SessionPhotos(model, snapshot, session, owner)
+            val myAttendance = snapshot.participants.firstOrNull { it.text("session_id") == id && it.text("user_id") == owner }
+            if (myAttendance?.text("rsvp") == "going" && !myAttendance.flag("attended") && session.text("status") == "planned" && snapshot.quick_logs != null)
+                MMButton("Log this training", { model.markTrainingDone(id) }, enabled = !busy)
+        }
+        Text("The crew", style = MaterialTheme.typography.titleMedium)
+        val participants = snapshot.participants.filter { it.text("session_id") == id }
+        participants.forEach { p -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            MMAvatar(snapshot.name(p.text("user_id"))); Text(snapshot.name(p.text("user_id")), Modifier.weight(1f).padding(start = 12.dp)); Text(p.text("rsvp"), style = MaterialTheme.typography.bodySmall)
+        } }
+        val organizer = session.text("organizer") == owner
+        if (session.text("status") == "planned") {
+            if (organizer) {
+                MMButton("Edit training & guests", { nav.navigate(EditTraining(id)) }, Modifier.fillMaxWidth(), primary = false)
+                if (session.instant("starts_at")?.isAfter(Instant.now()) != true) MMButton("Complete & share", { nav.navigate(Complete(id)) }, Modifier.fillMaxWidth())
+                MMButton("Share invitation", { model.run {
+                    val token = model.command("session_token", jsonObject("session_id" to id), refresh = false).text("token")
+                    share(context, InvitationLinks.make(Invitation("session", token), BuildConfig.APP_LINK_HOST, BuildConfig.APP_LINKS_ENABLED))
+                } }, Modifier.fillMaxWidth(), enabled = !busy, primary = false)
+                TextButton({ cancel = true }) { Text("Cancel training", color = MMColor.danger500) }
+            } else {
+                val rsvp = participants.firstOrNull { it.text("user_id") == owner }?.text("rsvp")
+                MMButton(if (rsvp == "going") "You're going" else "Join training", { model.run { model.command("set_rsvp", jsonObject("session_id" to id, "rsvp" to "going")) } }, Modifier.fillMaxWidth(), enabled = !busy && rsvp != "going")
+                TextButton({ model.run { model.command("set_rsvp", jsonObject("session_id" to id, "rsvp" to "declined")); nav.popBackStack() } }, enabled = !busy) { Text("Decline") }
+            }
+        } else Text("Training completed. Good rolls, good company.")
+    }
+    if (cancel) AlertDialog(onDismissRequest = { cancel = false }, title = { Text("Cancel this training?") }, text = { Text("Your partners will see that this training is cancelled.") }, confirmButton = { TextButton({ cancel = false; model.run { model.command("cancel_session", jsonObject("session_id" to id)); nav.popBackStack() } }) { Text("Cancel training") } }, dismissButton = { TextButton({ cancel = false }) { Text("Keep training") } })
+}
+@Serializable data class CompletionDraft(val job: String = UUID.randomUUID().toString(), val caption: String = "", val attendees: Set<String> = emptySet(), val photo: String? = null, val media: List<String> = emptyList())
+@Composable fun CompleteScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, id: String, nav: NavHostController) {
+    val context = LocalContext.current
+    var raw by rememberSaveable(id) { mutableStateOf(wireJson.encodeToString(CompletionDraft.serializer(), CompletionDraft(attendees = snapshot.participants.filter { it.text("session_id") == id && it.text("rsvp") == "going" }.map { it.text("user_id") }.toSet() + owner))) }
+    val draft = remember(raw) { wireJson.decodeFromString<CompletionDraft>(raw) }
+    fun update(value: CompletionDraft) { raw = wireJson.encodeToString(CompletionDraft.serializer(), value) }
+    var loaded by remember { mutableStateOf(false) }
+    val busy by model.busy.collectAsStateWithLifecycle()
+    val terms = remember(owner) { context.getSharedPreferences("terms", Context.MODE_PRIVATE) }
+    var accepted by rememberSaveable(owner) { mutableStateOf(terms.getBoolean("$owner:v1", false)) }
+    LaunchedEffect(id) { model.repository.draft("complete:$id")?.let { if (runCatching { wireJson.decodeFromString<CompletionDraft>(it) }.isSuccess) raw = it }; loaded = true }
+    LaunchedEffect(raw, loaded) { if (loaded) { delay(350); model.repository.saveDraft("complete:$id", raw) } }
+    ScreenContent("Complete & share", { nav.popBackStack() }) {
+        Text("Who made it to the mat?", style = MaterialTheme.typography.headlineMedium)
+        snapshot.participants.filter { it.text("session_id") == id && it.text("rsvp") == "going" }.forEach { p -> val uid = p.text("user_id")
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text(snapshot.name(uid), Modifier.weight(1f)); Checkbox(uid in draft.attendees, { checked -> if (uid != owner) update(draft.copy(attendees = if (checked) draft.attendees+uid else draft.attendees-uid)) }, enabled = uid != owner) }
+        }
+        MediaPicker(model, owner, draft.media.ifEmpty { listOfNotNull(draft.photo) }, { update(draft.copy(media = it, photo = null)) })
+        MMInput(draft.caption, { update(draft.copy(caption = it)) }, "How were the rolls?", singleLine = false)
+        if (!accepted) TermsAcceptance { accepted = true; terms.edit().putBoolean("$owner:v1", true).apply() }
+        Text("Your memory is shared with your training circle. Only confirmed attendees count toward friendship streaks.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+        MMButton("Share with the crew", { model.run { model.enqueuePublish(id, draft.caption, draft.attendees+owner, SessionMedia.store(draft.media.ifEmpty { listOfNotNull(draft.photo) }), draft.job); nav.popBackStack() } }, Modifier.fillMaxWidth(), enabled = !busy && loaded && accepted && (draft.photo != null || draft.media.isNotEmpty() || draft.caption.isNotBlank() || snapshot.session(id)?.let { snapshot.gallery(it).isNotEmpty() } == true))
+    }
+}
+@Composable fun TermsAcceptance(accept: () -> Unit) {
+    val context = LocalContext.current
+    val configured = BuildConfig.TERMS_URL.startsWith("https://") && BuildConfig.PRIVACY_URL.startsWith("https://")
+    MMCard(color = MMColor.sun100) {
+        Text("Keep it kind. Keep it on the mat.", style = MaterialTheme.typography.titleMedium)
+        Text("Share training you took part in. Ask before sharing photos of others. Harassment, hate, sexual content, and threats have no place here. Report content or block people from their profile.")
+        if (configured) {
+            TextButton({ openWeb(context, BuildConfig.TERMS_URL) }) { Text("Read terms & community guidelines") }
+            TextButton({ openWeb(context, BuildConfig.PRIVACY_URL) }) { Text("Read privacy policy") }
+            MMButton("I agree", accept, primary = false)
+        } else Text("Posting will be available when the terms and privacy policy are configured for this build.")
+    }
+}
+@Composable fun LocalPhoto(path: String) {
+    val bitmap = remember(path) { android.graphics.BitmapFactory.decodeFile(path) }
+    bitmap?.let { androidx.compose.foundation.Image(it.asImageBitmap(), "Selected training photo", Modifier.fillMaxWidth().heightIn(max = 280.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
+}
+
+@Composable fun InvitationCard(model: MatMonkeyViewModel, invite: JsonObject, preview: JsonObject? = null, onDetails: () -> Unit = {}) {
+    MMCard(color = MMColor.sun100) {
+        Text("${invite.text("organizer_name").ifBlank { "A training partner" }} invited you to train", style = MaterialTheme.typography.titleMedium)
+        preview?.let { Text(it.text("title"), style = MaterialTheme.typography.titleMedium); Text(it.text("venue"), color = MMColor.textSecondary) }
+        MMButton("View details", onDetails, primary = false)
+    }
+}

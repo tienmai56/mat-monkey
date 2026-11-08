@@ -1,0 +1,138 @@
+package com.tienmai.matmonkey.data
+
+import com.tienmai.matmonkey.model.*
+import com.tienmai.matmonkey.network.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.*
+import java.time.Instant
+import java.util.UUID
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicLong
+
+/** A single account owns every observable result. Epoch changes invalidate work in flight. */
+class SessionRepository(val backend: BackendClient, private val dao: LocalDao, private val secure: PendingLinkStore) {
+    private val generation = AtomicLong()
+    private val refreshLock = Mutex()
+    private val commandLock = Mutex()
+    private val state = MutableStateFlow<SocialSnapshot?>(null)
+    val snapshot = state.asStateFlow()
+    val snapshotOwner = MutableStateFlow<String?>(null)
+    private val likeOverrides = mutableMapOf<String, Boolean>()
+    private val focusOverrides = mutableMapOf<String, String>()
+    private val localLogs = mutableMapOf<String, JsonObject>()
+    private val deletedLogs = mutableSetOf<String>()
+    private fun reconcile(value: SocialSnapshot): SocialSnapshot {
+        val uid = owner.value ?: return value
+        var likes = value.likes
+        synchronized(likeOverrides) { likeOverrides.forEach { (post, liked) ->
+            likes = likes.filterNot { it.text("post_id") == post && it.text("user_id") == uid }
+            if (liked) likes = likes + jsonObject("post_id" to post, "user_id" to uid)
+        } }
+        val logs = value.quick_logs?.let { rows -> synchronized(localLogs) { (rows + localLogs.values).distinctBy { it.id }.filterNot { it.id in deletedLogs } } }
+        val days = value.training_days?.map { row ->
+            val hidden = synchronized(localLogs) { value.quick_logs.orEmpty().count { it.id in deletedLogs && it.text("logged_on") == row.text("day") } }
+            JsonObject(row + jsonObject("quick_log_count" to (row.number("quick_log_count") - hidden).coerceAtLeast(0)))
+        }
+        return value.copy(likes = likes, quick_logs = logs, training_days = days, sessions = value.sessions.map { row -> synchronized(focusOverrides) { focusOverrides[row.id]?.let { JsonObject(row + jsonObject("note" to it)) } ?: row } })
+    }
+    fun optimisticLike(post: String, liked: Boolean) { synchronized(likeOverrides) { likeOverrides[post] = liked }; state.value = state.value?.let(::reconcile) }
+    fun finishLike(post: String) { synchronized(likeOverrides) { likeOverrides.remove(post) } }
+    fun optimisticLog(row: JsonObject) { synchronized(localLogs) { localLogs[row.id] = row; deletedLogs.remove(row.id) }; state.value = state.value?.let(::reconcile) }
+    fun hideLog(id: String) { synchronized(localLogs) { localLogs.remove(id); deletedLogs.add(id) }; state.value = state.value?.let(::reconcile) }
+    fun finishLog(id: String, clearDeletion: Boolean = true) { synchronized(localLogs) { localLogs.remove(id); if (clearDeletion) deletedLogs.remove(id) } }
+    fun optimisticFocus(id: String, note: String) { synchronized(focusOverrides) { focusOverrides[id] = note }; state.value = state.value?.let(::reconcile) }
+    fun finishFocus(id: String) { synchronized(focusOverrides) { focusOverrides.remove(id) } }
+    private val ownerState = MutableStateFlow(backend.identity)
+    val owner = ownerState.asStateFlow()
+    private val offlineState = MutableStateFlow(false)
+    val offline = offlineState.asStateFlow()
+    suspend fun restore() {
+        val epoch = generation.get(); val owner = backend.identity ?: return
+        val cached = dao.snapshot(owner)?.let { runCatching { wireJson.decodeFromString<SocialSnapshot>(it.json) }.getOrNull() }
+        if (epoch == generation.get() && backend.identity == owner) { state.value = cached; snapshotOwner.value = if (cached == null) null else owner }
+        refresh()
+    }
+    suspend fun signedIn() { generation.incrementAndGet(); state.value = null; snapshotOwner.value = null; ownerState.value = backend.identity; refresh() }
+    suspend fun refresh() = refreshLock.withLock {
+        val epoch = generation.get(); val owner = backend.identity ?: return@withLock
+        try {
+            val latest = backend.snapshot()
+            if (epoch != generation.get() || backend.identity != owner) return@withLock
+            dao.cache(SnapshotCache(owner, wireJson.encodeToString(SocialSnapshot.serializer(), latest), System.currentTimeMillis()))
+            if (epoch == generation.get()) { snapshotOwner.value = owner; state.value = reconcile(latest); offlineState.value = false }
+        } catch (error: Exception) {
+            if (epoch == generation.get()) offlineState.value = true
+            throw error
+        }
+    }
+    /** Reuse a durable key only for identical payloads of the same logical action. */
+    suspend fun command(operation: String, payload: JsonObject, intent: String = UUID.randomUUID().toString()): JsonObject = commandLock.withLock {
+        val owner = backend.identity ?: throw CloudError.expired(); val epoch = generation.get()
+        val canonical = canonical(payload)
+        val hash = sha256("$operation:$canonical".toByteArray())
+        val previous = dao.intent(owner, intent)
+        val key = if (previous?.requestHash == hash) previous.key else UUID.randomUUID().toString()
+        dao.saveIntent(CommandIntent(owner, intent, key, hash))
+        if (epoch != generation.get() || backend.identity != owner) throw CloudError.expired()
+        val result = backend.command(operation, payload, key, expectedOwner = owner)
+        if (epoch != generation.get() || backend.identity != owner) throw CloudError.expired()
+        result
+    }
+    suspend fun moreFeed() = refreshLock.withLock {
+        val epoch = generation.get(); val old = state.value ?: return@withLock
+        val last = old.posts.minWithOrNull(compareBy<JsonObject> { it.text("published_at") }.thenBy { it.id }) ?: return@withLock
+        var next = old
+        for (post in backend.feed(last)) {
+            val details = backend.postDetails(post.id)
+            if (epoch != generation.get()) return@withLock
+            next = merge(next, details)
+        }
+        if (epoch == generation.get()) state.value = reconcile(next)
+    }
+    suspend fun hydratePost(id: String) = refreshLock.withLock {
+        val epoch = generation.get(); val details = backend.postDetails(id)
+        if (epoch == generation.get()) state.value = reconcile(merge(state.value ?: SocialSnapshot(), details))
+    }
+    private fun merge(old: SocialSnapshot, details: JsonObject): SocialSnapshot {
+        fun rows(name: String) = (details[name] as? JsonArray).orEmpty().map { it.jsonObject }
+        fun merged(a: List<JsonObject>, b: List<JsonObject>) = (b + a).distinctBy { it.id }
+        return old.copy(posts = merged(old.posts, rows("posts")), profiles = merged(old.profiles, rows("profiles")), media = merged(old.media, rows("media")), comments = merged(old.comments, rows("comments")), likes = merged(old.likes, rows("likes")), tags = merged(old.tags, rows("participants")))
+    }
+    suspend fun saveDraft(key: String, json: String) { val owner = backend.identity ?: return; dao.saveDraft(Draft(owner, key, json, System.currentTimeMillis())) }
+    suspend fun draft(key: String): String? = backend.identity?.let { dao.draft(it, key)?.json }
+    suspend fun clearDraft(key: String) { backend.identity?.let { dao.deleteDraft(it, key) } }
+    @Serializable private data class Pending(val url: String, val receivedAt: Long)
+    fun receiveLink(url: String, host: String) {
+        requireNotNull(InvitationLinks.parse(url, host)) { "Invalid invitation link." }
+        secure.put("pending-link", wireJson.encodeToString(Pending.serializer(), Pending(url, Instant.now().epochSecond)))
+    }
+    data class Redemption(val invitation: Invitation, val id: String)
+    suspend fun redeemPending(host: String): Redemption? {
+        val pending = secure.get("pending-link")?.let { runCatching { wireJson.decodeFromString<Pending>(it) }.getOrNull() } ?: return null
+        if (Instant.now().epochSecond - pending.receivedAt !in 0..86400) { secure.remove("pending-link"); return null }
+        val destination = InvitationLinks.parse(pending.url, host) ?: return null
+        val operation = when (destination.kind) { "friend" -> "redeem_friend"; "goal" -> "redeem_goal_link"; else -> "join_link" }
+        val result = command(operation, jsonObject("token" to destination.token), "link:${destination.token}")
+        secure.remove("pending-link"); refresh(); return Redemption(destination, result.text("id"))
+    }
+    suspend fun clearSession(delete: Boolean = false, beforeSignOut: suspend () -> Unit = {}) {
+        val previous = backend.identity
+        generation.incrementAndGet(); state.value = null; snapshotOwner.value = null; synchronized(likeOverrides) { likeOverrides.clear() }; synchronized(focusOverrides) { focusOverrides.clear() }; synchronized(localLogs) { localLogs.clear(); deletedLogs.clear() }; ownerState.value = null; offlineState.value = false
+        try { beforeSignOut(); if (delete) backend.deleteAccount() else backend.signOut() }
+        catch (error: Exception) { if (delete) { ownerState.value = backend.identity; throw error } }
+        finally { previous?.let { dao.clearAccount(it); if (delete && backend.identity == null) dao.clearPrivateData(it) } }
+        secure.remove("pending-link")
+    }
+    companion object {
+        fun canonical(element: JsonElement): String = when (element) {
+            is JsonObject -> element.toSortedMap().entries.joinToString(",", "{", "}") { "${JsonPrimitive(it.key)}:${canonical(it.value)}" }
+            is JsonArray -> element.joinToString(",", "[", "]") { canonical(it) }
+            else -> element.toString()
+        }
+        fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    }
+}

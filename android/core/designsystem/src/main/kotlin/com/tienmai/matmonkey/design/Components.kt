@@ -1,0 +1,93 @@
+package com.tienmai.matmonkey.design
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
+import coil3.svg.SvgDecoder
+import com.tienmai.matmonkey.core.designsystem.R
+
+val DisplayFont = FontFamily(Font(R.font.bricolage_extra_bold, FontWeight.ExtraBold))
+val BodyFont = FontFamily(Font(R.font.archivo_regular), Font(R.font.archivo_semibold, FontWeight.SemiBold))
+val MonoFont = FontFamily(Font(R.font.jetbrains_mono))
+@Composable fun MatMonkeyTheme(content: @Composable () -> Unit) {
+    val typography = Typography(
+        displayLarge = TextStyle(fontFamily = DisplayFont, fontSize = MMType.displayXl, lineHeight = 46.sp, letterSpacing = (-1.44).sp),
+        headlineLarge = TextStyle(fontFamily = DisplayFont, fontSize = MMType.displayL, lineHeight = 36.sp, letterSpacing = (-1.08).sp),
+        headlineMedium = TextStyle(fontFamily = DisplayFont, fontSize = MMType.displayM, lineHeight = 30.sp),
+        titleLarge = TextStyle(fontFamily = DisplayFont, fontSize = MMType.titleL),
+        titleMedium = TextStyle(fontFamily = DisplayFont, fontSize = MMType.titleM),
+        titleSmall = TextStyle(fontFamily = DisplayFont, fontSize = MMType.titleS),
+        bodyLarge = TextStyle(fontFamily = BodyFont, fontSize = MMType.bodyL, lineHeight = 25.sp),
+        bodyMedium = TextStyle(fontFamily = BodyFont, fontSize = MMType.body, lineHeight = 22.sp),
+        bodySmall = TextStyle(fontFamily = BodyFont, fontSize = MMType.bodyS, lineHeight = 18.sp),
+        labelLarge = TextStyle(fontFamily = DisplayFont, fontSize = MMType.titleS),
+        labelMedium = TextStyle(fontFamily = BodyFont, fontSize = MMType.caption),
+    )
+    MaterialTheme(colorScheme = lightColorScheme(primary = MMColor.accent, onPrimary = MMColor.white, secondary = MMColor.ink900,
+        background = MMColor.bgApp, onBackground = MMColor.textPrimary, surface = MMColor.surfaceCard, onSurface = MMColor.textPrimary,
+        surfaceVariant = MMColor.paper2, onSurfaceVariant = MMColor.textSecondary, error = MMColor.danger500), typography = typography, content = content)
+}
+@Composable private fun svgLoader(): ImageLoader {
+    val context = LocalContext.current
+    return remember(context) { ImageLoader.Builder(context).components { add(SvgDecoder.Factory()) }.build() }
+}
+@Composable fun MMIcon(name: String, description: String?, modifier: Modifier = Modifier, tint: Color = MMColor.ink900) {
+    AsyncImage("file:///android_asset/icons/$name.svg", description, imageLoader = svgLoader(), modifier = modifier.size(24.dp), colorFilter = ColorFilter.tint(tint))
+}
+@Composable fun MMLogo(modifier: Modifier = Modifier) { AsyncImage("file:///android_asset/logo-mark.svg", "Mat Monkey", imageLoader = svgLoader(), modifier = modifier.size(40.dp)) }
+@Composable fun MMButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, primary: Boolean = true) {
+    if (primary) Button(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(MMRadius.radiusPill), colors = ButtonDefaults.buttonColors(containerColor = MMColor.accent)) { Text(text) }
+    else OutlinedButton(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(MMRadius.radiusPill)) { Text(text, color = if (enabled) MMColor.ink900 else MMColor.textDisabled) }
+}
+@Composable fun MMCard(modifier: Modifier = Modifier, color: Color = MMColor.surfaceCard, content: @Composable ColumnScope.() -> Unit) {
+    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(MMRadius.radiusLg), color = color, shadowElevation = 2.dp) {
+        Column(Modifier.padding(MMSpacing.space6), verticalArrangement = Arrangement.spacedBy(MMSpacing.space5), content = content)
+    }
+}
+@Composable fun MMInput(value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier, singleLine: Boolean = true) {
+    OutlinedTextField(value, onChange, modifier.fillMaxWidth(), label = { Text(label) }, singleLine = singleLine, shape = RoundedCornerShape(MMRadius.radiusMd))
+}
+@Composable fun MMEmpty(title: String, body: String, icon: String = "swords", action: String? = null, onAction: () -> Unit = {}) {
+    MMCard(color = MMColor.sun100) {
+        MMIcon(icon, null, Modifier.size(40.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge)
+        Text(body, color = MMColor.textSecondary)
+        if (action != null) MMButton(action, onAction, primary = false)
+    }
+}
+@Composable fun MMAvatar(name: String, modifier: Modifier = Modifier) {
+    Box(modifier.size(44.dp).clip(CircleShape).background(MMColor.mint100), contentAlignment = Alignment.Center) {
+        Text(name.split(' ').mapNotNull { it.firstOrNull()?.toString() }.take(2).joinToString(""), style = MaterialTheme.typography.titleMedium, color = MMColor.mint700)
+    }
+}
+@Composable fun MMStreak(weeks: List<Boolean>, current: Int, best: Int) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(if (current > 0) "$current weeks together" else "Pick it back up · best $best weeks", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.semantics { contentDescription = "Weekly friendship streak: $current weeks, best $best" }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            weeks.forEach { done ->
+                Box(Modifier.weight(1f).height(22.dp).clip(RoundedCornerShape(6.dp)).background(if (done) MMColor.mint500 else MMColor.paper3), contentAlignment = Alignment.Center) {
+                    if (done) Box(Modifier.width(4.dp).height(16.dp).background(MMColor.white))
+                }
+            }
+        }
+    }
+}

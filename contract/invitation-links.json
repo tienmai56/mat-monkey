@@ -1,0 +1,72 @@
+[
+  {
+    "url": "https://matmonkey.lovable.app/friend/AbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAb",
+    "kind": "friend",
+    "token": "abababababababababababababababababababababababababababababababab"
+  },
+  {
+    "url": "matmind://session/AbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAb",
+    "kind": "session",
+    "token": "abababababababababababababababababababababababababababababababab"
+  },
+  {
+    "url": "https://MATMONKEY.LOVABLE.APP/goal/AbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAb?source=qr",
+    "kind": "goal",
+    "token": "abababababababababababababababababababababababababababababababab"
+  },
+  {
+    "url": "http://matmonkey.lovable.app/friend/AbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAb",
+    "kind": null,
+    "token": null
+  },
+  {
+    "url": "https://evil.test/friend/AbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAb",
+    "kind": null,
+    "token": null
+  },
+  {
+    "url": "https://matmonkey.lovable.app:443/friend/AbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAb",
+    "kind": null,
+    "token": null
+  },
+  {
+    "url": "https://a@matmonkey.lovable.app/friend/AbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAb",
+    "kind": null,
+    "token": null
+  },
+  {
+    "url": "https://matmonkey.lovable.app/friend/AbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAb/",
+    "kind": null,
+    "token": null
+  },
+  {
+    "url": "matmind://friend/AbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAb/extra",
+    "kind": null,
+    "token": null
+  },
+  {
+    "url": "https://matmonkey.lovable.app//friend/AbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAb",
+    "kind": null,
+    "token": null
+  },
+  {
+    "url": "matmind://Friend/AbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAb",
+    "kind": null,
+    "token": null
+  },
+  {
+    "url": "matmind://friend/AbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbA",
+    "kind": null,
+    "token": null
+  },
+  {
+    "url": "https://matmonkey.lovable.app/friend/\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26\uff26",
+    "kind": null,
+    "token": null
+  },
+  {
+    "url": "https://matmonkey.lovable.app/friend/%41aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "kind": null,
+    "token": null
+  }
+]

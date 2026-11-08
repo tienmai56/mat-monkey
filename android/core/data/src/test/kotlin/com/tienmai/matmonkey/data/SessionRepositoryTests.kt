@@ -1,0 +1,125 @@
+package com.tienmai.matmonkey.data
+
+import com.tienmai.matmonkey.model.*
+import com.tienmai.matmonkey.network.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.serialization.json.*
+import okhttp3.mockwebserver.*
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.concurrent.TimeUnit
+
+class SessionRepositoryTests {
+    private class Dao : LocalDao {
+        var privateDataCleared = false
+        val snapshots = mutableMapOf<String, SnapshotCache>()
+        val intents = mutableMapOf<Pair<String, String>, CommandIntent>()
+        override suspend fun snapshot(owner: String) = snapshots[owner]
+        override suspend fun cache(value: SnapshotCache) { snapshots[value.owner] = value }
+        override suspend fun draft(owner: String, key: String): Draft? = null
+        override suspend fun saveDraft(value: Draft) {}
+        override suspend fun deleteDraft(owner: String, key: String) {}
+        override suspend fun intent(owner: String, intent: String) = intents[owner to intent]
+        override suspend fun saveIntent(value: CommandIntent) { intents[value.owner to value.intent] = value }
+        override suspend fun saveJob(value: PublishJob) {}
+        override suspend fun job(id: String): PublishJob? = null
+        override fun jobs(owner: String): Flow<List<PublishJob>> = flowOf(emptyList())
+        override suspend fun clearCache(owner: String) { snapshots.remove(owner) }
+        override suspend fun clearDrafts(owner: String) {}
+        override suspend fun clearPrivateData(owner: String) { privateDataCleared = true }
+        override suspend fun clearIntents(owner: String) { intents.keys.removeAll { it.first == owner } }
+        override suspend fun clearJobs(owner: String) {}
+    }
+    private class Links : PendingLinkStore {
+        private val values = mutableMapOf<String, String>()
+        override fun put(name: String, value: String) { values[name] = value }
+        override fun get(name: String) = values[name]
+        override fun remove(name: String) { values.remove(name) }
+    }
+    private fun credential() = CloudCredential("opaque", "refresh", CloudUser("me"))
+    private fun json(s: SocialSnapshot) = wireJson.encodeToString(SocialSnapshot.serializer(), s)
+    private fun response(s: SocialSnapshot) = MockResponse().setBody(json(s)).setHeader("Content-Type", "application/json")
+
+    @Test fun placeholderNeverBelongsToAnAccountBeforeCacheOrFetch() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val repo = SessionRepository(BackendClient(BackendConfiguration(server.url("/").toString(), "public"), MemoryCredentialStore(credential())), Dao(), Links())
+            assertNull(repo.snapshot.value); assertNull(repo.snapshotOwner.value)
+            server.enqueue(response(SocialSnapshot()))
+            repo.restore()
+            assertEquals("me", repo.snapshotOwner.value)
+        }
+    }
+    @Test fun staleRefreshCannotUndoPendingLikeOrPrivateLogDeletion() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val base = SocialSnapshot(quick_logs = listOf(jsonObject("id" to "log", "logged_on" to "2026-11-07")), training_days = listOf(jsonObject("day" to "2026-11-07", "quick_log_count" to 1)))
+            val repo = SessionRepository(BackendClient(BackendConfiguration(server.url("/").toString(), "public"), MemoryCredentialStore(credential())), Dao(), Links())
+            server.enqueue(response(base)); repo.restore()
+            repo.optimisticLike("post", true); repo.hideLog("log")
+            server.enqueue(response(base)); repo.refresh()
+            assertTrue(repo.snapshot.value!!.likes.any { it.text("post_id") == "post" && it.text("user_id") == "me" })
+            assertTrue(repo.snapshot.value!!.quick_logs!!.isEmpty()); assertTrue(repo.snapshot.value!!.trainedDays().isEmpty())
+            repo.finishLike("post"); repo.finishLog("log")
+            server.enqueue(response(base)); repo.refresh()
+            assertTrue(repo.snapshot.value!!.likes.isEmpty()); assertEquals(1, repo.snapshot.value!!.quick_logs!!.size)
+        }
+    }
+    @Test fun localQuickLogDoesNotDuplicateItsServerEcho() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val row = jsonObject("id" to "log", "user_id" to "me", "logged_on" to "2026-11-07")
+            val base = SocialSnapshot(quick_logs = emptyList())
+            val repo = SessionRepository(BackendClient(BackendConfiguration(server.url("/").toString(), "public"), MemoryCredentialStore(credential())), Dao(), Links())
+            server.enqueue(response(base)); repo.restore(); repo.optimisticLog(row)
+            server.enqueue(response(base.copy(quick_logs = listOf(row)))); repo.refresh()
+            assertEquals(1, repo.snapshot.value!!.quick_logs!!.size)
+        }
+    }
+    @Test fun refreshKeepsNewerOptimisticFocusUntilAcknowledged() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val base = SocialSnapshot(sessions = listOf(jsonObject("id" to "session", "note" to "old", "version" to 1)))
+            val repo = SessionRepository(BackendClient(BackendConfiguration(server.url("/").toString(), "public"), MemoryCredentialStore(credential())), Dao(), Links())
+            server.enqueue(response(base)); repo.restore(); repo.optimisticFocus("session", "checked")
+            server.enqueue(response(base)); repo.refresh()
+            assertEquals("checked", repo.snapshot.value!!.session("session")!!.text("note"))
+            repo.finishFocus("session"); server.enqueue(response(base)); repo.refresh()
+            assertEquals("old", repo.snapshot.value!!.session("session")!!.text("note"))
+        }
+    }
+    @Test fun repeatedIntentKeepsKeyButChangedPayloadGetsNewKey() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val repo = SessionRepository(BackendClient(BackendConfiguration(server.url("/").toString(), "public"), MemoryCredentialStore(credential())), Dao(), Links())
+            repeat(3) { server.enqueue(MockResponse().setBody("{}")) }
+            repo.command("create_session", jsonObject("title" to "A"), "plan:day1")
+            repo.command("create_session", jsonObject("title" to "A"), "plan:day1")
+            repo.command("create_session", jsonObject("title" to "B"), "plan:day1")
+            val keys = (0..2).map { wireJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject.text("idempotency_key") }
+            assertEquals(keys[0], keys[1]); assertNotEquals(keys[1], keys[2])
+        }
+    }
+    @Test fun signOutClearsSnapshotOwnershipAndCannotBeRevivedByAnInFlightFetch() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val repo = SessionRepository(BackendClient(BackendConfiguration(server.url("/").toString(), "public"), MemoryCredentialStore(credential())), Dao(), Links())
+            server.enqueue(response(SocialSnapshot()).setBodyDelay(150, TimeUnit.MILLISECONDS)); server.enqueue(MockResponse().setBody("{}"))
+            val fetch = async(Dispatchers.Default) { runCatching { repo.restore() } }
+            withContext(Dispatchers.IO) { server.takeRequest() }
+            repo.clearSession(); fetch.await()
+            assertNull(repo.snapshot.value); assertNull(repo.snapshotOwner.value); assertNull(repo.owner.value)
+        }
+    }
+    @Test fun durablePrivateNotesAreClearedForDeletionButNotSignOut() = runBlocking {
+        for (delete in listOf(false, true)) MockWebServer().use { server ->
+            server.start(); val dao = Dao()
+            val repo = SessionRepository(BackendClient(BackendConfiguration(server.url("/").toString(), "public"), MemoryCredentialStore(credential())), dao, Links())
+            server.enqueue(MockResponse().setBody("{}"))
+            repo.clearSession(delete)
+            assertEquals(delete, dao.privateDataCleared)
+        }
+    }
+
+}

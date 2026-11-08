@@ -1,0 +1,23 @@
+\set ON_ERROR_STOP on
+begin;
+create function pg_temp.assert_unblock(value boolean,message text) returns void language plpgsql as $$ begin if value is distinct from true then raise exception 'Unblock assertion failed: %',message; end if; end $$;
+insert into auth.users(id) values('00000000-0000-0000-0000-000000000091'),('00000000-0000-0000-0000-000000000092');
+insert into public.profiles(id,name) values('00000000-0000-0000-0000-000000000091','First'),('00000000-0000-0000-0000-000000000092','Second');
+insert into public.friendships(a,b,timezone) values('00000000-0000-0000-0000-000000000091','00000000-0000-0000-0000-000000000092','UTC');
+set local role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000091',true);
+select public.command('block_user','{"user_id":"00000000-0000-0000-0000-000000000092"}',gen_random_uuid());
+select pg_temp.assert_unblock(jsonb_array_length(public.blocked_people())=1,'members can list their own blocks');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000092',true);
+select pg_temp.assert_unblock(public.blocked_people()='[]','other account cannot see the list');
+select public.command('unblock_user','{"user_id":"00000000-0000-0000-0000-000000000091"}',gen_random_uuid());
+reset role;
+select pg_temp.assert_unblock((select count(*)=1 from public.blocks),'other account cannot erase your block');
+set local role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000091',true);
+select public.command('unblock_user','{"user_id":"00000000-0000-0000-0000-000000000092"}',gen_random_uuid());
+select pg_temp.assert_unblock(public.blocked_people()='[]','unblocking clears your list');
+reset role;
+select pg_temp.assert_unblock(not exists(select 1 from public.friendships where active and a='00000000-0000-0000-0000-000000000091'),'unblock does not recreate friendship');
+select pg_temp.assert_unblock(not has_function_privilege('anon','public.blocked_people()','EXECUTE'),'anonymous callers cannot list blocks');
+rollback;

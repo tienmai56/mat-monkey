@@ -1,0 +1,136 @@
+package com.tienmai.matmonkey
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.telephony.PhoneNumberUtils
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tienmai.matmonkey.design.*
+import com.tienmai.matmonkey.model.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.*
+import java.util.Locale
+
+private data class PhoneContact(val id: String, val name: String, val phone: String)
+private suspend fun readPhoneContacts(context: Context): List<PhoneContact> = withContext(Dispatchers.IO) {
+    val rows = mutableListOf<PhoneContact>()
+    context.contentResolver.query(Phone.CONTENT_URI, arrayOf(Phone.CONTACT_ID, Phone.DISPLAY_NAME, Phone.NUMBER), null, null, Phone.DISPLAY_NAME + " ASC")?.use { cursor ->
+        while (cursor.moveToNext()) {
+            val normalized = PhoneNumberUtils.formatNumberToE164(cursor.getString(2), Locale.getDefault().country)
+            if (normalized != null) rows += PhoneContact(cursor.getString(0), cursor.getString(1).orEmpty(), normalized)
+        }
+    }
+    rows.distinctBy { it.phone }
+}
+
+@Composable fun RollCallScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, back: () -> Unit) {
+    val context = LocalContext.current
+    var permission by remember { mutableStateOf(context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) }
+    var contacts by remember(owner) { mutableStateOf(emptyList<PhoneContact>()) }
+    var matches by remember(owner) { mutableStateOf<List<JsonObject>?>(null) }
+    var denied by rememberSaveable { mutableStateOf(false) }
+    var trigger by remember { mutableIntStateOf(0) }
+    val busy by model.busy.collectAsStateWithLifecycle()
+    val requester = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> permission = granted; denied = !granted; if (granted) trigger++ }
+    LaunchedEffect(owner, permission, trigger) {
+        if (permission) model.run {
+            val local = readPhoneContacts(context)
+            val found = mutableListOf<JsonObject>()
+            // The server accepts 1,000 per request, 5,000 per member per day.
+            require(local.size <= 5000) { "Choose a smaller address book to check up to 5,000 numbers per day." }
+            for (batch in local.map { it.phone }.distinct().chunked(1000)) {
+                val result = model.repository.backend.rpc("match_contacts", jsonObject("phones" to batch)).jsonArray.map { it.jsonObject }
+                if (model.owner.value != owner) return@run
+                found += result
+            }
+            if (model.owner.value == owner) { contacts = local; matches = found.distinctBy { it.id } }
+        }
+    }
+    ScreenContent("Roll call", back) {
+        Text("Find your people on the mat.", style = MaterialTheme.typography.headlineMedium)
+        Text("Check your contacts for training partners who let people with their number find them. Names stay on this device; numbers are sent once for matching and aren't stored by Mat Monkey.")
+        if (!permission) MMButton("Check my contacts", { requester.launch(Manifest.permission.READ_CONTACTS) }, Modifier.fillMaxWidth(), enabled = !busy)
+        if (denied) {
+            Text("Contacts are off for Mat Monkey. You can still connect by QR code or username.")
+            TextButton({ context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) }) { Text("Open app settings") }
+        }
+        val connected = snapshot.connectionIDs(owner)
+        val found = matches.orEmpty().filter { it.id !in connected && it.id != owner }
+        if (matches != null && found.isEmpty()) MMEmpty("No new partners yet", "Invite your crew or check again when they join.", "users")
+        found.forEach { person -> MMCard {
+            MemberName(person)
+            contacts.firstOrNull { it.phone == person.text("phone") }?.name?.let { Text("In your contacts as $it", color = MMColor.textTertiary) }
+            MMButton("Follow", { model.run { model.command("follow_username", jsonObject("username" to person.text("username"), "user_id" to person.id)) } }, primary = false, enabled = !busy)
+        } }
+        val matchedNumbers = matches.orEmpty().map { it.text("phone") }.toSet()
+        contacts.filterNot { it.phone in matchedNumbers }.distinctBy { it.id }.take(100).forEach { contact ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(contact.name, Modifier.weight(1f))
+                TextButton({ model.run {
+                    val token = model.command("friend_token", jsonObject(), refresh = false).text("token")
+                    val link = InvitationLinks.make(Invitation("friend", token), BuildConfig.APP_LINK_HOST, BuildConfig.APP_LINKS_ENABLED)
+                    context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${contact.phone}")).putExtra("sms_body", "Come train with me on Mat Monkey: $link"))
+                } }) { Text("Invite") }
+            }
+        }
+        ContactDiscoverySetting(model)
+        MMButton("Done", back, Modifier.fillMaxWidth(), primary = false)
+    }
+}
+
+@Composable fun ContactDiscoverySetting(model: MatMonkeyViewModel) {
+    val owner by model.owner.collectAsStateWithLifecycle()
+    var state by remember(owner) { mutableStateOf<JsonObject?>(null) }
+    var phone by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
+    var sent by rememberSaveable { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var unavailable by remember(owner) { mutableStateOf(false) }
+    LaunchedEffect(owner) {
+        val uid = owner ?: return@LaunchedEffect
+        try { val value = model.repository.backend.rpc("contact_discovery", jsonObject()).jsonObject; if (model.owner.value == uid) state = value }
+        catch (_: Exception) { unavailable = true }
+    }
+    MMCard {
+        Row(Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text("Find me by number", style = MaterialTheme.typography.titleMedium)
+                Text(if (state?.flag("phone_confirmed") == true) "Number ending ${state?.text("phone_hint")}" else "Confirm your number so your training partners can find you.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+            }
+            Switch(state?.flag("discoverable") == true, { enabled ->
+                if (enabled && state?.flag("phone_confirmed") != true) editing = true
+                else model.run { state = model.repository.backend.rpc("set_contact_discovery", jsonObject("enabled" to enabled)).jsonObject }
+            }, enabled = !unavailable && state != null)
+        }
+        if (unavailable) Text("Contact matching isn't available on this backend yet.", style = MaterialTheme.typography.bodySmall)
+        if (editing) {
+            MMInput(phone, { phone = it }, "Phone number, including country code")
+            MMButton(if (sent) "Resend code" else "Send code", { model.run {
+                require(Regex("\\+[1-9][0-9]{6,14}").matches(phone)) { "Use a full international number, such as +14155552671." }
+                model.repository.backend.sendPhoneCode(phone); sent = true
+            } }, primary = false)
+            if (sent) {
+                MMInput(code, { code = it }, "SMS verification code")
+                MMButton("Confirm & let partners find me", { model.run {
+                    model.repository.backend.confirmPhoneCode(phone, code)
+                    state = model.repository.backend.rpc("set_contact_discovery", jsonObject("enabled" to true)).jsonObject
+                    editing = false; phone = ""; code = ""
+                } }, enabled = code.length >= 6)
+            }
+        }
+    }
+}

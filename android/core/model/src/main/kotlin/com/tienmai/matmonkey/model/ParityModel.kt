@@ -1,0 +1,121 @@
+package com.tienmai.matmonkey.model
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.*
+import java.time.*
+import java.time.temporal.TemporalAdjusters
+import java.util.UUID
+
+fun JsonObject.strings(key: String): List<String> = (get(key) as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+
+/** Session selection, rather than every uploaded asset, determines gallery order. */
+fun SocialSnapshot.gallery(row: JsonObject, post: Boolean = false): List<JsonObject> {
+    val selected = if (row["media_ids"] is JsonArray) row.strings("media_ids") else {
+        if (post) listOf(row.text("media_id")).filter(String::isNotEmpty)
+        else media.filter { it.text("session_id") == row.id && it.flag("session_photo") && it.text("owner") == row.text("organizer") }.map { it.id }
+    }
+    return selected.mapNotNull { id -> media.firstOrNull { it.id == id } }
+}
+fun SocialSnapshot.upcoming(owner: String, now: Instant): List<JsonObject> =
+    (sessions + activity_sessions.orEmpty()).distinctBy { it.id }.filter { s ->
+        s.text("status") == "planned" && s.instant("starts_at")?.isBefore(now) == false &&
+            (s.text("organizer") == owner || participants.any { it.text("session_id") == s.id && it.text("user_id") == owner && it.text("rsvp") == "going" })
+    }.sortedBy { it.text("starts_at") }
+
+/** Monday-first, two-week window shared by upcoming multi-select and past single-select. */
+data class CalendarWindow(val today: LocalDate, val past: Boolean, val expanded: Boolean = false, val anchor: LocalDate = home(today, past)) {
+    val first: LocalDate get() = if (past) today.minusYears(1) else today
+    val last: LocalDate get() = if (past) today.minusDays(1) else today.plusYears(1)
+    private val minWeek get() = monday(first)
+    private val maxWeek get() = maxOf(minWeek, monday(last).minusWeeks(if (past) 1 else 0))
+    val days: List<LocalDate> get() {
+        val start = if (expanded) monday(anchor.withDayOfMonth(1)) else monday(anchor)
+        val count = if (expanded) ((start.until(anchor.withDayOfMonth(anchor.lengthOfMonth()), java.time.temporal.ChronoUnit.DAYS).toInt() + 7) / 7) * 7 else 14
+        return (0 until count).map { start.plusDays(it.toLong()) }
+    }
+    fun contains(day: LocalDate) = day >= first && day <= last
+    fun page(delta: Long): CalendarWindow = copy(anchor = if (expanded)
+        anchor.withDayOfMonth(1).plusMonths(delta).coerceIn(first.withDayOfMonth(1), last.withDayOfMonth(1))
+        else monday(anchor).plusWeeks(delta * 2).coerceIn(minWeek, maxWeek))
+    fun expand(): CalendarWindow = copy(expanded = !expanded, anchor = if (expanded) {
+        val month = anchor.withDayOfMonth(1)
+        if (month == home(today, past).withDayOfMonth(1)) home(today, past)
+        else if (past) monday(month.withDayOfMonth(month.lengthOfMonth())).minusWeeks(1).coerceIn(minWeek, maxWeek)
+        else monday(month).coerceIn(minWeek, maxWeek)
+    } else anchor)
+    companion object {
+        fun monday(day: LocalDate): LocalDate = day.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        fun home(today: LocalDate, past: Boolean): LocalDate = if (past) monday(today.minusDays(1)).minusWeeks(1) else monday(today)
+    }
+}
+
+object SessionMedia {
+    const val maxItems = 5
+    const val maxVideoBytes = 50L * 1024 * 1024
+    fun contentType(path: String): String = when (path.substringAfterLast('.').lowercase()) {
+        "mp4" -> "video/mp4"; "mov" -> "video/quicktime"; "m4v" -> "video/x-m4v"; else -> "image/jpeg"
+    }
+    fun isVideo(path: String) = contentType(path).startsWith("video/")
+    fun paths(stored: String?): List<String> = when {
+        stored == null -> emptyList()
+        stored.startsWith("[") -> runCatching { wireJson.parseToJsonElement(stored).jsonArray.map { it.jsonPrimitive.content } }.getOrDefault(emptyList())
+        else -> listOf(stored)
+    }
+    fun store(paths: List<String>): String? = paths.takeIf { it.isNotEmpty() }?.let { JsonArray(it.map(::JsonPrimitive)).toString() }
+    fun valid(paths: List<String>) = paths.size <= maxItems && paths.size == paths.distinct().size
+}
+
+/** No prompt is read against an empty launch placeholder (main #140). */
+object AnnouncementPolicy {
+    fun preferenceKey(owner: String, kind: String): String = if (kind == "extras") "$owner:extras:v2" else "$owner:$kind"
+    fun next(owner: String?, snapshotOwner: String?, profile: JsonObject?, answered: Set<String>, quickLog: Boolean, hasWidget: Boolean?, shown: Boolean): String? {
+        if (owner == null || owner != snapshotOwner || profile == null || profile.text("name").isBlank() || shown) return null
+        if (profile.text("monkey").isBlank() && "monkey" !in answered) return "monkey"
+        if (profile.text("monkey").isNotBlank() && profile.text("monkey_extras").let { it.isBlank() || it == "none.none.none" } && "extras" !in answered) return "extras"
+        if (quickLog && hasWidget == false && "widget" !in answered) return "widget"
+        return null
+    }
+}
+
+@Serializable data class GoalNote(val id: String = UUID.randomUUID().toString(), val text: String = "", val links: List<String> = emptyList(), val photos: List<String> = emptyList(), val videos: List<String> = emptyList())
+@Serializable data class GoalPart(val id: String = UUID.randomUUID().toString(), val title: String = "", val noteItems: List<GoalNote> = emptyList())
+@Serializable data class LocalGoal(val id: String = UUID.randomUUID().toString(), val title: String = "", val parts: List<GoalPart> = emptyList(), val sharedID: String? = null)
+@Serializable data class QuickTechnique(val id: String = UUID.randomUUID().toString(), val name: String)
+@Serializable data class TechniqueHit(val id: String, val name: String, val count: Int)
+@Serializable data class PrivateTechniques(
+    val techniques: List<QuickTechnique> = listOf(QuickTechnique("heel-hook", "Heel hook"), QuickTechnique("back-take", "Back take"), QuickTechnique("armbar", "Armbar")),
+    val hitsByID: Map<String, List<TechniqueHit>> = emptyMap(),
+)
+data class TechniqueTrend(val id: String, val name: String, val thisWeek: List<Int>, val lastWeek: List<Int>)
+fun PrivateTechniques.trends(logs: List<JsonObject>, today: LocalDate): List<TechniqueTrend> {
+    val monday = CalendarWindow.monday(today)
+    val hits = logs.flatMap { log ->
+        val date = runCatching { LocalDate.parse(log.text("logged_on")) }.getOrNull()
+        if (date == null || date > today) emptyList() else hitsByID[log.id.lowercase()].orEmpty().map { Triple(date, it, log.id) }
+    }
+    return hits.map { it.second }.distinctBy { it.id }.map { hit ->
+        fun week(start: LocalDate) = (0L..6L).map { offset -> hits.filter { it.first == start.plusDays(offset) && it.second.id == hit.id }.sumOf { it.second.count } }
+        TechniqueTrend(hit.id, hit.name, week(monday), week(monday.minusWeeks(1)))
+    }.filter { it.thisWeek.sum() + it.lastWeek.sum() > 0 }
+}
+
+object MonkeyExtras {
+    val heads = listOf("none", "earguards", "headband")
+    val eyes = listOf("none", "specs", "shades", "goggles", "bandit", "luchador", "sleep")
+    val mouths = listOf("none", "mouthguard")
+    fun valid(code: String): Boolean = code.split('.').let { it.size == 3 && it[0] in heads && it[1] in eyes && it[2] in mouths }
+}
+
+fun SocialSnapshot.trainedDays(owner: String? = null, zone: ZoneId = ZoneId.systemDefault(), now: Instant = Instant.now()): Set<String> {
+    val days = training_days.orEmpty().filter { it.number("quick_log_count") > 0 || (it["sessions"] as? JsonArray).orEmpty().isNotEmpty() }.map { it.text("day") }
+    val history = rhythm_sessions.orEmpty().filter { row ->
+        row.text("status") in setOf("planned", "completed") && row.instant("starts_at")?.isAfter(now) == false &&
+            (row["session_participants"] as? JsonArray).orEmpty().any { it.jsonObject.text("rsvp") == "going" && (owner == null || it.jsonObject.text("user_id") == owner) && (row.text("status") != "completed" || it.jsonObject.flag("attended")) }
+    }.mapNotNull { it.instant("starts_at")?.atZone(zone)?.toLocalDate()?.toString() }
+    return (days + quick_logs.orEmpty().map { it.text("logged_on") } + history).filter(String::isNotBlank).toSet()
+}
+
+fun SocialSnapshot.pendingInvitations(owner: String): List<JsonObject> = (training_invitations.orEmpty() + sessions.filter { s ->
+    s.text("organizer") != owner && s.text("status") == "planned" && participants.any { it.text("session_id") == s.id && it.text("user_id") == owner && it.text("rsvp") == "invited" }
+}.map { jsonObject("id" to it.id, "organizer" to it.text("organizer"), "organizer_name" to name(it.text("organizer"))) }).distinctBy { it.id }
+fun SocialSnapshot.invitationPreview(id: String): JsonObject? = invitation_previews.orEmpty().firstOrNull { it.id == id } ?: sessions.firstOrNull { it.id == id }

@@ -1,0 +1,9 @@
+.gradle/
+.kotlin/
+**/build/
+local.properties
+config/staging.properties
+config/prod.properties
+**/google-services.json
+*.jks
+*.keystore
