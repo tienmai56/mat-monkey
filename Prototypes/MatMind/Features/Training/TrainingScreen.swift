@@ -392,6 +392,7 @@ struct SessionDetailScreen: View {
     let id: String
 
     @State private var showAdd = false
+    @State private var editingSession: Session?
     @State private var picked: Set<String> = []
     @State private var showFocusEditor = false
     @State private var focusDraft: [TrainingFocus] = []
@@ -440,7 +441,14 @@ struct SessionDetailScreen: View {
                 MMIconButton("chevron-left", label: "Back") { mm.back() }
             }, trailing: {
                 if isOrganizer {
-                    MMIconButton("share-2", label: "Share") { mm.copySessionLink(s.id) }
+                    HStack(spacing: MMSpace.s2) {
+                        if !mm.isCompleted(s) {
+                            MMButton("Edit session", variant: .ghost, size: .sm, iconLeft: "pencil") {
+                                editingSession = s
+                            }
+                        }
+                        MMIconButton("share-2", label: "Share") { mm.copySessionLink(s.id) }
+                    }
                 }
             })
         } content: {
@@ -579,6 +587,9 @@ struct SessionDetailScreen: View {
             } else if s.privacy == .link && mm.startDate(of: s) > Date() {
                 MMButton("Join session", iconLeft: "check", fullWidth: true) { mm.rsvp(s.id, .going) }
             }
+        }
+        .sheet(item: $editingSession) { session in
+            MatSessionEditorSheet(session: session, startsAt: mm.startDate(of: session))
         }
         .sheet(item: $photoDraft) { draft in
             ParticipantPhotoComposer(draft: draft)
