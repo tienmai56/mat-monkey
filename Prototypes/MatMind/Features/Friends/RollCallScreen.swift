@@ -2,7 +2,7 @@ import MessageUI
 import SwiftUI
 import UIKit
 
-/// Roll call: who in your contacts already trains on Mat Monkey. Everyone found starts picked;
+/// Roll call: who in your contacts already trains on Mat Monkey. New partners start picked;
 /// tap to leave someone out, follow the rest in one go, then invite the contacts who aren't here yet.
 ///
 /// In onboarding (right after Complete my profile) it runs intro → picks → "Let teammates find
@@ -18,15 +18,19 @@ struct RollCallScreen: View {
 
     @State private var stage: Stage = .intro
     @State private var result = RollCallResult(matches: [], invites: [])
-    /// Picks start as everyone found; tapping a card leaves that person out.
+    /// New partners start picked; existing training partners never enter the bulk-follow picks.
     @State private var leftOut: Set<String> = []
     @State private var followed: [Person] = []
     @State private var invited: [String: Date] = RollCallInvites.load()
     @State private var inviteURL: URL?
     @State private var composing: RollCallInviteDraft?
     @State private var sharing: RollCallInviteDraft?
+    @State private var query = ""
 
-    private var picks: [RollCallMatch] { result.matches.filter { !leftOut.contains($0.id) } }
+    private var newPartners: [RollCallMatch] { result.newPartners(following: mm.following) }
+    private var picks: [RollCallMatch] { newPartners.filter { !leftOut.contains($0.id) } }
+    private var searchResult: RollCallResult { result.searching(for: query) }
+    private var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
         MMScreen {
@@ -71,6 +75,7 @@ struct RollCallScreen: View {
                 .presentationDetents([.medium, .large])
         }
         .animation(MMMotion.easeOut(), value: stage)
+        .onChange(of: stage) { _, _ in query = "" }
     }
 
     // MARK: Stages
@@ -153,30 +158,49 @@ struct RollCallScreen: View {
 
     @ViewBuilder
     private var pickGrid: some View {
-        let count = result.matches.count
+        let count = newPartners.count
+        let visible = searchResult.newPartners(following: mm.following)
+        let allVisiblePicked = visible.allSatisfy { !leftOut.contains($0.id) }
         VStack(alignment: .leading, spacing: 6) {
-            Text(count == 1 ? "\(result.matches[0].person.firstName)'s already on the mat"
+            Text(count == 0 ? "Your crew's already here" : count == 1 ? "\(newPartners[0].person.firstName)'s already on the mat"
                  : "\(count) people in your phone are already on the mat")
                 .mmFont(.display, 28, tracking: -0.03, lineHeight: 1.05).foregroundStyle(MMColor.ink900)
-            HStack {
-                Text("Tap anyone to leave them out.").mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
-                Spacer(minLength: 8)
-                Button(leftOut.isEmpty ? "Clear all" : "Select all") {
-                    withAnimation(MMMotion.bounce(MMMotion.base)) {
-                        leftOut = leftOut.isEmpty ? Set(result.matches.map(\.id)) : []
+            if count > 0 {
+                HStack {
+                    Text("Tap anyone to leave them out.").mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
+                    Spacer(minLength: 8)
+                    Button(isSearching ? (allVisiblePicked ? "Clear results" : "Select results")
+                           : (leftOut.isEmpty ? "Clear all" : "Select all")) {
+                        withAnimation(MMMotion.bounce(MMMotion.base)) {
+                            if isSearching {
+                                if allVisiblePicked { leftOut.formUnion(visible.map(\.id)) }
+                                else { leftOut.subtract(visible.map(\.id)) }
+                            } else {
+                                leftOut = leftOut.isEmpty ? Set(newPartners.map(\.id)) : []
+                            }
+                        }
                     }
+                    .disabled(visible.isEmpty)
+                    .buttonStyle(.plain)
+                    .mmFont(.display, 14, tracking: -0.02)
+                    .foregroundStyle(MMColor.textAccent)
+                    .frame(minHeight: MMLayout.tapTarget)
                 }
-                .buttonStyle(.plain)
-                .mmFont(.display, 14, tracking: -0.02)
-                .foregroundStyle(MMColor.textAccent)
-                .frame(minHeight: MMLayout.tapTarget)
             }
         }
         .padding(.horizontal, MMLayout.gutter)
         .padding(.top, 8)
 
+        contactSearch(placeholder: "Search name or username")
+            .padding(.bottom, 12)
+        trainingPartnersSection
+        if isSearching && searchResult.matches.isEmpty { noSearchResults }
+        if count > 0 {
+            MMEyebrow(title: "New training partners") { MMMeta("\(visible.count)") }
+        }
+
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-            ForEach(result.matches) { match in
+            ForEach(visible) { match in
                 RollCallPickCard(match: match, picked: !leftOut.contains(match.id)) {
                     withAnimation(MMMotion.bounce(MMMotion.base)) {
                         if leftOut.contains(match.id) { leftOut.remove(match.id) } else { leftOut.insert(match.id) }
@@ -191,6 +215,7 @@ struct RollCallScreen: View {
 
     @ViewBuilder
     private var inviteList: some View {
+        let contacts = searchResult.invites
         VStack(alignment: .leading, spacing: 12) {
             if followed.isEmpty {
                 Text(result.matches.isEmpty ? "No teammates here yet" : "Bring the rest of your crew")
@@ -210,15 +235,31 @@ struct RollCallScreen: View {
             .padding(.horizontal, MMLayout.gutter)
             .padding(.top, MMLayout.sectionGap)
 
-        if result.invites.isEmpty {
+        if !result.matches.isEmpty || !result.invites.isEmpty {
+            contactSearch(placeholder: "Search name, username or phone")
+                .padding(.top, MMLayout.sectionGap)
+        }
+        trainingPartnersSection
+        let others = searchResult.newPartners(following: mm.following)
+        if !others.isEmpty {
+            MMEyebrow(title: "On Mat Monkey") { MMMeta("\(others.count)") }
+            LazyVStack(spacing: 0) {
+                ForEach(others) { match in PersonSearchRow(person: mm.person(match.id), query: query) }
+            }
+        }
+        if isSearching && searchResult.matches.isEmpty && contacts.isEmpty { noSearchResults }
+
+        if result.invites.isEmpty && !isSearching {
             Text("Everyone in your contacts with a number is already here.")
                 .mmFont(.body, 15, lineHeight: 1.45).foregroundStyle(MMColor.textSecondary)
                 .padding(.horizontal, MMLayout.gutter)
                 .padding(.top, MMLayout.sectionGap)
-        } else {
-            MMEyebrow(title: "Not on Mat Monkey yet") { MMMeta("\(result.invites.count)") }
+        } else if !result.invites.isEmpty {
+            MMEyebrow(title: "Not on Mat Monkey yet") {
+                MMMeta(isSearching ? "\(contacts.count) of \(result.invites.count)" : "\(result.invites.count)")
+            }
             LazyVStack(spacing: 0) {
-                ForEach(result.invites) { contact in
+                ForEach(contacts) { contact in
                     RollCallInviteRow(contact: contact, invitedAt: invited[contact.id]) { invite(contact) }
                 }
             }
@@ -233,6 +274,37 @@ struct RollCallScreen: View {
                 .padding(.top, MMLayout.sectionGap)
                 .padding(.bottom, 12)
         }
+    }
+
+    @ViewBuilder
+    private var trainingPartnersSection: some View {
+        let partners = searchResult.trainingPartners(following: mm.following)
+        if !partners.isEmpty {
+            MMEyebrow(title: "Your training partners") { MMMeta("\(partners.count)") }
+            LazyVStack(spacing: 0) {
+                ForEach(partners) { match in PersonSearchRow(person: mm.person(match.id), query: query) }
+            }
+        }
+    }
+
+    private func contactSearch(placeholder: String) -> some View {
+        MMTextField(placeholder: placeholder, text: $query, iconLeft: "search", showsClearButton: true)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .submitLabel(.done)
+            .accessibilityLabel(placeholder)
+            .padding(.horizontal, MMLayout.gutter)
+    }
+
+    private var noSearchResults: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("No contacts found").mmFont(.display, 18, tracking: -0.015)
+                .foregroundStyle(MMColor.textPrimary)
+            Text("Try another name or clear your search.")
+                .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
+        }
+        .padding(.horizontal, MMLayout.gutter)
+        .padding(.vertical, MMLayout.sectionGap)
     }
 
     private var denied: some View {
@@ -296,8 +368,8 @@ struct RollCallScreen: View {
         case .checking, .findMe:
             EmptyView()
         case .picks:
-            MMButton(followLabel, size: .lg, fullWidth: true) { followPicks() }
-                .disabled(picks.isEmpty)
+            MMButton(newPartners.isEmpty ? "Continue" : followLabel, size: .lg, fullWidth: true) { followPicks() }
+                .disabled(!newPartners.isEmpty && picks.isEmpty)
         case .invite:
             MMButton("Done", size: .lg, fullWidth: true) { mm.back() }
         case .denied:
@@ -356,7 +428,9 @@ struct RollCallScreen: View {
         let chosen = picks.map(\.person)
         mm.followFromRollCall(chosen.map(\.id))
         followed = chosen
-        mm.showToast(chosen.count == 1 ? "Following \(chosen[0].firstName)" : "Following \(chosen.count) new partners", .friend)
+        if !chosen.isEmpty {
+            mm.showToast(chosen.count == 1 ? "Following \(chosen[0].firstName)" : "Following \(chosen.count) new partners", .friend)
+        }
         if onboarding { afterPicks(); return }
         stage = .invite
         Task { await prepareInvites() }

@@ -608,8 +608,8 @@ private struct SessionMonthCalendar: View {
             HStack(spacing: 0) {
                 ForEach(Array(selection.weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
                     Text(symbol)
-                        .mmFont(.body, 12, .bold, lineHeight: 1)
-                        .foregroundStyle(MMColor.textTertiary)
+                        .mmFont(.body, 13, .semibold, lineHeight: 1)
+                        .foregroundStyle(MMColor.textSecondary)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -676,7 +676,7 @@ private struct SessionMonthCalendar: View {
             withAnimation(MMMotion.bounce(MMMotion.fast)) { selection.pick(day, mode: mode) }
         } label: {
             Text("\(selection.calendar.component(.day, from: day))")
-                .mmFont(.display, 16, tracking: -0.02, lineHeight: 1)
+                .mmFont(.body, 16, on ? .semibold : .regular, lineHeight: 1)
                 .foregroundStyle(on ? MMColor.paper : enabled ? MMColor.ink900 : MMColor.textDisabled)
                 .frame(width: 40, height: 40)
                 .overlay(alignment: .top) {

@@ -22,25 +22,30 @@ struct CloudCredential: Codable, Equatable, Sendable {
     var user: CloudUser
     var expires_at: TimeInterval? = nil
 
+    /// Old Keychain records kept only the user ID. Their token still carries the
+    /// account email for display; these locally decoded claims never authorize requests.
+    var accountEmail: String? { user.email ?? (tokenClaims?["email"] as? String) }
+
+    private var tokenClaims: [String: Any]? {
+        let parts = access_token.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3 else { return nil }
+        var payload = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        payload += String(repeating: "=", count: (4 - payload.count % 4) % 4)
+        guard let data = Data(base64Encoded: payload) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
     func needsRefresh(at date: Date = Date()) -> Bool {
-        var expiration = expires_at
         // Older Keychain sessions predate expires_at. Read exp only to schedule
         // refresh; the server still validates the token and all authorization.
-        if expiration == nil {
-            let parts = access_token.split(separator: ".", omittingEmptySubsequences: false)
-            if parts.count == 3 {
-                var payload = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-                payload += String(repeating: "=", count: (4 - payload.count % 4) % 4)
-                if let data = Data(base64Encoded: payload),
-                   let claims = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                    expiration = claims["exp"] as? TimeInterval
-                }
-            }
-        }
+        let expiration = expires_at ?? (tokenClaims?["exp"] as? TimeInterval)
         return expiration.map { $0 <= date.timeIntervalSince1970 + 60 } ?? false
     }
 }
-struct CloudUser: Codable, Equatable, Sendable { var id: String }
+struct CloudUser: Codable, Equatable, Sendable {
+    var id: String
+    var email: String? = nil
+}
 struct SocialRow: Codable, Identifiable, Equatable {
     var values: [String: ArchiveValue]
     init(values: [String: ArchiveValue]) { self.values = values }
@@ -165,6 +170,7 @@ actor BackendClient {
         if let data = loadCredential() { credential = try? JSONDecoder().decode(CloudCredential.self, from: data) }
     }
     func identity() -> String? { credential?.user.id }
+    func accountEmail() -> String? { credential?.accountEmail }
     func requireGoogleSignIn() async throws {
         let data = try await request(path: "auth/v1/settings", body: nil, authenticated: false)
         try JSONDecoder().decode(CloudAuthSettings.self, from: data).requireGoogle()

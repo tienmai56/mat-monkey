@@ -7,6 +7,7 @@ struct MatMindRoot: View {
     @State var model: SocialAppModel
     @State private var ui = AppModel(live: true)
     @State private var runtime: LiveMatMindRuntime?
+    @State private var restoringSession = true
     /// A widget tap that arrived before the account finished loading.
     @State private var pendingWidget: WidgetDestination?
     @Environment(\.scenePhase) private var phase
@@ -44,7 +45,18 @@ struct MatMindRoot: View {
     }
 
     private var liveShell: some View {
-        MMAppShell()
+        Group {
+            if restoringSession {
+                ZStack {
+                    MMColor.paper.ignoresSafeArea()
+                    ProgressView("Opening Mat Monkey…")
+                        .tint(MMColor.accent)
+                }
+                .accessibilityIdentifier("session-restoration")
+            } else {
+                MMAppShell()
+            }
+        }
             // Keep navigation and cached content usable during network requests.
             // Save controls and model commands guard against duplicate submissions.
             .environment(ui)
@@ -62,6 +74,14 @@ struct MatMindRoot: View {
 #endif
                 await model.start()
                 services.sync()
+                // Reveal a resolved signed-out state or this account's cached content.
+                // With no cache, keep the loading screen until the first read finishes.
+                if model.userID == nil || model.snapshotOwner == model.userID {
+                    restoringSession = false
+                }
+                await model.refresh()
+                services.sync()
+                restoringSession = false
                 await services.loadPhotos()
                 openNotification()
                 if let destination = WidgetLaunchRequest.take() { pendingWidget = destination }
@@ -80,6 +100,7 @@ struct MatMindRoot: View {
                 }
             }
             .onChange(of: model.userID) { _, _ in runtime?.sync() }
+            .onChange(of: model.accountEmail) { _, _ in runtime?.sync() }
             .onReceive(NotificationCenter.default.publisher(for: WidgetLaunchRequest.notification)) { _ in
                 if let destination = WidgetLaunchRequest.take() { openWidget(destination) }
             }
@@ -113,7 +134,8 @@ struct MatMindRoot: View {
                 if let value, model.me != nil { Task { await redeemLink(value) } }
             }
             .overlay {
-                if model.userID != nil && model.me == nil {
+                if !restoringSession, let owner = model.userID,
+                   model.snapshotOwner == owner, model.me == nil {
                     LiveProfileSetup { phone in
                         // Onboarding continues with Roll call: find your crew, then let them find you.
                         ui.onboardingPhone = phone
@@ -509,8 +531,15 @@ final class LiveMatMindRuntime: AppRuntime {
         }
         ui.loadGoals(account: userID)
         ui.loadQuickLogTechniques(account: userID)
-        ui.loadMonkeyPrompt(account: userID, settingUp: (model.me?.text("name") ?? "").isEmpty)
+        // Only once this account's snapshot is in: before that the profile row is missing
+        // from the empty placeholder, which would read as profile setup and use up the
+        // what's-new sheets (extras for good, the widget for this launch).
+        if model.snapshotOwner == userID {
+            ui.loadMonkeyPrompt(account: userID, settingUp: (model.me?.text("name") ?? "").isEmpty)
+        }
         ui.me = model.me.map(person) ?? Person(id: "me", name: "", belt: .white, stripes: 0, gym: "", hue: .coral)
+        // Account email belongs only to you, never to the shared partner profiles.
+        ui.me.email = model.accountEmail
         ui.people = Dictionary(uniqueKeysWithValues: model.snapshot.profiles.filter { $0.id != model.userID }.map { (localID($0.id), person($0)) })
         ui.gyms = Array(Set(model.snapshot.profiles.map { $0.text("gym") }.filter { !$0.isEmpty })).sorted()
         var calendar = Calendar(identifier: .gregorian); calendar.firstWeekday = 2; calendar.minimumDaysInFirstWeek = 4

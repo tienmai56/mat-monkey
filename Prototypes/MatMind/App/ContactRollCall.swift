@@ -39,10 +39,39 @@ struct RollCallContact: Identifiable, Hashable {
     var phone: String
 }
 
-/// What Roll call found. Matches exclude you and anyone you already follow.
+/// What Roll call found. Matches include existing training partners and exclude you.
 struct RollCallResult: Equatable {
     var matches: [RollCallMatch]
     var invites: [RollCallContact]
+
+    func trainingPartners(following: Set<String>) -> [RollCallMatch] {
+        matches.filter { following.contains($0.id) }
+    }
+
+    func newPartners(following: Set<String>) -> [RollCallMatch] {
+        matches.filter { !following.contains($0.id) }
+    }
+
+    /// Filters the loaded results locally; searching never sends contacts to the server.
+    func searching(for text: String) -> RollCallResult {
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return self }
+        func contains(_ value: String) -> Bool {
+            value.range(of: query, options: [.caseInsensitive, .diacriticInsensitive], locale: .current) != nil
+        }
+        let phoneCharacters = CharacterSet.decimalDigits.union(CharacterSet(charactersIn: "+ -.()/"))
+        let digits = query.unicodeScalars.allSatisfy { phoneCharacters.contains($0) }
+            ? query.filter(\.isNumber) : ""
+        return RollCallResult(
+            matches: matches.filter {
+                contains($0.contactName) || contains($0.person.name) || contains($0.person.username)
+                    || contains("@" + $0.person.username)
+            },
+            invites: invites.filter {
+                contains($0.name) || (!digits.isEmpty && $0.phone.filter(\.isNumber).contains(digits))
+            }
+        )
+    }
 }
 
 enum RollCallError: LocalizedError, Equatable {
@@ -223,12 +252,12 @@ extension AppModel {
                 for found in try await runtime.matchContacts(batch) { byPhone[found.phone] = found.person }
                 start += Self.rollCallBatch
             }
-            result = Self.rollCallResult(entries: entries, matched: byPhone, following: following)
+            result = Self.rollCallResult(entries: entries, matched: byPhone)
         } else {
             guard !isLive else { throw RollCallError.failed("Sign in to check your contacts.") }
 #if DEBUG || MAT_MIND_PROTOTYPE
             try await Task.sleep(for: .milliseconds(700))
-            result = SeedData.rollCall(people: people, following: following)
+            result = SeedData.rollCall(people: people)
 #else
             result = RollCallResult(matches: [], invites: [])
 #endif
@@ -239,13 +268,13 @@ extension AppModel {
 
     /// One match per member (the first contact that has their number), then everyone left over
     /// who isn't on Mat Monkey, A–Z.
-    static func rollCallResult(entries: [ContactBook.Entry], matched: [String: Person], following: Set<String>) -> RollCallResult {
+    static func rollCallResult(entries: [ContactBook.Entry], matched: [String: Person]) -> RollCallResult {
         var matches: [RollCallMatch] = []
         var seen = Set<String>()
         var invites: [RollCallContact] = []
         for entry in entries {
             if let person = entry.phones.lazy.compactMap({ matched[$0] }).first {
-                guard person.id != "me", !following.contains(person.id), seen.insert(person.id).inserted else { continue }
+                guard person.id != "me", seen.insert(person.id).inserted else { continue }
                 matches.append(RollCallMatch(person: person, contactName: entry.name))
             } else {
                 invites.append(RollCallContact(id: entry.id, name: entry.name, phone: entry.phones[0]))
@@ -312,15 +341,15 @@ extension AppModel {
 
 #if DEBUG || MAT_MIND_PROTOTYPE
 extension SeedData {
-    /// Sample contacts: everyone you don't follow yet shows up as a match, saved under a
+    /// Sample contacts: existing partners and new teammates show up as matches, saved under a
     /// phone-book style name, plus a few friends who aren't on Mat Monkey.
-    static func rollCall(people: [String: Person], following: Set<String>) -> RollCallResult {
-        let saved = ["tom": "Tom landlord", "maya": "Maya (open mat)", "dev": "Dev no-gi", "hana": "Hana T", "owen": "Coach Owen",
+    static func rollCall(people: [String: Person]) -> RollCallResult {
+        let saved = ["sarah": "Sarah BJJ", "kenji": "Kenji open mat",
+                     "tom": "Tom landlord", "maya": "Maya (open mat)", "dev": "Dev no-gi", "hana": "Hana T", "owen": "Coach Owen",
                      "lucas": "Lucas F", "chris": "Chris Duarte", "mariana": "Mariana"]
         let matches = people.values
-            .filter { $0.id != "me" && !following.contains($0.id) && saved[$0.id] != nil }
+            .filter { $0.id != "me" && saved[$0.id] != nil }
             .sorted { $0.name < $1.name }
-            .prefix(6)
             .map { RollCallMatch(person: $0, contactName: saved[$0.id] ?? $0.name) }
         let invites = [
             RollCallContact(id: "contact-nina-l", name: "Nina Larsen", phone: "+15550100101"),

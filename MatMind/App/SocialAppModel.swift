@@ -6,6 +6,11 @@ import SwiftData
     let archive = LocalArchiveModel()
     var snapshot = SocialSnapshot()
     var userID: String?
+    /// The account `snapshot` was read for, from the cache or the server. Nil while
+    /// `snapshot` is still the empty placeholder, so a missing profile row there
+    /// doesn't read as "no profile yet".
+    private(set) var snapshotOwner: String?
+    var accountEmail: String?
     var error: String?
     var message: String?
     var busy = false
@@ -39,10 +44,12 @@ import SwiftData
     func attendees(_ session: String) -> [SocialRow] { snapshot.participants.filter { $0.text("session_id") == session } }
     func session(_ id: String) -> SocialRow? { snapshot.sessions.first { $0.id == id } ?? snapshot.activity_sessions?.first { $0.id == id } }
     func postPeople(_ id: String) -> [String] { snapshot.tags.filter { $0.text("post_id") == id }.map { $0.text("user_id") } }
+    /// Restore local identity and content first; the root refreshes after showing the cache.
     func start() async {
         await archive.discover()
         userID = await backend.identity()
-        if let userID { restoreCache(userID); await refresh() }
+        accountEmail = await backend.accountEmail()
+        if let userID { restoreCache(userID) }
     }
     func refresh(force: Bool = false) async {
         guard userID != nil else { return }
@@ -60,9 +67,11 @@ import SwiftData
         defer { if refreshRequest?.id == request.id { refreshRequest = nil } }
         do {
             var latest = try await request.task.value
+            let email = await backend.accountEmail()
             guard generation == epoch, refreshRequest?.id == request.id else { return }
+            accountEmail = email
             reconcileLikes(in: &latest, readRevision: request.likeRevision)
-            snapshot = latest; moreFeed = latest.posts.count == 30; persistCache()
+            snapshot = latest; snapshotOwner = userID; moreFeed = latest.posts.count == 30; persistCache()
         } catch {
             guard generation == epoch, refreshRequest?.id == request.id else { return }
             let failure = error as NSError
@@ -121,9 +130,10 @@ import SwiftData
                 try await backend.exchange(code:code,verifier:verifier)
             }
             userID = await backend.identity(); epoch = UUID()
+            accountEmail = await backend.accountEmail()
             resetLikes()
             refreshRequest?.task.cancel(); refreshRequest = nil
-            snapshot = SocialSnapshot()
+            snapshot = SocialSnapshot(); snapshotOwner = nil
             if let userID { restoreCache(userID) }
             await refresh()
         } catch CloudSignInError.cancelled {
@@ -222,7 +232,7 @@ import SwiftData
 
     func logout() async {
         error = nil; message = nil
-        epoch = UUID(); let old = userID; userID = nil; SocialPushCoordinator.pending = nil; snapshot = SocialSnapshot(); pendingLink = nil
+        epoch = UUID(); let old = userID; userID = nil; accountEmail = nil; SocialPushCoordinator.pending = nil; snapshot = SocialSnapshot(); snapshotOwner = nil; pendingLink = nil
         resetLikes()
         refreshRequest?.task.cancel(); refreshRequest = nil
         if let cache, let old {
@@ -269,7 +279,7 @@ import SwiftData
     private func restoreCache(_ owner: String) {
         guard let cache else { return }
         do {
-            if let row = try ModelContext(cache).fetch(FetchDescriptor<CachedSocialState>()).first(where:{$0.owner==owner}) { snapshot = try JSONDecoder().decode(SocialSnapshot.self,from:row.payload) }
+            if let row = try ModelContext(cache).fetch(FetchDescriptor<CachedSocialState>()).first(where:{$0.owner==owner}) { snapshot = try JSONDecoder().decode(SocialSnapshot.self,from:row.payload); snapshotOwner = owner }
         } catch { self.error = "Could not read cached social data: \(error.localizedDescription)" }
     }
     private func persistCache() {

@@ -356,7 +356,7 @@ struct PartnersListScreen: View {
 }
 
 /// One person in Search: tap the details to open their profile; Follow sits on the right.
-private struct PersonSearchRow: View {
+struct PersonSearchRow: View {
     @Environment(AppModel.self) private var mm
     let person: Person
     var query = ""
@@ -367,7 +367,7 @@ private struct PersonSearchRow: View {
 
     var body: some View {
         let p = person
-        let partner = mm.friendship(p.id) != nil
+        let partner = mm.isFollowing(p.id) || mm.friendship(p.id) != nil
         let mutual = mm.mutualPartners(p.id)
         HStack(spacing: 12) {
             Button { mm.openPerson(p.id) } label: {

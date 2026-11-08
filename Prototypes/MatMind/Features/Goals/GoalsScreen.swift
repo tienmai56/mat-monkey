@@ -693,6 +693,7 @@ struct GoalPartsEditor: View {
 }
 
 private struct GoalPartCard: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var part: GoalPartDraft
     let isOpen: Bool
     let canMoveUp: Bool
@@ -701,6 +702,8 @@ private struct GoalPartCard: View {
     let onRemove: () -> Void
     let onMove: (Int) -> Void
     @FocusState private var nameFocused: Bool
+    @FocusState private var focusedNoteID: String?
+    @State private var pendingNoteFocusID: String?
     @State private var confirmRemove = false
 
     var body: some View {
@@ -720,14 +723,16 @@ private struct GoalPartCard: View {
                 ForEach($part.noteItems) { $note in
                     let noteID = note.id
                     let number = (part.noteItems.firstIndex { $0.id == note.id } ?? 0) + 1
-                    GoalNoteRow(note: $note, number: number) {
+                    GoalNoteRow(note: $note, number: number, textFocus: $focusedNoteID) {
                         part.noteItems.removeAll { $0.id == noteID }
                     }
+                    .transition(reduceMotion ? .identity : .asymmetric(
+                        insertion: .opacity.combined(with: .offset(y: -MMSpace.s4)),
+                        removal: .opacity
+                    ))
                 }
-                GoalTextAction(title: "Add a note", icon: "plus") {
-                    part.noteItems.append(GoalNoteDraft())
-                }
-                .padding(.leading, 28).frame(minHeight: MMLayout.tapTarget)
+                GoalTextAction(title: "Add a note", icon: "plus", action: addNote)
+                    .padding(.leading, 28).frame(minHeight: MMLayout.tapTarget)
             } else {
                 Button(action: onToggle) {
                     HStack(spacing: 10) {
@@ -763,7 +768,26 @@ private struct GoalPartCard: View {
             }
         }
         .onAppear { if isOpen && part.isBlank { nameFocused = true } }
+        .onChange(of: isOpen) { _, open in
+            if !open { pendingNoteFocusID = nil }
+        }
+        .onDisappear { pendingNoteFocusID = nil }
     }
+
+    private func addNote() {
+        let note = GoalNoteDraft()
+        pendingNoteFocusID = note.id
+        // Move the footer with the expanding card before keyboard focus can scroll it.
+        withAnimation(reduceMotion ? nil : MMMotion.easeOut(), completionCriteria: .removed) {
+            part.noteItems.append(note)
+        } completion: {
+            guard pendingNoteFocusID == note.id,
+                  part.noteItems.contains(where: { $0.id == note.id }) else { return }
+            pendingNoteFocusID = nil
+            focusedNoteID = note.id
+        }
+    }
+
     private func requestRemove() {
         if part.isBlank { onRemove() } else { confirmRemove = true }
     }
@@ -791,19 +815,19 @@ private struct GoalNoteAttachmentLabel: View {
 }
 
 private struct GoalNoteRow: View {
-    @Environment(AppModel.self) private var mm
     @Binding var note: GoalNoteDraft
     let number: Int
+    let textFocus: FocusState<String?>.Binding
     let onRemove: () -> Void
     @State private var editingLink = false
     @State private var linkDraft = ""
     @State private var linkError: String?
+    @State private var mediaError: String?
     @State private var picked: [PhotosPickerItem] = []
     @State private var viewingPhoto: PhotoTarget?
     @State private var viewingVideo: GoalVideoDraft?
     @State private var confirmRemove = false
     @FocusState private var linkFocused: Bool
-    @FocusState private var textFocused: Bool
 
     private struct PhotoTarget: Identifiable { let id = UUID(); let index: Int }
     private let mediaLimit = 20
@@ -819,7 +843,7 @@ private struct GoalNoteRow: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: 0) {
                     TextField("What detail do you want to remember?", text: $note.text, axis: .vertical)
-                        .focused($textFocused).lineLimit(2...12)
+                        .focused(textFocus, equals: note.id).lineLimit(2...12)
                         .mmFont(.body, 15, lineHeight: 1.45)
                         .foregroundStyle(MMColor.textPrimary).tint(MMColor.accent)
                         .accessibilityLabel("Note \(number)")
@@ -866,11 +890,16 @@ private struct GoalNoteRow: View {
                 if note.isLoadingMedia {
                     ProgressView("Adding media…").mmFont(.body, 12).padding(.vertical, 8)
                 }
+                if let mediaError {
+                    Text(mediaError)
+                        .mmFont(.body, 12)
+                        .foregroundStyle(MMColor.danger500)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if editingLink { linkField }
             }
         }
         .padding(.bottom, 12)
-        .onAppear { if number > 1 && note.isBlank { textFocused = true } }
         .onChange(of: picked) { _, items in load(items) }
         .confirmationDialog("Delete note \(number)?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Delete note", role: .destructive, action: onRemove)
@@ -968,22 +997,29 @@ private struct GoalNoteRow: View {
 
     private func load(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
+        mediaError = nil
         note.isLoadingMedia = true
         Task { @MainActor in
-            defer { note.isLoadingMedia = false; picked = [] }
+            var errors: [String] = []
+            defer {
+                // Keep failures in the editor: app-level toasts sit behind this sheet.
+                mediaError = errors.isEmpty ? nil : Set(errors).sorted().joined(separator: "\n")
+                note.isLoadingMedia = false
+                picked = []
+            }
             for item in items {
                 if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
                     if let movie = try? await item.loadTransferable(type: GoalPickedVideo.self) {
                         let size = (try? movie.file.url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
                         if size > 0 && size <= AppModel.goalVideoSizeLimit {
                             note.videos.append(GoalVideoDraft(file: movie.file))
-                        } else { mm.showToast("Choose a video under 50 MB") }
-                    } else { mm.showToast("That video couldn't be read") }
+                        } else { errors.append("Choose a video under 50 MB") }
+                    } else { errors.append("That video couldn't be read") }
                 } else if let data = try? await item.loadTransferable(type: Data.self),
                           let image = UIImage(data: data), let jpeg = AppModel.goalPhotoJPEG(image),
                           let preview = UIImage(data: jpeg) {
                     note.photos.append(GoalPhotoDraft(data: jpeg, preview: preview))
-                } else { mm.showToast("That photo couldn't be read") }
+                } else { errors.append("That photo couldn't be read") }
             }
         }
     }

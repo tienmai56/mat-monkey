@@ -37,8 +37,22 @@ struct ProfileScreen: View {
                 HStack(spacing: 16) {
                     MMAvatar(name: me.name, photo: me.photo, size: 80, belt: me.belt)
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(me.name).mmFont(.display, 28, tracking: -0.03, lineHeight: 1.05).foregroundStyle(MMColor.ink900)
-                            .mmMonkey(me.monkey, size: 28)
+                        HStack(spacing: 7) {
+                            Text(me.name).mmFont(.display, 28, tracking: -0.03, lineHeight: 1.05).foregroundStyle(MMColor.ink900)
+                            if let monkey = me.monkey {
+                                Button {
+                                    mm.monkeyEditorStartsOnExtras = false
+                                    mm.editingMonkey = true
+                                } label: {
+                                    MMMonkey(look: monkey, size: 28)
+                                        .frame(minWidth: 44, minHeight: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Edit my monkey")
+                                .accessibilityIdentifier("profile-edit-monkey")
+                            }
+                        }
                         if !me.username.isEmpty {
                             Text("@" + me.username).mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
                         }
@@ -100,7 +114,8 @@ struct ProfileScreen: View {
                 }
                 if mm.isLive { MMTextField(label: "Home gym", text: $gym) }
                 VStack(alignment: .leading, spacing: 8) {
-                    MMTextField(label: "Email", text: $email, iconLeft: "mail").disabled(mm.isLive)
+                    MMTextField(label: "Email", text: mm.isLive ? .constant(mm.me.email ?? "") : $email, iconLeft: "mail")
+                        .disabled(mm.isLive)
                     HStack(spacing: 6) {
                         MMIcon("lock", size: 14, color: MMColor.textTertiary)
                         Text("Private. Only you can see this.").mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)

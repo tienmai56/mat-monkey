@@ -2470,6 +2470,84 @@ final class BackendSessionTests: XCTestCase {
     private let expiryError = Data(#"{"statusCode":"400","error":"Unauthorized","message":"\"exp\" claim timestamp check failed"}"#.utf8)
 
     @MainActor
+    func testStartupRestoresSavedAccountBeforeAnyNetworkRequest() async throws {
+        let fixture = BackendHTTPFixture(failureStatus: 503, failureBody: Data())
+        // Even a token needing renewal restores the local route without waiting for the server.
+        let saved = CloudCredential(access_token: "old-token", refresh_token: "refresh",
+                                    user: CloudUser(id: UUID().uuidString, email: "owner@example.com"))
+        let (client, _) = try makeClient(credential: saved, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        await model.start()
+        XCTAssertEqual(model.userID, saved.user.id)
+        XCTAssertEqual(model.accountEmail, "owner@example.com")
+        let requests = await fixture.requests
+        XCTAssertTrue(requests.isEmpty, "Restoring the session must not wait for refresh or token renewal")
+        let ui = AppModel(live: true)
+        LiveMatMindRuntime(model: model, ui: ui).sync()
+        XCTAssertTrue(ui.isSignedIn, "The root must sync this route before revealing the app shell")
+    }
+
+    @MainActor
+    func testStartupWithoutSavedAccountResolvesToWelcome() async {
+        let client = BackendClient(configuration: nil, loadCredential: { nil }, saveCredential: { _ in })
+        let model = SocialAppModel(backend: client)
+        await model.start()
+        let ui = AppModel(live: true)
+        LiveMatMindRuntime(model: model, ui: ui).sync()
+        XCTAssertNil(model.userID)
+        XCTAssertNil(model.snapshotOwner)
+        XCTAssertFalse(ui.isSignedIn)
+    }
+
+    func testAccountEmailSupportsExistingKeychainRecords() throws {
+        let payload = Data(#"{"email":"owner@example.com","exp":200}"#.utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        let saved = try JSONSerialization.data(withJSONObject: [
+            "access_token": "header.\(payload).signature", "refresh_token": "refresh", "user": ["id": "owner"]
+        ])
+        var credential = try JSONDecoder().decode(CloudCredential.self, from: saved)
+        XCTAssertNil(credential.user.email, "Older builds discarded the email from the user object")
+        XCTAssertEqual(credential.accountEmail, "owner@example.com")
+        XCTAssertFalse(credential.needsRefresh(at: Date(timeIntervalSince1970: 100)))
+        XCTAssertTrue(credential.needsRefresh(at: Date(timeIntervalSince1970: 140)))
+
+        let user = try JSONDecoder().decode(CloudUser.self, from: Data(#"{"id":"owner","email":"updated@example.com"}"#.utf8))
+        credential.user = user
+        XCTAssertEqual(credential.accountEmail, "updated@example.com", "The Auth user takes precedence over older token claims")
+        let roundTrip = try JSONDecoder().decode(CloudCredential.self, from: JSONEncoder().encode(credential))
+        XCTAssertEqual(roundTrip.user.email, "updated@example.com")
+
+        credential.user.email = nil
+        for token in ["opaque", "header.%%%.signature", "header.bnVsbA.signature"] {
+            credential.access_token = token
+            XCTAssertNil(credential.accountEmail, "Unavailable emails stay empty without breaking the saved sign-in")
+        }
+    }
+
+    @MainActor
+    func testRestoredAccountEmailIsPrivateAndClearedOnSignOut() async throws {
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data())
+        let saved = CloudCredential(access_token: "fresh-token", refresh_token: "refresh",
+                                    user: CloudUser(id: "owner", email: "owner@example.com"))
+        let (client, _) = try makeClient(credential: saved, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        await model.start()
+        XCTAssertEqual(model.accountEmail, "owner@example.com")
+        model.snapshot.profiles = try JSONDecoder().decode([SocialRow].self, from: Data(#"[{"id":"owner","name":"Alex"},{"id":"partner","name":"Sam","email":"partner@example.com"}]"#.utf8))
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
+        runtime.sync()
+        XCTAssertEqual(ui.me.email, "owner@example.com")
+        XCTAssertNil(ui.people["partner"]?.email, "Email must never come from shared profile rows")
+
+        await model.logout()
+        runtime.sync()
+        XCTAssertNil(model.accountEmail)
+        XCTAssertNil(ui.me.email, "The next account must not see the previous account's email")
+    }
+
+    @MainActor
     func testLiveFriendCodeAndScansSurviveInvitationHostChanges() async throws {
         let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data())
         let fresh = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
@@ -3680,6 +3758,86 @@ final class MonkeyTests: XCTestCase {
         XCTAssertFalse(ui.shouldAskForMonkey, "Maybe later: the Account row is the way back in")
     }
 #endif
+
+    func testUpgradeRecoversSkippedExtrasThenIntroducesWidgetOnNextLaunch() {
+        withWhatsNewAccount { account in
+            // Earlier builds wrote this even when the member never saw the sheet.
+            UserDefaults.standard.set(true, forKey: "matmonkeys.extrasPrompt.\(account)")
+            let upgraded = liveWhatsNewModel(account: account)
+            XCTAssertTrue(upgraded.shouldAnnounceExtras)
+            XCTAssertFalse(upgraded.shouldAnnounceWidget, "The extras invitation comes first")
+
+            upgraded.noteAnnouncementShown()
+            upgraded.answerExtrasPrompt()
+            upgraded.loadMonkeyPrompt(account: account)
+            XCTAssertFalse(upgraded.shouldAnnounceExtras)
+            XCTAssertFalse(upgraded.shouldAnnounceWidget, "One introduction per launch")
+
+            let nextLaunch = liveWhatsNewModel(account: account)
+            XCTAssertFalse(nextLaunch.shouldAnnounceExtras, "A real answer survives relaunch")
+            XCTAssertTrue(nextLaunch.shouldAnnounceWidget)
+            nextLaunch.answerWidgetPrompt()
+
+            let afterWidgetAnswer = liveWhatsNewModel(account: account)
+            XCTAssertFalse(afterWidgetAnswer.shouldAnnounceWidget, "Widget answers also survive relaunch")
+        }
+    }
+
+    func testExtrasRecoveryPreservesExistingWidgetAnswer() {
+        withWhatsNewAccount { account in
+            UserDefaults.standard.set(true, forKey: "matmonkeys.extrasPrompt.\(account)")
+            UserDefaults.standard.set(true, forKey: "matmonkeys.widgetPrompt.\(account)")
+            let upgraded = liveWhatsNewModel(account: account)
+            XCTAssertTrue(upgraded.shouldAnnounceExtras)
+            upgraded.answerExtrasPrompt()
+
+            let nextLaunch = liveWhatsNewModel(account: account)
+            XCTAssertFalse(nextLaunch.shouldAnnounceWidget, "The old race did not corrupt widget answers")
+        }
+    }
+
+    func testProfileSetupStillSkipsExtrasAndDefersWidget() {
+        withWhatsNewAccount { account in
+            let setup = liveWhatsNewModel(account: account, settingUp: true)
+            XCTAssertFalse(setup.shouldAnnounceExtras)
+            XCTAssertFalse(setup.shouldAnnounceWidget)
+
+            let nextLaunch = liveWhatsNewModel(account: account)
+            XCTAssertFalse(nextLaunch.shouldAnnounceExtras, "New members meet extras in the builder")
+            XCTAssertTrue(nextLaunch.shouldAnnounceWidget)
+        }
+    }
+
+    func testRecoveredExtrasAnswersRemainScopedToTheirAccount() {
+        withWhatsNewAccount { first in
+            withWhatsNewAccount { second in
+                liveWhatsNewModel(account: first).answerExtrasPrompt()
+                XCTAssertFalse(liveWhatsNewModel(account: first).shouldAnnounceExtras)
+                XCTAssertTrue(liveWhatsNewModel(account: second).shouldAnnounceExtras)
+            }
+        }
+    }
+
+    private func liveWhatsNewModel(account: String, settingUp: Bool = false) -> AppModel {
+        let ui = AppModel(live: true)
+        ui.isSignedIn = true
+        ui.me.name = "Alex"
+        ui.me.monkey = MMMonkeyLook(mood: .happy)
+        ui.quickTrainingLogBackendAvailable = true
+        ui.hasRhythmWidget = false
+        ui.loadMonkeyPrompt(account: account, settingUp: settingUp)
+        return ui
+    }
+
+    private func withWhatsNewAccount(_ body: (String) -> Void) {
+        let account = "whats-new-test-\(UUID().uuidString)"
+        defer {
+            for prefix in ["monkeyPrompt", "extrasPrompt", "extrasPrompt.v2", "widgetPrompt"] {
+                UserDefaults.standard.removeObject(forKey: "matmonkeys.\(prefix).\(account)")
+            }
+        }
+        body(account)
+    }
 }
 
 final class TrainingCalendarTests: XCTestCase {
@@ -5178,6 +5336,29 @@ final class OptimisticFocusChecklistTests: XCTestCase {
 }
 
 final class RollCallTests: XCTestCase {
+    @MainActor
+    func testSearchFindsSavedNamesUsernamesAndFormattedNumbers() {
+        let dani = Person(id: "dani", name: "Daniela Ruiz", belt: .blue, stripes: 0, gym: "Northside", hue: .mint, username: "dani_rolls")
+        let match = RollCallMatch(person: dani, contactName: "Coach Tuesday")
+        let quynh = RollCallContact(id: "quynh", name: "A Quỳnh/Lộc", phone: "+15551234567")
+        let nina = RollCallContact(id: "nina", name: "Nina Larsen", phone: "+15559876543")
+        let result = RollCallResult(matches: [match], invites: [quynh, nina])
+
+        XCTAssertEqual(result.searching(for: "  \n "), result, "Clearing search restores the full list in its original order")
+        XCTAssertEqual(result.searching(for: "  QUYNH  ").invites, [quynh])
+        XCTAssertEqual(result.searching(for: "loc").invites, [quynh])
+        XCTAssertEqual(result.searching(for: "LARSEN").invites, [nina])
+        XCTAssertEqual(result.searching(for: "+1 (555) 123-4567").invites, [quynh])
+        XCTAssertEqual(result.searching(for: "987-6543").invites, [nina])
+        XCTAssertTrue(result.searching(for: "---").invites.isEmpty, "Separators alone must not match every number")
+        XCTAssertTrue(result.searching(for: "Nina 123").invites.isEmpty, "Digits in a name query must not match unrelated numbers")
+        XCTAssertEqual(result.searching(for: "coach").matches, [match])
+        XCTAssertEqual(result.searching(for: "daniela").matches, [match])
+        XCTAssertEqual(result.searching(for: "@DANI").matches, [match])
+        XCTAssertEqual(result.searching(for: "nobody here"), RollCallResult(matches: [], invites: []))
+        XCTAssertEqual(result.invites, [quynh, nina], "Searching must not mutate contacts or their invite identities")
+    }
+
     func testPhoneNumbersNormalizeToE164() {
         XCTAssertEqual(PhoneNumbers.e164("(555) 123-4567", callingCode: "1"), "+15551234567")
         XCTAssertEqual(PhoneNumbers.e164("1 555 123 4567", callingCode: "1"), "+15551234567")
@@ -5201,16 +5382,26 @@ final class RollCallTests: XCTestCase {
     func testRollCallResultKeepsOneCardPerMemberAndInvitesTheRest() {
         let dani = Person(id: "dani", name: "Dani Ruiz", belt: .blue, stripes: 0, gym: "Northside", hue: .mint, username: "dani")
         let marcus = Person(id: "marcus", name: "Marcus Okafor", belt: .brown, stripes: 1, gym: "Atlas", hue: .sky, username: "marcus")
+        let me = Person(id: "me", name: "Me", belt: .blue, stripes: 0, gym: "Atlas", hue: .sun, username: "myself")
         let entries = [
             ContactBook.Entry(id: "c1", name: "Dani nogi Tues", phones: ["+15550000001"]),
             ContactBook.Entry(id: "c2", name: "Dani work", phones: ["+15550000002", "+15550000001"]),
             ContactBook.Entry(id: "c3", name: "Marcus", phones: ["+15550000003"]),
-            ContactBook.Entry(id: "c4", name: "Nina Larsen", phones: ["+15550000004", "+15550000005"])
+            ContactBook.Entry(id: "c4", name: "Nina Larsen", phones: ["+15550000004", "+15550000005"]),
+            ContactBook.Entry(id: "c5", name: "My number", phones: ["+15550000006"]),
+            ContactBook.Entry(id: "c6", name: "Marcus work", phones: ["+15550000003"])
         ]
         let result = AppModel.rollCallResult(entries: entries,
-                                             matched: ["+15550000001": dani, "+15550000003": marcus],
-                                             following: ["marcus"])
-        XCTAssertEqual(result.matches, [RollCallMatch(person: dani, contactName: "Dani nogi Tues")])
+                                             matched: ["+15550000001": dani, "+15550000003": marcus, "+15550000006": me])
+        let daniMatch = RollCallMatch(person: dani, contactName: "Dani nogi Tues")
+        let marcusMatch = RollCallMatch(person: marcus, contactName: "Marcus")
+        XCTAssertEqual(result.matches, [daniMatch, marcusMatch])
+        XCTAssertEqual(result.trainingPartners(following: ["marcus"]), [marcusMatch])
+        XCTAssertEqual(result.newPartners(following: ["marcus"]), [daniMatch])
+        XCTAssertEqual(result.searching(for: "MARCUS").trainingPartners(following: ["marcus"]), [marcusMatch])
+        XCTAssertTrue(result.newPartners(following: ["dani", "marcus"]).isEmpty)
+        XCTAssertEqual(result.trainingPartners(following: ["dani", "marcus"]), result.matches)
+        XCTAssertEqual(result.newPartners(following: []), result.matches, "Unfollowing makes a contact available to follow again")
         XCTAssertEqual(result.invites, [RollCallContact(id: "c4", name: "Nina Larsen", phone: "+15550000004")])
     }
 
@@ -5220,12 +5411,18 @@ final class RollCallTests: XCTestCase {
         let result = try await ui.runRollCall()
         XCTAssertFalse(result.matches.isEmpty)
         XCTAssertFalse(result.invites.isEmpty)
-        XCTAssertTrue(result.matches.allSatisfy { !ui.isFollowing($0.id) && ui.canFollow($0.id) })
-        ui.followFromRollCall(result.matches.map(\.id))
+        let newPartners = result.newPartners(following: ui.following)
+        XCTAssertFalse(newPartners.isEmpty)
+        XCTAssertTrue(newPartners.allSatisfy { !ui.isFollowing($0.id) && ui.canFollow($0.id) })
+        let existingPartners = result.trainingPartners(following: ui.following)
+        XCTAssertFalse(existingPartners.isEmpty)
+        ui.followFromRollCall(newPartners.map(\.id))
         XCTAssertTrue(result.matches.allSatisfy { ui.isFollowing($0.id) })
         let again = try await ui.runRollCall()
-        let followed = Set(result.matches.map(\.id))
-        XCTAssertTrue(again.matches.allSatisfy { !followed.contains($0.id) }, "people you follow don't come back as matches")
+        XCTAssertEqual(again.matches, result.matches, "Resync keeps already-followed contacts visible")
+        XCTAssertEqual(again.trainingPartners(following: ui.following), result.matches)
+        XCTAssertTrue(again.newPartners(following: ui.following).isEmpty, "Existing partners never enter the follow picks")
+        XCTAssertTrue(existingPartners.allSatisfy { ui.isFollowing($0.id) })
     }
 
     @MainActor
