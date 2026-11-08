@@ -1049,7 +1049,7 @@ private struct NotificationRow: View {
             + mmMonkeyText(person.monkey, size: 18)
             + mmRich([.body("\u{2002}", 15)])
             + mmRich(runs))
-            .mmFont(.body, 15)
+            .mmFont(.body, 15, lineHeight: 1)
             .fixedSize(horizontal: false, vertical: true)
             .frame(minHeight: MMLayout.tapTarget, alignment: .leading)
     }
