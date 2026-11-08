@@ -280,7 +280,7 @@ private struct TrainingQuipBubble: View {
 
 // MARK: - Commentary
 
-/// The Silverback's line for the calendar: a little sassy, never guilt, never comparisons.
+/// The Silverback's line for the calendar: warm with a light wink, never guilt, never comparisons.
 /// A picked day gets its own line when something about it stands out; otherwise the month speaks.
 enum TrainingQuips {
     static func line(day: Date?, month: DateInterval, history: ProfileHistory, isCurrentMonth: Bool,
@@ -297,12 +297,12 @@ enum TrainingQuips {
         let trainedDays = Set(history.items.map { calendar.startOfDay(for: $0.day) })
         let sessions = history.items.filter { calendar.isDate($0.day, inSameDayAs: day) }
 
-        if sessions.count >= 3 { return "\(word(sessions.count)) sessions in one day. Are you okay?" }
-        if sessions.count == 2 { return "Two sessions in one day. Good luck walking tomorrow." }
+        if sessions.count >= 3 { return "\(word(sessions.count)) sessions in one day. Ice bath earned." }
+        if sessions.count == 2 { return "Double session day. Your legs will remember this one." }
 
         if let previous = trainedDays.filter({ $0 < day }).max(),
            let gap = calendar.dateComponents([.day], from: previous, to: day).day, gap >= 14 {
-            return "Back after \(gap) days. The mat missed you. Your cardio didn't."
+            return "Back after \(gap) days. Good to see you back on the mat."
         }
 
         var run = 1
@@ -318,13 +318,13 @@ enum TrainingQuips {
         for item in sessions {
             for id in partners(item.post) {
                 let together = monthSessions.filter { partners($0.post).contains(id) }.count
-                if together >= 3 { return "\(firstName(id)) again? Just get matching gis already." }
+                if together >= 3 { return "\(firstName(id)) again? You two make a good team." }
             }
         }
 
         switch calendar.component(.weekday, from: day) {
-        case 1: return "Training on a Sunday? Okay, overachiever."
-        case 2: return "Monday training. Who hurt you?"
+        case 1: return "A Sunday session. Love the commitment."
+        case 2: return "Starting the week on the mat. Nice."
         default: return nil
         }
     }
@@ -341,13 +341,13 @@ enum TrainingQuips {
         case 0:
             return isCurrentMonth ? "Fresh month. The mat's ready when you are." : "Nothing logged in \(name). Rest counts too."
         case 1:
-            return "One session in \(name). Quality over quantity, right?"
+            return "One session in \(name). Every one counts."
         case 2..<6:
-            return "\(word(count)) sessions in \(name). Quality over quantity, right?"
+            return "\(word(count)) sessions in \(name). Every one counts."
         case 6..<12:
-            return "\(word(count)) sessions in \(name). Your washing machine wants a word."
+            return "\(word(count)) sessions in \(name). Your washing machine has been busy."
         default:
-            return "\(word(count)) sessions in \(name). The mat should start charging you rent."
+            return "\(word(count)) sessions in \(name). The mat's basically your second home."
         }
     }
 
