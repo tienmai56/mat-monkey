@@ -12,13 +12,13 @@ create policy notifications_read on public.notifications for select to authentic
 
 create index sessions_planned_start on public.sessions(starts_at) where status='planned';
 
--- Moderately sassy, mat-literate, never guilt or body talk. One per session per day,
+-- Moderately sassy, mat-literate, never guilt, body talk or gear/attire jokes. One per session per day,
 -- the same for everyone going, so the crew gets the same line.
 create function public.session_day_quip(seed text) returns text language sql immutable set search_path='' as $$
  select (array[
   'Your guard isn''t going to retain itself.',
-  'Trim your nails. Your partners have suffered enough.',
-  'Wash the gi. Everyone on the mat will know if you didn''t.',
+  'Today''s forecast: 100% chance of getting stuck under someone.',
+  'Somebody''s getting swept today. Make sure it''s not you.',
   'You RSVP''d. The mat took that personally.',
   'Hydrate now. Future you, stuck in side control, says thanks.',
   'That sweep you''ve been drilling in your head? Today it fails beautifully.',
@@ -27,7 +27,7 @@ create function public.session_day_quip(seed text) returns text language sql imm
   'Bring your A-game. Or at least your mouthguard.',
   'Stretch your hips. They have opinions and none of them are good.',
   'Tap early, tap often, show up anyway.',
-  '"One more round" is a lie you''ll tell yourself again. Enjoy it.',
+  'Show up curious. Leave humbled. Repeat.',
   'Cancel plans, not training.',
   'Big day for your cardio. Warn it.',
   'Someone''s going to try a flying armbar. Act surprised.',

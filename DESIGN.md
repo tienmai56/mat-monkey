@@ -415,7 +415,7 @@ Native: `Features/Profile/ProfileScreen.swift` (`NotificationsScreen`, `InviteMo
 At **12:01 AM** in your timezone, every planned session you're going to that day (hosting or accepted) sends one push. Unanswered invitations, declined and cancelled sessions stay quiet.
 
 - **Title:** "Today: {session name}". **Body:** "{time} at {gym}. {quip}", e.g. *Today: Open mat* / *6:30 PM at Atos SF. Cancel plans, not training.* Time is in your own timezone.
-- **Quip:** one moderately sassy, mat-literate line from a fixed list of 18 (`public.session_day_quip`). The same session gives everyone going the same line that day, so the crew can enjoy it together. Quips tease the training (nails, gi, cardio, "one more round"), never your body, attendance or guilt.
+- **Quip:** one moderately sassy, mat-literate line from a fixed list of 18 (`public.session_day_quip`). The same session gives everyone going the same line that day, so the crew can enjoy it together. Quips tease the training (getting swept, cardio, ego, being humbled), never your body, attendance or guilt, and skip gear and attire (gi or no-gi) so they fit every session.
 - **Quiet delivery:** passive interruption level and no sound, so it waits on the lock screen in the morning instead of waking anyone at midnight.
 - **Push only:** it never appears in Notifications. Tapping it opens the session. One per session per day; sessions added or accepted after 1 AM don't send one.
 
