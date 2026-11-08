@@ -28,7 +28,7 @@ $$;
 -- A single authorization decision protects both metadata (including comment)
 -- and private bytes. Only active guest slots inherit the parent post audience.
 -- Unpublished photos and unshared host drafts keep accepted-session access.
-create function public.can_read_session_media(asset uuid) returns boolean
+create function private.can_read_session_media(asset uuid) returns boolean
 language sql stable security definer set search_path='' as $$
  select auth.uid() is not null and exists (
  select 1 from public.media_assets m where m.id=asset and (
@@ -44,11 +44,11 @@ language sql stable security definer set search_path='' as $$
   ))
  ))
 $$;
-revoke all on function public.can_read_session_media(uuid) from public,anon,authenticated;
-grant execute on function public.can_read_session_media(uuid) to authenticated;
-alter policy media_read on public.media_assets using (public.can_read_session_media(id));
+revoke all on function private.can_read_session_media(uuid) from public,anon,authenticated;
+grant execute on function private.can_read_session_media(uuid) to authenticated;
+alter policy media_read on public.media_assets using (private.can_read_session_media(id));
 alter policy photo_read on storage.objects using (
- bucket_id='session-photos' and exists(select 1 from public.media_assets m where m.object_key=name and public.can_read_session_media(m.id))
+ bucket_id='session-photos' and exists(select 1 from public.media_assets m where m.object_key=name and private.can_read_session_media(m.id))
 );
 
 -- Detail hydration includes attributed guest contributions, but never drafts.
@@ -69,7 +69,7 @@ begin
  select pg_get_expr(polqual,polrelid) into predicate from pg_policy
  where polrelid='public.profiles'::regclass and polname='profile_read';
  execute 'alter policy profile_read on public.profiles using (('||predicate||') or exists('
-  ||'select 1 from public.media_assets m where m.owner=profiles.id and m.session_photo and m.state=''ready'' and public.can_read_session_media(m.id)))';
+  ||'select 1 from public.media_assets m where m.owner=profiles.id and m.session_photo and m.state=''ready'' and private.can_read_session_media(m.id)))';
 end $migration$;
 do $migration$
 declare definition text:=pg_get_functiondef('public.post_details(uuid)'::regprocedure);
