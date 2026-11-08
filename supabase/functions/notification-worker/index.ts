@@ -26,14 +26,28 @@ Deno.serve(async (request: Request) => {
     for (const job of batch) {
       try {
         const [note] = await api(`notifications?id=eq.${job.id}&select=*`);
+        const quiet = note.kind === 'session_today';
+        if (quiet) {
+          // Eligibility can change between queuing and delivery, especially on retries.
+          const [session] = await api(`sessions?id=eq.${note.entity_id}&select=status,starts_at`);
+          const [participant] = session?.status === 'planned' && Date.parse(session.starts_at) > Date.now()
+            ? await api(`session_participants?session_id=eq.${note.entity_id}&user_id=eq.${note.recipient}&select=rsvp`) : [];
+          if (participant?.rsvp !== 'going') {
+            await api(`notification_outbox?id=eq.${job.id}`,'PATCH',{delivered_at:new Date().toISOString(),last_error:null});
+            continue;
+          }
+        }
         const [settings] = await api(`account_settings?user_id=eq.${note.recipient}&select=push_enabled`);
         const devices = settings?.push_enabled === false ? [] : await api(`device_tokens?user_id=eq.${note.recipient}&select=*`);
         // Messages are stored without the actor ("liked your memory"), so lead with their name.
         const [actor] = note.actor ? await api(`profiles?id=eq.${note.actor}&select=name`) : [];
         const body = actor?.name ? `${actor.name} ${note.message}` : note.message;
+        // Session-day reminders go out at 12:01 AM: no sound or screen wake, so they're
+        // waiting on the lock screen in the morning instead of waking anyone up.
+        const aps = {alert:{title:note.title || 'Mat Monkey',body},'thread-id':note.kind,...(quiet ? {'interruption-level':'passive'} : {sound:'default'})};
         for (const device of devices) {
           const host = device.environment==='production'?'api.push.apple.com':'api.sandbox.push.apple.com';
-          const result = await fetch(`https://${host}/3/device/${device.token}`,{method:'POST',headers:{authorization:`bearer ${jwt}`,'apns-topic':Deno.env.get('APNS_TOPIC')!,'apns-push-type':'alert','apns-collapse-id':job.id},body:JSON.stringify({aps:{alert:{title:'Mat Monkey',body},sound:'default','thread-id':note.kind},kind:note.kind,entity_id:note.entity_id,actor:note.actor})});
+          const result = await fetch(`https://${host}/3/device/${device.token}`,{method:'POST',headers:{authorization:`bearer ${jwt}`,'apns-topic':Deno.env.get('APNS_TOPIC')!,'apns-push-type':'alert','apns-collapse-id':job.id},body:JSON.stringify({aps,kind:note.kind,entity_id:note.entity_id,actor:note.actor})});
           if (result.status===410) await api(`device_tokens?token=eq.${device.token}`,'DELETE');
           else if (!result.ok) throw new Error(`APNs returned ${result.status}`);
         }

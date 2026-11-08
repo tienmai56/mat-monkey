@@ -63,3 +63,118 @@ for (const note of [
   });
  }
 }
+
+test('session-day reminder uses its own title, no actor and arrives quietly', async t => {
+  let payload;
+  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+    const { hostname, pathname } = new URL(url);
+    if (hostname === 'api.sandbox.push.apple.com') { payload = JSON.parse(options.body); return new Response(null, { status: 200 }); }
+    switch (pathname) {
+      case '/rest/v1/rpc/claim_notifications': return Response.json([{ id: 'note-id', attempts: 0 }]);
+      case '/rest/v1/notifications': return Response.json([{ id: 'note-id', recipient: 'hippo', actor: null, kind: 'session_today', entity_id: 'session-id',
+        title: 'Today: Open mat', message: '6:30 PM at Atos SF. Cancel plans, not training.' }]);
+      case '/rest/v1/sessions': return Response.json([{ status: 'planned', starts_at: '2099-03-15T01:30:00Z' }]);
+      case '/rest/v1/session_participants': return Response.json([{ rsvp: 'going' }]);
+      case '/rest/v1/account_settings': return Response.json([{ push_enabled: true }]);
+      case '/rest/v1/device_tokens': return Response.json([{ token: 'device-token', environment: 'sandbox' }]);
+      case '/rest/v1/notification_outbox': return new Response(null, { status: 204 });
+      default: throw new Error(`Unexpected request: ${url}`);
+    }
+  });
+  assert.equal((await handler(request())).status, 200);
+  assert.deepEqual(payload.aps.alert, { title: 'Today: Open mat', body: '6:30 PM at Atos SF. Cancel plans, not training.' });
+  assert.equal(payload.aps['interruption-level'], 'passive');
+  assert.equal(payload.aps.sound, undefined);
+  assert.equal(payload.kind, 'session_today');
+  assert.equal(payload.entity_id, 'session-id');
+});
+
+for (const scenario of [
+  { name: 'cancelled session', session: { status: 'cancelled', starts_at: '2099-03-15T01:30:00Z' }, participants: [{ rsvp: 'going' }] },
+  { name: 'completed session', session: { status: 'completed', starts_at: '2099-03-15T01:30:00Z' }, participants: [{ rsvp: 'going' }] },
+  { name: 'missing session', session: null, participants: [{ rsvp: 'going' }] },
+  { name: 'started session', session: { status: 'planned', starts_at: '2000-03-15T01:30:00Z' }, participants: [{ rsvp: 'going' }] },
+  { name: 'declined RSVP', session: { status: 'planned', starts_at: '2099-03-15T01:30:00Z' }, participants: [{ rsvp: 'declined' }] },
+  { name: 'unanswered invitation', session: { status: 'planned', starts_at: '2099-03-15T01:30:00Z' }, participants: [{ rsvp: 'invited' }] },
+  { name: 'removed participant', session: { status: 'planned', starts_at: '2099-03-15T01:30:00Z' }, participants: [] },
+]) {
+  test(`session-day retry skips a ${scenario.name} and completes the outbox job`, async t => {
+    let pushes = 0, deviceReads = 0, completed = false;
+    t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+      const { hostname, pathname, searchParams } = new URL(url);
+      if (hostname === 'api.sandbox.push.apple.com') { pushes++; return new Response(null, { status: 200 }); }
+      switch (pathname) {
+        case '/rest/v1/rpc/claim_notifications': return Response.json([{ id: 'note-id', attempts: 4 }]);
+        case '/rest/v1/notifications': return Response.json([{ id: 'note-id', recipient: 'hippo', actor: null, kind: 'session_today', entity_id: 'session-id',
+          title: 'Today: Open mat', message: '6:30 PM at Atos SF.' }]);
+        case '/rest/v1/sessions':
+          assert.equal(searchParams.get('id'), 'eq.session-id');
+          return Response.json(scenario.session ? [scenario.session] : []);
+        case '/rest/v1/session_participants':
+          assert.equal(searchParams.get('session_id'), 'eq.session-id');
+          assert.equal(searchParams.get('user_id'), 'eq.hippo');
+          return Response.json(scenario.participants);
+        case '/rest/v1/account_settings': return Response.json([{ push_enabled: true }]);
+        case '/rest/v1/device_tokens': deviceReads++; return Response.json([{ token: 'device-token', environment: 'sandbox' }]);
+        case '/rest/v1/notification_outbox':
+          const patch = JSON.parse(options.body);
+          assert.equal(options.method, 'PATCH');
+          assert.ok(patch.delivered_at);
+          assert.equal(patch.last_error, null);
+          completed = true;
+          return new Response(null, { status: 204 });
+        default: throw new Error(`Unexpected request: ${url}`);
+      }
+    });
+    assert.equal((await handler(request())).status, 200);
+    assert.equal(pushes, 0);
+    assert.equal(deviceReads, 0);
+    assert.ok(completed);
+  });
+}
+
+test('session-day eligibility read failures retry before checking cancellation again', async t => {
+  let unavailable = true, pushes = 0;
+  const patches = [];
+  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+    const { hostname, pathname } = new URL(url);
+    if (hostname === 'api.sandbox.push.apple.com') { pushes++; return new Response(null, { status: 200 }); }
+    switch (pathname) {
+      case '/rest/v1/rpc/claim_notifications': return Response.json([{ id: 'note-id', attempts: 4 }]);
+      case '/rest/v1/notifications': return Response.json([{ id: 'note-id', recipient: 'hippo', actor: null, kind: 'session_today', entity_id: 'session-id' }]);
+      case '/rest/v1/sessions': return unavailable ? new Response(null, { status: 503 }) : Response.json([{ status: 'cancelled' }]);
+      case '/rest/v1/notification_outbox': patches.push(JSON.parse(options.body)); return new Response(null, { status: 204 });
+      default: throw new Error(`Unexpected request: ${url}`);
+    }
+  });
+  assert.equal((await handler(request())).status, 200);
+  assert.equal(patches[0].delivered_at, undefined);
+  assert.match(patches[0].last_error, /503/);
+  assert.ok(Date.parse(patches[0].next_attempt) > Date.now());
+  unavailable = false;
+  assert.equal((await handler(request())).status, 200);
+  assert.ok(patches[1].delivered_at);
+  assert.equal(patches[1].last_error, null);
+  assert.equal(pushes, 0);
+});
+
+test('other pushes keep the Mat Monkey title and sound', async t => {
+  let payload;
+  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+    const { hostname, pathname } = new URL(url);
+    if (hostname === 'api.sandbox.push.apple.com') { payload = JSON.parse(options.body); return new Response(null, { status: 200 }); }
+    switch (pathname) {
+      case '/rest/v1/rpc/claim_notifications': return Response.json([{ id: 'note-id', attempts: 0 }]);
+      case '/rest/v1/notifications': return Response.json([{ id: 'note-id', recipient: 'hippo', actor: 'sarah', kind: 'like', entity_id: 'post-id', title: null, message: 'liked your memory' }]);
+      case '/rest/v1/account_settings': return Response.json([{ push_enabled: true }]);
+      case '/rest/v1/device_tokens': return Response.json([{ token: 'device-token', environment: 'sandbox' }]);
+      case '/rest/v1/profiles': return Response.json([{ name: 'Sarah' }]);
+      case '/rest/v1/notification_outbox': return new Response(null, { status: 204 });
+      default: throw new Error(`Unexpected request: ${url}`);
+    }
+  });
+  assert.equal((await handler(request())).status, 200);
+  assert.equal(payload.aps.alert.title, 'Mat Monkey');
+  assert.equal(payload.aps.sound, 'default');
+  assert.equal(payload.aps['interruption-level'], undefined);
+});
