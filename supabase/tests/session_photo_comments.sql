@@ -109,6 +109,16 @@ select pg_temp.assert_discussion(jsonb_array_length(public.post_details(:'post')
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000001203',true);
 select pg_temp.assert_discussion(public.can_post(:'post') and exists(select 1 from public.session_photo_comments),'Friends retains host friend access');
 select public.command('add_session_photo_comment',jsonb_build_object('media_id',:'media','body','Nice work'),gen_random_uuid());
+reset role;
+update public.post_participants set visible=false where post_id=:'post' and user_id='00000000-0000-0000-0000-000000001206';
+set local role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000001206',true);
+select pg_temp.assert_discussion(not public.can_post(:'post') and not exists(select 1 from public.session_photo_comments)
+ and not exists(select 1 from public.media_assets where id=:'media'),
+ 'accepted session membership cannot bypass the published audience after a tag is removed');
+reset role;
+update public.post_participants set visible=true where post_id=:'post' and user_id='00000000-0000-0000-0000-000000001206';
+set local role authenticated;
 
 reset role;
 -- Equal timestamps exercise stable pagination without relying on client clock precision.

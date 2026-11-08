@@ -55,11 +55,14 @@ language sql stable security definer set search_path='' as $$
  where m.id=media and m.state='ready'
  and s.status in ('planned','completed') and s.starts_at<=now()
  and not public.blocked(auth.uid(),m.owner) and not public.blocked(auth.uid(),s.organizer)
- and (((m.session_photo or m.id=any(s.media_ids)) and (s.organizer=auth.uid()
+ and case when m.session_photo and m.owner<>s.organizer
+  and exists(select 1 from public.posts parent where parent.session_id=s.id)
+ then exists(select 1 from public.posts parent where parent.session_id=s.id and public.can_post(parent.id))
+ else (((m.session_photo or m.id=any(s.media_ids)) and (s.organizer=auth.uid()
   or exists(select 1 from public.session_participants sp
    where sp.session_id=s.id and sp.user_id=auth.uid() and sp.rsvp='going')))
   or exists(select 1 from public.posts p where p.session_id=s.id and public.can_post(p.id)
-   and (m.id=p.media_id or m.id=any(p.media_ids) or (m.session_photo and m.owner<>s.organizer)))))
+   and (m.id=p.media_id or m.id=any(p.media_ids) or (m.session_photo and m.owner<>s.organizer)))) end)
 $$;
 revoke all on function private.can_session_photo(uuid) from public,anon;
 grant execute on function private.can_session_photo(uuid) to authenticated;
