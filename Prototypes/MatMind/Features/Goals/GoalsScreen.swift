@@ -693,6 +693,7 @@ struct GoalPartsEditor: View {
 }
 
 private struct GoalPartCard: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var part: GoalPartDraft
     let isOpen: Bool
     let canMoveUp: Bool
@@ -701,6 +702,8 @@ private struct GoalPartCard: View {
     let onRemove: () -> Void
     let onMove: (Int) -> Void
     @FocusState private var nameFocused: Bool
+    @FocusState private var focusedNoteID: String?
+    @State private var pendingNoteFocusID: String?
     @State private var confirmRemove = false
 
     var body: some View {
@@ -720,14 +723,16 @@ private struct GoalPartCard: View {
                 ForEach($part.noteItems) { $note in
                     let noteID = note.id
                     let number = (part.noteItems.firstIndex { $0.id == note.id } ?? 0) + 1
-                    GoalNoteRow(note: $note, number: number) {
+                    GoalNoteRow(note: $note, number: number, textFocus: $focusedNoteID) {
                         part.noteItems.removeAll { $0.id == noteID }
                     }
+                    .transition(reduceMotion ? .identity : .asymmetric(
+                        insertion: .opacity.combined(with: .offset(y: -MMSpace.s4)),
+                        removal: .opacity
+                    ))
                 }
-                GoalTextAction(title: "Add a note", icon: "plus") {
-                    part.noteItems.append(GoalNoteDraft())
-                }
-                .padding(.leading, 28).frame(minHeight: MMLayout.tapTarget)
+                GoalTextAction(title: "Add a note", icon: "plus", action: addNote)
+                    .padding(.leading, 28).frame(minHeight: MMLayout.tapTarget)
             } else {
                 Button(action: onToggle) {
                     HStack(spacing: 10) {
@@ -763,7 +768,26 @@ private struct GoalPartCard: View {
             }
         }
         .onAppear { if isOpen && part.isBlank { nameFocused = true } }
+        .onChange(of: isOpen) { _, open in
+            if !open { pendingNoteFocusID = nil }
+        }
+        .onDisappear { pendingNoteFocusID = nil }
     }
+
+    private func addNote() {
+        let note = GoalNoteDraft()
+        pendingNoteFocusID = note.id
+        // Move the footer with the expanding card before keyboard focus can scroll it.
+        withAnimation(reduceMotion ? nil : MMMotion.easeOut(), completionCriteria: .removed) {
+            part.noteItems.append(note)
+        } completion: {
+            guard pendingNoteFocusID == note.id,
+                  part.noteItems.contains(where: { $0.id == note.id }) else { return }
+            pendingNoteFocusID = nil
+            focusedNoteID = note.id
+        }
+    }
+
     private func requestRemove() {
         if part.isBlank { onRemove() } else { confirmRemove = true }
     }
@@ -794,6 +818,7 @@ private struct GoalNoteRow: View {
     @Environment(AppModel.self) private var mm
     @Binding var note: GoalNoteDraft
     let number: Int
+    let textFocus: FocusState<String?>.Binding
     let onRemove: () -> Void
     @State private var editingLink = false
     @State private var linkDraft = ""
@@ -803,7 +828,6 @@ private struct GoalNoteRow: View {
     @State private var viewingVideo: GoalVideoDraft?
     @State private var confirmRemove = false
     @FocusState private var linkFocused: Bool
-    @FocusState private var textFocused: Bool
 
     private struct PhotoTarget: Identifiable { let id = UUID(); let index: Int }
     private let mediaLimit = 20
@@ -819,7 +843,7 @@ private struct GoalNoteRow: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: 0) {
                     TextField("What detail do you want to remember?", text: $note.text, axis: .vertical)
-                        .focused($textFocused).lineLimit(2...12)
+                        .focused(textFocus, equals: note.id).lineLimit(2...12)
                         .mmFont(.body, 15, lineHeight: 1.45)
                         .foregroundStyle(MMColor.textPrimary).tint(MMColor.accent)
                         .accessibilityLabel("Note \(number)")
@@ -870,7 +894,6 @@ private struct GoalNoteRow: View {
             }
         }
         .padding(.bottom, 12)
-        .onAppear { if number > 1 && note.isBlank { textFocused = true } }
         .onChange(of: picked) { _, items in load(items) }
         .confirmationDialog("Delete note \(number)?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Delete note", role: .destructive, action: onRemove)
