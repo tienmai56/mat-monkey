@@ -815,7 +815,6 @@ private struct GoalNoteAttachmentLabel: View {
 }
 
 private struct GoalNoteRow: View {
-    @Environment(AppModel.self) private var mm
     @Binding var note: GoalNoteDraft
     let number: Int
     let textFocus: FocusState<String?>.Binding
@@ -823,6 +822,7 @@ private struct GoalNoteRow: View {
     @State private var editingLink = false
     @State private var linkDraft = ""
     @State private var linkError: String?
+    @State private var mediaError: String?
     @State private var picked: [PhotosPickerItem] = []
     @State private var viewingPhoto: PhotoTarget?
     @State private var viewingVideo: GoalVideoDraft?
@@ -902,6 +902,12 @@ private struct GoalNoteRow: View {
                             .accessibilityLabel("Cancel adding media to note \(number)")
                     }
                     .mmFont(.body, 12).padding(.vertical, MMSpace.s2)
+                }
+                if let mediaError {
+                    Text(mediaError)
+                        .mmFont(.body, 12)
+                        .foregroundStyle(MMColor.danger500)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if editingLink { linkField }
             }
@@ -1005,9 +1011,12 @@ private struct GoalNoteRow: View {
 
     private func load(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty, !note.isLoadingMedia else { return }
+        mediaError = nil
         note.isLoadingMedia = true
         mediaTask = Task { @MainActor in
+            var errors: [String] = []
             defer {
+                mediaError = errors.isEmpty ? nil : Set(errors).sorted().joined(separator: "\n")
                 note.isLoadingMedia = false
                 picked = []
                 mediaProgress = nil
@@ -1031,10 +1040,10 @@ private struct GoalNoteRow: View {
                               let preview = UIImage(data: jpeg) {
                         try Task.checkCancellation()
                         note.photos.append(GoalPhotoDraft(data: jpeg, preview: preview))
-                    } else { mm.showToast("That photo couldn't be read") }
+                    } else { errors.append("That photo couldn't be read") }
                 } catch {
                     if Task.isCancelled { return }
-                    mm.showToast((error as? GoalVideoPreparation.Failure)?.localizedDescription
+                    errors.append((error as? GoalVideoPreparation.Failure)?.localizedDescription
                                  ?? "That media couldn't be added. Try again.")
                 }
             }
