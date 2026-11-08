@@ -4,6 +4,28 @@ import XCTest
 
 @MainActor
 final class GoalVideoPreparationTests: XCTestCase {
+    func testThumbnailLoadsPickedAndSavedVideoWithPortraitOrientation() async throws {
+        let source = try await movie()
+        let picked = GoalVideoDraft(file: source)
+        let saved = GoalVideoDraft(stored: source.url.path)
+        for draft in [picked, saved] {
+            let image = try await GoalVideoThumbnail.image(at: XCTUnwrap(draft.url))
+            XCTAssertGreaterThan(image.size.width, 0)
+            XCTAssertGreaterThan(image.size.height, image.size.width)
+            XCTAssertLessThanOrEqual(image.size.height, 240)
+        }
+    }
+
+    func testThumbnailRejectsMissingVideo() async {
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mov")
+        do {
+            _ = try await GoalVideoThumbnail.image(at: missing)
+            XCTFail("Missing video must use the play placeholder")
+        } catch {
+            // The thumbnail view keeps the play affordance when extraction fails.
+        }
+    }
+
     func testSmallVideoKeepsOriginalWithoutReencoding() async throws {
         let source = try await movie()
         let prepared = try await GoalVideoPreparation.prepare(source) { _ in }
