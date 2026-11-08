@@ -336,11 +336,11 @@ struct WidgetPromptSheet: View {
 
     var body: some View {
         Group {
-            if showingSteps { steps } else { intro }
+            if showingSteps { ScrollView { steps } } else { intro }
         }
         .padding(.horizontal, MMLayout.gutter)
         .padding(.bottom, 12)
-        .presentationDetents([.height(showingSteps ? 480 : 530)])
+        .presentationDetents([.height(showingSteps ? 620 : 530), .large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(MMRadius.xl)
         .presentationBackground(MMColor.bgApp)
@@ -397,6 +397,10 @@ struct WidgetPromptSheet: View {
             Text("Next session works the same way: when and where you're training next.")
                 .mmFont(.body, 13, lineHeight: 1.4)
                 .foregroundStyle(MMColor.textTertiary)
+                .multilineTextAlignment(.center)
+            Text("For your Lock Screen: touch and hold it, choose Customize → Lock Screen, tap a widget area, then pick Mat Monkey. Choose Your rhythm or Next session, then tap Done to save.")
+                .mmFont(.body, 13, lineHeight: 1.4)
+                .foregroundStyle(MMColor.textSecondary)
                 .multilineTextAlignment(.center)
             MMButton("Got it", size: .lg, fullWidth: true, action: onDone)
                 .padding(.top, 4)

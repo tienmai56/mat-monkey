@@ -2,6 +2,58 @@ import CoreText
 import SwiftUI
 import WidgetKit
 
+/// Compact Lock Screen content. The system supplies the foreground color and vibrant
+/// rendering so the widgets stay readable against the person's wallpaper.
+struct AccessoryWidgetContent: View {
+    @Environment(\.widgetFamily) private var family
+    let title: String
+    let detail: String
+    let icon: String
+    let circularValue: String
+    let circularCaption: String
+    let spokenLabel: String
+
+    var body: some View {
+        Group {
+            switch family {
+            case .accessoryInline:
+                Label(title, image: icon)
+            case .accessoryCircular:
+                ZStack {
+                    AccessoryWidgetBackground()
+                    VStack(spacing: 2) {
+                        Text(circularValue)
+                            .font(WidgetFont.display(18))
+                            .minimumScaleFactor(0.6)
+                            .widgetAccentable()
+                        Text(circularCaption)
+                            .font(WidgetFont.body(11, .semibold))
+                            .minimumScaleFactor(0.7)
+                    }
+                    .lineLimit(1)
+                    .padding(6)
+                }
+            default:
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        WidgetIcon(name: icon, size: 13, color: .primary)
+                        Text(title)
+                            .font(WidgetFont.display(16))
+                            .minimumScaleFactor(0.8)
+                    }
+                    .widgetAccentable()
+                    Text(detail)
+                        .font(WidgetFont.body(13))
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spokenLabel)
+    }
+}
+
 // Shared look for both widgets. Colors come from MMColor (Prototypes/MatMind/DesignSystem),
 // compiled into this extension so the widgets use the app's exact tokens.
 
