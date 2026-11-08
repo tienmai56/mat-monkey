@@ -181,6 +181,8 @@ struct SessionDaySelection {
     private(set) var pastDate: Date
     private(set) var upcoming: CalendarWindow
     private(set) var past: CalendarWindow
+    /// Editing replaces one selected day; it must never toggle off the saved date.
+    private(set) var isEditing = false
 
     init(now: Date = Date(), calendar: Calendar = .current) {
         self.calendar = calendar
@@ -190,6 +192,16 @@ struct SessionDaySelection {
         pastDate = ranges.past.last
         upcoming = CalendarWindow(firstDay: ranges.upcoming.first, lastDay: ranges.upcoming.last, opensAtEnd: false, calendar: calendar)
         past = CalendarWindow(firstDay: ranges.past.first, lastDay: ranges.past.last, opensAtEnd: true, calendar: calendar)
+    }
+
+    init(editing date: Date, now: Date = Date(), calendar: Calendar = .current) {
+        self.init(now: now, calendar: calendar)
+        isEditing = true
+        let day = calendar.startOfDay(for: date)
+        selectedDates = [day]
+        upcoming = CalendarWindow(firstDay: min(past.firstDay, day), lastDay: max(upcoming.lastDay, day),
+                                  opensAtEnd: false, calendar: calendar)
+        upcoming.reveal(day, calendar: calendar)
     }
 
     // MARK: Picking
@@ -215,7 +227,8 @@ struct SessionDaySelection {
         guard isPickable(day, mode: mode) else { return }
         switch mode {
         case .upcoming:
-            if selectedDates.contains(day) { selectedDates.remove(day) } else { selectedDates.insert(day) }
+            if isEditing { selectedDates = [day] }
+            else if selectedDates.contains(day) { selectedDates.remove(day) } else { selectedDates.insert(day) }
         case .past:
             pastDate = day
         }
@@ -354,9 +367,11 @@ struct SessionDaySelection {
             newCalendar.date(from: old.dateComponents([.era, .year, .month, .day], from: date)).map { newCalendar.startOfDay(for: $0) }
         }
         let ranges = Self.ranges(today: newToday, calendar: newCalendar)
-        let kept = selectedDates.compactMap(civil).filter { $0 >= ranges.upcoming.first && $0 <= ranges.upcoming.last }
+        let kept = selectedDates.compactMap(civil).filter { isEditing || ($0 >= ranges.upcoming.first && $0 <= ranges.upcoming.last) }
         let newPast = civil(pastDate).flatMap { $0 >= ranges.past.first && $0 <= ranges.past.last ? $0 : nil }
-        upcoming.rebase(firstDay: ranges.upcoming.first, lastDay: ranges.upcoming.last, from: old, to: newCalendar)
+        let first = isEditing ? min(ranges.past.first, kept.min() ?? ranges.past.first) : ranges.upcoming.first
+        let last = isEditing ? max(ranges.upcoming.last, kept.max() ?? ranges.upcoming.last) : ranges.upcoming.last
+        upcoming.rebase(firstDay: first, lastDay: last, from: old, to: newCalendar)
         past.rebase(firstDay: ranges.past.first, lastDay: ranges.past.last, from: old, to: newCalendar)
         calendar = newCalendar
         today = newToday

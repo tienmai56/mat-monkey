@@ -56,6 +56,8 @@ Session editing supports **Add another time**. The first date and time updates t
 
 Hosts can also tap **Edit session** in the training details header after opening a session from Home. It opens the same editor as the Training tab for sessions that haven't been completed. This client change requires a new iOS build.
 
+The editor shares the creation form's title input, compact expandable calendar, time chips/custom-time wheel, field layout, location search, focus checklist and friend rail/search. The calendar opens on the saved date; picking another day moves that session and **Add another time** still creates separate sessions. Existing session titles are loaded verbatim. See [session editor checks](docs/session-editor.md). Requires a new iOS build.
+
 Live UI models start empty. Sample records and photos require explicit preview mode; Release/TestFlight builds exclude the sample photo catalog and demo tools. CI inspects the archived app's asset catalog to enforce this.
 
 Open `IntentionalTrainingNotes.xcodeproj`, select `IntentionalTrainingNotes`, and run on iOS 17 or later. The installed app renders the shared screens in `Prototypes/MatMind/`, backed by live services in `MatMind/`. Debug builds also offer **Preview without signing in** on Welcome, with isolated sample data.

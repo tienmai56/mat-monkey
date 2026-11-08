@@ -5,26 +5,18 @@ struct CreateScreen: View {
     @Environment(AppModel.self) private var mm
     @Environment(\.scenePhase) private var scenePhase
 
-    private static let times = ["6:30 AM", "12:15 PM", "6:00 PM", "7:30 PM"]
-    /// Friends shown in the invite rail before Search / See all take over.
-    private static let railLimit = 8
-
     @State private var mode: String
     @State private var name = SessionDraft.defaultTitle
-    @FocusState private var nameFocused: Bool
     @State private var dateSelection = SessionDaySelection()
     @State private var requests: [SessionCreationRequest] = []
     @State private var submitting = false
     @State private var time: String
     @State private var gym = ""
-    @State private var customTime = false
-    @State private var chosenTime = Date()
     @State private var note = ""
     @State private var invited: [String]
     @State private var privacy = Privacy.friends.rawValue
     @State private var link: String? = nil
     @State private var focusItems: [TrainingFocus]
-    @State private var invitePicker: InvitePickerMode?
 
     init(startPast: Bool = false, friend: String? = nil, initialFocus: [TrainingFocus] = []) {
         _mode = State(initialValue: startPast ? "past" : "plan")
@@ -70,40 +62,14 @@ struct CreateScreen: View {
                 ))
                 .padding(.horizontal, 16)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 4) {
-                        TextField("Session title", text: $name)
-                            .mmFont(.display, 30, tracking: -0.035, lineHeight: 1.1)
-                            .foregroundStyle(MMColor.ink900)
-                            .tint(MMColor.accent)
-                            .focused($nameFocused)
-                            .accessibilityLabel("Session title")
-                        if !name.isEmpty {
-                            Button {
-                                name = ""
-                                nameFocused = true
-                            } label: {
-                                MMIcon("x", size: 16, color: MMColor.textTertiary)
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Clear session title")
-                        }
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 18)
+                SessionTitleField(title: $name)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 18)
 
                 field("When", hint: isPast ? dateSelection.pastDateHint : "\(dateSelection.selectedDates.count) selected") {
                     SessionMonthCalendar(selection: $dateSelection, mode: isPast ? .past : .upcoming)
-                    MMFlowLayout(spacing: 8, lineSpacing: 8) {
-                        ForEach(timeOptions, id: \.self) { t in
-                            MMTag(t, selected: time == t, size: .sm) { time = t }
-                        }
-                        MMTag("Other", icon: "clock", size: .sm) { customTime = true }
-                    }
-                    .padding(.top, 10)
+                    SessionTimeChoices(time: $time, calendar: calendar)
+                        .padding(.top, 10)
                 }
 
                 field("Location") {
@@ -120,7 +86,7 @@ struct CreateScreen: View {
                 }
 
                 field(isPast ? "Who was there" : "Invite friends", hint: "\(invited.count) picked") {
-                    inviteRail
+                    SessionInviteRail(title: isPast ? "Who was there" : "Invite friends", people: mm.invitees, invited: $invited)
                 }
 
                 if !isPast {
@@ -181,30 +147,6 @@ struct CreateScreen: View {
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in refreshCalendar() }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in refreshCalendar() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in refreshCalendar() }
-        .sheet(item: $invitePicker) { mode in
-            InviteFriendsSheet(
-                title: isPast ? "Who was there" : "Invite friends",
-                people: mm.invitees,
-                streaks: inviteeStreaks,
-                focusSearch: mode == .search,
-                invited: $invited
-            )
-        }
-        .mmSheet(isPresented: $customTime, title: "Choose a time") {
-            DatePicker("Time", selection: $chosenTime, displayedComponents: .hourAndMinute)
-                .datePickerStyle(.wheel)
-                .labelsHidden()
-        } actions: {
-            MMButton("Use this time", fullWidth: true) {
-                let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.timeZone = calendar.timeZone; formatter.dateFormat = "h:mm a"
-                time = formatter.string(from: chosenTime); customTime = false
-            }
-        }
-    }
-
-    private var timeOptions: [String] {
-        var seen = Set<String>()
-        return (Self.times + [time]).filter { seen.insert($0).inserted }
     }
 
     private var submittedFocusItems: [TrainingFocus] {
@@ -244,21 +186,29 @@ struct CreateScreen: View {
     }
 
     private func field<Content: View>(_ label: String, hint: String? = nil, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(label).mmFont(.display, 16).foregroundStyle(MMColor.ink900)
-                Spacer()
-                if let hint { MMMeta(hint) }
+        SessionFormField(label, hint: hint, content: content)
+    }
+}
+
+/// Shared friend rail and search used by both creation and editing.
+struct SessionInviteRail: View {
+    @Environment(AppModel.self) private var mm
+    let title: String
+    let people: [Person]
+    @Binding var invited: [String]
+    @State private var invitePicker: InvitePickerMode?
+    private static let railLimit = 8
+
+    var body: some View {
+        inviteRail
+            .sheet(item: $invitePicker) { mode in
+                InviteFriendsSheet(title: title, people: people, streaks: inviteeStreaks,
+                                   focusSearch: mode == .search, invited: $invited)
             }
-            .padding(.bottom, 10)
-            content()
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 22)
     }
 
     private var inviteeStreaks: [String: Int] {
-        Dictionary(mm.invitees.map { ($0.id, mm.friendship($0.id)?.streak ?? 0) }, uniquingKeysWith: { first, _ in first })
+        Dictionary(people.map { ($0.id, mm.friendship($0.id)?.streak ?? 0) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// Streak friends first (longest streak first), then whoever you trained with most recently, then A–Z.
@@ -276,7 +226,7 @@ struct CreateScreen: View {
         for (rank, entry) in sessions.enumerated() {
             for id in entry.element.going where lastTrained[id] == nil { lastTrained[id] = rank }
         }
-        return mm.invitees.sorted { a, b in
+        return people.sorted { a, b in
             let sa = streaks[a.id] ?? 0, sb = streaks[b.id] ?? 0
             if sa != sb { return sa > sb }
             let ra = lastTrained[a.id] ?? .max, rb = lastTrained[b.id] ?? .max
@@ -584,7 +534,7 @@ private struct InviteFriendsSheet: View {
 /// Monday-to-Sunday weeks (like streak weeks); the grab handle opens the whole
 /// month. Upcoming picks any number of days ahead; past picks one day back.
 /// Today has a coral ring and picked days fill ink.
-private struct SessionMonthCalendar: View {
+struct SessionMonthCalendar: View {
     @Binding var selection: SessionDaySelection
     var mode: SessionDaySelection.Mode
 
@@ -700,5 +650,106 @@ private struct SessionMonthCalendar: View {
         .disabled(!enabled)
         .accessibilityLabel(selection.accessibilityLabel(for: day))
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+
+/// Identical field labels, hints and gutters in the creation and edit forms.
+struct SessionFormField<Content: View>: View {
+    let label: String
+    let hint: String?
+    let content: Content
+
+    init(_ label: String, hint: String? = nil, @ViewBuilder content: () -> Content) {
+        self.label = label
+        self.hint = hint
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(label).mmFont(.display, 16).foregroundStyle(MMColor.ink900)
+                Spacer()
+                if let hint { MMMeta(hint) }
+            }
+            .padding(.bottom, 10)
+            content
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 22)
+    }
+}
+
+struct SessionTitleField: View {
+    @Binding var title: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            TextField("Session title", text: $title)
+                .mmFont(.display, 30, tracking: -0.035, lineHeight: 1.1)
+                .foregroundStyle(MMColor.ink900)
+                .tint(MMColor.accent)
+                .focused($focused)
+                .accessibilityLabel("Session title")
+            if !title.isEmpty {
+                Button {
+                    title = ""
+                    focused = true
+                } label: {
+                    MMIcon("x", size: 16, color: MMColor.textTertiary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear session title")
+            }
+        }
+    }
+}
+
+/// Preset chips and the same custom-time wheel in both forms.
+struct SessionTimeChoices: View {
+    @Binding var time: String
+    var calendar: Calendar
+    @State private var customTime = false
+    @State private var chosenTime = Date()
+    private let times = ["6:30 AM", "12:15 PM", "6:00 PM", "7:30 PM"]
+
+    private var formatter: DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "h:mm a"
+        return formatter
+    }
+
+    private var options: [String] {
+        var seen = Set<String>()
+        return (times + [time]).filter { seen.insert($0).inserted }
+    }
+
+    var body: some View {
+        MMFlowLayout(spacing: 8, lineSpacing: 8) {
+            ForEach(options, id: \.self) { t in
+                MMTag(t, selected: time == t, size: .sm) { time = t }
+            }
+            MMTag("Other", icon: "clock", size: .sm) {
+                chosenTime = formatter.date(from: time) ?? Date()
+                customTime = true
+            }
+        }
+        .mmSheet(isPresented: $customTime, title: "Choose a time") {
+            DatePicker("Time", selection: $chosenTime, displayedComponents: .hourAndMinute)
+                .datePickerStyle(.wheel)
+                .labelsHidden()
+        } actions: {
+            MMButton("Use this time", fullWidth: true) {
+                time = formatter.string(from: chosenTime)
+                customTime = false
+            }
+        }
     }
 }

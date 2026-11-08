@@ -1978,6 +1978,48 @@ final class SessionDaySelectionTests: XCTestCase {
         }
     }
 
+    func testEditingRevealsSavedDayAndKeepsExactlyOneSelection() {
+        let saved = day(2027, 3, 15)
+        var selection = SessionDaySelection(editing: saved, now: date("2026-11-05T21:42:00Z"), calendar: calendar)
+        XCTAssertEqual(selection.selectedDates, [saved])
+        XCTAssertTrue(selection.upcoming.isVisible(saved, calendar: calendar))
+        selection.pick(saved, mode: .upcoming)
+        XCTAssertEqual(selection.selectedDates, [saved], "Tapping the saved date cannot clear it")
+        let replacement = day(2027, 4, 2)
+        selection.pick(replacement, mode: .upcoming)
+        XCTAssertEqual(selection.selectedDates, [replacement])
+    }
+
+    func testEditingCanMoveBetweenPastAndUpcomingWithoutChangingCreationLimits() {
+        let now = date("2026-11-05T21:42:00Z")
+        var editing = SessionDaySelection(editing: day(2026, 11, 21), now: now, calendar: calendar)
+        editing.pick(day(2026, 11, 1), mode: .upcoming)
+        XCTAssertEqual(editing.selectedDates, [day(2026, 11, 1)])
+        editing.pick(day(2026, 12, 1), mode: .upcoming)
+        XCTAssertEqual(editing.selectedDates, [day(2026, 12, 1)])
+        let creating = SessionDaySelection(now: now, calendar: calendar)
+        XCTAssertFalse(creating.isPlannable(day(2026, 11, 1)))
+    }
+
+    func testEditingPreservesOriginalOutsideNormalRangeAndAcrossMidnight() {
+        let saved = day(2024, 1, 10)
+        var selection = SessionDaySelection(editing: saved, now: date("2026-11-05T21:42:00Z"), calendar: calendar)
+        XCTAssertTrue(selection.isPlannable(saved))
+        XCTAssertTrue(selection.upcoming.isVisible(saved, calendar: calendar))
+        selection.refresh(now: date("2026-11-06T21:42:00Z"), calendar: calendar)
+        XCTAssertEqual(selection.selectedDates, [saved])
+        XCTAssertTrue(selection.isPlannable(saved))
+    }
+
+    func testEditingRefreshKeepsCivilDateAcrossTimeZones() {
+        var selection = SessionDaySelection(editing: day(2026, 11, 21), now: date("2026-11-05T21:42:00Z"), calendar: calendar)
+        var tokyo = calendar
+        tokyo.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        selection.refresh(now: date("2026-11-05T21:42:00Z"), calendar: tokyo)
+        XCTAssertEqual(civil(selection.sortedSelectedDates, in: tokyo), ["2026-11-21"])
+        XCTAssertTrue(selection.upcoming.isVisible(selection.sortedSelectedDates[0], calendar: tokyo))
+    }
+
     func testPastDefaultsToYesterdayAndShowsTheLastTwoWeeks() {
         // Thursday, November 5, 2026.
         let selection = SessionDaySelection(now: date("2026-11-05T21:42:00Z"), calendar: calendar)

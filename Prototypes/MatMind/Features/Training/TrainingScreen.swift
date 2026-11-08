@@ -195,18 +195,16 @@ private struct MatSessionEditorSheet: View {
 
     init(session: Session, startsAt: Date) {
         self.session = session
-        // A suggested name ("Morning rolls") that no longer matches the time is stale: fix it up front.
-        _title = State(initialValue: SessionDraft.isSuggestedTitle(session.title)
-                       ? SessionDraft.suggestedTitle(for: startsAt) : session.title)
+        _title = State(initialValue: session.title)
         _startsAt = State(initialValue: startsAt)
         _gym = State(initialValue: session.gym)
         _note = State(initialValue: session.note ?? "")
-        _focusItems = State(initialValue: session.focusItems)
+        _focusItems = State(initialValue: session.focusItems.isEmpty ? [TrainingFocus()] : session.focusItems)
         _guestIDs = State(initialValue: Set(session.people.map(\.id).filter { $0 != session.organizer }))
     }
 
     private var canSave: Bool {
-        !saving && !mm.busy && !hasDuplicateTimes && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !saving && !mm.busy && !hasDuplicateTimes
             && !gym.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && TrainingFocusTree.isValid(TrainingFocusTree.optionalOutline(focusItems))
     }
@@ -216,30 +214,45 @@ private struct MatSessionEditorSheet: View {
         return existing + mm.invitees.map(\.id).filter { $0 != session.organizer && !existing.contains($0) }
     }
 
+    private var invited: Binding<[String]> {
+        Binding(get: { guestIDs.sorted() }, set: { guestIDs = Set($0) })
+    }
+
+    private var submittedFocusItems: [TrainingFocus] { TrainingFocusTree.optionalOutline(focusItems) }
+
     var body: some View {
-        ScrollView {
-            MMDialogBody(title: "Edit session", description: "Everyone in it sees the change.", onClose: { if !saving { dismiss() } }) {
-                VStack(alignment: .leading, spacing: 18) {
-                    MMTextField(label: "Session name", placeholder: "Saturday open mat", text: $title)
-                    scheduleFields
-                    MMPlaceSearchField(label: "Gym", placeholder: "Search gyms or addresses", text: $gym)
-                    MMTextField(label: "Description", placeholder: "Anything people should know", text: $note, multiline: true, rows: 3)
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("What we're working on").mmFont(.display, 16)
-                        TrainingFocusComposer(items: $focusItems, allowsCompletion: startsAt <= Date(),
-                                              goals: mm.goals.filter { !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
-                    }
-                    guestList
+        MMScreen {
+            MMHeader(title: "Edit session", leading: {
+                MMIconButton("x", label: "Close") { dismiss() }
+                    .disabled(saving)
+            })
+        } content: {
+            Group {
+                SessionTitleField(title: $title)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 18)
+                scheduleFields
+                SessionFormField("Location") {
+                    MMPlaceSearchField(text: $gym)
                 }
-                .disabled(saving || originalSaved)
-                .padding(.top, MMSpace.s4)
-            } actions: {
-                EmptyView()
+                SessionFormField("Description", hint: "Optional") {
+                    MMTextField(placeholder: "Gi or no-gi? Bring anything?", text: $note, multiline: true, rows: 3)
+                        .accessibilityLabel("Session description")
+                }
+                SessionFormField("What are we working on?", hint: submittedFocusItems.isEmpty ? "Optional" : "\(submittedFocusItems.filter(\.isCompleted).count)/\(submittedFocusItems.count)") {
+                    TrainingFocusComposer(items: $focusItems, allowsCompletion: startsAt <= Date(),
+                                          goals: mm.goals.filter { !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+                }
+                SessionFormField("Invite friends", hint: "\(guestIDs.count) picked") {
+                    SessionInviteRail(title: "Invite friends", people: guestOptions.map { mm.person($0) }, invited: invited)
+                    Text("Unselect a guest to remove them. Guests you keep retain their RSVP.")
+                        .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
+                        .padding(.top, 10)
+                }
+                Color.clear.frame(height: 24)
             }
-            .padding(MMSpace.s7)
-        }
-        .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom) {
+            .disabled(saving || originalSaved)
+        } footer: {
             VStack(spacing: 10) {
                 if saveFailed {
                     Text(originalSaved
@@ -247,11 +260,9 @@ private struct MatSessionEditorSheet: View {
                          : "Couldn't save your changes. Try again, or reopen the session to get its latest details.")
                         .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
                 }
-                MMButton(saveTitle, fullWidth: true) { save() }
+                MMButton(saveTitle, size: .lg, fullWidth: true) { save() }
                     .disabled(!canSave)
             }
-            .padding(MMSpace.s6)
-            .background(MMColor.bgApp)
         }
         .background(MMColor.bgApp)
         .interactiveDismissDisabled(saving)
@@ -262,37 +273,38 @@ private struct MatSessionEditorSheet: View {
     }
 
     private var scheduleFields: some View {
-        VStack(alignment: .leading, spacing: MMSpace.s4) {
-            Text("When").mmFont(.display, 14, .bold, tracking: 0, lineHeight: 1.2)
-                .foregroundStyle(MMColor.textPrimary)
-            DatePicker("Existing session", selection: $startsAt, displayedComponents: [.date, .hourAndMinute])
-                .labelsHidden()
-                .tint(MMColor.accent)
-                .onChange(of: startsAt) { _, newValue in
-                    if SessionDraft.isSuggestedTitle(title) { title = SessionDraft.suggestedTitle(for: newValue) }
-                }
+        VStack(spacing: 0) {
+            SessionFormField("When", hint: "1 selected") {
+                SessionEditSchedule(date: $startsAt, locked: saving || originalSaved)
+            }
             ForEach($additionalTimes) { $time in
-                HStack(spacing: MMSpace.s4) {
-                    DatePicker("Additional session", selection: $time.date, displayedComponents: [.date, .hourAndMinute])
-                        .labelsHidden()
-                        .tint(MMColor.accent)
-                    Spacer(minLength: 0)
-                    MMIconButton("x", label: "Remove time") {
-                        additionalTimes.removeAll { $0.id == time.id }
+                SessionFormField("Additional session") {
+                    HStack {
+                        MMMeta("Creates a separate session")
+                        Spacer()
+                        MMIconButton("x", label: "Remove time") {
+                            additionalTimes.removeAll { $0.id == time.id }
+                        }
                     }
+                    SessionEditSchedule(date: $time.date, locked: saving || originalSaved)
                 }
             }
-            MMButton("Add another time", variant: .ghost, size: .sm, iconLeft: "plus") {
-                let last = additionalTimes.last?.date ?? startsAt
-                let next = Calendar.current.date(byAdding: .hour, value: 1, to: last) ?? last
-                additionalTimes.append(SessionEditTime(date: next))
+            VStack(alignment: .leading, spacing: MMSpace.s4) {
+                MMButton("Add another time", variant: .ghost, size: .sm, iconLeft: "plus") {
+                    let last = additionalTimes.last?.date ?? startsAt
+                    let next = Calendar.current.date(byAdding: .hour, value: 1, to: last) ?? last
+                    additionalTimes.append(SessionEditTime(date: next))
+                }
+                Text("The first time updates this session. Each added time creates a separate session with the same details and guest list.")
+                    .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
+                if hasDuplicateTimes {
+                    Text("Choose a different date or time for each session.")
+                        .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
+                }
             }
-            Text("The first time updates this session. Each added time creates a separate session with the same details and guest list.")
-                .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
-            if hasDuplicateTimes {
-                Text("Choose a different date or time for each session.")
-                    .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
         }
     }
 
@@ -300,6 +312,7 @@ private struct MatSessionEditorSheet: View {
         guard canSave else { return }
         saving = true
         saveFailed = false
+        if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { title = SessionDraft.defaultTitle }
         if !originalSaved {
             let draft = SessionDraft(title: title.trimmingCharacters(in: .whitespacesAndNewlines),
                                      day: "", date: 0, month: "", time: "", gym: gym.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -330,43 +343,70 @@ private struct MatSessionEditorSheet: View {
         }
     }
 
-    private var guestList: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Guest list").mmFont(.display, 16)
-            Text("Select friends to invite. Uncheck a guest to remove them.")
-                .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
-            HStack(spacing: 12) {
-                MMAvatar(name: mm.me.name, photo: mm.me.photo, size: 36)
-                Text("You").mmFont(.body, 15, .semibold)
-                Spacer()
-                Text("Organizer").mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
-            }
-            .frame(minHeight: MMLayout.tapTarget)
-            ForEach(guestOptions, id: \.self) { id in
-                guestRow(id)
-            }
-            if guestOptions.isEmpty {
-                Text("Add friends from your profile to invite them here.")
-                    .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
-            }
-        }
+}
+
+/// The creation calendar and time chips, prefilled with one existing session.
+private struct SessionEditSchedule: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @Binding var date: Date
+    let locked: Bool
+    @State private var selection: SessionDaySelection
+
+    init(date: Binding<Date>, locked: Bool) {
+        _date = date
+        self.locked = locked
+        _selection = State(initialValue: SessionDaySelection(editing: date.wrappedValue))
     }
 
-    private func guestRow(_ id: String) -> some View {
-        let person = mm.person(id)
-        return HStack(spacing: 12) {
-            MMAvatar(name: person.name, photo: person.photo, size: 36)
-            MMCheckbox(isOn: Binding(
-                get: { guestIDs.contains(id) },
-                set: { if $0 { guestIDs.insert(id) } else { guestIDs.remove(id) } }
-            ), label: person.name)
-            .frame(maxWidth: .infinity, minHeight: MMLayout.tapTarget, alignment: .leading)
-            .accessibilityLabel("Include \(person.name)")
-            if let status = session.status(of: id) {
-                MMBadge(status.badge.label, variant: status.badge.variant)
+    private var time: Binding<String> {
+        Binding(get: {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.calendar = selection.calendar
+            formatter.timeZone = selection.calendar.timeZone
+            formatter.dateFormat = "h:mm a"
+            return formatter.string(from: date)
+        }, set: { value in
+            guard !locked else { return }
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.calendar = selection.calendar
+            formatter.timeZone = selection.calendar.timeZone
+            formatter.dateFormat = "h:mm a"
+            guard let clock = formatter.date(from: value) else { return }
+            let parts = selection.calendar.dateComponents([.hour, .minute], from: clock)
+            if let updated = selection.calendar.date(bySettingHour: parts.hour ?? 0, minute: parts.minute ?? 0, second: 0, of: date) {
+                date = updated
+            }
+        })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SessionMonthCalendar(selection: $selection, mode: .upcoming)
+            SessionTimeChoices(time: time, calendar: selection.calendar)
+                .padding(.top, 10)
+        }
+        .onChange(of: selection.selectedDates) { _, days in
+            guard !locked, let day = days.first else { return }
+            let parts = selection.calendar.dateComponents([.hour, .minute, .second], from: date)
+            if let updated = selection.calendar.date(bySettingHour: parts.hour ?? 0, minute: parts.minute ?? 0,
+                                                      second: parts.second ?? 0, of: day) {
+                date = updated
             }
         }
-        .frame(minHeight: MMLayout.tapTarget)
+        .onAppear { refreshCalendar() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { refreshCalendar() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in refreshCalendar() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in refreshCalendar() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in refreshCalendar() }
+    }
+
+    private func refreshCalendar() {
+        guard !locked else { return }
+        selection.refresh()
     }
 }
 
