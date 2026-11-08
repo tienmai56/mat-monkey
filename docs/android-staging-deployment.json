@@ -196,6 +196,11 @@
       "source": "supabase/migrations/20261107230006_participant_photo_notifications.sql",
       "sha256": "9d7259660ee110cfb5ea6b3773360adb726eb3680152a92b1602e576f6259bb0",
       "name": "android_sync_participant_photo_notifications"
+    },
+    {
+      "source": "supabase/migrations/20261108120000_open_mat_waitlist.sql",
+      "sha256": "20752be03fb2bad44b9c757282fc3508daa13aa0eef6d0464c072e196e552d77",
+      "name": "android_sync_open_mat_waitlist"
     }
   ],
   "source_migrations_skipped": [
@@ -304,6 +309,18 @@
     {
       "version": "20261108045243",
       "name": "android_sync_participant_photo_notifications"
+    },
+    {
+      "version": "20261108081602",
+      "name": "enable_session_day_scheduler"
+    },
+    {
+      "version": "20261108081632",
+      "name": "session_day_reminders"
+    },
+    {
+      "version": "20261108084926",
+      "name": "android_sync_open_mat_waitlist"
     }
   ],
   "edge_functions": [
@@ -569,5 +586,33 @@
     "stage_smoke": "passed; all synthetic data rolled back",
     "production_modified": false,
     "security_advisor_errors": 0
+  },
+  "latest_android_sync": {
+    "ios_cutoff": "a42637ed36a7359d7d71ee855d38dd7d730329a3",
+    "migration": {
+      "source": "supabase/migrations/20261108120000_open_mat_waitlist.sql",
+      "sha256": "20752be03fb2bad44b9c757282fc3508daa13aa0eef6d0464c072e196e552d77",
+      "name": "android_sync_open_mat_waitlist",
+      "remote_version": "20261108084926"
+    },
+    "authorization": "Explicit owner approval in this chat after automatic approval review requested it",
+    "local_postgres_17_suites": [
+      "open_mat_waitlist",
+      "session_edit",
+      "session_media",
+      "goal_notes"
+    ],
+    "live_waitlist_regressions": "passed: join/repeat/leave, invalid input, profile gate and direct read/write denial; transaction rolled back",
+    "synthetic_users_remaining": 0,
+    "synthetic_waitlist_rows_remaining": 0,
+    "profile_deletion": "ON DELETE CASCADE confirmed in deployed constraint; live profile-deletion scenario not executed",
+    "security_advisors": {
+      "errors": 0,
+      "warning_findings": 11,
+      "info_findings": 8,
+      "changed_from_pre_migration": false
+    },
+    "production_modified": false,
+    "later_upstream": "e457071503790d3ffa1c99c80b5805490efdf51a was observed after cutoff; its three commits are recorded separately in android-sync-verification.md"
   }
 }

@@ -1,0 +1,377 @@
+{
+  "ios_cutoff": "a42637ed36a7359d7d71ee855d38dd7d730329a3",
+  "android_source_commit": "1d2df66dbff71f09624f1feb6ecf5eddef6006b5",
+  "pr": "https://github.com/tienmai56/Calculated-Reps/pull/147",
+  "jvm_tests": {
+    "passed": 75,
+    "failed": 0,
+    "suites": [
+      {
+        "name": "com.tienmai.matmonkey.data.SessionEditSaverTests",
+        "tests": "2",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "com.tienmai.matmonkey.data.SessionRepositoryTests",
+        "tests": "7",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "com.tienmai.matmonkey.model.ContractTests",
+        "tests": "10",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "com.tienmai.matmonkey.model.LatestIOSParityTests",
+        "tests": "14",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "com.tienmai.matmonkey.model.MainParityTests",
+        "tests": "17",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "com.tienmai.matmonkey.model.RollCallTests",
+        "tests": "6",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "name": "com.tienmai.matmonkey.network.BackendClientTests",
+        "tests": "19",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      }
+    ],
+    "app_unit_tests": "NO-SOURCE; not counted"
+  },
+  "runtime": {
+    "tests": 5,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0,
+    "scenarios": [
+      "testOversizedGoalVideoIsCompressedWithoutTruncation",
+      "testProfileMonthPagingAndLargeText",
+      "testSavedDateIsRevealedAndCannotBeDeselected",
+      "testUpcomingCarouselOffersAccessibleNextSession",
+      "testWaitlistConfirmationCollapsesOnLaterVisit"
+    ],
+    "device": "Android 10 / API 29, x86_64 software emulator",
+    "display": "390x844, density 160; profile fixture font scale 1.3",
+    "scope": "isolated debug components; real-account acceptance incomplete"
+  },
+  "lint": {
+    "counts": {
+      "Warning": 20
+    },
+    "categories": {
+      "UnusedAttribute": 1,
+      "GradleDependency": 1,
+      "ModifierParameter": 1,
+      "ObsoleteSdkInt": 1,
+      "IconLauncherShape": 1,
+      "UseKtx": 12,
+      "HardcodedText": 3
+    }
+  },
+  "dependency_verification": {
+    "strict": true,
+    "new_artifacts_verified_against_official_repositories": 28
+  },
+  "apk": {
+    "file": "Mat-Monkey-staging-a42637ed.apk",
+    "sha256": "49c10bea58996a5806a16491692ea5e752c45b0a329578f4f877fe21043e026c",
+    "package": "com.tienmai.matmonkey.staging.debug",
+    "min_sdk": 29,
+    "target_sdk": 36,
+    "certificate_sha1": "86:EB:3F:E4:55:7A:C1:49:47:D0:63:CD:66:CC:82:95:6C:F0:69:E7",
+    "certificate_sha256": "E8:20:E7:A7:63:D9:6C:BD:52:E2:DA:2F:86:5F:6C:1E:AE:0A:2C:31:EA:16:C6:3D:0D:DF:4B:E2:2D:2A:F6:0E",
+    "new_debug_certificate": true,
+    "google_web_client_id_configured": true,
+    "google_sign_in_tested": false,
+    "zip_16kb_alignment": "passed",
+    "elf_64bit_16kb_alignment": "passed; two libraries"
+  },
+  "staging": {
+    "project_id": "kwqqglnpoqresgqttkbr",
+    "migration": [
+      {
+        "version": "20261108084926",
+        "name": "android_sync_open_mat_waitlist"
+      }
+    ],
+    "source": "supabase/migrations/20261108120000_open_mat_waitlist.sql",
+    "local_postgres_regressions": "passed",
+    "live_waitlist_regressions": "passed with rollback",
+    "cleanup": {
+      "synthetic_users": 0,
+      "synthetic_waitlist_rows": 0
+    },
+    "private_waitlist_client_select": false,
+    "production_changes": false,
+    "security_advisors": {
+      "lints": [
+        {
+          "name": "rls_enabled_no_policy",
+          "title": "RLS Enabled No Policy",
+          "level": "INFO",
+          "facing": "EXTERNAL",
+          "categories": [
+            "SECURITY"
+          ],
+          "description": "Detects cases where row level security (RLS) has been enabled on a table but no RLS policies have been created.",
+          "remediation": "https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy",
+          "count": 8,
+          "findings": [
+            {
+              "detail": "Table \\`public.blocks\\` has RLS enabled, but no policies exist",
+              "metadata": {
+                "name": "blocks",
+                "type": "table",
+                "schema": "public"
+              },
+              "observed_at": "2026-11-08T08:50:02.299Z"
+            },
+            {
+              "detail": "Table \\`public.capabilities\\` has RLS enabled, but no policies exist",
+              "metadata": {
+                "name": "capabilities",
+                "type": "table",
+                "schema": "public"
+              },
+              "observed_at": "2026-11-08T08:50:02.299Z"
+            },
+            {
+              "detail": "Table \\`public.command_receipts\\` has RLS enabled, but no policies exist",
+              "metadata": {
+                "name": "command_receipts",
+                "type": "table",
+                "schema": "public"
+              },
+              "observed_at": "2026-11-08T08:50:02.299Z"
+            },
+            {
+              "detail": "Table \\`public.device_tokens\\` has RLS enabled, but no policies exist",
+              "metadata": {
+                "name": "device_tokens",
+                "type": "table",
+                "schema": "public"
+              },
+              "observed_at": "2026-11-08T08:50:02.299Z"
+            },
+            {
+              "detail": "Table \\`public.notification_deliveries\\` has RLS enabled, but no policies exist",
+              "metadata": {
+                "name": "notification_deliveries",
+                "type": "table",
+                "schema": "public"
+              },
+              "observed_at": "2026-11-08T08:50:02.299Z"
+            },
+            {
+              "detail": "Table \\`public.notification_outbox\\` has RLS enabled, but no policies exist",
+              "metadata": {
+                "name": "notification_outbox",
+                "type": "table",
+                "schema": "public"
+              },
+              "observed_at": "2026-11-08T08:50:02.299Z"
+            },
+            {
+              "detail": "Table \\`public.reports\\` has RLS enabled, but no policies exist",
+              "metadata": {
+                "name": "reports",
+                "type": "table",
+                "schema": "public"
+              },
+              "observed_at": "2026-11-08T08:50:02.299Z"
+            },
+            {
+              "detail": "Table \\`public.training_actions\\` has RLS enabled, but no policies exist",
+              "metadata": {
+                "name": "training_actions",
+                "type": "table",
+                "schema": "public"
+              },
+              "observed_at": "2026-11-08T08:50:02.299Z"
+            }
+          ]
+        },
+        {
+          "name": "authenticated_security_definer_function_executable",
+          "title": "Signed-In Users Can Execute SECURITY DEFINER Function",
+          "level": "WARN",
+          "facing": "EXTERNAL",
+          "categories": [
+            "SECURITY"
+          ],
+          "description": "Detects `SECURITY DEFINER` functions that are callable by signed-in users. Revoke `EXECUTE`, switch the function to `SECURITY INVOKER`, or move it out of your exposed API schema if signed-in users should not call it.",
+          "remediation": "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
+          "count": 11,
+          "findings": [
+            {
+              "detail": "Function `public.are_friends(x uuid, y uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/are_friends`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+              "metadata": {
+                "name": "are_friends",
+                "schema": "public",
+                "language": "sql",
+                "arguments": "x uuid, y uuid",
+                "security_definer": true
+              },
+              "observed_at": "2026-11-08T08:50:02.299Z"
+            },
+            {
+              "detail": "Function `public.blocked(x uuid, y uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/blocked`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+              "metadata": {
+                "name": "blocked",
+                "schema": "public",
+                "language": "sql",
+                "arguments": "x uuid, y uuid",
+                "security_definer": true
+              },
+              "observed_at": "2026-11-08T08:50:02.299Z"
+            },
+            {
+              "detail": "Function `public.blocked_people()` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/blocked_people`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+              "metadata": {
+                "name": "blocked_people",
+                "schema": "public",
+                "language": "sql",
+                "arguments": "",
+                "security_definer": true
+              },
+              "observed_at": "2026-11-08T08:50:02.299Z"
+            },
+            {
+              "detail": "Function `public.can_goal(goal uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/can_goal`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+              "metadata": {
+                "name": "can_goal",
+                "schema": "public",
+                "language": "sql",
+                "arguments": "goal uuid",
+                "security_definer": true
+              },
+              "observed_at": "2026-11-08T08:50:02.299Z"
+            },
+            {
+              "detail": "Function `public.can_post(p uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/can_post`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+              "metadata": {
+                "name": "can_post",
+                "schema": "public",
+                "language": "sql",
+                "arguments": "p uuid",
+                "security_definer": true
+              },
+              "observed_at": "2026-11-08T08:50:02.299Z"
+            },
+            {
+              "detail": "Function `public.can_session(s uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/can_session`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+              "metadata": {
+                "name": "can_session",
+                "schema": "public",
+                "language": "sql",
+                "arguments": "s uuid",
+                "security_definer": true
+              },
+              "observed_at": "2026-11-08T08:50:02.299Z"
+            },
+            {
+              "detail": "Function `public.command(operation text, payload jsonb, idempotency_key uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/command`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+              "metadata": {
+                "name": "command",
+                "schema": "public",
+                "language": "plpgsql",
+                "arguments": "operation text, payload jsonb, idempotency_key uuid",
+                "security_definer": true
+              },
+              "observed_at": "2026-11-08T08:50:02.299Z"
+            },
+            {
+              "detail": "Function `public.in_circle(x uuid, y uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/in_circle`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+              "metadata": {
+                "name": "in_circle",
+                "schema": "public",
+                "language": "sql",
+                "arguments": "x uuid, y uuid",
+                "security_definer": true
+              },
+              "observed_at": "2026-11-08T08:50:02.299Z"
+            },
+            {
+              "detail": "Function `public.listed_partner(viewer uuid, target uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/listed_partner`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+              "metadata": {
+                "name": "listed_partner",
+                "schema": "public",
+                "language": "sql",
+                "arguments": "viewer uuid, target uuid",
+                "security_definer": true
+              },
+              "observed_at": "2026-11-08T08:50:02.299Z"
+            },
+            {
+              "detail": "Function `public.my_circle()` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/my_circle`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+              "metadata": {
+                "name": "my_circle",
+                "schema": "public",
+                "language": "sql",
+                "arguments": "",
+                "security_definer": true
+              },
+              "observed_at": "2026-11-08T08:50:02.299Z"
+            },
+            {
+              "detail": "Function `public.partners_of(person uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/partners_of`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional.",
+              "metadata": {
+                "name": "partners_of",
+                "schema": "public",
+                "language": "sql",
+                "arguments": "person uuid",
+                "security_definer": true
+              },
+              "observed_at": "2026-11-08T08:50:02.299Z"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "later_upstream_not_ported": [
+    {
+      "sha": "02cfca5f1ddeec556b5a6f2dd17d91547801982b",
+      "pr": 153,
+      "change": "Session-day push reminders"
+    },
+    {
+      "sha": "4817193d7ea407ddb81d6e6c7b9a0c25514eb77c",
+      "pr": 155,
+      "change": "Keep open mats in coming-soon state for everyone"
+    },
+    {
+      "sha": "e457071503790d3ffa1c99c80b5805490efdf51a",
+      "pr": 156,
+      "change": "One-time calendar-stamps introduction"
+    }
+  ],
+  "remaining_acceptance": [
+    "Real Google sign-in and certificate registration",
+    "Signed-in editing/guest RSVP and onboarding acceptance",
+    "SMS, contacts and Android 13+ notification permission/delivery states",
+    "Long, rotated and HDR videos on physical devices",
+    "Hosted policies, verified App Links and production release configuration",
+    "iOS XCTest and recent Android API runtime checks not executed"
+  ]
+}
