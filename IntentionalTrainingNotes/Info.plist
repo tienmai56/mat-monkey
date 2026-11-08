@@ -104,7 +104,7 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>SupabaseURL</key>
-	<string>https://cmiqavyrazypmulrfezj.supabase.co</string>
+	<string>https://auth.mymatmonkey.com</string>
 	<key>SupabasePublishableKey</key>
 	<string>sb_publishable_hKIKCsvvByRHW4XcRyJfXw_SCoijPdr</string>
 	<key>NSContactsUsageDescription</key>
