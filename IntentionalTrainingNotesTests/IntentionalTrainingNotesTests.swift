@@ -3905,6 +3905,53 @@ final class MonkeyTests: XCTestCase {
         }
     }
 
+    func testCalendarStampIntroductionPresentsInUIKitHostWithInactiveSwiftUIScene() async throws {
+        let account = "calendar-stamp-host-test-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removeObject(forKey: "matmonkeys.calendarStampPrompt.v1.\(account)") }
+        let ui = liveWhatsNewModel(account: account, calendarStampAnswered: false)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let host = UIHostingController(rootView: MMAppShell()
+            .environment(ui)
+            // UIKit hosting must not depend on SwiftUI's App/Scene lifecycle.
+            .environment(\.scenePhase, .inactive))
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            host.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+        host.view.layoutIfNeeded()
+        // Allow the hosted view to install its lifecycle subscriptions.
+        try await Task.sleep(for: .milliseconds(100))
+        NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+        try await Task.sleep(for: .seconds(1.4))
+        XCTAssertFalse(ui.calendarStampPromptVisible, "Do not present while UIKit is inactive")
+        XCTAssertFalse(ui.announcedThisLaunch, "A cancelled presentation must not use up the announcement")
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+
+        let deadline = Date().addingTimeInterval(5)
+        while (!ui.announcedThisLaunch || host.presentedViewController == nil), Date() < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertTrue(ui.calendarStampPromptVisible, "A signed-in UIKit launch presents the introduction")
+        XCTAssertTrue(ui.announcedThisLaunch, "Only actual sheet appearance counts as an announcement")
+        XCTAssertNotNil(host.presentedViewController, "Verify a real modal, rather than just model eligibility")
+        XCTAssertFalse(ui.calendarStampPromptAnswered, "Presentation alone must not persist a dismissal")
+        XCTAssertTrue(ui.quickLogs.isEmpty, "Showing the sample calendar never creates training")
+
+        let screenshot = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let attachment = XCTAttachment(image: screenshot)
+        attachment.name = "Calendar stamp introduction in the signed-in UIKit host"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testCalendarStampIntroductionPersistsDismissalPerAccount() {
         withWhatsNewAccount { account in
             let firstLaunch = liveWhatsNewModel(account: account, calendarStampAnswered: false)

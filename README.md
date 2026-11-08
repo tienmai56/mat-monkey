@@ -6,6 +6,8 @@ Activity shows **Train with people you know** whenever someone qualifies: people
 
 **What's new — calendar stamps:** Activity introduces the **This week** calendar once per account, with a sample you can tap without saving training. **Show my calendar** closes the introduction and scrolls to the live calendar; **Maybe later** or a swipe also prevents repeats. It waits for a complete profile and quick-log support, stays out of onboarding, and takes priority over older announcements while keeping one introduction per launch. This client change requires a new iOS build. Preview with **MatMindPrototype** and `--calendar-stamp-review`, or select **Calendar stamps** in the demo panel.
 
+The calendar introduction follows UIKit activation events in the installed app, so it can appear even when the hosted SwiftUI scene phase stays inactive. An announcement is counted only when its sheet actually appears. The native hosting regression test includes a screenshot attachment. This fix requires a new iOS build.
+
 Activity’s **Free open mats** card always shows the animated **Loading... coming soon...** map for new and returning accounts. The notify CTA and waitlist confirmation are removed. This client change requires a new iOS build.
 
 Reopening the app shows a neutral loading screen while the saved account is restored, then opens cached content before refreshing in the background. Welcome and profile setup wait until the account and profile state are known. This client fix requires a new iOS build.

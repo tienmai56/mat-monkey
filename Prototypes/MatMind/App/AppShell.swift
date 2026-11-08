@@ -69,15 +69,24 @@ private struct MonkeyPresentation: ViewModifier {
     @State private var tryOnAfterPrompt = false
     @State private var showCalendarAfterPrompt = false
     @State private var calendarStampAccount: String?
+    // The installed app uses UIKit's SceneDelegate + UIHostingController. Its SwiftUI
+    // scenePhase may remain inactive, so use UIApplication for presentation readiness.
+    @State private var applicationActive = false
 
     func body(content: Content) -> some View {
         @Bindable var mm = mm
         content
-            .task(id: mm.shouldAnnounceCalendarStamp && scenePhase == .active) {
-                guard mm.shouldAnnounceCalendarStamp, scenePhase == .active else { return }
+            .onAppear { applicationActive = UIApplication.shared.applicationState == .active }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                applicationActive = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                applicationActive = false
+            }
+            .task(id: mm.shouldAnnounceCalendarStamp && applicationActive) {
+                guard mm.shouldAnnounceCalendarStamp, applicationActive else { return }
                 do { try await Task.sleep(for: .seconds(1.2)) } catch { return }
-                guard mm.shouldAnnounceCalendarStamp, scenePhase == .active else { return }
-                mm.noteAnnouncementShown()
+                guard mm.shouldAnnounceCalendarStamp, applicationActive else { return }
                 calendarStampAccount = mm.quickLogAccount
                 mm.calendarStampPromptVisible = true
             }
@@ -94,6 +103,8 @@ private struct MonkeyPresentation: ViewModifier {
                     onShowCalendar: { showCalendarAfterPrompt = true; mm.calendarStampPromptVisible = false },
                     onLater: { mm.calendarStampPromptVisible = false }
                 )
+                // Count an announcement only when SwiftUI actually presents its content.
+                .onAppear { mm.noteAnnouncementShown() }
             }
             .task(id: mm.shouldAskForMonkey) {
                 guard mm.shouldAskForMonkey else { return }
