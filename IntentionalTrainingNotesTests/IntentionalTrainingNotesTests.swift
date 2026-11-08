@@ -2425,6 +2425,36 @@ final class BackendSessionTests: XCTestCase {
     private let photo = Data([0xff, 0xd8, 0xff, 0xd9])
     private let expiryError = Data(#"{"statusCode":"400","error":"Unauthorized","message":"\"exp\" claim timestamp check failed"}"#.utf8)
 
+    @MainActor
+    func testStartupRestoresSavedAccountBeforeAnyNetworkRequest() async throws {
+        let fixture = BackendHTTPFixture(failureStatus: 503, failureBody: Data())
+        // Even a token needing renewal restores the local route without waiting for the server.
+        let saved = CloudCredential(access_token: "old-token", refresh_token: "refresh",
+                                    user: CloudUser(id: UUID().uuidString, email: "owner@example.com"))
+        let (client, _) = try makeClient(credential: saved, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        await model.start()
+        XCTAssertEqual(model.userID, saved.user.id)
+        XCTAssertEqual(model.accountEmail, "owner@example.com")
+        let requests = await fixture.requests
+        XCTAssertTrue(requests.isEmpty, "Restoring the session must not wait for refresh or token renewal")
+        let ui = AppModel(live: true)
+        LiveMatMindRuntime(model: model, ui: ui).sync()
+        XCTAssertTrue(ui.isSignedIn, "The root must sync this route before revealing the app shell")
+    }
+
+    @MainActor
+    func testStartupWithoutSavedAccountResolvesToWelcome() async {
+        let client = BackendClient(configuration: nil, loadCredential: { nil }, saveCredential: { _ in })
+        let model = SocialAppModel(backend: client)
+        await model.start()
+        let ui = AppModel(live: true)
+        LiveMatMindRuntime(model: model, ui: ui).sync()
+        XCTAssertNil(model.userID)
+        XCTAssertNil(model.snapshotOwner)
+        XCTAssertFalse(ui.isSignedIn)
+    }
+
     func testAccountEmailSupportsExistingKeychainRecords() throws {
         let payload = Data(#"{"email":"owner@example.com","exp":200}"#.utf8).base64EncodedString()
             .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
