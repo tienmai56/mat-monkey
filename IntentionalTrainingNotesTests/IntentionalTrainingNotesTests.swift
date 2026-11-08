@@ -3684,6 +3684,86 @@ final class MonkeyTests: XCTestCase {
         XCTAssertFalse(ui.shouldAskForMonkey, "Maybe later: the Account row is the way back in")
     }
 #endif
+
+    func testUpgradeRecoversSkippedExtrasThenIntroducesWidgetOnNextLaunch() {
+        withWhatsNewAccount { account in
+            // Earlier builds wrote this even when the member never saw the sheet.
+            UserDefaults.standard.set(true, forKey: "matmonkeys.extrasPrompt.\(account)")
+            let upgraded = liveWhatsNewModel(account: account)
+            XCTAssertTrue(upgraded.shouldAnnounceExtras)
+            XCTAssertFalse(upgraded.shouldAnnounceWidget, "The extras invitation comes first")
+
+            upgraded.noteAnnouncementShown()
+            upgraded.answerExtrasPrompt()
+            upgraded.loadMonkeyPrompt(account: account)
+            XCTAssertFalse(upgraded.shouldAnnounceExtras)
+            XCTAssertFalse(upgraded.shouldAnnounceWidget, "One introduction per launch")
+
+            let nextLaunch = liveWhatsNewModel(account: account)
+            XCTAssertFalse(nextLaunch.shouldAnnounceExtras, "A real answer survives relaunch")
+            XCTAssertTrue(nextLaunch.shouldAnnounceWidget)
+            nextLaunch.answerWidgetPrompt()
+
+            let afterWidgetAnswer = liveWhatsNewModel(account: account)
+            XCTAssertFalse(afterWidgetAnswer.shouldAnnounceWidget, "Widget answers also survive relaunch")
+        }
+    }
+
+    func testExtrasRecoveryPreservesExistingWidgetAnswer() {
+        withWhatsNewAccount { account in
+            UserDefaults.standard.set(true, forKey: "matmonkeys.extrasPrompt.\(account)")
+            UserDefaults.standard.set(true, forKey: "matmonkeys.widgetPrompt.\(account)")
+            let upgraded = liveWhatsNewModel(account: account)
+            XCTAssertTrue(upgraded.shouldAnnounceExtras)
+            upgraded.answerExtrasPrompt()
+
+            let nextLaunch = liveWhatsNewModel(account: account)
+            XCTAssertFalse(nextLaunch.shouldAnnounceWidget, "The old race did not corrupt widget answers")
+        }
+    }
+
+    func testProfileSetupStillSkipsExtrasAndDefersWidget() {
+        withWhatsNewAccount { account in
+            let setup = liveWhatsNewModel(account: account, settingUp: true)
+            XCTAssertFalse(setup.shouldAnnounceExtras)
+            XCTAssertFalse(setup.shouldAnnounceWidget)
+
+            let nextLaunch = liveWhatsNewModel(account: account)
+            XCTAssertFalse(nextLaunch.shouldAnnounceExtras, "New members meet extras in the builder")
+            XCTAssertTrue(nextLaunch.shouldAnnounceWidget)
+        }
+    }
+
+    func testRecoveredExtrasAnswersRemainScopedToTheirAccount() {
+        withWhatsNewAccount { first in
+            withWhatsNewAccount { second in
+                liveWhatsNewModel(account: first).answerExtrasPrompt()
+                XCTAssertFalse(liveWhatsNewModel(account: first).shouldAnnounceExtras)
+                XCTAssertTrue(liveWhatsNewModel(account: second).shouldAnnounceExtras)
+            }
+        }
+    }
+
+    private func liveWhatsNewModel(account: String, settingUp: Bool = false) -> AppModel {
+        let ui = AppModel(live: true)
+        ui.isSignedIn = true
+        ui.me.name = "Alex"
+        ui.me.monkey = MMMonkeyLook(mood: .happy)
+        ui.quickTrainingLogBackendAvailable = true
+        ui.hasRhythmWidget = false
+        ui.loadMonkeyPrompt(account: account, settingUp: settingUp)
+        return ui
+    }
+
+    private func withWhatsNewAccount(_ body: (String) -> Void) {
+        let account = "whats-new-test-\(UUID().uuidString)"
+        defer {
+            for prefix in ["monkeyPrompt", "extrasPrompt", "extrasPrompt.v2", "widgetPrompt"] {
+                UserDefaults.standard.removeObject(forKey: "matmonkeys.\(prefix).\(account)")
+            }
+        }
+        body(account)
+    }
 }
 
 final class TrainingCalendarTests: XCTestCase {
