@@ -2078,7 +2078,6 @@ private struct QuickLogFollowUpRow: View {
 
 struct TrainingRhythm: View {
     @Environment(AppModel.self) private var mm
-    @State private var selectedWeek: Int?
     private var weeks: [[Date]] {
         let c = TrainingCalendar.calendar
         return (-16...0).map { TrainingCalendar.week(c.date(byAdding: .weekOfYear, value: $0, to: Date())!) }
@@ -2109,15 +2108,10 @@ struct TrainingRhythm: View {
                 RoundedRectangle(cornerRadius: 4).fill(MMColor.paper3).frame(width: 14, height: 14)
                 Text("No entry").mmFont(.body, 12)
             }
-            Text("Tap a week to open its days").mmFont(.body, 12).foregroundStyle(MMColor.textTertiary)
         }.padding(16).mmCardSurface()
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Your rhythm, last 17 weeks, \(weeks.reduce(0) { $0 + mm.trainedDays($1, planDays: planDays) }) trained days. Monday to Sunday, oldest week first.")
-        .sheet(isPresented: Binding(get: { selectedWeek != nil }, set: { if !$0 { selectedWeek = nil } })) {
-            if let i = selectedWeek {
-                TrainingWeekCard(anchor: weeks[i][0]).padding(16).presentationDetents([.medium, .large]).presentationDragIndicator(.visible).presentationBackground(MMColor.bgApp)
-            }
-        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isImage)
+        .accessibilityLabel("Your rhythm, last 17 weeks, \(weeks.reduce(0) { $0 + mm.trainedDays($1, planDays: planDays) }) trained days. Monday to Sunday, oldest week first. Coral means trained; paper means no entry; outlines are future days.")
     }
     private func weekColumn(_ i: Int, planDays: Set<Date>) -> some View {
         let week = weeks[i]
@@ -2125,15 +2119,13 @@ struct TrainingRhythm: View {
         return VStack(alignment: .leading, spacing: 4) {
             Text(month ? week[0].formatted(.dateTime.month(.abbreviated)) : "").mmFont(.body, 10)
                 .fixedSize().frame(width: 14, height: 16, alignment: .leading)
-            Button { selectedWeek = i } label: {
-                VStack(spacing: 4) {
-                    ForEach(week, id: \.self) { date in
-                        let future = TrainingCalendar.calendar.startOfDay(for: date) > TrainingCalendar.calendar.startOfDay(for: Date())
-                        RoundedRectangle(cornerRadius: 4).fill(future ? .clear : mm.isTrainedDay(date, planDays: planDays) ? MMColor.accent : MMColor.paper3)
-                            .frame(width: 14, height: 14).overlay { if future { RoundedRectangle(cornerRadius: 4).stroke(MMColor.borderDefault, lineWidth: 1) } }
-                    }
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel("Week of \(week[0].formatted(date: .abbreviated, time: .omitted)), \(mm.trainedDays(week, planDays: planDays)) trained days. Open days")
+            VStack(spacing: 4) {
+                ForEach(week, id: \.self) { date in
+                    let future = TrainingCalendar.calendar.startOfDay(for: date) > TrainingCalendar.calendar.startOfDay(for: Date())
+                    RoundedRectangle(cornerRadius: 4).fill(future ? .clear : mm.isTrainedDay(date, planDays: planDays) ? MMColor.accent : MMColor.paper3)
+                        .frame(width: 14, height: 14).overlay { if future { RoundedRectangle(cornerRadius: 4).stroke(MMColor.borderDefault, lineWidth: 1) } }
+                }
+            }
         }
     }
 }

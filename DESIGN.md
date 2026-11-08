@@ -447,7 +447,7 @@ Training has Upcoming/Past lists and no standalone share prompter or Coming up h
 
 ### Your rhythm (quick-log preview)
 
-In the mock or after explicit backend support, Stats Progress can show the interactive 17-week quick-log calendar, including older-week editing. Older backends without quick-log snapshot fields use the read-only Profile rhythm described below; the deployed backend enables the interactive quick-log calendar. A day is trained when it has a quick log, a confirmed session, or a planned session you host or joined whose start has passed (the same session rule as the read-only rhythm below; live data comes from its 17-week query). Invitations, declined sessions and future plans don't count. Older-week tiles match the heatmap; their taps log straight away like Activity, and filled days open their entries.
+Stats Progress shows a read-only 17-week rhythm calendar, including in the mock and on quick-log-enabled backends. Older backends without quick-log snapshot fields use the read-only Profile rhythm described below. A day is trained when it has a quick log, a confirmed session, or a planned session you host or joined whose start has passed (the same session rule as the read-only rhythm below; live data comes from its 17-week query). Invitations, declined sessions and future plans don't count. Days and weeks are static: tapping them never logs training or opens a sheet. There is no tap instruction, and VoiceOver announces one image summary with the trained-day count. Keep the rest copy and legend.
 
 Regression commands and acceptance checks: [Quick training log UI guide](docs/quick-training-log-regression.md).
 
@@ -461,7 +461,7 @@ Use each log’s selected `loggedOn` date, sum multiple logs per day, and combin
 
 ### Profile training rhythm
 
-On your own **Stats → Progress**, **Your rhythm** sits below the section tabs, followed by the technique hit charts when saved hits exist. The Weekly/Monthly selector, period summary counts (Sessions, Partners, Photos) and session bar chart are removed. Backends without quick-log support show the static heatmap in its own white card; supported backends use the interactive rhythm card. The heatmap always shows the last 17 Monday–Sunday weeks, oldest on the left. It is private to your own Progress tab.
+On your own **Stats → Progress**, **Your rhythm** sits below the section tabs, followed by the technique hit charts when saved hits exist. The Weekly/Monthly selector, period summary counts (Sessions, Partners, Photos) and session bar chart are removed. Backends without quick-log support show the static heatmap in its own white card; supported backends also use a read-only rhythm card with quick logs included. The heatmap always shows the last 17 Monday–Sunday weeks, oldest on the left. It is private to your own Progress tab.
 
 Each day is a 14pt square, with 4pt gaps and a 4pt radius. A logged training day is coral-500; no entry is paper-3; future days are outlined and empty. Month labels appear above and M / W / F / S labels to the left. The heading has **Since {first Monday}** and the legend reads **Trained** / **No entry**. There is no explanatory paragraph, tap hint, button, day sheet or interaction on the heatmap. VoiceOver announces a single chart summary and trained-day count.
 
