@@ -107,6 +107,8 @@
 	<string>https://cmiqavyrazypmulrfezj.supabase.co</string>
 	<key>SupabasePublishableKey</key>
 	<string>sb_publishable_hKIKCsvvByRHW4XcRyJfXw_SCoijPdr</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Roll call checks your contacts’ numbers once to find teammates who already train on Mat Monkey. Numbers aren’t stored, and nobody is contacted.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan a training partner’s QR code or take a session photo.</string>
 	<key>AppStoreURL</key>

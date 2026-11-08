@@ -245,6 +245,30 @@ actor BackendClient {
         try JSONDecoder().decode([SocialRow].self, from: await request(path:"rest/v1/rpc/search_usernames", body:["query":query]))
     }
 
+    /// Roll call: members whose confirmed number is among these E.164 numbers and who let
+    /// people with their number find them. Nothing sent here is stored.
+    func matchContacts(_ phones: [String]) async throws -> [SocialRow] {
+        try JSONDecoder().decode([SocialRow].self, from: await request(path:"rest/v1/rpc/match_contacts", body:["phones":phones]))
+    }
+    func contactDiscovery() async throws -> ContactDiscovery {
+        try JSONDecoder().decode(ContactDiscovery.self, from: await request(path:"rest/v1/rpc/contact_discovery", body:[:]))
+    }
+    func setContactDiscovery(_ enabled: Bool) async throws -> ContactDiscovery {
+        try JSONDecoder().decode(ContactDiscovery.self, from: await request(path:"rest/v1/rpc/set_contact_discovery", body:["enabled":enabled]))
+    }
+    /// Supabase Auth texts a code to confirm a new number for the signed-in account.
+    func requestPhoneChange(_ phone: String) async throws {
+        _ = try await request(path:"auth/v1/user", body:["phone":phone], method:"PUT")
+    }
+    /// Confirms the texted code. A fresh session in the response replaces the saved one.
+    func verifyPhoneChange(_ phone: String, code: String) async throws {
+        let data = try await request(path:"auth/v1/verify", body:["type":"phone_change","phone":phone,"token":code])
+        if let fresh = try? JSONDecoder().decode(CloudCredential.self, from: data), fresh.user.id == credential?.user.id {
+            try saveCredential(JSONEncoder().encode(fresh))
+            credential = fresh
+        }
+    }
+
     /// Someone's training partners (profile rows), or nil when you can't see their list.
     func partners(of person: String) async throws -> [SocialRow]? {
         try JSONDecoder().decode([SocialRow]?.self, from: await request(path:"rest/v1/rpc/partners_of", body:["person":person]))
@@ -303,7 +327,7 @@ actor BackendClient {
         return message.contains("\"exp\" claim timestamp check failed") || message.contains("jwt expired")
     }
 
-    private func request(path: String, body: [String: Any]?, authenticated: Bool = true, bytes: Data? = nil, contentType: String = "application/json", retry: Bool = true) async throws -> Data {
+    private func request(path: String, body: [String: Any]?, authenticated: Bool = true, bytes: Data? = nil, contentType: String = "application/json", method: String? = nil, retry: Bool = true) async throws -> Data {
         guard let configuration else { throw CloudError(message:"Cloud services are not configured for this build. Local training data remains available in Settings.") }
         if authenticated, retry, let credential, credential.needsRefresh() {
             try await refreshCredential(rejected: credential)
@@ -312,7 +336,7 @@ actor BackendClient {
         let sentCredential = authenticated ? credential : nil
         let url = URL(string:configuration.url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn:"/")) + "/" + path)!
         var req = URLRequest(url:url); req.timeoutInterval = 30
-        req.httpMethod = body != nil || bytes != nil ? "POST" : "GET"
+        req.httpMethod = method ?? (body != nil || bytes != nil ? "POST" : "GET")
         req.setValue(configuration.key,forHTTPHeaderField:"apikey")
         if let sentCredential { req.setValue("Bearer " + sentCredential.access_token,forHTTPHeaderField:"Authorization") }
         req.setValue(contentType,forHTTPHeaderField:"Content-Type")
@@ -322,7 +346,7 @@ actor BackendClient {
         if authenticated, retry, let sentCredential, Self.needsAuthRetry(status: http.statusCode, path: path, data: data) {
             try await refreshCredential(rejected: sentCredential)
             guard credential?.user.id == sentCredential.user.id else { throw CloudError(message: "Sign-in changed. Please try again.") }
-            return try await request(path:path,body:body,authenticated:authenticated,bytes:bytes,contentType:contentType,retry:false)
+            return try await request(path:path,body:body,authenticated:authenticated,bytes:bytes,contentType:contentType,method:method,retry:false)
         }
         guard (200..<300).contains(http.statusCode) else {
             let object = try? JSONSerialization.jsonObject(with:data) as? [String:Any]

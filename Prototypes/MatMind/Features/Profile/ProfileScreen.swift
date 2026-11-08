@@ -111,6 +111,8 @@ struct ProfileScreen: View {
                     MMSelect(label: "Stripes", options: ["0", "1", "2", "3", "4"], selection: $stripes)
                         .frame(width: 110)
                 }
+                FindMeByNumberSection()
+                    .padding(.top, 4)
                 if mm.isLive {
                     Text("Export").mmFont(.display, 18)
                     MMButton("Export local sessions", variant: .secondary, iconLeft: "download") { showExport = true }

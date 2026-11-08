@@ -113,7 +113,14 @@ struct MatMindRoot: View {
                 if let value, model.me != nil { Task { await redeemLink(value) } }
             }
             .overlay {
-                if model.userID != nil && model.me == nil { LiveProfileSetup() .environment(model) }
+                if model.userID != nil && model.me == nil {
+                    LiveProfileSetup { phone in
+                        // Onboarding continues with Roll call: find your crew, then let them find you.
+                        ui.onboardingPhone = phone
+                        ui.onboardingRollCall = true
+                    }
+                    .environment(model)
+                }
             }
             .overlay(alignment: .top) {
                 if model.busy {
@@ -162,6 +169,7 @@ struct MatMindRoot: View {
 /// First-run profile: photo, name, phone, home gym and belt, then the member's monkey
 /// (meet → build → reveal). "Complete my profile" on the last step saves both. Stripes
 /// are edited later from Profile; the phone number is optional and stored privately.
+/// Saving opens Roll call, which prefills this number when the member confirms it.
 private struct LiveProfileSetup: View {
     private struct CountryCode: Hashable { let code: String; let name: String }
     private static let countryCodes = [
@@ -187,6 +195,10 @@ private struct LiveProfileSetup: View {
     @State private var step: Step = .details
     /// A random monkey is waiting before they build one, so skipping still leaves them with one.
     @State private var monkey = MMMonkeyLook.random()
+    /// Called once the profile is saved, with the optional number in E.164.
+    let onSaved: (String?) -> Void
+
+    init(onSaved: @escaping (String?) -> Void) { self.onSaved = onSaved }
 
     private enum Step { case details, meet, build, reveal }
 
@@ -335,7 +347,7 @@ private struct LiveProfileSetup: View {
                     .textContentType(.telephoneNumber)
                     .accessibilityLabel("Phone number")
             }
-            Text("Private. Only you can see your number.")
+            Text("Private. Only you can see it. Next, you can confirm it so teammates find you.")
                 .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
         }
     }
@@ -408,6 +420,7 @@ private struct LiveProfileSetup: View {
         guard await app.perform("save_profile", payload, refresh: false) != nil else { return }
         // The profile exists now; if the monkey doesn't stick, Account still offers Build my monkey.
         if await app.perform("set_monkey", ["monkey": monkey.code, "extras": monkey.extrasCode]) == nil { await app.refresh(force: true) }
+        onSaved(phoneDigits.isEmpty ? nil : countryCode + phoneDigits)
     }
 }
 
@@ -1132,6 +1145,43 @@ final class LiveMatMindRuntime: AppRuntime {
         try Task.checkCancellation()
         guard model.userID == owner else { throw CancellationError() }
         return rows.map(person)
+    }
+    func matchContacts(_ phones: [String]) async throws -> [ContactPhoneMatch] {
+        guard let owner = model.userID else { throw CancellationError() }
+        let rows: [SocialRow]
+        do { rows = try await model.backend.matchContacts(phones) }
+        catch { throw RollCallError.failed((error as? CloudError)?.message ?? "Check your connection and try again.") }
+        guard model.userID == owner else { throw CancellationError() }
+        return rows.map { ContactPhoneMatch(phone: $0.text("phone"), person: person($0)) }
+    }
+    func contactDiscovery() async -> ContactDiscovery? {
+        try? await model.backend.contactDiscovery()
+    }
+    func setContactDiscovery(_ enabled: Bool) async -> ContactDiscovery? {
+        try? await model.backend.setContactDiscovery(enabled)
+    }
+    func sendPhoneCode(_ phone: String) async -> String? {
+        do { try await model.backend.requestPhoneChange(phone); return nil }
+        catch { return Self.phoneProblem(error) }
+    }
+    func confirmPhoneCode(_ phone: String, code: String) async -> String? {
+        do { try await model.backend.verifyPhoneChange(phone, code: code); return nil }
+        catch { return Self.phoneProblem(error) }
+    }
+    private static func phoneProblem(_ error: Error) -> String {
+        guard let cloud = error as? CloudError else { return "Check your connection and try again." }
+        switch cloud.code {
+        case "otp_expired", "invalid_otp": return "That code didn't work. Check it, or send a new one."
+        case "phone_exists": return "That number is already on another Mat Monkey account."
+        case "over_sms_send_rate_limit", "over_request_rate_limit": return "Too many codes for now. Try again in a few minutes."
+        case "sms_send_failed", "phone_provider_disabled": return "Couldn't text that number right now. Try again later."
+        default: return cloud.message
+        }
+    }
+    func friendInviteURL() async -> URL? {
+        guard let result = await model.perform("friend_token", [:], blocking: false, refresh: false),
+              let token = result["token"]?.string else { return nil }
+        return model.link(kind: "friend", token: token)
     }
     func scannerView(found: @escaping (String) -> Void) -> AnyView { AnyView(LiveScannerView(found: found)) }
     func exportView() -> AnyView {
