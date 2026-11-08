@@ -214,7 +214,7 @@ final class AppModel {
         editingMonkey = false; monkeyPromptVisible = false; monkeyPromptAnswered = true; monkeyAccount = nil
         extrasPromptVisible = false; extrasPromptAnswered = true; monkeyEditorStartsOnExtras = false
         widgetPromptVisible = false; widgetPromptAnswered = true; hasRhythmWidget = nil; announcedThisLaunch = false
-        openMatsWaitlisted = false; savingOpenMatsWaitlist = false
+        openMatsWaitlisted = false; savingOpenMatsWaitlist = false; openMatsConfirmationVisible = false
         goals = []; sessionGoals = [:]; goalAccount = nil
         sharedGoals = []; sharedGoalIDs = [:]; goalRecipients = [:]; goalPublishes = [:]
         widgetQuickLogRequest = nil; widgetProfileSectionRequest = nil
@@ -749,6 +749,9 @@ final class AppModel {
     private(set) var openMatsWaitlisted = false
     /// A join or leave is on its way, so the card doesn't take a second tap.
     private(set) var savingOpenMatsWaitlist = false
+    /// The full "You're on the list" confirmation shows only in the visit where you joined.
+    /// Once the app goes to the background, the card shrinks to just its map.
+    private(set) var openMatsConfirmationVisible = false
 
     // MARK: What's new
 
@@ -845,10 +848,17 @@ final class AppModel {
             guard saved else { return }
             UserDefaults.standard.set(joined, forKey: Self.openMatsWaitlistKey(account))
             openMatsWaitlisted = joined
+            openMatsConfirmationVisible = joined
             if joined, let failure = await runtime.enableNotifications() { showToast(failure) }
         } else {
             openMatsWaitlisted = joined
+            openMatsConfirmationVisible = joined
         }
+    }
+
+    /// Leaving the app ends the visit where you joined: next time, just the map.
+    func settleOpenMatsConfirmation() {
+        openMatsConfirmationVisible = false
     }
 
     /// Saves the signed-in member's monkey: the set_monkey command when live, this device in preview.

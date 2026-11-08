@@ -109,6 +109,7 @@ private struct MonkeyPresentation: ViewModifier {
             .task(id: scenePhase) {
                 // Someone may have added or removed the widget while the app was away.
                 if scenePhase == .active { mm.refreshWidgetPresence() }
+                if scenePhase == .background { mm.settleOpenMatsConfirmation() }
             }
             .task(id: mm.shouldAnnounceWidget) {
                 guard mm.shouldAnnounceWidget else { return }

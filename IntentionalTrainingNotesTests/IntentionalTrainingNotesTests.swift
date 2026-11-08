@@ -178,6 +178,10 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         XCTAssertEqual(calls.map(\.0), ["set_open_mat_waitlist"])
         XCTAssertEqual(calls.last?.1, true)
         XCTAssertTrue(UserDefaults.standard.bool(forKey: key), "The answer is remembered for this account")
+        XCTAssertTrue(ui.openMatsConfirmationVisible, "The visit where you join shows the confirmation")
+        ui.settleOpenMatsConfirmation()
+        XCTAssertFalse(ui.openMatsConfirmationVisible, "Leaving the app shrinks the card to its map")
+        XCTAssertTrue(ui.openMatsWaitlisted, "Still on the list")
 
         await ui.setOpenMatsWaitlist(true)
         XCTAssertEqual(calls.count, 1, "Joining again sends nothing")
@@ -199,6 +203,7 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         ui.runtime = runtime
         ui.loadMonkeyPrompt(account: account)
         XCTAssertTrue(ui.openMatsWaitlisted, "Signing back in restores it")
+        XCTAssertFalse(ui.openMatsConfirmationVisible, "A later visit shows just the map")
     }
 
     @MainActor
