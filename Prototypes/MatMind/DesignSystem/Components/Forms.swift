@@ -34,6 +34,7 @@ struct MMTextField: View {
     var hint: String?
     var error: String?
     var iconLeft: String?
+    var showsClearButton = false
     var multiline = false
     var rows = 3
     var autoFocus = false
@@ -52,6 +53,7 @@ struct MMTextField: View {
         hint: String? = nil,
         error: String? = nil,
         iconLeft: String? = nil,
+        showsClearButton: Bool = false,
         multiline: Bool = false,
         rows: Int = 3,
         autoFocus: Bool = false,
@@ -66,6 +68,7 @@ struct MMTextField: View {
         self.hint = hint
         self.error = error
         self.iconLeft = iconLeft
+        self.showsClearButton = showsClearButton
         self.multiline = multiline
         self.rows = rows
         self.autoFocus = autoFocus
@@ -87,6 +90,12 @@ struct MMTextField: View {
                     .foregroundStyle(MMColor.textPrimary)
                     .tint(MMColor.accent)
                     .onSubmit { onSubmit?() }
+                if showsClearButton && !text.isEmpty {
+                    MMIconButton("x", iconSize: 16, label: "Clear search") {
+                        text = ""
+                        focused = true
+                    }
+                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, multiline ? 14 : 0)
