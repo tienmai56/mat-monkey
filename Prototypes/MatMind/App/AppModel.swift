@@ -214,6 +214,7 @@ final class AppModel {
         editingMonkey = false; monkeyPromptVisible = false; monkeyPromptAnswered = true; monkeyAccount = nil
         extrasPromptVisible = false; extrasPromptAnswered = true; monkeyEditorStartsOnExtras = false
         widgetPromptVisible = false; widgetPromptAnswered = true; hasRhythmWidget = nil; announcedThisLaunch = false
+        calendarStampPromptVisible = false; calendarStampPromptAnswered = true; calendarStampFocusRequest = nil
         openMatsWaitlisted = false; savingOpenMatsWaitlist = false; openMatsConfirmationVisible = false
         goals = []; sessionGoals = [:]; goalAccount = nil
         sharedGoals = []; sharedGoalIDs = [:]; goalRecipients = [:]; goalPublishes = [:]
@@ -755,6 +756,35 @@ final class AppModel {
 
     // MARK: What's new
 
+    var calendarStampPromptVisible = false
+    private(set) var calendarStampPromptAnswered = true
+    /// Scroll to the real calendar after the introduction closes. Never logs training.
+    var calendarStampFocusRequest: UUID?
+
+    private var calendarStampAnnouncementPending: Bool {
+        !calendarStampPromptAnswered && quickTrainingLogEnabled
+    }
+
+    /// Introduce the Activity calendar before older announcements, once per account.
+    var shouldAnnounceCalendarStamp: Bool {
+        isSignedIn && !me.name.isEmpty && calendarStampAnnouncementPending && !announcedThisLaunch
+            && path.isEmpty && tab == .activity && !busy && !onboardingRollCall && !showDemoPanel
+            && !editingMonkey && !monkeyPromptVisible && !extrasPromptVisible && !widgetPromptVisible
+            && widgetQuickLogRequest == nil
+    }
+
+    func answerCalendarStampPrompt() {
+        calendarStampPromptAnswered = true
+        if isLive, let monkeyAccount {
+            UserDefaults.standard.set(true, forKey: Self.calendarStampPromptKey(monkeyAccount))
+        }
+    }
+
+    func showActivityCalendar() {
+        setTab(.activity)
+        calendarStampFocusRequest = UUID()
+    }
+
     /// The one-time "Log training in one tap" sheet for members without Your rhythm.
     var widgetPromptVisible = false
     /// Whether this account already answered it (Got it, Maybe later or a swipe).
@@ -772,6 +802,7 @@ final class AppModel {
     var shouldAskForMonkey: Bool {
         isSignedIn && !me.name.isEmpty && me.monkey == nil && !monkeyPromptAnswered
             && path.isEmpty && tab == .activity && !editingMonkey && !announcedThisLaunch
+            && !calendarStampAnnouncementPending
     }
 
     /// Ask once, on Activity with nothing pushed, if their monkey has no extras yet.
@@ -780,6 +811,7 @@ final class AppModel {
         isSignedIn && !me.name.isEmpty && me.monkey?.hasExtras == false && !extrasPromptAnswered
             && path.isEmpty && tab == .activity && !editingMonkey && !monkeyPromptVisible
             && !announcedThisLaunch
+            && !calendarStampAnnouncementPending
     }
 
     /// Existing members (or an interrupted setup) hear about Your rhythm after the monkey
@@ -791,6 +823,7 @@ final class AppModel {
             && (me.monkey?.hasExtras != false || extrasPromptAnswered)
             && path.isEmpty && tab == .activity && !editingMonkey && !onboardingRollCall
             && !monkeyPromptVisible && !extrasPromptVisible
+            && !calendarStampAnnouncementPending
     }
 
     private static func monkeyPromptKey(_ account: String) -> String { "matmonkeys.monkeyPrompt.\(account)" }
@@ -799,6 +832,7 @@ final class AppModel {
     // Give eligible members one invitation again, then persist their answer here.
     private static func extrasPromptKey(_ account: String) -> String { "matmonkeys.extrasPrompt.v2.\(account)" }
     private static func widgetPromptKey(_ account: String) -> String { "matmonkeys.widgetPrompt.\(account)" }
+    private static func calendarStampPromptKey(_ account: String) -> String { "matmonkeys.calendarStampPrompt.v1.\(account)" }
     private static func openMatsWaitlistKey(_ account: String) -> String { "matmonkeys.openMatsWaitlist.\(account)" }
 
     /// Installed app: reads whether the signed-in account already answered the invitations.
@@ -810,6 +844,7 @@ final class AppModel {
         monkeyPromptAnswered = UserDefaults.standard.bool(forKey: Self.monkeyPromptKey(account))
         extrasPromptAnswered = UserDefaults.standard.bool(forKey: Self.extrasPromptKey(account))
         widgetPromptAnswered = UserDefaults.standard.bool(forKey: Self.widgetPromptKey(account))
+        calendarStampPromptAnswered = UserDefaults.standard.bool(forKey: Self.calendarStampPromptKey(account))
         openMatsWaitlisted = UserDefaults.standard.bool(forKey: Self.openMatsWaitlistKey(account))
         // Someone setting up meets extras in the builder and widgets after Roll call.
         // Suppress what's-new sheets while that onboarding flow is in progress.
@@ -1856,12 +1891,15 @@ final class AppModel {
         widgetPromptAnswered = true
         hasRhythmWidget = nil
         announcedThisLaunch = false
+        calendarStampPromptVisible = false
+        calendarStampPromptAnswered = true
+        calendarStampFocusRequest = nil
     }
 
     /// Deep links from the web prototype's review panel (`index.html#…`).
     enum Preset: String, CaseIterable, Identifiable {
         case welcome, activity, training, create, complete, friends, qr, profile, notifications
-        case people, person, monkeyExtras, widgetAnnouncement, onboardingRollCall
+        case people, person, monkeyExtras, widgetAnnouncement, calendarStampAnnouncement, onboardingRollCall
         case empty, firstSession, awaitingPhoto, focusPlan, participantPhotos, invite, active, broken, scan, post
         var id: String { rawValue }
     }
@@ -1914,6 +1952,10 @@ final class AppModel {
             extrasPromptAnswered = true
             widgetPromptAnswered = false
             hasRhythmWidget = false
+            setTab(.activity)
+        case .calendarStampAnnouncement:
+            monkeyPromptAnswered = true
+            calendarStampPromptAnswered = false
             setTab(.activity)
         case .empty:
             upcoming = []
