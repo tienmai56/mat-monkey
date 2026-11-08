@@ -257,6 +257,7 @@ struct QuickLogSheet: View {
 
 /// The real monthly stamp calendar, backed by isolated example history.
 struct CalendarStampPromptSheet: View {
+    var onboarding = false
     var onShowCalendar: () -> Void
     var onLater: () -> Void
     @State private var previewDate = Date()
@@ -265,7 +266,7 @@ struct CalendarStampPromptSheet: View {
         ScrollView {
             VStack(spacing: MMSpace.s7) {
                 VStack(spacing: MMSpace.s4) {
-                    Text("What's new")
+                    Text(onboarding ? "Your training story" : "What's new")
                         .mmFont(.body, 12, .bold)
                         .foregroundStyle(MMColor.textAccent)
                     Text("Your monkey. Every mat memory.")
