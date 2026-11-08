@@ -988,7 +988,7 @@ private struct NotificationRow: View {
 
     private var kindIcon: (name: String, color: Color) {
         switch note.kind {
-        case .invite: ("calendar", MMColor.accent)
+        case .invite, .sessionToday: ("calendar", MMColor.accent)
         case .joined: ("user-check", MMColor.mint500)
         case .comment, .mention: ("message-circle", MMColor.sky500)
         case .published, .sessionPhoto: ("images", MMColor.plum500)

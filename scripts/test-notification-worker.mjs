@@ -63,3 +63,47 @@ for (const note of [
   });
  }
 }
+
+test('session-day reminder uses its own title, no actor and arrives quietly', async t => {
+  let payload;
+  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+    const { hostname, pathname } = new URL(url);
+    if (hostname === 'api.sandbox.push.apple.com') { payload = JSON.parse(options.body); return new Response(null, { status: 200 }); }
+    switch (pathname) {
+      case '/rest/v1/rpc/claim_notifications': return Response.json([{ id: 'note-id', attempts: 0 }]);
+      case '/rest/v1/notifications': return Response.json([{ id: 'note-id', recipient: 'hippo', actor: null, kind: 'session_today', entity_id: 'session-id',
+        title: 'Today: Open mat', message: '6:30 PM at Atos SF. Cancel plans, not training.' }]);
+      case '/rest/v1/account_settings': return Response.json([{ push_enabled: true }]);
+      case '/rest/v1/device_tokens': return Response.json([{ token: 'device-token', environment: 'sandbox' }]);
+      case '/rest/v1/notification_outbox': return new Response(null, { status: 204 });
+      default: throw new Error(`Unexpected request: ${url}`);
+    }
+  });
+  assert.equal((await handler(request())).status, 200);
+  assert.deepEqual(payload.aps.alert, { title: 'Today: Open mat', body: '6:30 PM at Atos SF. Cancel plans, not training.' });
+  assert.equal(payload.aps['interruption-level'], 'passive');
+  assert.equal(payload.aps.sound, undefined);
+  assert.equal(payload.kind, 'session_today');
+  assert.equal(payload.entity_id, 'session-id');
+});
+
+test('other pushes keep the Mat Monkey title and sound', async t => {
+  let payload;
+  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+    const { hostname, pathname } = new URL(url);
+    if (hostname === 'api.sandbox.push.apple.com') { payload = JSON.parse(options.body); return new Response(null, { status: 200 }); }
+    switch (pathname) {
+      case '/rest/v1/rpc/claim_notifications': return Response.json([{ id: 'note-id', attempts: 0 }]);
+      case '/rest/v1/notifications': return Response.json([{ id: 'note-id', recipient: 'hippo', actor: 'sarah', kind: 'like', entity_id: 'post-id', title: null, message: 'liked your memory' }]);
+      case '/rest/v1/account_settings': return Response.json([{ push_enabled: true }]);
+      case '/rest/v1/device_tokens': return Response.json([{ token: 'device-token', environment: 'sandbox' }]);
+      case '/rest/v1/profiles': return Response.json([{ name: 'Sarah' }]);
+      case '/rest/v1/notification_outbox': return new Response(null, { status: 204 });
+      default: throw new Error(`Unexpected request: ${url}`);
+    }
+  });
+  assert.equal((await handler(request())).status, 200);
+  assert.equal(payload.aps.alert.title, 'Mat Monkey');
+  assert.equal(payload.aps.sound, 'default');
+  assert.equal(payload.aps['interruption-level'], undefined);
+});

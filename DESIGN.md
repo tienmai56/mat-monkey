@@ -410,6 +410,17 @@ Notifications has two full-width tabs under the header, **All** and **Invites**,
 
 Native: `Features/Profile/ProfileScreen.swift` (`NotificationsScreen`, `InviteMonkeyTile`), `Features/Activity/ActivityScreen.swift` (`ActivityInvitesCard`). Backend: `supabase/migrations/20261106230000_invitation_card_previews.sql` (`invitation_previews` in the snapshot).
 
+### Session-day push
+
+At **12:01 AM** in your timezone, every planned session you're going to that day (hosting or accepted) sends one push. Unanswered invitations, declined and cancelled sessions stay quiet.
+
+- **Title:** "Today: {session name}". **Body:** "{time} at {gym}. {quip}", e.g. *Today: Open mat* / *6:30 PM at Atos SF. Cancel plans, not training.* Time is in your own timezone.
+- **Quip:** one moderately sassy, mat-literate line from a fixed list of 18 (`public.session_day_quip`). The same session gives everyone going the same line that day, so the crew can enjoy it together. Quips tease the training (nails, gi, cardio, "one more round"), never your body, attendance or guilt.
+- **Quiet delivery:** passive interruption level and no sound, so it waits on the lock screen in the morning instead of waking anyone at midnight.
+- **Push only:** it never appears in Notifications. Tapping it opens the session. One per session per day; sessions added or accepted after 1 AM don't send one.
+
+Backend: `supabase/migrations/20261108200000_session_day_reminders.sql` (`queue_session_day_reminders`, run every minute by pg_cron) and the existing `notification-worker`.
+
 ### Week strip and quick logs (UI preview)
 
 The quick-log database is deployed through `20261105212524_quick_training_log.sql`. Live accounts enable the shared quick-log UI when their snapshot exposes all four feature fields. The **QuickTrainingLogMock** scheme continues to use isolated seeded data without a runtime. Older backend snapshots keep the existing Activity flow and read-only Profile heatmap; unsupported operations remain disabled.
