@@ -1,6 +1,6 @@
 # Android synchronization with main
 
-Source: `c5a0f6c3` (7 November 2026, America/Los_Angeles). The uploaded native Android client is restored into `android/` and updated against main. Kotlin and Swift have separate UIs; this is an explicit port of the changes below.
+Source: `666687ef` (7 November 2026, America/Los_Angeles). The uploaded native Android client is restored into `android/` and updated against main. Kotlin and Swift have separate UIs; this is an explicit port of the changes below.
 
 | Main behavior | Android implementation |
 | --- | --- |
@@ -23,6 +23,7 @@ Source: `c5a0f6c3` (7 November 2026, America/Los_Angeles). The uploaded native A
 | What's-new timing and recovery (`#140`, `#141`) | Account-owned snapshot first; one sheet per launch; monkey/extras before widgets; unknown widget state shows nothing; extras recovery uses a v2 key |
 | Home-screen widgets | Native Your rhythm and Next session providers; account-bound taps, Log training, accepted/organized next plan |
 | Private rhythm history | Paginated RLS-filtered 17-week query; completed sessions require attendance; started accepted plans count |
+| Contact search and existing partners (#145) | Search loaded results locally by saved/profile names, username or formatted phone fragment; retain existing partners in their own section; selection changes affect visible new partners only; bulk-follow and invite steps retain all picks |
 | Roll call and optional number discovery | Permission-gated contacts, normalized phone numbers, bounded matching batches, SMS confirmation, member-bound Follow, compact account setting |
 | Read-only account email | Auth user email; legacy-token fallback used only for display |
 | Notification layout and routing | All/Invites tabs, wrapped copy, whole-card destinations, recipient-aware FCM |

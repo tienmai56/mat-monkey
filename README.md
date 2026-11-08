@@ -139,4 +139,4 @@ To preview: run **QuickTrainingLogMock**, then choose **Mock data → Technique 
 
 ## Android
 
-The native Kotlin/Compose client is in [`android/`](android/README.md). It is synchronized with main through `c5a0f6c3`; see the [behavior mapping and verification](docs/android-main-parity.md). Local goals and techniques stay account-scoped on the device. Staging migration history and device/account setup are documented under `docs/android-*`.
+The native Kotlin/Compose client is in [`android/`](android/README.md). It is synchronized with main through `666687ef`; see the [behavior mapping and verification](docs/android-main-parity.md). Local goals and techniques stay account-scoped on the device. Staging migration history and device/account setup are documented under `docs/android-*`.

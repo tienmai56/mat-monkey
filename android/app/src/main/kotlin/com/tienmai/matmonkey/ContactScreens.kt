@@ -25,13 +25,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import java.util.Locale
 
-private data class PhoneContact(val id: String, val name: String, val phone: String)
-private suspend fun readPhoneContacts(context: Context): List<PhoneContact> = withContext(Dispatchers.IO) {
-    val rows = mutableListOf<PhoneContact>()
+private suspend fun readRollCallContacts(context: Context): List<RollCallContact> = withContext(Dispatchers.IO) {
+    val rows = mutableListOf<RollCallContact>()
     context.contentResolver.query(Phone.CONTENT_URI, arrayOf(Phone.CONTACT_ID, Phone.DISPLAY_NAME, Phone.NUMBER), null, null, Phone.DISPLAY_NAME + " ASC")?.use { cursor ->
         while (cursor.moveToNext()) {
             val normalized = PhoneNumberUtils.formatNumberToE164(cursor.getString(2), Locale.getDefault().country)
-            if (normalized != null) rows += PhoneContact(cursor.getString(0), cursor.getString(1).orEmpty(), normalized)
+            if (normalized != null) rows += RollCallContact(cursor.getString(0), cursor.getString(1).orEmpty(), normalized)
         }
     }
     rows.distinctBy { it.phone }
@@ -40,15 +39,19 @@ private suspend fun readPhoneContacts(context: Context): List<PhoneContact> = wi
 @Composable fun RollCallScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, back: () -> Unit) {
     val context = LocalContext.current
     var permission by remember { mutableStateOf(context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) }
-    var contacts by remember(owner) { mutableStateOf(emptyList<PhoneContact>()) }
+    var contacts by remember(owner) { mutableStateOf(emptyList<RollCallContact>()) }
     var matches by remember(owner) { mutableStateOf<List<JsonObject>?>(null) }
     var denied by rememberSaveable { mutableStateOf(false) }
     var trigger by remember { mutableIntStateOf(0) }
+    var query by rememberSaveable(owner) { mutableStateOf("") }
+    var leftOut by rememberSaveable(owner) { mutableStateOf(emptySet<String>()) }
+    var inviting by rememberSaveable(owner) { mutableStateOf(false) }
+    var visibleCount by remember(query) { mutableIntStateOf(100) }
     val busy by model.busy.collectAsStateWithLifecycle()
     val requester = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> permission = granted; denied = !granted; if (granted) trigger++ }
     LaunchedEffect(owner, permission, trigger) {
         if (permission) model.run {
-            val local = readPhoneContacts(context)
+            val local = readRollCallContacts(context)
             val found = mutableListOf<JsonObject>()
             // The server accepts 1,000 per request, 5,000 per member per day.
             require(local.size <= 5000) { "Choose a smaller address book to check up to 5,000 numbers per day." }
@@ -57,7 +60,7 @@ private suspend fun readPhoneContacts(context: Context): List<PhoneContact> = wi
                 if (model.owner.value != owner) return@run
                 found += result
             }
-            if (model.owner.value == owner) { contacts = local; matches = found.distinctBy { it.id } }
+            if (model.owner.value == owner) { contacts = local; matches = found }
         }
     }
     ScreenContent("Roll call", back) {
@@ -68,24 +71,73 @@ private suspend fun readPhoneContacts(context: Context): List<PhoneContact> = wi
             Text("Contacts are off for Mat Monkey. You can still connect by QR code or username.")
             TextButton({ context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) }) { Text("Open app settings") }
         }
-        val connected = snapshot.connectionIDs(owner)
-        val found = matches.orEmpty().filter { it.id !in connected && it.id != owner }
-        if (matches != null && found.isEmpty()) MMEmpty("No new partners yet", "Invite your crew or check again when they join.", "users")
-        found.forEach { person -> MMCard {
-            MemberName(person)
-            contacts.firstOrNull { it.phone == person.text("phone") }?.name?.let { Text("In your contacts as $it", color = MMColor.textTertiary) }
-            MMButton("Follow", { model.run { model.command("follow_username", jsonObject("username" to person.text("username"), "user_id" to person.id)) } }, primary = false, enabled = !busy)
-        } }
-        val matchedNumbers = matches.orEmpty().map { it.text("phone") }.toSet()
-        contacts.filterNot { it.phone in matchedNumbers }.distinctBy { it.id }.take(100).forEach { contact ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(contact.name, Modifier.weight(1f))
-                TextButton({ model.run {
-                    val token = model.command("friend_token", jsonObject(), refresh = false).text("token")
-                    val link = InvitationLinks.make(Invitation("friend", token), BuildConfig.APP_LINK_HOST, BuildConfig.APP_LINKS_ENABLED)
-                    context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${contact.phone}")).putExtra("sms_body", "Come train with me on Mat Monkey: $link"))
-                } }) { Text("Invite") }
+        val connected = snapshot.connectionIDs(owner).toSet()
+        val result = RollCallResult.build(contacts, matches.orEmpty(), owner)
+        val filtered = result.searching(query)
+        val newPartners = result.newPartners(connected)
+        val visibleNew = filtered.newPartners(connected)
+        val existing = filtered.trainingPartners(connected)
+        val selected = newPartners.filterNot { it.id in leftOut }
+        if (matches != null) {
+            OutlinedTextField(query, { query = it }, label = { Text("Search name, username or phone") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth(), shape = androidx.compose.foundation.shape.RoundedCornerShape(MMRadius.radiusMd),
+                trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { MMIcon("x", "Clear contact search") } })
+            if (existing.isNotEmpty()) {
+                Text("Your training partners · ${existing.size}", style = MaterialTheme.typography.titleMedium)
+                existing.forEach { match -> MMCard {
+                    MemberName(match.person)
+                    Text("In your contacts as ${match.contactName}", color = MMColor.textTertiary)
+                    MMButton("Following", { model.run { model.command("set_follow", jsonObject("user_id" to match.id, "follow" to false)) } }, primary = false, enabled = !busy)
+                } }
             }
+            if (query.isNotBlank() && filtered.matches.isEmpty() && filtered.invites.isEmpty())
+                MMEmpty("No contacts found", "Try another name or clear your search.", "search")
+            if (newPartners.isNotEmpty()) {
+                Text("${if (inviting) "On Mat Monkey" else "New training partners"} · ${visibleNew.size}", style = MaterialTheme.typography.titleMedium)
+                if (!inviting) TextButton({ leftOut = RollCallResult.toggleVisible(leftOut, visibleNew) }, enabled = visibleNew.isNotEmpty()) {
+                    val allPicked = visibleNew.none { it.id in leftOut }
+                    Text(if (query.isNotBlank()) if (allPicked) "Clear results" else "Select results" else if (allPicked) "Clear all" else "Select all")
+                }
+            }
+            visibleNew.forEach { match -> MMCard {
+                Row {
+                    Column(Modifier.weight(1f)) {
+                        MemberName(match.person)
+                        Text("In your contacts as ${match.contactName}", color = MMColor.textTertiary)
+                    }
+                    if (!inviting) Checkbox(match.id !in leftOut, { checked -> leftOut = if (checked) leftOut - match.id else leftOut + match.id })
+                }
+                if (inviting) MMButton("Follow", { model.run {
+                    model.command("follow_username", jsonObject("username" to match.person.text("username"), "user_id" to match.id))
+                } }, primary = false, enabled = !busy)
+            } }
+            if (!inviting) {
+                MMButton(if (newPartners.isEmpty()) "Continue" else "Follow ${selected.size} ${if (selected.size == 1) "partner" else "partners"}", { model.run {
+                    try {
+                        for (match in selected) model.command("follow_username", jsonObject("username" to match.person.text("username"), "user_id" to match.id), refresh = false)
+                    } finally { if (selected.isNotEmpty()) model.repository.refresh() }
+                    inviting = true; query = ""
+                } }, Modifier.fillMaxWidth(), enabled = !busy && (newPartners.isEmpty() || selected.isNotEmpty()))
+                if (newPartners.isNotEmpty()) TextButton({ inviting = true; query = "" }) { Text("Skip for now") }
+            }
+            if (inviting) {
+                Text("Not on Mat Monkey yet · ${filtered.invites.size} of ${result.invites.size}", style = MaterialTheme.typography.titleMedium)
+                filtered.invites.take(visibleCount).forEach { contact ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(contact.name, Modifier.weight(1f))
+                        TextButton({ model.run {
+                            val token = model.command("friend_token", jsonObject(), refresh = false).text("token")
+                            val link = InvitationLinks.make(Invitation("friend", token), BuildConfig.APP_LINK_HOST, BuildConfig.APP_LINKS_ENABLED)
+                            context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${contact.phone}")).putExtra("sms_body", "Come train with me on Mat Monkey: $link"))
+                        } }) { Text("Invite") }
+                    }
+                }
+                if (filtered.invites.size > visibleCount) TextButton({ visibleCount += 100 }) { Text("Show more contacts") }
+                if (result.invites.isEmpty() && query.isBlank()) Text("Everyone in your contacts with a number is already here.", color = MMColor.textTertiary)
+            }
+        } else if (permission) {
+            Text(if (busy) "Checking your crew…" else "Your contacts haven't loaded yet.")
+            TextButton({ trigger++ }, enabled = !busy) { Text("Check again") }
         }
         ContactDiscoverySetting(model)
         MMButton("Done", back, Modifier.fillMaxWidth(), primary = false)

@@ -551,20 +551,20 @@
     ]
   },
   "android_validation": {
-    "kotlin_tests": 53,
+    "kotlin_tests": 59,
     "lint_errors": 0,
     "strict_dependency_verification": true,
     "staging_apk_rebuilt": true,
     "google_client_id_pending": false,
-    "apk_sha256": "f2960d25e97e71cd09aee0dba88cf26eba644db98a89972cd97fb2dfbc542896",
+    "apk_sha256": "3b73ff24b032fa631f4a185d8c2b70c9841192fa3ae9cdcbd6ca281d1f1358bc",
     "google_web_client_id": "523055768394-j6om47u3p053s10vl2edfi2a62pienqt.apps.googleusercontent.com",
     "google_sign_in_device_verified": false,
     "lint_warnings": 19,
     "debug_sha1": "1F:86:7A:0C:14:C4:57:75:99:89:3C:A4:38:2A:CB:86:FF:AD:9A:E7",
-    "source_main_commit": "c5a0f6c3"
+    "source_main_commit": "666687ef"
   },
   "main_sync": {
-    "source_commit": "c5a0f6c3",
+    "source_commit": "666687ef",
     "migration_count": 12,
     "stage_smoke": "passed; all synthetic data rolled back",
     "production_modified": false,
