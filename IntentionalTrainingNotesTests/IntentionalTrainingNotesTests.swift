@@ -4029,8 +4029,12 @@ final class MonkeyTests: XCTestCase {
 
     func testCalendarStampIntroductionPresentsInUIKitHostWithInactiveSwiftUIScene() async throws {
         let account = "calendar-stamp-host-test-\(UUID().uuidString)"
-        defer { UserDefaults.standard.removeObject(forKey: "matmonkeys.calendarStampPrompt.v1.\(account)") }
+        defer { UserDefaults.standard.removeObject(forKey: "matmonkeys.profileStampPrompt.v1.\(account)") }
         let ui = liveWhatsNewModel(account: account, calendarStampAnswered: false)
+        ui.me.monkey = MMMonkeyLook(mood: .happy, head: .earguards, eyes: .specs)
+        ui.posts = [Post(id: "stamp-route-example", organizer: "me", title: "Training memory", gym: "",
+                         date: "", ago: "", participants: ["me"], caption: "", likes: [], extraLikes: 0, comments: [],
+                         occurredAt: Date())]
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
         let host = UIHostingController(rootView: MMAppShell()
@@ -4056,7 +4060,7 @@ final class MonkeyTests: XCTestCase {
         NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
 
         let deadline = Date().addingTimeInterval(5)
-        while (!ui.announcedThisLaunch || host.presentedViewController == nil), Date() < deadline {
+        while (!ui.announcedThisLaunch || host.presentedViewController == nil || host.presentedViewController?.isBeingPresented == true), Date() < deadline {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTAssertTrue(ui.calendarStampPromptVisible, "A signed-in UIKit launch presents the introduction")
@@ -4072,6 +4076,39 @@ final class MonkeyTests: XCTestCase {
         attachment.name = "Calendar stamp introduction in the signed-in UIKit host"
         attachment.lifetime = .keepAlways
         add(attachment)
+
+        ui.calendarStampPromptVisible = false
+        let dismissalDeadline = Date().addingTimeInterval(3)
+        while host.presentedViewController != nil, Date() < dismissalDeadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        ui.showActivityCalendar()
+        let navigationDeadline = Date().addingTimeInterval(3)
+        while ui.profileActivityRequest != nil, Date() < navigationDeadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(ui.tab, .profile, "See my stamps opens Stats")
+        XCTAssertNil(ui.profileActivityRequest, "The profile consumes the request to select Activity")
+        XCTAssertEqual(ui.posts.map(\.id), ["stamp-route-example"], "Previewing and opening stamps preserve history")
+        host.view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(500))
+        let destination = XCTAttachment(image: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        })
+        destination.name = "See my stamps opens Stats Activity"
+        destination.lifetime = .keepAlways
+        add(destination)
+    }
+
+    func testProfileStampsAreIntroducedEvenAfterDismissingTheOldQuickLogPrompt() {
+        withWhatsNewAccount { account in
+            UserDefaults.standard.set(true, forKey: "matmonkeys.calendarStampPrompt.v1.\(account)")
+            let ui = liveWhatsNewModel(account: account, calendarStampAnswered: false)
+            XCTAssertFalse(ui.calendarStampPromptAnswered)
+            XCTAssertTrue(ui.shouldAnnounceCalendarStamp, "This introduction is for the monthly monkey stamps")
+            ui.answerCalendarStampPrompt()
+            XCTAssertFalse(liveWhatsNewModel(account: account, calendarStampAnswered: false).shouldAnnounceCalendarStamp)
+        }
     }
 
     func testCalendarStampIntroductionPersistsDismissalPerAccount() {
@@ -4111,11 +4148,11 @@ final class MonkeyTests: XCTestCase {
         }
     }
 
-    func testCalendarStampIntroductionWaitsForActivityAndSupportedBackend() {
+    func testCalendarStampIntroductionWaitsForActivityAndProfile() {
         withWhatsNewAccount { account in
             let ui = liveWhatsNewModel(account: account, calendarStampAnswered: false)
             ui.quickTrainingLogBackendAvailable = false
-            XCTAssertFalse(ui.shouldAnnounceCalendarStamp)
+            XCTAssertTrue(ui.shouldAnnounceCalendarStamp, "Profile stamps do not depend on quick logging")
             ui.quickTrainingLogBackendAvailable = true
             ui.setTab(.goals)
             XCTAssertFalse(ui.shouldAnnounceCalendarStamp)
@@ -4159,14 +4196,16 @@ final class MonkeyTests: XCTestCase {
             let ui = liveWhatsNewModel(account: account, calendarStampAnswered: false)
             ui.setTab(.profile)
             ui.go(.friends)
+            ui.widgetProfileSectionRequest = UUID()
             ui.showActivityCalendar()
-            XCTAssertEqual(ui.tab, .activity)
+            XCTAssertEqual(ui.tab, .profile)
+            XCTAssertNil(ui.widgetProfileSectionRequest, "The stamp introduction takes precedence over an older widget request")
             XCTAssertTrue(ui.path.isEmpty)
-            XCTAssertNotNil(ui.calendarStampFocusRequest)
+            XCTAssertNotNil(ui.profileActivityRequest)
             XCTAssertTrue(ui.quickLogs.isEmpty, "Opening the calendar never records training")
             XCTAssertFalse(ui.calendarStampPromptAnswered, "Only dismissing the introduction marks it answered")
             ui.clearLiveData()
-            XCTAssertNil(ui.calendarStampFocusRequest)
+            XCTAssertNil(ui.profileActivityRequest)
             XCTAssertFalse(ui.calendarStampPromptVisible)
             XCTAssertFalse(ui.shouldAnnounceCalendarStamp)
         }
@@ -4188,7 +4227,7 @@ final class MonkeyTests: XCTestCase {
     private func withWhatsNewAccount(_ body: (String) -> Void) {
         let account = "whats-new-test-\(UUID().uuidString)"
         defer {
-            for prefix in ["monkeyPrompt", "extrasPrompt", "extrasPrompt.v2", "widgetPrompt", "calendarStampPrompt.v1"] {
+            for prefix in ["monkeyPrompt", "extrasPrompt", "extrasPrompt.v2", "widgetPrompt", "calendarStampPrompt.v1", "profileStampPrompt.v1"] {
                 UserDefaults.standard.removeObject(forKey: "matmonkeys.\(prefix).\(account)")
             }
         }

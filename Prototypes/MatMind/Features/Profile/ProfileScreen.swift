@@ -74,13 +74,13 @@ struct ProfileScreen: View {
 
             switch section {
             case .progress: ProfileProgressSection()
-            case .activity: ProfileActivitySection(history: history)
+            case .activity: ProfileActivitySection(history: history).accessibilityIdentifier("profile-activity-calendar")
             case .gallery: ProfileGallerySection(history: history)
             }
         }
-        // A Your rhythm widget tap lands on Progress, where Your rhythm comes first.
-        .onAppear { openWidgetProgress() }
-        .onChange(of: mm.widgetProfileSectionRequest) { _, _ in openWidgetProgress() }
+        .onAppear { openRequestedSection() }
+        .onChange(of: mm.widgetProfileSectionRequest) { _, _ in openRequestedSection() }
+        .onChange(of: mm.profileActivityRequest) { _, _ in openRequestedSection() }
         .mmSheet(isPresented: $showSettings, title: "Account") {
             VStack(alignment: .leading, spacing: 16) {
                 // Build my monkey (Maybe later, or never asked) or Edit my monkey.
@@ -307,10 +307,14 @@ struct ProfileScreen: View {
         showSettings = true
     }
 
-    private func openWidgetProgress() {
-        guard mm.widgetProfileSectionRequest != nil else { return }
-        mm.widgetProfileSectionRequest = nil
-        section = .progress
+    private func openRequestedSection() {
+        if mm.profileActivityRequest != nil {
+            mm.profileActivityRequest = nil
+            section = .activity
+        } else if mm.widgetProfileSectionRequest != nil {
+            mm.widgetProfileSectionRequest = nil
+            section = .progress
+        }
     }
 }
 
