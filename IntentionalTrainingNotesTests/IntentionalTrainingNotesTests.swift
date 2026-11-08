@@ -4281,6 +4281,8 @@ final class MonkeyTests: XCTestCase {
             ui.continueOnboardingAfterWidgets()
             XCTAssertTrue(ui.widgetPromptAnswered)
             XCTAssertEqual(ui.onboardingIntroduction, .stamps)
+            ui.beginOnboardingIntroductions()
+            XCTAssertEqual(ui.onboardingIntroduction, .stamps, "A late Roll call result cannot restart widget setup")
             XCTAssertTrue(ui.onboardingRollCall, "The stamp preview is still part of onboarding")
             XCTAssertFalse(ui.calendarStampPromptAnswered)
             XCTAssertNotNil(ui.onboardingPhone, "Only the final step clears onboarding state")

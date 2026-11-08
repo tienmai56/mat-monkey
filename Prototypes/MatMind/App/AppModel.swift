@@ -292,6 +292,7 @@ final class AppModel {
         gymMates = []; gymMatesLoaded = nil
         contactDiscovery = nil; onboardingRollCall = false; onboardingPhone = nil
         onboardingIntroductionVisible = false; onboardingIntroduction = .widgets; onboardingIntroductionAccount = nil
+        onboardingIntroductionsStarted = false
     }
 
     /// Roll call matches are an explicit lookup too: you have their number, so Follow uses their
@@ -315,13 +316,15 @@ final class AppModel {
     private(set) var onboardingIntroduction: OnboardingIntroduction = .widgets
     var onboardingIntroductionVisible = false
     @ObservationIgnored private var onboardingIntroductionAccount: String?
+    @ObservationIgnored private var onboardingIntroductionsStarted = false
 
     private var isCurrentOnboardingIntroduction: Bool {
-        isSignedIn && onboardingRollCall && onboardingIntroductionAccount == quickLogAccount
+        isSignedIn && onboardingRollCall && onboardingIntroductionsStarted && onboardingIntroductionAccount == quickLogAccount
     }
 
     func beginOnboardingIntroductions() {
-        guard isSignedIn, onboardingRollCall else { return }
+        guard isSignedIn, onboardingRollCall, !onboardingIntroductionsStarted else { return }
+        onboardingIntroductionsStarted = true
         onboardingIntroductionAccount = quickLogAccount
         onboardingIntroduction = .widgets
         onboardingIntroductionVisible = true
@@ -360,6 +363,7 @@ final class AppModel {
         noteAnnouncementShown()
         onboardingIntroductionVisible = false
         onboardingIntroductionAccount = nil
+        onboardingIntroductionsStarted = false
         onboardingPhone = nil
         onboardingRollCall = false
         if showStamps { showActivityCalendar() }
