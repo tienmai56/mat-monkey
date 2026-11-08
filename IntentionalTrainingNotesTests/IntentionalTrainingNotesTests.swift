@@ -5502,6 +5502,102 @@ final class OptimisticFocusChecklistTests: XCTestCase {
     }
 }
 
+final class FollowSuggestionTests: XCTestCase {
+    @MainActor
+    func testSuggestionsGiveOneReasonEachStrongestFirst() async {
+        let ui = AppModel(live: false)
+        await ui.loadFollowSuggestions()
+        let suggestions = ui.followSuggestions()
+        XCTAssertEqual(Set(suggestions.map(\.id)).count, suggestions.count, "Each person appears once")
+        XCTAssertFalse(suggestions.contains { $0.id == "me" || ui.isFollowing($0.id) || ui.friendship($0.id) != nil },
+                       "Never yourself or people you already train with")
+        func rank(_ reason: FollowSuggestion.Reason) -> Int {
+            switch reason {
+            case .contact: return 0
+            case .partners: return 1
+            case .gym: return 2
+            }
+        }
+        XCTAssertEqual(suggestions.map { rank($0.reason) }, suggestions.map { rank($0.reason) }.sorted(),
+                       "Contacts, then partners' partners, then gym mates")
+        XCTAssertEqual(Set(suggestions.map { rank($0.reason) }), [0, 1, 2], "The sample shows all three sources")
+        let partnerCounts = suggestions.compactMap { s -> Int? in if case .partners(let ids) = s.reason { ids.count } else { nil } }
+        XCTAssertEqual(partnerCounts, partnerCounts.sorted(by: >), "Most shared partners first")
+        XCTAssertTrue(suggestions.allSatisfy { s in
+            if case .gym(let gym) = s.reason { gym == ui.me.gym } else { true }
+        })
+        XCTAssertGreaterThan(suggestions.count, AppModel.followSuggestionLimit, "The sample overflows into See all")
+    }
+
+    @MainActor
+    func testContactsWinOverOtherReasons() {
+        let ui = AppModel(live: false)
+        guard let rafa = ui.circle.first(where: { !$0.mutual.isEmpty && !ui.isFollowing($0.id) }) else { return XCTFail("needs a circle member") }
+        ui.rememberContactMatches([ui.person(rafa.id)])
+        XCTAssertEqual(ui.followSuggestions().first { $0.id == rafa.id }?.reason, .contact)
+    }
+
+    @MainActor
+    func testDismissHidesUntilSomeoneNewQualifies() async {
+        let ui = AppModel(live: false)
+        await ui.loadFollowSuggestions()
+        XCTAssertTrue(ui.showsFollowSuggestions())
+        let previous = ui.dismissFollowSuggestions()
+        XCTAssertNil(previous)
+        XCTAssertFalse(ui.showsFollowSuggestions(), "The x hides the card at once")
+        ui.undoDismissFollowSuggestions(previous)
+        XCTAssertTrue(ui.showsFollowSuggestions(), "Undo brings it back")
+
+        ui.dismissFollowSuggestions()
+        let newcomer = Person(id: "newcomer", name: "Zoe Quinn", belt: .white, stripes: 0, gym: ui.me.gym, hue: .sky, username: "zoeq")
+        ui.gymMates.append(newcomer)
+        XCTAssertTrue(ui.showsFollowSuggestions(), "A new gym mate brings the card back")
+        ui.dismissFollowSuggestions()
+        XCTAssertFalse(ui.showsFollowSuggestions())
+        ui.gymMates.removeAll { $0.id == "newcomer" }
+        XCTAssertFalse(ui.showsFollowSuggestions(), "Someone leaving the list doesn't bring it back")
+    }
+
+    @MainActor
+    func testFollowingFromTheCardRemovesTheTile() async {
+        let ui = AppModel(live: false)
+        await ui.loadFollowSuggestions()
+        guard let gymMate = ui.followSuggestions().first(where: { if case .gym = $0.reason { true } else { false } }) else {
+            return XCTFail("needs a gym mate")
+        }
+        XCTAssertTrue(ui.canFollow(gymMate.id), "Gym mates can be followed like a username match")
+        ui.setFollowing(gymMate.id, true)
+        XCTAssertTrue(ui.isFollowing(gymMate.id))
+        XCTAssertFalse(ui.followSuggestions().contains { $0.id == gymMate.id })
+        XCTAssertTrue(ui.followSuggestions(keeping: [gymMate.id]).contains { $0.id == gymMate.id },
+                      "The tile stays briefly to say Following")
+    }
+
+    @MainActor
+    func testNoGymMeansNoGymMatesAndNothingLeftHidesTheCard() async {
+        let ui = AppModel(live: false)
+        ui.me.gym = "  "
+        await ui.loadFollowSuggestions()
+        XCTAssertTrue(ui.gymMates.isEmpty)
+        XCTAssertFalse(ui.followSuggestions().contains { if case .gym = $0.reason { true } else { false } })
+        ui.contactSuggestions = []
+        ui.circle = []
+        XCTAssertTrue(ui.followSuggestions().isEmpty)
+        XCTAssertFalse(ui.showsFollowSuggestions(), "Nobody eligible, no card")
+    }
+
+    @MainActor
+    func testDismissalIsReadPerAccount() {
+        let defaults = UserDefaults(suiteName: "follow-suggestions-\(UUID().uuidString)")!
+        defaults.set(["rafa", "tom"], forKey: "matmonkeys.followSuggestions.dismissed.account-a")
+        let ui = AppModel(live: false)
+        ui.loadFollowSuggestionState(account: "account-a", defaults: defaults)
+        XCTAssertEqual(ui.dismissedSuggestionIDs, ["rafa", "tom"])
+        ui.loadFollowSuggestionState(account: "account-b", defaults: defaults)
+        XCTAssertNil(ui.dismissedSuggestionIDs, "Another account starts with the card showing")
+    }
+}
+
 final class RollCallTests: XCTestCase {
     @MainActor
     func testSearchFindsSavedNamesUsernamesAndFormattedNumbers() {

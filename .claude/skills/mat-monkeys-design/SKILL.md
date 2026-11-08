@@ -38,7 +38,7 @@ Your favorite training partner: warm, a little cheeky, mat-literate. Sentence ca
 
 ## Guardrails (never)
 - Free-form posts: posts come only from completed sessions.
-- Public browsing or matching with strangers. Explicit username lookup is supported: follow someone by @username with the same behavior as scanning their code. Suggestions and name search stay within your training circle. Roll call matches only contacts who opted in with Let people with my number find me.
+- Public browsing or matching with strangers. Explicit username lookup is supported: follow someone by @username with the same behavior as scanning their code. Name search and Search's suggestions stay within your training circle; Activity's suggestions also include people who list your home gym. Roll call matches only contacts who opted in with Let people with my number find me.
 - Group chat or DMs.
 - Daily streaks, leaderboards, badges, milestones, rankings, performance analytics.
 - Avatar options beyond the monkey's mood, fur, haircut and its listed extras (see `DESIGN.md` › Monkeys).

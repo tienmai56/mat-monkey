@@ -251,6 +251,11 @@ actor BackendClient {
         try JSONDecoder().decode([SocialRow].self, from: await request(path:"rest/v1/rpc/search_usernames", body:["query":query]))
     }
 
+    /// People who list the caller's home gym (Activity suggestions). Public profile card fields only.
+    func gymMates() async throws -> [SocialRow] {
+        try JSONDecoder().decode([SocialRow].self, from: await request(path:"rest/v1/rpc/gym_mates", body:[:]))
+    }
+
     /// Roll call: members whose confirmed number is among these E.164 numbers and who let
     /// people with their number find them. Nothing sent here is stored.
     func matchContacts(_ phones: [String]) async throws -> [SocialRow] {
