@@ -2360,6 +2360,54 @@ final class BackendSessionTests: XCTestCase {
     private let photo = Data([0xff, 0xd8, 0xff, 0xd9])
     private let expiryError = Data(#"{"statusCode":"400","error":"Unauthorized","message":"\"exp\" claim timestamp check failed"}"#.utf8)
 
+    func testAccountEmailSupportsExistingKeychainRecords() throws {
+        let payload = Data(#"{"email":"owner@example.com","exp":200}"#.utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        let saved = try JSONSerialization.data(withJSONObject: [
+            "access_token": "header.\(payload).signature", "refresh_token": "refresh", "user": ["id": "owner"]
+        ])
+        var credential = try JSONDecoder().decode(CloudCredential.self, from: saved)
+        XCTAssertNil(credential.user.email, "Older builds discarded the email from the user object")
+        XCTAssertEqual(credential.accountEmail, "owner@example.com")
+        XCTAssertFalse(credential.needsRefresh(at: Date(timeIntervalSince1970: 100)))
+        XCTAssertTrue(credential.needsRefresh(at: Date(timeIntervalSince1970: 140)))
+
+        let user = try JSONDecoder().decode(CloudUser.self, from: Data(#"{"id":"owner","email":"updated@example.com"}"#.utf8))
+        credential.user = user
+        XCTAssertEqual(credential.accountEmail, "updated@example.com", "The Auth user takes precedence over older token claims")
+        let roundTrip = try JSONDecoder().decode(CloudCredential.self, from: JSONEncoder().encode(credential))
+        XCTAssertEqual(roundTrip.user.email, "updated@example.com")
+
+        credential.user.email = nil
+        for token in ["opaque", "header.%%%.signature", "header.bnVsbA.signature"] {
+            credential.access_token = token
+            XCTAssertNil(credential.accountEmail, "Unavailable emails stay empty without breaking the saved sign-in")
+        }
+    }
+
+    @MainActor
+    func testRestoredAccountEmailIsPrivateAndClearedOnSignOut() async throws {
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data())
+        let saved = CloudCredential(access_token: "fresh-token", refresh_token: "refresh",
+                                    user: CloudUser(id: "owner", email: "owner@example.com"))
+        let (client, _) = try makeClient(credential: saved, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        await model.start()
+        XCTAssertEqual(model.accountEmail, "owner@example.com")
+        model.snapshot.profiles = try JSONDecoder().decode([SocialRow].self, from: Data(#"[{"id":"owner","name":"Alex"},{"id":"partner","name":"Sam","email":"partner@example.com"}]"#.utf8))
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
+        runtime.sync()
+        XCTAssertEqual(ui.me.email, "owner@example.com")
+        XCTAssertNil(ui.people["partner"]?.email, "Email must never come from shared profile rows")
+
+        await model.logout()
+        runtime.sync()
+        XCTAssertNil(model.accountEmail)
+        XCTAssertNil(ui.me.email, "The next account must not see the previous account's email")
+    }
+
     @MainActor
     func testLiveFriendCodeAndScansSurviveInvitationHostChanges() async throws {
         let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data())

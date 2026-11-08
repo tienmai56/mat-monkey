@@ -6,6 +6,7 @@ import SwiftData
     let archive = LocalArchiveModel()
     var snapshot = SocialSnapshot()
     var userID: String?
+    var accountEmail: String?
     var error: String?
     var message: String?
     var busy = false
@@ -42,6 +43,7 @@ import SwiftData
     func start() async {
         await archive.discover()
         userID = await backend.identity()
+        accountEmail = await backend.accountEmail()
         if let userID { restoreCache(userID); await refresh() }
     }
     func refresh(force: Bool = false) async {
@@ -60,7 +62,9 @@ import SwiftData
         defer { if refreshRequest?.id == request.id { refreshRequest = nil } }
         do {
             var latest = try await request.task.value
+            let email = await backend.accountEmail()
             guard generation == epoch, refreshRequest?.id == request.id else { return }
+            accountEmail = email
             reconcileLikes(in: &latest, readRevision: request.likeRevision)
             snapshot = latest; moreFeed = latest.posts.count == 30; persistCache()
         } catch {
@@ -121,6 +125,7 @@ import SwiftData
                 try await backend.exchange(code:code,verifier:verifier)
             }
             userID = await backend.identity(); epoch = UUID()
+            accountEmail = await backend.accountEmail()
             resetLikes()
             refreshRequest?.task.cancel(); refreshRequest = nil
             snapshot = SocialSnapshot()
@@ -222,7 +227,7 @@ import SwiftData
 
     func logout() async {
         error = nil; message = nil
-        epoch = UUID(); let old = userID; userID = nil; SocialPushCoordinator.pending = nil; snapshot = SocialSnapshot(); pendingLink = nil
+        epoch = UUID(); let old = userID; userID = nil; accountEmail = nil; SocialPushCoordinator.pending = nil; snapshot = SocialSnapshot(); pendingLink = nil
         resetLikes()
         refreshRequest?.task.cancel(); refreshRequest = nil
         if let cache, let old {

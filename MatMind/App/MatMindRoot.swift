@@ -80,6 +80,7 @@ struct MatMindRoot: View {
                 }
             }
             .onChange(of: model.userID) { _, _ in runtime?.sync() }
+            .onChange(of: model.accountEmail) { _, _ in runtime?.sync() }
             .onReceive(NotificationCenter.default.publisher(for: WidgetLaunchRequest.notification)) { _ in
                 if let destination = WidgetLaunchRequest.take() { openWidget(destination) }
             }
@@ -511,6 +512,8 @@ final class LiveMatMindRuntime: AppRuntime {
         ui.loadQuickLogTechniques(account: userID)
         ui.loadMonkeyPrompt(account: userID, settingUp: (model.me?.text("name") ?? "").isEmpty)
         ui.me = model.me.map(person) ?? Person(id: "me", name: "", belt: .white, stripes: 0, gym: "", hue: .coral)
+        // Account email belongs only to you, never to the shared partner profiles.
+        ui.me.email = model.accountEmail
         ui.people = Dictionary(uniqueKeysWithValues: model.snapshot.profiles.filter { $0.id != model.userID }.map { (localID($0.id), person($0)) })
         ui.gyms = Array(Set(model.snapshot.profiles.map { $0.text("gym") }.filter { !$0.isEmpty })).sorted()
         var calendar = Calendar(identifier: .gregorian); calendar.firstWeekday = 2; calendar.minimumDaysInFirstWeek = 4

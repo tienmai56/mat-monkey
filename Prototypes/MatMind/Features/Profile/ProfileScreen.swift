@@ -100,7 +100,8 @@ struct ProfileScreen: View {
                 }
                 if mm.isLive { MMTextField(label: "Home gym", text: $gym) }
                 VStack(alignment: .leading, spacing: 8) {
-                    MMTextField(label: "Email", text: $email, iconLeft: "mail").disabled(mm.isLive)
+                    MMTextField(label: "Email", text: mm.isLive ? .constant(mm.me.email ?? "") : $email, iconLeft: "mail")
+                        .disabled(mm.isLive)
                     HStack(spacing: 6) {
                         MMIcon("lock", size: 14, color: MMColor.textTertiary)
                         Text("Private. Only you can see this.").mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
