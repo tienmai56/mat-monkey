@@ -3695,15 +3695,13 @@ final class MonkeyTests: XCTestCase {
         XCTAssertTrue(skipped.shouldAnnounceWidget, "Maybe later on the monkey still hears about the widget")
     }
 
-    func testNewMembersHearAboutTheWidgetOnALaterLaunch() {
+    func testWidgetAnnouncementDoesNotAppearOverOnboarding() {
         let ui = AppModel(live: false)
         ui.run(.widgetAnnouncement)
-        ui.noteAnnouncementShown()
-        XCTAssertFalse(ui.shouldAnnounceWidget, "not in the launch where they set up their profile")
-
-        let later = AppModel(live: false)
-        later.run(.widgetAnnouncement)
-        XCTAssertTrue(later.shouldAnnounceWidget, "the widget prompt stays unanswered, so a later launch shows it")
+        ui.onboardingRollCall = true
+        XCTAssertFalse(ui.shouldAnnounceWidget, "onboarding presents its own widget introduction")
+        ui.finishProfileOnboarding()
+        XCTAssertFalse(ui.shouldAnnounceWidget, "finishing onboarding answers the widget introduction")
     }
 
     func testMaybeLaterStopsTheInvitation() {
@@ -3752,7 +3750,7 @@ final class MonkeyTests: XCTestCase {
         }
     }
 
-    func testProfileSetupStillSkipsExtrasAndDefersWidget() {
+    func testInterruptedProfileSetupKeepsWidgetAnnouncementAsFallback() {
         withWhatsNewAccount { account in
             let setup = liveWhatsNewModel(account: account, settingUp: true)
             XCTAssertFalse(setup.shouldAnnounceExtras)
@@ -3761,6 +3759,28 @@ final class MonkeyTests: XCTestCase {
             let nextLaunch = liveWhatsNewModel(account: account)
             XCTAssertFalse(nextLaunch.shouldAnnounceExtras, "New members meet extras in the builder")
             XCTAssertTrue(nextLaunch.shouldAnnounceWidget)
+        }
+    }
+
+    func testOnboardingWidgetAnswerSurvivesRelaunchAndStaysScopedToAccount() {
+        withWhatsNewAccount { account in
+            let setup = liveWhatsNewModel(account: account, settingUp: true)
+            setup.onboardingRollCall = true
+            setup.onboardingPhone = "+15550142233"
+            // Got it, Maybe later and swipe dismissal all use this completion action.
+            setup.finishProfileOnboarding()
+            XCTAssertFalse(setup.onboardingRollCall)
+            XCTAssertNil(setup.onboardingPhone)
+            XCTAssertTrue(setup.widgetPromptAnswered)
+
+            let nextLaunch = liveWhatsNewModel(account: account)
+            XCTAssertTrue(nextLaunch.widgetPromptAnswered)
+            XCTAssertFalse(nextLaunch.shouldAnnounceWidget, "onboarding already introduced widgets")
+
+            withWhatsNewAccount { otherAccount in
+                let other = liveWhatsNewModel(account: otherAccount, settingUp: true)
+                XCTAssertFalse(other.widgetPromptAnswered, "another new member still gets an introduction")
+            }
         }
     }
 
