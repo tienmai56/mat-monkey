@@ -270,9 +270,6 @@ struct RollCallScreen: View {
                     RollCallInviteRow(contact: contact, invitedAt: invited[contact.id]) { invite(contact) }
                 }
             }
-            RollCallPrivacyNote(icon: "mail", text: "Invite opens Messages with your link, addressed to them. You can edit it before you send. Mat Monkey never texts anyone for you.")
-                .padding(.horizontal, MMLayout.gutter)
-                .padding(.top, 16)
         }
 
         if mm.contactDiscovery?.discoverable != true {
