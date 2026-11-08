@@ -775,7 +775,10 @@ final class AppModel {
     }
 
     private static func monkeyPromptKey(_ account: String) -> String { "matmonkeys.monkeyPrompt.\(account)" }
-    private static func extrasPromptKey(_ account: String) -> String { "matmonkeys.extrasPrompt.\(account)" }
+    // The original key could be set by the launch race before a member's profile
+    // loaded. It cannot distinguish a real dismissal from that false answer.
+    // Give eligible members one invitation again, then persist their answer here.
+    private static func extrasPromptKey(_ account: String) -> String { "matmonkeys.extrasPrompt.v2.\(account)" }
     private static func widgetPromptKey(_ account: String) -> String { "matmonkeys.widgetPrompt.\(account)" }
 
     /// Installed app: reads whether the signed-in account already answered the invitations.
