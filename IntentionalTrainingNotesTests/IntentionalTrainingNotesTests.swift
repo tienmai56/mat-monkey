@@ -158,6 +158,50 @@ final class IntentionalTrainingNotesTests: XCTestCase {
     }
 
     @MainActor
+    func testOpenMatsWaitlistSavesPerAccountAndKeepsStateOnFailure() async {
+        let account = "open-mats-\(UUID().uuidString)"
+        let key = "matmonkeys.openMatsWaitlist.\(account)"
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        let ui = AppModel(live: true), runtime = TrainingRuntimeStub()
+        var calls: [(String, Bool?)] = []
+        var succeeds = true
+        runtime.command = { operation, payload in
+            calls.append((operation, payload["joined"] as? Bool))
+            return succeeds
+        }
+        ui.runtime = runtime
+        ui.loadMonkeyPrompt(account: account)
+        XCTAssertFalse(ui.openMatsWaitlisted, "A new account isn't on the list")
+
+        await ui.setOpenMatsWaitlist(true)
+        XCTAssertTrue(ui.openMatsWaitlisted)
+        XCTAssertEqual(calls.map(\.0), ["set_open_mat_waitlist"])
+        XCTAssertEqual(calls.last?.1, true)
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: key), "The answer is remembered for this account")
+
+        await ui.setOpenMatsWaitlist(true)
+        XCTAssertEqual(calls.count, 1, "Joining again sends nothing")
+
+        succeeds = false
+        await ui.setOpenMatsWaitlist(false)
+        XCTAssertTrue(ui.openMatsWaitlisted, "A failed undo keeps the member on the list")
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: key))
+
+        succeeds = true
+        await ui.setOpenMatsWaitlist(false)
+        XCTAssertFalse(ui.openMatsWaitlisted)
+        XCTAssertEqual(calls.last?.1, false)
+        XCTAssertFalse(UserDefaults.standard.bool(forKey: key))
+
+        await ui.setOpenMatsWaitlist(true)
+        ui.clearLiveData()
+        XCTAssertFalse(ui.openMatsWaitlisted, "Signing out forgets the card state")
+        ui.runtime = runtime
+        ui.loadMonkeyPrompt(account: account)
+        XCTAssertTrue(ui.openMatsWaitlisted, "Signing back in restores it")
+    }
+
+    @MainActor
     func testParticipantPhotoFailureAndAttendanceCorrectionKeepSlotsConsistent() async throws {
         let ui = AppModel(live: false)
         ui.run(.participantPhotos)
