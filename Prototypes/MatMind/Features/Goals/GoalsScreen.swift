@@ -990,9 +990,7 @@ private struct GoalNoteRow: View {
                 }
                 ForEach(note.videos) { video in
                     Button { viewingVideo = video } label: {
-                        MMIcon("play", size: 20, color: MMColor.textSecondary)
-                            .frame(width: 56, height: 56)
-                            .background(RoundedRectangle(cornerRadius: MMRadius.sm).fill(MMColor.paper2))
+                        GoalVideoThumbnail(url: video.url).id(video.url)
                     }
                     .accessibilityLabel("Play video for note \(number)")
                 }
@@ -1048,6 +1046,46 @@ private struct GoalNoteRow: View {
                 }
             }
         }
+    }
+}
+
+/// A bounded video frame with the same tap target as the adjacent note photos.
+/// Both picked temporary files and saved/shared video URLs use this preview.
+struct GoalVideoThumbnail: View {
+    let url: URL?
+    @State private var poster: UIImage?
+
+    static func image(at url: URL) async throws -> UIImage {
+        try Task.checkCancellation()
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 240, height: 240)
+        let frame = try await generator.image(at: .zero)
+        try Task.checkCancellation()
+        return UIImage(cgImage: frame.image)
+    }
+
+    var body: some View {
+        MMColor.paper2
+            .frame(width: 56, height: 56)
+            .overlay {
+                if let poster {
+                    Image(uiImage: poster).resizable().scaledToFill()
+                }
+            }
+            .overlay {
+                MMIcon("play", size: 20, color: poster == nil ? MMColor.textSecondary : MMColor.white)
+                    .padding(4)
+                    .background(MMColor.ink900.opacity(poster == nil ? 0 : 0.48), in: Circle())
+            }
+            .clipShape(RoundedRectangle(cornerRadius: MMRadius.sm))
+            .task(id: url) {
+                poster = nil
+                guard let url else { return }
+                // Keep the play affordance usable if a file is unavailable or corrupt.
+                poster = try? await Self.image(at: url)
+            }
+            .accessibilityHidden(true)
     }
 }
 
