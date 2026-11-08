@@ -214,37 +214,47 @@ private struct PeekingInviteTile: View {
 }
 
 /// Coming soon: free open mats in town. A quiet card above Coming up in every Activity
-/// state. Notify me puts this account on the launch waitlist. There is no undo on the card.
+/// state. Notify me puts this account on the launch waitlist. There is no undo on the card,
+/// and on later visits it shrinks to just the map.
 private struct FreeOpenMatsCard: View {
     @Environment(AppModel.self) private var mm
 
     var body: some View {
         let joined = mm.openMatsWaitlisted
-        VStack(alignment: .leading, spacing: MMSpace.s5) {
-            OpenMatsMap(joined: joined)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Free open mats in town")
-                    .mmFont(.display, 16, tracking: -0.015, lineHeight: 1.25)
-                    .foregroundStyle(MMColor.textPrimary)
-                Text(joined
-                     ? "Soon you'll see every free mat near you and who from your crew is going."
-                     : "Every free mat near you on one map.")
-                    .mmFont(.body, 13, lineHeight: 1.4)
-                    .foregroundStyle(MMColor.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        // Back on a later visit: only the map, no copy or confirmation.
+        if joined && !mm.openMatsConfirmationVisible {
+            OpenMatsMap(joined: true)
+                .padding(MMSpace.s4)
+                .mmCardSurface(radius: MMRadius.lg)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Free open mats are coming soon. You're on the list.")
+        } else {
+            VStack(alignment: .leading, spacing: MMSpace.s5) {
+                OpenMatsMap(joined: joined)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Free open mats in town")
+                        .mmFont(.display, 16, tracking: -0.015, lineHeight: 1.25)
+                        .foregroundStyle(MMColor.textPrimary)
+                    Text(joined
+                         ? "Soon you'll see every free mat near you and who from your crew is going."
+                         : "Every free mat near you on one map.")
+                        .mmFont(.body, 13, lineHeight: 1.4)
+                        .foregroundStyle(MMColor.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 10)
+                Group {
+                    if joined { onTheList } else { notifyButton }
+                }
+                .padding(.horizontal, 10)
+                .disabled(mm.savingOpenMatsWaitlist)
             }
-            .padding(.horizontal, 10)
-            Group {
-                if joined { onTheList } else { notifyButton }
-            }
-            .padding(.horizontal, 10)
-            .disabled(mm.savingOpenMatsWaitlist)
+            .padding(.top, MMSpace.s4)
+            .padding(.horizontal, MMSpace.s4)
+            .padding(.bottom, 14)
+            .mmCardSurface(radius: MMRadius.lg)
+            .animation(MMMotion.easeOut(), value: joined)
         }
-        .padding(.top, MMSpace.s4)
-        .padding(.horizontal, MMSpace.s4)
-        .padding(.bottom, 14)
-        .mmCardSurface(radius: MMRadius.lg)
-        .animation(MMMotion.easeOut(), value: joined)
     }
 
     private var notifyButton: some View {
