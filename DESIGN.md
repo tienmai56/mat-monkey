@@ -378,7 +378,7 @@ Streak rule: a week counts when two friends both participate in ≥1 **completed
 - **Day states:** today has a 1.5pt coral ring. Picked days fill ink-900 with paper numbers and pop with `--ease-bounce`. Days before today or past the horizon are ink-300 and disabled. The chevrons fade to 30% at either end of the range.
 - **Picks:** tap as many days as you like. The **When** hint counts every pick ("5 selected"). Picks the card isn't showing are listed under the grid ("Also 2 in Dec, 1 in Jan"). Each picked day becomes its own session at the chosen time.
 
-**Already happened** keeps the five-day strip of recent days.
+**Already happened** uses the same card, picking one day up to 12 months back. It opens on **Last 2 weeks** (last week and this week) with yesterday picked, and the **When** hint names the pick ("Yesterday" or "Mon, Nov 2"). Today and later are disabled; you plan those under Upcoming. Paging works the same way, and collapsing an earlier month shows its last two weeks. A pick the card isn't showing reads "Picked Mon, Nov 2" under the grid. Switching to Already happened resets it to yesterday.
 
 ### Session focus outline
 
