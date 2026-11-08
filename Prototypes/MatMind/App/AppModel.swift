@@ -756,8 +756,9 @@ final class AppModel {
         monkeyPromptAnswered = UserDefaults.standard.bool(forKey: Self.monkeyPromptKey(account))
         extrasPromptAnswered = UserDefaults.standard.bool(forKey: Self.extrasPromptKey(account))
         widgetPromptAnswered = UserDefaults.standard.bool(forKey: Self.widgetPromptKey(account))
-        // What's new is for existing members; someone setting up meets it all fresh.
-        if settingUp { answerExtrasPrompt(); answerWidgetPrompt() }
+        // Someone setting up meets extras in the builder. They hear about the widget too,
+        // but on a later launch, never right on top of profile setup.
+        if settingUp { answerExtrasPrompt(); announcedThisLaunch = true }
     }
 
     /// Got it, Maybe later or a swipe: either way the widget sheet doesn't come back.

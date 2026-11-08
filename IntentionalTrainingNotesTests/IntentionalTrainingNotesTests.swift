@@ -3436,6 +3436,17 @@ final class MonkeyTests: XCTestCase {
         XCTAssertTrue(skipped.shouldAnnounceWidget, "Maybe later on the monkey still hears about the widget")
     }
 
+    func testNewMembersHearAboutTheWidgetOnALaterLaunch() {
+        let ui = AppModel(live: false)
+        ui.run(.widgetAnnouncement)
+        ui.noteAnnouncementShown()
+        XCTAssertFalse(ui.shouldAnnounceWidget, "not in the launch where they set up their profile")
+
+        let later = AppModel(live: false)
+        later.run(.widgetAnnouncement)
+        XCTAssertTrue(later.shouldAnnounceWidget, "the widget prompt stays unanswered, so a later launch shows it")
+    }
+
     func testMaybeLaterStopsTheInvitation() {
         let ui = AppModel(live: false)
         ui.enterDemo()
