@@ -11,7 +11,8 @@ their upload and continue a discussion beneath the photo.
 
 Migration `20261108194509_session_photo_comments_and_audience.sql` adds photo
 comments and a shared **Post audience** control. These changes require a new
-iOS build and the migration; they have not been deployed by this change.
+iOS build and the migration. The upgrade preserves existing photo comments and
+existing link audiences.
 
 - The host chooses **Friends** (the default) or **Everyone** from session details,
   the share composer, or a published memory's options. Friends retains the

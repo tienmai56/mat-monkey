@@ -18,16 +18,18 @@ create table public.session_photo_comments (
  media_id uuid not null references public.media_assets on delete cascade,
  author uuid not null references public.profiles on delete cascade,
  body text not null check(length(trim(body)) between 1 and 2000 and body ~ '[^[:space:]]'),
+ is_caption boolean not null default false,
  created_at timestamptz not null default now()
 );
 create index session_photo_comments_page on public.session_photo_comments(media_id,created_at,id);
 create index session_photo_comments_author on public.session_photo_comments(author);
+create unique index session_photo_caption on public.session_photo_comments(media_id) where is_caption;
 alter table public.session_photo_comments enable row level security;
 revoke all on public.session_photo_comments from public,anon,authenticated;
 grant select on public.session_photo_comments to authenticated;
 -- Keep comments already posted through the earlier single-comment composer.
-insert into public.session_photo_comments(media_id,author,body,created_at)
- select id,owner,comment,created_at from public.media_assets where comment ~ '[^[:space:]]';
+insert into public.session_photo_comments(media_id,author,body,created_at,is_caption)
+ select id,owner,comment,created_at,true from public.media_assets where comment ~ '[^[:space:]]';
 
 create or replace function public.mention_can_view(post uuid,viewer uuid) returns boolean
 language sql stable security definer set search_path='' as $$
@@ -76,11 +78,16 @@ alter policy photo_read on storage.objects using (
  m.owner=(select auth.uid()) or private.can_session_photo(m.id)
  or exists(select 1 from public.posts p where (p.media_id=m.id or m.id=any(p.media_ids)) and public.can_post(p.id))))
 );
-create policy photo_comment_profile_read on public.profiles for select to authenticated using (
- exists(select 1 from public.session_photo_comments c where c.author=profiles.id and private.can_session_photo(c.media_id))
- or exists(select 1 from public.media_assets m where m.owner=profiles.id and private.can_session_photo(m.id))
- or exists(select 1 from public.comments c where c.author=profiles.id and public.can_post(c.post_id))
-);
+do $migration$
+declare predicate text;
+begin
+ select pg_get_expr(polqual,polrelid) into predicate from pg_policy
+ where polrelid='public.profiles'::regclass and polname='profile_read';
+ execute 'alter policy profile_read on public.profiles using (('||predicate||') or '
+  ||'exists(select 1 from public.session_photo_comments c where c.author=profiles.id and private.can_session_photo(c.media_id)) or '
+  ||'exists(select 1 from public.media_assets m where m.owner=profiles.id and private.can_session_photo(m.id)) or '
+  ||'exists(select 1 from public.comments c where c.author=profiles.id and public.can_post(c.post_id)))';
+end $migration$;
 
 create function private.inherit_post_audience() returns trigger
 language plpgsql security definer set search_path='' as $$
@@ -123,6 +130,7 @@ begin
  select * into s from public.sessions where id=m.session_id;
  if operation='delete_session_photo_comment' then
   if c.author<>actor and s.organizer<>actor then raise exception 'Only the author or host can delete this comment'; end if;
+  if c.is_caption then update public.media_assets set comment='' where id=m.id; end if;
   delete from public.session_photo_comments where id=c.id;
   return jsonb_build_object('id',c.id);
  end if;
@@ -156,8 +164,11 @@ begin
    and r.created_at>now()-interval '1 minute')>=20 then raise exception 'Please wait before commenting again'; end if;
   $a$||anchor||$a$
   if coalesce(payload->>'comment','') ~ '[^[:space:]]' then
-   insert into public.session_photo_comments(media_id,author,body)
-   values(media,actor,trim(payload->>'comment'));
+   insert into public.session_photo_comments(media_id,author,body,is_caption)
+   values(media,actor,trim(payload->>'comment'),true)
+   on conflict(media_id) where is_caption do update set body=excluded.body;
+  else
+   delete from public.session_photo_comments where media_id=media and is_caption;
   end if;$a$);
 end $migration$;
 do $migration$

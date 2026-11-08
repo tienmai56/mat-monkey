@@ -34,6 +34,10 @@ select public.command('post_participant_photo',jsonb_build_object('session_id','
 select pg_temp.assert_discussion((select count(*)=1 and min(body)='Great rounds!' from public.session_photo_comments where media_id=:'media'),
  'upload and initial comment save atomically and retries create one comment');
 select id as initial_comment from public.session_photo_comments where media_id=:'media' \gset
+select public.command('post_participant_photo',jsonb_build_object('session_id','10000000-0000-0000-0000-000000001201',
+ 'media_id',:'media','expected_media_id',:'media','comment','Great rounds again'),gen_random_uuid());
+select pg_temp.assert_discussion((select count(*)=1 and min(body)='Great rounds again' from public.session_photo_comments where media_id=:'media'),
+ 'reselecting an existing upload updates its initial comment without duplicating the thread');
 select pg_temp.assert_discussion((public.snapshot()->>'session_photo_comments_available')::boolean,'snapshot advertises compatibility flag');
 select pg_temp.assert_discussion(jsonb_array_length(public.snapshot()->'photo_comments')=1,'snapshot includes attendee photo comments');
 select pg_temp.assert_discussion(pg_temp.discussion_refused('set_session_post_audience',jsonb_build_object(
@@ -133,6 +137,9 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000001201',true);
 select public.command('delete_session_photo_comment',jsonb_build_object('comment_id',:'stranger_comment'),gen_random_uuid());
 select pg_temp.assert_discussion(not exists(select 1 from public.session_photo_comments where id=:'stranger_comment'),'host can moderate a photo comment');
+select public.command('delete_session_photo_comment',jsonb_build_object('comment_id',:'initial_comment'),gen_random_uuid());
+select pg_temp.assert_discussion((select comment='' from public.media_assets where id=:'media'),
+ 'deleting the initial comment also removes the caption displayed by older clients');
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000001202',true);
 select public.command('prepare_participant_photo','{"session_id":"10000000-0000-0000-0000-000000001201"}',gen_random_uuid())->>'id' as replacement \gset
 insert into storage.objects(bucket_id,name) select 'session-photos',object_key from public.media_assets where id=:'replacement';
@@ -151,6 +158,13 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000001202',true);
 select pg_temp.assert_discussion(pg_temp.discussion_refused('add_session_photo_comment',jsonb_build_object('media_id',:'replacement','body','Too many')),
  'photo discussion retains per-minute rate limiting');
+select public.command('prepare_participant_photo','{"session_id":"10000000-0000-0000-000000001201"}',gen_random_uuid())->>'id' as rate_limited_media \gset
+insert into storage.objects(bucket_id,name) select 'session-photos',object_key from public.media_assets where id=:'rate_limited_media';
+select pg_temp.assert_discussion(pg_temp.discussion_refused('post_participant_photo',jsonb_build_object(
+ 'session_id','10000000-0000-0000-0000-000000001201','media_id',:'rate_limited_media','expected_media_id',:'replacement','comment','Too many uploads')),
+ 'photo captions cannot bypass the discussion rate limit');
+select pg_temp.assert_discussion((select state='pending' and not session_photo from public.media_assets where id=:'rate_limited_media'),
+ 'rate-limited caption leaves the previous photo intact');
 select public.command('remove_participant_photo',jsonb_build_object('session_id','10000000-0000-0000-0000-000000001201','expected_media_id',:'replacement'),gen_random_uuid());
 select pg_temp.assert_discussion(not exists(select 1 from public.session_photo_comments),'removed photo thread is inaccessible');
 select pg_temp.assert_discussion(pg_temp.discussion_refused('add_session_photo_comment',jsonb_build_object('media_id',:'replacement','body','Removed')),
