@@ -50,15 +50,14 @@ struct ActivityScreen: View {
             } else {
                 if !plans.isEmpty {
                     MMEyebrow("Coming up", topPadding: MMSpace.s4)
-                    Group {
-                        if plans.count > 1 {
-                            ComingUpDeck(plans: plans)
-                        } else if let session = plans.first {
-                            ActivityPlanCard(session: session)
-                        }
+                    if plans.count > 1 {
+                        ComingUpCarousel(plans: plans)
+                            .padding(.bottom, MMSpace.s6)
+                    } else if let session = plans.first {
+                        ActivityPlanCard(session: session)
+                            .padding(.horizontal, MMSpace.s6)
+                            .padding(.bottom, MMSpace.s6)
                     }
-                    .padding(.horizontal, MMSpace.s6)
-                    .padding(.bottom, MMSpace.s6)
                 }
                 if !mm.feedPosts.isEmpty {
                     MMEyebrow("Activity", topPadding: MMSpace.s4)
@@ -457,11 +456,6 @@ private struct DropIn: ViewModifier {
 private struct ActivityPlanCard: View {
     @Environment(AppModel.self) private var mm
     let session: Session
-    /// Ticket roll only: sessions whose blank sheets peek out under this ticket.
-    var peeking: [Session] = []
-    var ticketOffset: CGFloat = 0
-    var ticketRotation: Double = 0
-    var ticketScale: CGFloat = 1
 
     var body: some View {
         VStack(alignment: .leading, spacing: MMSpace.s4) {
@@ -475,20 +469,6 @@ private struct ActivityPlanCard: View {
                 }
             }
             SessionTicket(session: session) { mm.go(.session(id: session.id)) }
-                .scaleEffect(ticketScale, anchor: .bottom)
-                .rotationEffect(.degrees(ticketRotation), anchor: .bottom)
-                .offset(x: ticketOffset)
-                .background(alignment: .bottom) {
-                    // Sheets stay put while the top ticket is dragged away from them.
-                    ZStack(alignment: .bottom) {
-                        ForEach(Array(peeking.enumerated()).reversed(), id: \.element.id) { depth, sheet in
-                            DeckSheet(session: sheet)
-                                .scaleEffect(1 - 0.05 * CGFloat(depth + 1), anchor: .bottom)
-                                .offset(y: 10 * CGFloat(depth + 1))
-                        }
-                    }
-                }
-                .padding(.bottom, CGFloat(peeking.count) * 10)
             if session.organizer != "me" && session.status(of: "me") != .going {
                 MMButton("Join session", size: .sm, iconLeft: "check", fullWidth: true) {
                     mm.rsvp(session.id, .going)
@@ -499,126 +479,55 @@ private struct ActivityPlanCard: View {
     }
 }
 
-/// Two or more upcoming plans: a ticket roll. The next session sits on top and the
-/// following ones peek out underneath. Swipe left for the next ticket, right to go back.
-private struct ComingUpDeck: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+/// Two or more upcoming plans: a horizontal carousel of tickets at 90% width, so the
+/// next one peeks in from the right. Cards snap into place; dots show the position.
+private struct ComingUpCarousel: View {
     let plans: [Session]
 
-    @State private var topID: Session.ID?
-    @State private var dragX: CGFloat = 0
-    @State private var isDragging = false
-    @State private var isAnimating = false
-    @State private var dealScale: CGFloat = 1
+    @State private var visibleID: Session.ID?
 
-    /// Sheets drawn under the top ticket; more would only add noise.
-    private let peekCount = 2
-    private let flyDistance: CGFloat = 480
-    private let swipeThreshold: CGFloat = 80
-
-    private var index: Int { plans.firstIndex { $0.id == topID } ?? 0 }
-    private var top: Session { plans[index] }
-
-    private var peeking: [Session] {
-        (1...min(peekCount, plans.count - 1)).map { plans[(index + $0) % plans.count] }
-    }
+    private var index: Int { plans.firstIndex { $0.id == visibleID } ?? 0 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: MMSpace.s4) {
-            ActivityPlanCard(session: top, peeking: peeking, ticketOffset: dragX,
-                             ticketRotation: reduceMotion ? 0 : Double(dragX / 24), ticketScale: dealScale)
-                .simultaneousGesture(swipe)
-
-            HStack {
-                Text("\(index + 1) of \(plans.count)")
-                    .mmFont(.body, 13, .medium)
-                    .foregroundStyle(MMColor.textTertiary)
-                    .monospacedDigit()
-                Spacer()
-                Button { advance(by: 1) } label: {
-                    HStack(spacing: MMSpace.s2) {
-                        Text("Next session").mmFont(.display, 13, tracking: -0.01, lineHeight: 1)
-                        MMIcon("chevron-right", size: 14, color: MMColor.textPrimary)
+        VStack(spacing: MMSpace.s5) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: MMSpace.s5) {
+                    ForEach(plans) { session in
+                        ActivityPlanCard(session: session)
+                            .containerRelativeFrame(.horizontal) { width, _ in width * 0.9 }
                     }
-                    .foregroundStyle(MMColor.textPrimary)
-                    .frame(minHeight: MMLayout.tapTarget)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .disabled(isAnimating)
+                .scrollTargetLayout()
             }
-            .padding(.top, MMSpace.s2)
-        }
-        .sensoryFeedback(.selection, trigger: topID)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Coming up, session \(index + 1) of \(plans.count)")
-        .accessibilityAction(named: Text("Next session")) { advance(by: 1) }
-        .accessibilityAction(named: Text("Previous session")) { advance(by: -1) }
-    }
+            .contentMargins(.horizontal, MMLayout.gutter, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: $visibleID)
+            // Keep card shadows and ticket notches from being clipped at the edges.
+            .scrollClipDisabled()
 
-    private var swipe: some Gesture {
-        DragGesture(minimumDistance: 16)
-            .onChanged { value in
-                guard !isAnimating else { return }
-                // Leave vertical drags to the feed's scroll view.
-                if !isDragging {
-                    guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                    isDragging = true
-                }
-                dragX = value.translation.width
-            }
-            .onEnded { value in
-                guard isDragging else { return }
-                isDragging = false
-                let travel = value.predictedEndTranslation.width
-                if value.translation.width < -swipeThreshold || travel < -swipeThreshold * 2 {
-                    advance(by: 1)
-                } else if value.translation.width > swipeThreshold || travel > swipeThreshold * 2 {
-                    advance(by: -1)
-                } else {
-                    withAnimation(MMMotion.bounce()) { dragX = 0 }
-                }
-            }
-    }
-
-    /// Forward tosses the top ticket off to the left; back deals the previous one in from the left.
-    private func advance(by step: Int) {
-        guard plans.count > 1, !isAnimating else { return }
-        let next = plans[(index + step + plans.count) % plans.count].id
-        if reduceMotion {
-            withAnimation(MMMotion.easeOut()) { dragX = 0; topID = next }
-            return
+            ComingUpDots(count: plans.count, index: index)
         }
-        isAnimating = true
-        if step > 0 {
-            withAnimation(MMMotion.easeOut(MMMotion.base)) { dragX = -flyDistance } completion: {
-                topID = next
-                dragX = 0
-                dealScale = 0.95
-                withAnimation(MMMotion.bounce()) { dealScale = 1 } completion: { isAnimating = false }
-            }
-        } else {
-            topID = next
-            dragX = -flyDistance
-            withAnimation(MMMotion.bounce()) { dragX = 0 } completion: { isAnimating = false }
-        }
+        .sensoryFeedback(.selection, trigger: visibleID)
     }
 }
 
-/// A blank ticket under the top of the roll, tinted with its session's stub hue.
-private struct DeckSheet: View {
-    @Environment(AppModel.self) private var mm
-    let session: Session
+/// Page dots under the Coming up carousel: the current card's dot stretches into a pill.
+private struct ComingUpDots: View {
+    let count: Int
+    let index: Int
 
     var body: some View {
-        let hue: FriendHue = session.organizer == "me" ? .coral : mm.person(session.organizer).hue
-        HStack(spacing: 0) {
-            hue.tint.frame(width: 84)
-            MMColor.surfaceCard
+        HStack(spacing: MMSpace.s3) {
+            ForEach(0..<count, id: \.self) { i in
+                Capsule()
+                    .fill(i == index ? MMColor.ink900 : MMColor.ink200)
+                    .frame(width: i == index ? 18 : 6, height: 6)
+            }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .mmShadowCard()
-        .accessibilityHidden(true)
+        .animation(MMMotion.easeOut(), value: index)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Session \(index + 1) of \(count)")
     }
 }
 
