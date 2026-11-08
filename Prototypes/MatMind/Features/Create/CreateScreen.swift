@@ -39,8 +39,6 @@ struct CreateScreen: View {
         mm.goals.filter { !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
     private var calendar: Calendar { dateSelection.calendar }
-    private var days: [SessionDaySelection.Day] { dateSelection.pastDays() }
-    private var day: SessionDaySelection.Day { days[min(dateSelection.pastDayIndex, days.count - 1)] }
     private var completedCount: Int { mm.createdCount(for: requests) }
     private var selectionCount: Int { isPast ? 1 : dateSelection.selectedDates.count }
     private var buttonTitle: String {
@@ -64,7 +62,7 @@ struct CreateScreen: View {
                     set: { newMode in
                         refreshCalendar()
                         mode = newMode
-                        dateSelection.pastDayIndex = 0
+                        dateSelection.resetPast()
                         if newMode == "plan" {
                             for index in focusItems.indices { focusItems[index].isCompleted = false }
                         }
@@ -97,21 +95,8 @@ struct CreateScreen: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 18)
 
-                field("When", hint: isPast ? nil : "\(dateSelection.selectedDates.count) selected") {
-                    if isPast {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(Array(days.enumerated()), id: \.offset) { i, d in
-                                    dayChip(d, on: i == dateSelection.pastDayIndex) { dateSelection.pastDayIndex = i }
-                                }
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 2)
-                        }
-                        .padding(.horizontal, -16)
-                    } else {
-                        SessionMonthCalendar(selection: $dateSelection)
-                    }
+                field("When", hint: isPast ? dateSelection.pastDateHint : "\(dateSelection.selectedDates.count) selected") {
+                    SessionMonthCalendar(selection: $dateSelection, mode: isPast ? .past : .upcoming)
                     MMFlowLayout(spacing: 8, lineSpacing: 8) {
                         ForEach(timeOptions, id: \.self) { t in
                             MMTag(t, selected: time == t, size: .sm) { time = t }
@@ -240,7 +225,7 @@ struct CreateScreen: View {
                 mm.showToast("The calendar changed. Check your dates and try again.")
                 return
             }
-            let dates = isPast ? [day.value] : dateSelection.sortedSelectedDates
+            let dates = isPast ? [dateSelection.pastDate] : dateSelection.sortedSelectedDates
             let draft = SessionDraft(
                 title: name.trimmingCharacters(in: .whitespacesAndNewlines), day: "", date: 0, month: "",
                 time: time, gym: gym, note: note, invited: invited,
@@ -270,31 +255,6 @@ struct CreateScreen: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 22)
-    }
-
-    private func dayChip(_ d: SessionDaySelection.Day, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 3) {
-                Text(d.label)
-                    .mmFont(.body, 13, .semibold, lineHeight: 1)
-                    .foregroundStyle(on ? MMColor.textInverse : MMColor.textSecondary)
-                Text("\(d.date)").mmFont(.body, 24, on ? .semibold : .regular, lineHeight: 1)
-            }
-            .foregroundStyle(on ? MMColor.paper : MMColor.ink900)
-            .frame(width: 62, height: 74)
-            .background {
-                let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-                if on {
-                    shape.fill(MMColor.ink900)
-                } else {
-                    shape.fill(MMColor.white).overlay(shape.strokeBorder(MMColor.borderDefault, lineWidth: 1.5))
-                }
-            }
-            .animation(MMMotion.easeOut(MMMotion.fast), value: on)
-        }
-        .buttonStyle(MMPressStyle(scale: 0.95))
-        .accessibilityLabel("\(d.weekday), \(d.month) \(d.date)")
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private var inviteeStreaks: [String: Int] {
@@ -618,20 +578,23 @@ private struct InviteFriendsSheet: View {
     }
 }
 
-// MARK: - Planning calendar
+// MARK: - Session calendar
 
-/// Pick any number of upcoming days, up to a year ahead. Collapsed it shows
-/// two Monday-to-Sunday weeks (like streak weeks); the grab handle opens the
-/// whole month. Today has a coral ring and picked days fill ink.
+/// Compact date picker for planning and logging. Collapsed it shows two
+/// Monday-to-Sunday weeks (like streak weeks); the grab handle opens the whole
+/// month. Upcoming picks any number of days ahead; past picks one day back.
+/// Today has a coral ring and picked days fill ink.
 private struct SessionMonthCalendar: View {
     @Binding var selection: SessionDaySelection
+    var mode: SessionDaySelection.Mode
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
+    private var expanded: Bool { selection.window(mode).isExpanded }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
-                Text(selection.title)
+                Text(selection.title(mode))
                     .mmFont(.display, 18, tracking: -0.02, lineHeight: 1)
                     .foregroundStyle(MMColor.ink900)
                     .lineLimit(1)
@@ -655,7 +618,7 @@ private struct SessionMonthCalendar: View {
             .accessibilityHidden(true)
 
             LazyVGrid(columns: columns, spacing: 2) {
-                ForEach(Array(selection.visibleGrid().enumerated()), id: \.offset) { _, day in
+                ForEach(Array(selection.visibleGrid(mode).enumerated()), id: \.offset) { _, day in
                     if let day {
                         dayCell(day)
                     } else {
@@ -664,7 +627,7 @@ private struct SessionMonthCalendar: View {
                 }
             }
 
-            if let elsewhere = selection.selectionElsewhereSummary {
+            if let elsewhere = selection.elsewhereSummary(mode) {
                 MMMeta(elsewhere)
                     .padding(.top, 10)
                     .padding(.leading, 8)
@@ -676,14 +639,15 @@ private struct SessionMonthCalendar: View {
         .padding(.top, 8)
         .mmCardSurface()
         .sensoryFeedback(.selection, trigger: selection.selectedDates)
+        .sensoryFeedback(.selection, trigger: selection.pastDate)
     }
 
     private func pageButton(forward: Bool) -> some View {
-        let enabled = forward ? selection.canPageForward : selection.canPageBack
-        let unit = selection.isExpanded ? "month" : "two weeks"
+        let enabled = forward ? selection.canPageForward(mode) : selection.canPageBack(mode)
+        let unit = expanded ? "month" : "two weeks"
         return MMIconButton(forward ? "chevron-right" : "chevron-left", iconSize: 18,
                             label: forward ? "Next \(unit)" : "Previous \(unit)") {
-            withAnimation(MMMotion.easeOut(MMMotion.fast)) { selection.page(forward: forward) }
+            withAnimation(MMMotion.easeOut(MMMotion.fast)) { selection.page(mode, forward: forward) }
         }
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.3)
@@ -692,7 +656,7 @@ private struct SessionMonthCalendar: View {
     /// Grab handle: tap to show the whole month, tap again for two weeks.
     private var expandHandle: some View {
         Button {
-            withAnimation(MMMotion.easeOut()) { selection.setExpanded(!selection.isExpanded) }
+            withAnimation(MMMotion.easeOut()) { selection.setExpanded(!expanded, mode: mode) }
         } label: {
             Capsule()
                 .fill(MMColor.ink200)
@@ -701,22 +665,22 @@ private struct SessionMonthCalendar: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(MMPressStyle(scale: 0.9))
-        .accessibilityLabel(selection.isExpanded ? "Show two weeks" : "Show whole month")
+        .accessibilityLabel(expanded ? "Show two weeks" : "Show whole month")
     }
 
     private func dayCell(_ day: Date) -> some View {
-        let enabled = selection.isPlannable(day)
-        let on = selection.isSelected(day)
+        let enabled = selection.isPickable(day, mode: mode)
+        let on = selection.isSelected(day, mode: mode)
         let isToday = selection.calendar.isDate(day, inSameDayAs: selection.today)
         return Button {
-            withAnimation(MMMotion.bounce(MMMotion.fast)) { selection.toggle(day) }
+            withAnimation(MMMotion.bounce(MMMotion.fast)) { selection.pick(day, mode: mode) }
         } label: {
             Text("\(selection.calendar.component(.day, from: day))")
                 .mmFont(.body, 16, on ? .semibold : .regular, lineHeight: 1)
                 .foregroundStyle(on ? MMColor.paper : enabled ? MMColor.ink900 : MMColor.textDisabled)
                 .frame(width: 40, height: 40)
                 .overlay(alignment: .top) {
-                    if let marker = selection.monthMarker(for: day) {
+                    if let marker = selection.monthMarker(for: day, mode: mode) {
                         Text(marker.uppercased())
                             .mmFont(.body, 9, .bold, lineHeight: 1)
                             .foregroundStyle(on ? MMColor.ink300 : MMColor.coral700)

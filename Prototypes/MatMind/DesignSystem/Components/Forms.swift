@@ -260,7 +260,11 @@ struct MMSwitch: View {
             .buttonStyle(.plain)
             .accessibilityValue(isOn ? "On" : "Off")
         } else {
-            Button { toggle() } label: { track }
+            Button { toggle() } label: {
+                track
+                    .frame(minHeight: MMLayout.tapTarget)
+                    .contentShape(Rectangle())
+            }
                 .buttonStyle(.plain)
                 .accessibilityValue(isOn ? "On" : "Off")
         }

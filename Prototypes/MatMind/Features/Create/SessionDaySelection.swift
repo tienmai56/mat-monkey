@@ -1,173 +1,270 @@
 import Foundation
 
-/// Local calendar dates for the planning form. Upcoming plans are picked on a
-/// calendar that shows two weeks and expands to a month, reaching a year ahead;
-/// past sessions pick one recent day. Refreshing keeps selections on the same
-/// civil dates.
-struct SessionDaySelection {
-    struct Day: Hashable {
-        var label: String
-        var weekday: String
-        var date: Int
-        var month: String
-        var value: Date
-    }
-
-    /// How far ahead the calendar lets you plan.
-    static let planningHorizonMonths = 12
-    private static let pastDayCount = 5
-
-    private(set) var calendar: Calendar
-    private(set) var today: Date
-    var pastDayIndex = 0
-    /// Upcoming days picked on the calendar, each the start of a local day.
-    private(set) var selectedDates: Set<Date> = []
-    /// First day of the month the expanded calendar shows.
-    private(set) var visibleMonth: Date
-    /// Monday that starts the two weeks the collapsed calendar shows.
-    private(set) var visibleWeekStart: Date
-    /// Collapsed shows two weeks; expanded shows the whole month.
-    private(set) var isExpanded = false
-
+/// The visible part of a planning or logging calendar: two Monday-to-Sunday
+/// weeks when collapsed, or a whole month when expanded, paged within a range
+/// of pickable days. Upcoming opens on the first weeks of its range; past opens
+/// on the last two weeks, ending with yesterday's week.
+struct CalendarWindow: Equatable {
     static let collapsedWeekCount = 2
 
-    init(now: Date = Date(), calendar: Calendar = .current) {
-        self.calendar = calendar
-        today = calendar.startOfDay(for: now)
-        visibleMonth = Self.monthStart(of: today, in: calendar)
-        visibleWeekStart = Self.weekStart(of: today, in: calendar)
+    private(set) var firstDay: Date
+    private(set) var lastDay: Date
+    let opensAtEnd: Bool
+    private(set) var visibleWeekStart: Date
+    private(set) var visibleMonth: Date
+    private(set) var isExpanded = false
+
+    init(firstDay: Date, lastDay: Date, opensAtEnd: Bool, calendar: Calendar) {
+        self.firstDay = firstDay
+        self.lastDay = lastDay
+        self.opensAtEnd = opensAtEnd
+        visibleWeekStart = firstDay
+        visibleMonth = firstDay
+        resetToHome(calendar: calendar)
     }
 
-    // MARK: Past days
+    // MARK: Range
 
-    func pastDays() -> [Day] {
-        let formatter = Self.formatter(for: calendar)
-        return (0..<Self.pastDayCount).map { index in
-            let value = calendar.date(byAdding: .day, value: -index - 1, to: today)!
-            formatter.dateFormat = "EEE"; let weekday = formatter.string(from: value)
-            formatter.dateFormat = "MMM"; let month = formatter.string(from: value)
-            return Day(label: index == 0 ? "Yesterday" : weekday,
-                       weekday: weekday, date: calendar.component(.day, from: value), month: month, value: value)
-        }
+    func contains(_ day: Date) -> Bool { day >= firstDay && day <= lastDay }
+
+    func minWeekStart(_ calendar: Calendar) -> Date { Self.weekStart(of: firstDay, in: calendar) }
+    func maxWeekStart(_ calendar: Calendar) -> Date {
+        let last = Self.weekStart(of: lastDay, in: calendar)
+        guard opensAtEnd else { return last }
+        return max(Self.add(days: -7 * (Self.collapsedWeekCount - 1), to: last, calendar), minWeekStart(calendar))
+    }
+    func minMonth(_ calendar: Calendar) -> Date { Self.monthStart(of: firstDay, in: calendar) }
+    func maxMonth(_ calendar: Calendar) -> Date { Self.monthStart(of: lastDay, in: calendar) }
+
+    /// The weeks and month the calendar opens on.
+    func homeWeekStart(_ calendar: Calendar) -> Date { opensAtEnd ? maxWeekStart(calendar) : minWeekStart(calendar) }
+    func homeMonth(_ calendar: Calendar) -> Date { opensAtEnd ? maxMonth(calendar) : minMonth(calendar) }
+    func isHome(_ calendar: Calendar) -> Bool { !isExpanded && visibleWeekStart == homeWeekStart(calendar) }
+
+    func canPageBack(_ calendar: Calendar) -> Bool {
+        isExpanded ? visibleMonth > minMonth(calendar) : visibleWeekStart > minWeekStart(calendar)
+    }
+    func canPageForward(_ calendar: Calendar) -> Bool {
+        isExpanded ? visibleMonth < maxMonth(calendar) : visibleWeekStart < maxWeekStart(calendar)
     }
 
-    // MARK: Upcoming calendar
+    // MARK: Moving
 
-    /// The last day that can be planned.
-    var lastPlannableDay: Date {
-        calendar.date(byAdding: .month, value: Self.planningHorizonMonths, to: today)!
+    mutating func resetToHome(calendar: Calendar) {
+        visibleWeekStart = homeWeekStart(calendar)
+        visibleMonth = homeMonth(calendar)
     }
 
-    var firstMonth: Date { Self.monthStart(of: today, in: calendar) }
-    var lastMonth: Date { Self.monthStart(of: lastPlannableDay, in: calendar) }
-    var canShowPreviousMonth: Bool { visibleMonth > firstMonth }
-    var canShowNextMonth: Bool { visibleMonth < lastMonth }
-    var firstWeekStart: Date { Self.weekStart(of: today, in: calendar) }
-    var lastWeekStart: Date { Self.weekStart(of: lastPlannableDay, in: calendar) }
-    var canPageBack: Bool { isExpanded ? canShowPreviousMonth : visibleWeekStart > firstWeekStart }
-    var canPageForward: Bool { isExpanded ? canShowNextMonth : visibleWeekStart < lastWeekStart }
-
-    var sortedSelectedDates: [Date] { selectedDates.sorted() }
-
-    func isPlannable(_ day: Date) -> Bool {
-        let day = calendar.startOfDay(for: day)
-        return day >= today && day <= lastPlannableDay
+    /// Moves the collapsed view by whole weeks, within the range.
+    mutating func showWeeks(offset: Int, calendar: Calendar) {
+        let start = Self.weekStart(of: Self.add(days: offset * 7, to: visibleWeekStart, calendar), in: calendar)
+        visibleWeekStart = min(max(start, minWeekStart(calendar)), maxWeekStart(calendar))
     }
 
-    func isSelected(_ day: Date) -> Bool { selectedDates.contains(calendar.startOfDay(for: day)) }
-
-    mutating func toggle(_ day: Date) {
-        let day = calendar.startOfDay(for: day)
-        guard isPlannable(day) else { return }
-        if selectedDates.contains(day) { selectedDates.remove(day) } else { selectedDates.insert(day) }
-    }
-
-    mutating func clearSelection() { selectedDates = [] }
-
-    /// Moves the calendar by whole months, staying within the planning horizon.
-    mutating func showMonth(offset: Int) {
+    /// Moves the expanded view by whole months, within the range.
+    mutating func showMonth(offset: Int, calendar: Calendar) {
         guard let month = calendar.date(byAdding: .month, value: offset, to: visibleMonth) else { return }
-        visibleMonth = min(max(Self.monthStart(of: month, in: calendar), firstMonth), lastMonth)
-    }
-
-    /// Moves the collapsed calendar by whole weeks, staying within the planning horizon.
-    mutating func showWeeks(offset: Int) {
-        guard let start = calendar.date(byAdding: .day, value: offset * 7, to: visibleWeekStart) else { return }
-        visibleWeekStart = min(max(Self.weekStart(of: start, in: calendar), firstWeekStart), lastWeekStart)
+        visibleMonth = min(max(Self.monthStart(of: month, in: calendar), minMonth(calendar)), maxMonth(calendar))
     }
 
     /// The arrows: two weeks at a time when collapsed, a month when expanded.
-    mutating func page(forward: Bool) {
-        if isExpanded { showMonth(offset: forward ? 1 : -1) }
-        else { showWeeks(offset: forward ? Self.collapsedWeekCount : -Self.collapsedWeekCount) }
+    mutating func page(forward: Bool, calendar: Calendar) {
+        if isExpanded { showMonth(offset: forward ? 1 : -1, calendar: calendar) }
+        else { showWeeks(offset: forward ? Self.collapsedWeekCount : -Self.collapsedWeekCount, calendar: calendar) }
     }
 
-    /// Expanding opens the month of the visible weeks. Collapsing returns to
-    /// the first weeks when on the current month, else that month's first week.
-    mutating func setExpanded(_ expanded: Bool) {
+    /// Expanding opens the month of the visible weeks. Collapsing the home month
+    /// returns to the home weeks; any other month shows its first two weeks
+    /// (upcoming) or its last two (past).
+    mutating func setExpanded(_ expanded: Bool, calendar: Calendar) {
         guard expanded != isExpanded else { return }
         if expanded {
-            let middle = calendar.date(byAdding: .day, value: 3, to: visibleWeekStart) ?? visibleWeekStart
-            visibleMonth = min(max(Self.monthStart(of: middle, in: calendar), firstMonth), lastMonth)
+            let middle = Self.add(days: opensAtEnd ? 10 : 3, to: visibleWeekStart, calendar)
+            visibleMonth = min(max(Self.monthStart(of: middle, in: calendar), minMonth(calendar)), maxMonth(calendar))
+        } else if visibleMonth == homeMonth(calendar) {
+            visibleWeekStart = homeWeekStart(calendar)
         } else {
-            let start = visibleMonth == firstMonth ? firstWeekStart : Self.weekStart(of: visibleMonth, in: calendar)
-            visibleWeekStart = min(max(start, firstWeekStart), lastWeekStart)
+            let start: Date
+            if opensAtEnd {
+                let monthEnd = Self.add(days: -1, to: calendar.date(byAdding: .month, value: 1, to: visibleMonth) ?? visibleMonth, calendar)
+                start = Self.add(days: -7 * (Self.collapsedWeekCount - 1), to: Self.weekStart(of: monthEnd, in: calendar), calendar)
+            } else {
+                start = Self.weekStart(of: visibleMonth, in: calendar)
+            }
+            visibleWeekStart = min(max(start, minWeekStart(calendar)), maxWeekStart(calendar))
         }
         isExpanded = expanded
     }
 
-    /// Two collapsed weeks, every cell a real date.
-    func collapsedGrid() -> [Date] {
-        (0..<(Self.collapsedWeekCount * 7)).compactMap { calendar.date(byAdding: .day, value: $0, to: visibleWeekStart) }
-    }
-
-    /// What the calendar shows now: two weeks, or the month padded with `nil`.
-    func visibleGrid() -> [Date?] { isExpanded ? monthGrid() : collapsedGrid().map { Optional($0) } }
-
-    func isVisible(_ day: Date) -> Bool {
-        if isExpanded { return calendar.isDate(day, equalTo: visibleMonth, toGranularity: .month) }
-        let end = calendar.date(byAdding: .day, value: Self.collapsedWeekCount * 7, to: visibleWeekStart) ?? visibleWeekStart
-        return day >= visibleWeekStart && day < end
-    }
-
-    /// Header title: the visible date range when collapsed, or the expanded month.
-    var title: String {
-        collapsedRange ?? monthTitle()
-    }
-
-    /// Collapsed title range, e.g. "Nov 2–15" or "Nov 30 – Dec 13".
-    var collapsedRange: String? {
-        guard !isExpanded, let last = collapsedGrid().last else { return nil }
-        let formatter = Self.formatter(for: calendar)
-        formatter.dateFormat = "MMM d"
-        let first = formatter.string(from: visibleWeekStart)
-        if calendar.isDate(visibleWeekStart, equalTo: last, toGranularity: .month) {
-            return "\(first)–\(calendar.component(.day, from: last))"
+    /// Moves the view so `day` shows, e.g. after a refresh.
+    mutating func reveal(_ day: Date, calendar: Calendar) {
+        guard !isVisible(day, calendar: calendar) else { return }
+        if isExpanded {
+            visibleMonth = min(max(Self.monthStart(of: day, in: calendar), minMonth(calendar)), maxMonth(calendar))
+        } else {
+            let start = Self.weekStart(of: day, in: calendar)
+            visibleWeekStart = min(max(opensAtEnd ? Self.add(days: -7, to: start, calendar) : start, minWeekStart(calendar)), maxWeekStart(calendar))
         }
-        return "\(first) – \(formatter.string(from: last))"
     }
 
-    /// Short month label for a collapsed cell that starts a new month (not the first cell).
-    func monthMarker(for day: Date) -> String? {
-        guard !isExpanded, calendar.component(.day, from: day) == 1, day != visibleWeekStart else { return nil }
-        let formatter = Self.formatter(for: calendar)
-        formatter.dateFormat = "MMM"
-        return formatter.string(from: day)
+    /// Rebuilds the window for a new range and calendar, keeping the same civil weeks and month in view.
+    mutating func rebase(firstDay newFirst: Date, lastDay newLast: Date, from old: Calendar, to new: Calendar) {
+        func civil(_ date: Date) -> Date? {
+            new.date(from: old.dateComponents([.era, .year, .month, .day], from: date))
+        }
+        let week = civil(visibleWeekStart), month = civil(visibleMonth)
+        firstDay = newFirst
+        lastDay = newLast
+        visibleWeekStart = min(max(week.map { Self.weekStart(of: $0, in: new) } ?? homeWeekStart(new), minWeekStart(new)), maxWeekStart(new))
+        visibleMonth = min(max(month.map { Self.monthStart(of: $0, in: new) } ?? homeMonth(new), minMonth(new)), maxMonth(new))
     }
 
-    /// Weeks run Monday to Sunday, matching streak weeks. `nil` pads the first
-    /// week up to the month's first day; the last week is padded to seven.
-    func monthGrid() -> [Date?] {
+    // MARK: Grid
+
+    /// Two collapsed weeks, every cell a real date.
+    func collapsedGrid(_ calendar: Calendar) -> [Date] {
+        (0..<(Self.collapsedWeekCount * 7)).map { Self.add(days: $0, to: visibleWeekStart, calendar) }
+    }
+
+    /// The visible month, Monday first. `nil` pads the first and last weeks.
+    func monthGrid(_ calendar: Calendar) -> [Date?] {
         guard let range = calendar.range(of: .day, in: .month, for: visibleMonth) else { return [] }
-        // Gregorian weekday: 1 = Sunday … 7 = Saturday. Monday-first offset.
         let leading = (calendar.component(.weekday, from: visibleMonth) + 5) % 7
         var cells: [Date?] = Array(repeating: nil, count: leading)
-        for offset in 0..<range.count {
-            cells.append(calendar.date(byAdding: .day, value: offset, to: visibleMonth))
-        }
+        for offset in 0..<range.count { cells.append(Self.add(days: offset, to: visibleMonth, calendar)) }
         while cells.count % 7 != 0 { cells.append(nil) }
         return cells
     }
+
+    func visibleGrid(_ calendar: Calendar) -> [Date?] {
+        isExpanded ? monthGrid(calendar) : collapsedGrid(calendar).map { Optional($0) }
+    }
+
+    func isVisible(_ day: Date, calendar: Calendar) -> Bool {
+        if isExpanded { return calendar.isDate(day, equalTo: visibleMonth, toGranularity: .month) }
+        let end = Self.add(days: Self.collapsedWeekCount * 7, to: visibleWeekStart, calendar)
+        return day >= visibleWeekStart && day < end
+    }
+
+    // MARK: Helpers
+
+    static func weekStart(of date: Date, in calendar: Calendar) -> Date {
+        let day = calendar.startOfDay(for: date)
+        // Gregorian weekday: 1 = Sunday … 7 = Saturday. Monday-first offset.
+        let back = (calendar.component(.weekday, from: day) + 5) % 7
+        return add(days: -back, to: day, calendar)
+    }
+
+    static func monthStart(of date: Date, in calendar: Calendar) -> Date {
+        calendar.dateInterval(of: .month, for: date)?.start ?? calendar.startOfDay(for: date)
+    }
+
+    static func add(days: Int, to date: Date, _ calendar: Calendar) -> Date {
+        calendar.date(byAdding: .day, value: days, to: date) ?? date
+    }
+}
+
+/// Local calendar dates for the session form. Upcoming plans pick any number of
+/// days up to a year ahead; past sessions pick one day up to a year back. Both
+/// use the same compact calendar. Refreshing keeps picks on the same civil dates.
+struct SessionDaySelection {
+    enum Mode { case upcoming, past }
+
+    /// How far ahead you can plan, and how far back you can log.
+    static let rangeMonths = 12
+
+    private(set) var calendar: Calendar
+    private(set) var today: Date
+    /// Upcoming days picked on the calendar, each the start of a local day.
+    private(set) var selectedDates: Set<Date> = []
+    /// The one day a past session happened on. Defaults to yesterday.
+    private(set) var pastDate: Date
+    private(set) var upcoming: CalendarWindow
+    private(set) var past: CalendarWindow
+
+    init(now: Date = Date(), calendar: Calendar = .current) {
+        self.calendar = calendar
+        let today = calendar.startOfDay(for: now)
+        self.today = today
+        let ranges = Self.ranges(today: today, calendar: calendar)
+        pastDate = ranges.past.last
+        upcoming = CalendarWindow(firstDay: ranges.upcoming.first, lastDay: ranges.upcoming.last, opensAtEnd: false, calendar: calendar)
+        past = CalendarWindow(firstDay: ranges.past.first, lastDay: ranges.past.last, opensAtEnd: true, calendar: calendar)
+    }
+
+    // MARK: Picking
+
+    var lastPlannableDay: Date { upcoming.lastDay }
+    var firstLoggableDay: Date { past.firstDay }
+    var yesterday: Date { past.lastDay }
+    var sortedSelectedDates: [Date] { selectedDates.sorted() }
+
+    func window(_ mode: Mode) -> CalendarWindow { mode == .upcoming ? upcoming : past }
+
+    func isPickable(_ day: Date, mode: Mode) -> Bool { window(mode).contains(calendar.startOfDay(for: day)) }
+    func isPlannable(_ day: Date) -> Bool { isPickable(day, mode: .upcoming) }
+
+    func isSelected(_ day: Date, mode: Mode) -> Bool {
+        let day = calendar.startOfDay(for: day)
+        return mode == .upcoming ? selectedDates.contains(day) : day == pastDate
+    }
+
+    /// Upcoming toggles the day; past moves the single pick to it.
+    mutating func pick(_ day: Date, mode: Mode) {
+        let day = calendar.startOfDay(for: day)
+        guard isPickable(day, mode: mode) else { return }
+        switch mode {
+        case .upcoming:
+            if selectedDates.contains(day) { selectedDates.remove(day) } else { selectedDates.insert(day) }
+        case .past:
+            pastDate = day
+        }
+    }
+
+    mutating func toggle(_ day: Date) { pick(day, mode: .upcoming) }
+
+    /// Back to yesterday and the last two weeks, e.g. when switching to Already happened.
+    mutating func resetPast() {
+        pastDate = yesterday
+        past.setExpanded(false, calendar: calendar)
+        past.resetToHome(calendar: calendar)
+    }
+
+    // MARK: Moving the calendar
+
+    mutating func page(_ mode: Mode, forward: Bool) {
+        switch mode {
+        case .upcoming: upcoming.page(forward: forward, calendar: calendar)
+        case .past: past.page(forward: forward, calendar: calendar)
+        }
+    }
+
+    mutating func setExpanded(_ expanded: Bool, mode: Mode) {
+        switch mode {
+        case .upcoming: upcoming.setExpanded(expanded, calendar: calendar)
+        case .past: past.setExpanded(expanded, calendar: calendar)
+        }
+    }
+
+    mutating func showWeeks(offset: Int, mode: Mode = .upcoming) {
+        switch mode {
+        case .upcoming: upcoming.showWeeks(offset: offset, calendar: calendar)
+        case .past: past.showWeeks(offset: offset, calendar: calendar)
+        }
+    }
+
+    mutating func showMonth(offset: Int, mode: Mode = .upcoming) {
+        switch mode {
+        case .upcoming: upcoming.showMonth(offset: offset, calendar: calendar)
+        case .past: past.showMonth(offset: offset, calendar: calendar)
+        }
+    }
+
+    func canPageBack(_ mode: Mode) -> Bool { window(mode).canPageBack(calendar) }
+    func canPageForward(_ mode: Mode) -> Bool { window(mode).canPageForward(calendar) }
+    func visibleGrid(_ mode: Mode) -> [Date?] { window(mode).visibleGrid(calendar) }
+
+    // MARK: Text
 
     /// Monday-first single-letter weekday headings.
     var weekdaySymbols: [String] {
@@ -175,75 +272,107 @@ struct SessionDaySelection {
         return Array(symbols[1...] + symbols[..<1])
     }
 
-    func monthTitle(_ month: Date? = nil) -> String {
-        let month = month ?? visibleMonth
+    func monthTitle(_ month: Date) -> String {
         let formatter = Self.formatter(for: calendar)
         formatter.dateFormat = calendar.isDate(month, equalTo: today, toGranularity: .year) ? "MMMM" : "MMMM yyyy"
         return formatter.string(from: month)
     }
 
-    /// Selected days the calendar isn't showing, e.g. "Also 2 in Dec, 1 in Jan".
-    var selectionElsewhereSummary: String? {
+    /// Header title: the visible date range when collapsed, or the expanded month.
+    func title(_ mode: Mode) -> String {
+        collapsedRange(mode) ?? monthTitle(window(mode).visibleMonth)
+    }
+
+    /// Collapsed title range, e.g. "Nov 2–15" or "Nov 30 – Dec 13".
+    func collapsedRange(_ mode: Mode) -> String? {
+        let win = window(mode)
+        guard !win.isExpanded, let last = win.collapsedGrid(calendar).last else { return nil }
+        let formatter = Self.formatter(for: calendar)
+        formatter.dateFormat = "MMM d"
+        let first = formatter.string(from: win.visibleWeekStart)
+        if calendar.isDate(win.visibleWeekStart, equalTo: last, toGranularity: .month) {
+            return "\(first)–\(calendar.component(.day, from: last))"
+        }
+        return "\(first) – \(formatter.string(from: last))"
+    }
+
+    /// Short month label for a collapsed cell that starts a new month (not the first cell).
+    func monthMarker(for day: Date, mode: Mode) -> String? {
+        let win = window(mode)
+        guard !win.isExpanded, calendar.component(.day, from: day) == 1, day != win.visibleWeekStart else { return nil }
         let formatter = Self.formatter(for: calendar)
         formatter.dateFormat = "MMM"
+        return formatter.string(from: day)
+    }
+
+    /// Picks the calendar isn't showing: "Also 2 in Dec, 1 in Jan" or "Picked Sun, Oct 12".
+    func elsewhereSummary(_ mode: Mode) -> String? {
+        let win = window(mode)
+        let formatter = Self.formatter(for: calendar)
+        if mode == .past {
+            guard !win.isVisible(pastDate, calendar: calendar) else { return nil }
+            formatter.dateFormat = calendar.isDate(pastDate, equalTo: today, toGranularity: .year) ? "EEE, MMM d" : "EEE, MMM d, yyyy"
+            return "Picked \(formatter.string(from: pastDate))"
+        }
+        formatter.dateFormat = "MMM"
         var counts: [(month: Date, count: Int)] = []
-        for day in sortedSelectedDates where !isVisible(day) {
-            let month = Self.monthStart(of: day, in: calendar)
+        for day in sortedSelectedDates where !win.isVisible(day, calendar: calendar) {
+            let month = CalendarWindow.monthStart(of: day, in: calendar)
             if counts.last?.month == month { counts[counts.count - 1].count += 1 } else { counts.append((month, 1)) }
         }
         guard !counts.isEmpty else { return nil }
         return "Also " + counts.map { "\($0.count) in \(formatter.string(from: $0.month))" }.joined(separator: ", ")
     }
 
+    /// "Yesterday" or "Sun, Oct 12": the past pick, shown beside When.
+    var pastDateHint: String {
+        if pastDate == yesterday { return "Yesterday" }
+        let formatter = Self.formatter(for: calendar)
+        formatter.dateFormat = calendar.isDate(pastDate, equalTo: today, toGranularity: .year) ? "EEE, MMM d" : "MMM d, yyyy"
+        return formatter.string(from: pastDate)
+    }
+
     func accessibilityLabel(for day: Date) -> String {
         let formatter = Self.formatter(for: calendar)
         formatter.dateFormat = "EEEE, MMMM d"
         let text = formatter.string(from: day)
-        return calendar.isDate(day, inSameDayAs: today) ? "Today, \(text)" : text
+        if calendar.isDate(day, inSameDayAs: today) { return "Today, \(text)" }
+        if calendar.isDate(day, inSameDayAs: yesterday) { return "Yesterday, \(text)" }
+        return text
     }
 
     // MARK: Refresh
 
-    /// Returns true when the calendar changed. Dates that left the plannable
-    /// range are deselected; the past picker falls back to yesterday.
+    /// Returns true when the calendar changed. Upcoming picks that left the range
+    /// are dropped; a past pick that left its range falls back to yesterday.
     @discardableResult
     mutating func refresh(now: Date = Date(), calendar newCalendar: Calendar = .current) -> Bool {
         let newToday = newCalendar.startOfDay(for: now)
         guard newToday != today || newCalendar != calendar else { return false }
-        func civilDate(_ date: Date, in calendar: Calendar) -> DateComponents {
-            calendar.dateComponents([.era, .year, .month, .day], from: date)
+        let old = calendar
+        func civil(_ date: Date) -> Date? {
+            newCalendar.date(from: old.dateComponents([.era, .year, .month, .day], from: date)).map { newCalendar.startOfDay(for: $0) }
         }
-        let selected = selectedDates.map { civilDate($0, in: calendar) }
-        let month = civilDate(visibleMonth, in: calendar)
-        let week = civilDate(visibleWeekStart, in: calendar)
-        let oldPast = pastDays()
-        let past = civilDate(oldPast[min(pastDayIndex, oldPast.count - 1)].value, in: calendar)
+        let ranges = Self.ranges(today: newToday, calendar: newCalendar)
+        let kept = selectedDates.compactMap(civil).filter { $0 >= ranges.upcoming.first && $0 <= ranges.upcoming.last }
+        let newPast = civil(pastDate).flatMap { $0 >= ranges.past.first && $0 <= ranges.past.last ? $0 : nil }
+        upcoming.rebase(firstDay: ranges.upcoming.first, lastDay: ranges.upcoming.last, from: old, to: newCalendar)
+        past.rebase(firstDay: ranges.past.first, lastDay: ranges.past.last, from: old, to: newCalendar)
         calendar = newCalendar
         today = newToday
-        let lastDay = lastPlannableDay
-        let kept = selected.compactMap { newCalendar.date(from: $0) }
-            .map { newCalendar.startOfDay(for: $0) }
-            .filter { $0 >= newToday && $0 <= lastDay }
         selectedDates = Set(kept)
-        let restoredMonth = newCalendar.date(from: month).map { Self.monthStart(of: $0, in: newCalendar) } ?? firstMonth
-        visibleMonth = min(max(restoredMonth, firstMonth), lastMonth)
-        let restoredWeek = newCalendar.date(from: week).map { Self.weekStart(of: $0, in: newCalendar) } ?? firstWeekStart
-        visibleWeekStart = min(max(restoredWeek, firstWeekStart), lastWeekStart)
-        pastDayIndex = pastDays().firstIndex { civilDate($0.value, in: newCalendar) == past } ?? 0
+        pastDate = newPast ?? ranges.past.last
+        past.reveal(pastDate, calendar: newCalendar)
         return true
     }
 
     // MARK: Helpers
 
-    private static func monthStart(of date: Date, in calendar: Calendar) -> Date {
-        calendar.dateInterval(of: .month, for: date)?.start ?? calendar.startOfDay(for: date)
-    }
-
-    /// Monday on or before `date`. Gregorian weekday: 1 = Sunday … 7 = Saturday.
-    private static func weekStart(of date: Date, in calendar: Calendar) -> Date {
-        let day = calendar.startOfDay(for: date)
-        let back = (calendar.component(.weekday, from: day) + 5) % 7
-        return calendar.date(byAdding: .day, value: -back, to: day) ?? day
+    private static func ranges(today: Date, calendar: Calendar) -> (upcoming: (first: Date, last: Date), past: (first: Date, last: Date)) {
+        let ahead = calendar.date(byAdding: .month, value: rangeMonths, to: today) ?? today
+        let back = calendar.date(byAdding: .month, value: -rangeMonths, to: today) ?? today
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
+        return ((today, calendar.startOfDay(for: ahead)), (calendar.startOfDay(for: back), calendar.startOfDay(for: yesterday)))
     }
 
     private static func formatter(for calendar: Calendar) -> DateFormatter {
