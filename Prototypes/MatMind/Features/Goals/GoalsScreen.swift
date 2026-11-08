@@ -752,10 +752,16 @@ private struct GoalPartCard: View {
             Button(role: .destructive, action: requestRemove) { Label("Remove part", image: "trash-2") }
                 .disabled(part.isLoadingMedia)
         }
-        .confirmationDialog("Remove \(part.displayName)?", isPresented: $confirmRemove, titleVisibility: .visible) {
-            Button("Remove part", role: .destructive, action: onRemove)
-            Button("Keep it", role: .cancel) {}
-        } message: { Text("Its notes and references go with it.") }
+        .mmSheet(isPresented: $confirmRemove, title: "Remove \(part.displayName)?",
+                 description: "Its notes and references go with it.") {
+            VStack(spacing: 12) {
+                MMButton("Remove part", variant: .danger, iconLeft: "trash-2", fullWidth: true) {
+                    confirmRemove = false
+                    onRemove()
+                }
+                MMButton("Keep it", variant: .secondary, fullWidth: true) { confirmRemove = false }
+            }
+        }
         .onAppear { if isOpen && part.isBlank { nameFocused = true } }
     }
     private func requestRemove() {

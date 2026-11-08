@@ -10,7 +10,11 @@ current native `SessionTicket`, metadata card, `MMPhotoTile`, `MMButton`,
 
 - Guest session details retain Completed and I didn't attend, with Add photo
   until that guest has a photo. Photos sit after the existing focus outline.
-- The separate composer uses the single-image Photos picker. Its JPEG draft
+- The separate composer offers **Take photo** and **Choose from library** when
+  adding or changing a photo. Take photo uses the native still camera and asks
+  for camera permission on first use; denied access offers Settings, and devices
+  without a camera can still use the library. Preview mode uses sample photos.
+  Both sources use the same single-image preview and JPEG draft, which
   stays on the device until Post photo; closing discards the draft. Failed
   uploads keep the draft for retry and leave the previous photo intact.
   Sheet presentation carries the session and expected existing photo ID in one
@@ -105,6 +109,13 @@ refresh and keeping guest images out of the host's composer selection.
 
 For device review, use two signed-in accounts. Join and confirm attendance on a
 past session, add a photo as the guest, refresh the host and verify its author.
+Try both Take photo and Choose from library, including a portrait camera shot.
+Verify first-use camera permission, denied permission with Settings recovery,
+and the library fallback on a simulator without a camera. Cancel the camera
+while changing a selected draft and verify the draft is retained; then take a
+replacement and verify its preview updates before posting. A failed upload must
+keep the captured draft available for retry. Camera/library cancellation must
+not change the posted photo, attendance or Activity post.
 Cancel a replacement, then post one; remove it and verify attendance remains.
 Confirm a pending invitation cannot upload/read it. Also review the prototype's
 Participant photos preset at narrow widths and with larger text. The native

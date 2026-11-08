@@ -2,6 +2,8 @@
 
 Native SwiftUI app for planning training with partners, sharing completed sessions and maintaining weekly friendship streaks.
 
+Participants can choose **Take photo** or **Choose from library** when adding or replacing their session photo. Both sources use the same preview and **Post photo** action; camera access can be enabled in Settings if denied. This client change requires a new iOS build. See [participant photo checks](docs/participant-session-photos.md).
+
 The host share composer supports up to five photos/videos combined, with ordered thumbnails and removal. Activity and post detail show a swipeable gallery with a counter and page dots; videos have a poster, duration and tap-to-play. Videos use MP4/MOV/M4V up to 50 MB each. Apply `20261107175852_session_media_gallery.sql` before shipping the client; this PR does not deploy it. See [gallery review and acceptance checks](docs/session-media-gallery.md).
 
 New session and goal links use `https://mymatmonkey.com/` when copied or shared to Messages and other apps. Existing Lovable invitations and native QR codes remain readable. This requires a new iOS build and publishing the matching website with `mymatmonkey.com` connected; see [shared-link rollout](website-link-handoff/README.md).
@@ -31,6 +33,8 @@ Organizers can edit **What we're working on** from training details before or af
 Taking or uploading a post-training photo saves it to the training session immediately, even before publishing to Activity. Training detail shows a Photos section for the host and accepted guests, and the share screen labels its text box **Caption**. The backend migration `20261105075631_save_session_photos.sql` is deployed; the updated iOS client still needs to be built and installed.
 
 Planning and logging a session start with **Jiu-Jitsu training** filled in as the title. The small X on the right clears it and focuses the field for a custom title. Keeping the default needs no typing; submitting a cleared title also uses **Jiu-Jitsu training**.
+
+**Plan a training** now picks dates on a compact calendar instead of a one-week carousel. It shows the next two weeks by default; tap the grab handle at the bottom to see the whole month. Page forward up to 12 months and tap as many days as you like, across months. Each picked day becomes its own session at the chosen time. **Already happened** keeps the recent-days strip. This client change requires a new iOS build.
 
 The session date picker uses the device’s local calendar and refreshes when the screen reappears, the app becomes active, the day changes, or the time zone changes. Selected dates stay on the same calendar days while they remain in range. A partly saved batch keeps its original dates for retrying.
 

@@ -549,7 +549,8 @@ private struct StreakTickRow: View {
     }
 }
 
-private struct MMTrainingCamera: UIViewControllerRepresentable {
+/// Shared native still-photo capture for host and participant composers.
+struct MMTrainingCamera: UIViewControllerRepresentable {
     let completed: (UIImage?) -> Void
     func makeCoordinator() -> Coordinator { Coordinator(completed: completed) }
     func makeUIViewController(context: Context) -> UIImagePickerController {

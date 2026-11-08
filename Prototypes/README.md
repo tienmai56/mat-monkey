@@ -140,7 +140,10 @@ empty-photo reminder is retained. The host's Activity composer is separate.
 
 Long-press the Activity mark → States → **Participant photos · attended as a
 guest** to review with sample photos, including add, replace and remove. The live
-app uses the real single-image library picker and private uploads. The guest
+app offers **Take photo** using the native camera and **Choose from library**
+using the single-image Photos picker, both before the same preview and private
+upload. Changing a photo offers both sources again; preview mode uses sample
+photos for either choice. The guest
 action remains hidden until the backend advertises the participant-photo
 migration. See [regression and rollout notes](../docs/participant-session-photos.md).
 

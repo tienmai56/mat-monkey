@@ -111,6 +111,8 @@ struct ProfileScreen: View {
                     MMSelect(label: "Stripes", options: ["0", "1", "2", "3", "4"], selection: $stripes)
                         .frame(width: 110)
                 }
+                FindMeByNumberSection()
+                    .padding(.top, 4)
                 if mm.isLive {
                     Text("Export").mmFont(.display, 18)
                     MMButton("Export local sessions", variant: .secondary, iconLeft: "download") { showExport = true }
@@ -1047,7 +1049,7 @@ private struct NotificationRow: View {
             + mmMonkeyText(person.monkey, size: 18)
             + mmRich([.body("\u{2002}", 15)])
             + mmRich(runs))
-            .mmFont(.body, 15)
+            .mmFont(.body, 15, lineHeight: 1)
             .fixedSize(horizontal: false, vertical: true)
             .frame(minHeight: MMLayout.tapTarget, alignment: .leading)
     }
