@@ -3885,7 +3885,105 @@ final class MonkeyTests: XCTestCase {
         }
     }
 
-    private func liveWhatsNewModel(account: String, settingUp: Bool = false) -> AppModel {
+    func testCalendarStampIntroductionPersistsDismissalPerAccount() {
+        withWhatsNewAccount { account in
+            let firstLaunch = liveWhatsNewModel(account: account, calendarStampAnswered: false)
+            XCTAssertTrue(firstLaunch.shouldAnnounceCalendarStamp)
+            firstLaunch.noteAnnouncementShown()
+            // Show my calendar, Maybe later and a swipe all use the same dismissal action.
+            firstLaunch.answerCalendarStampPrompt()
+            XCTAssertTrue(firstLaunch.calendarStampPromptAnswered)
+
+            let nextLaunch = liveWhatsNewModel(account: account, calendarStampAnswered: false)
+            XCTAssertFalse(nextLaunch.shouldAnnounceCalendarStamp)
+            withWhatsNewAccount { otherAccount in
+                XCTAssertTrue(liveWhatsNewModel(account: otherAccount, calendarStampAnswered: false).shouldAnnounceCalendarStamp)
+            }
+        }
+    }
+
+    func testCalendarStampIntroductionTakesPriorityWithoutStackingAnnouncements() {
+        withWhatsNewAccount { account in
+            let ui = liveWhatsNewModel(account: account, calendarStampAnswered: false)
+            XCTAssertTrue(ui.shouldAnnounceCalendarStamp)
+            XCTAssertFalse(ui.shouldAnnounceExtras)
+            XCTAssertFalse(ui.shouldAnnounceWidget)
+            ui.answerExtrasPrompt()
+            XCTAssertFalse(ui.shouldAnnounceWidget, "Calendar stamps also precede an otherwise eligible widget introduction")
+            ui.me.monkey = nil
+            XCTAssertFalse(ui.shouldAskForMonkey)
+            ui.noteAnnouncementShown()
+            ui.answerCalendarStampPrompt()
+            XCTAssertFalse(ui.shouldAnnounceCalendarStamp)
+            XCTAssertFalse(ui.shouldAskForMonkey, "Never follow a calendar introduction with another sheet")
+
+            let nextLaunch = liveWhatsNewModel(account: account, calendarStampAnswered: false)
+            XCTAssertTrue(nextLaunch.shouldAnnounceWidget, "Older introductions are still available on a later launch")
+        }
+    }
+
+    func testCalendarStampIntroductionWaitsForActivityAndSupportedBackend() {
+        withWhatsNewAccount { account in
+            let ui = liveWhatsNewModel(account: account, calendarStampAnswered: false)
+            ui.quickTrainingLogBackendAvailable = false
+            XCTAssertFalse(ui.shouldAnnounceCalendarStamp)
+            ui.quickTrainingLogBackendAvailable = true
+            ui.setTab(.goals)
+            XCTAssertFalse(ui.shouldAnnounceCalendarStamp)
+            ui.setTab(.activity)
+            ui.go(.notifications())
+            XCTAssertFalse(ui.shouldAnnounceCalendarStamp)
+            ui.back()
+            ui.onboardingRollCall = true
+            XCTAssertFalse(ui.shouldAnnounceCalendarStamp)
+            ui.onboardingRollCall = false
+            ui.editingMonkey = true
+            XCTAssertFalse(ui.shouldAnnounceCalendarStamp)
+            ui.editingMonkey = false
+            ui.widgetPromptVisible = true
+            XCTAssertFalse(ui.shouldAnnounceCalendarStamp)
+            ui.widgetPromptVisible = false
+            ui.widgetQuickLogRequest = UUID()
+            XCTAssertFalse(ui.shouldAnnounceCalendarStamp, "Do not interrupt a widget's quick-log action")
+            ui.widgetQuickLogRequest = nil
+            XCTAssertTrue(ui.shouldAnnounceCalendarStamp)
+            ui.me.name = ""
+            XCTAssertFalse(ui.shouldAnnounceCalendarStamp)
+            ui.me.name = "Alex"
+            ui.isSignedIn = false
+            XCTAssertFalse(ui.shouldAnnounceCalendarStamp)
+        }
+    }
+
+    func testCalendarStampIntroductionWaitsUntilAfterProfileSetup() {
+        withWhatsNewAccount { account in
+            let setup = liveWhatsNewModel(account: account, settingUp: true, calendarStampAnswered: false)
+            XCTAssertFalse(setup.shouldAnnounceCalendarStamp)
+            setup.finishProfileOnboarding()
+            XCTAssertFalse(setup.shouldAnnounceCalendarStamp, "Do not stack after onboarding's widget introduction")
+            XCTAssertTrue(liveWhatsNewModel(account: account, calendarStampAnswered: false).shouldAnnounceCalendarStamp)
+        }
+    }
+
+    func testShowActivityCalendarDoesNotCreateTrainingAndSignOutClearsRequest() {
+        withWhatsNewAccount { account in
+            let ui = liveWhatsNewModel(account: account, calendarStampAnswered: false)
+            ui.setTab(.profile)
+            ui.go(.friends)
+            ui.showActivityCalendar()
+            XCTAssertEqual(ui.tab, .activity)
+            XCTAssertTrue(ui.path.isEmpty)
+            XCTAssertNotNil(ui.calendarStampFocusRequest)
+            XCTAssertTrue(ui.quickLogs.isEmpty, "Opening the calendar never records training")
+            XCTAssertFalse(ui.calendarStampPromptAnswered, "Only dismissing the introduction marks it answered")
+            ui.clearLiveData()
+            XCTAssertNil(ui.calendarStampFocusRequest)
+            XCTAssertFalse(ui.calendarStampPromptVisible)
+            XCTAssertFalse(ui.shouldAnnounceCalendarStamp)
+        }
+    }
+
+    private func liveWhatsNewModel(account: String, settingUp: Bool = false, calendarStampAnswered: Bool = true) -> AppModel {
         let ui = AppModel(live: true)
         ui.isSignedIn = true
         ui.me.name = "Alex"
@@ -3893,13 +3991,15 @@ final class MonkeyTests: XCTestCase {
         ui.quickTrainingLogBackendAvailable = true
         ui.hasRhythmWidget = false
         ui.loadMonkeyPrompt(account: account, settingUp: settingUp)
+        // Existing announcement tests isolate the older flows; calendar tests opt in above.
+        if calendarStampAnswered { ui.answerCalendarStampPrompt() }
         return ui
     }
 
     private func withWhatsNewAccount(_ body: (String) -> Void) {
         let account = "whats-new-test-\(UUID().uuidString)"
         defer {
-            for prefix in ["monkeyPrompt", "extrasPrompt", "extrasPrompt.v2", "widgetPrompt"] {
+            for prefix in ["monkeyPrompt", "extrasPrompt", "extrasPrompt.v2", "widgetPrompt", "calendarStampPrompt.v1"] {
                 UserDefaults.standard.removeObject(forKey: "matmonkeys.\(prefix).\(account)")
             }
         }

@@ -24,6 +24,7 @@ Workflow: [ios-to-android-sync](../.agents/skills/ios-to-android-sync/SKILL.md).
 | Data JVM tests | 9 passed |
 | Total JVM tests | **75 passed, zero failures** |
 | App JVM tests | NO-SOURCE; excluded from the total |
+| Shared notification-worker regression tests | 27 passed after resolving the upstream merge |
 | API 29 instrumentation | **5 passed, zero failures/errors/skips** |
 | Staging lint | Zero errors, **20 warnings** |
 | Generated design tokens / whitespace | Passed |
@@ -94,6 +95,8 @@ Android uses native widget setup, Compose calendar controls, a native pager and 
 Real-account Google login, signed-in session/guest editing and onboarding, SMS/contacts, Android 13+ notification permission/delivery, and long/rotated/HDR clips on physical devices remain unverified. Recent Android API runtime coverage and iOS XCTest were unavailable in this Linux validation run. Local source, automated tests and component checks are complete for the pinned cutoff; full acceptance is pending, so the PR stays a draft.
 
 ## Later upstream changes outside this pass
+
+Later iOS source through `e457071503790d3ffa1c99c80b5805490efdf51a` is merged into the PR to resolve CI/shared-worker conflicts. The Android source tree and delivered APK remain at the verified Android commit above. The shared worker merge preserves Android FCM retries/receipts and upstream iOS reminder eligibility/passive delivery; **27 mocked worker tests passed**. This worker source was not deployed in this run. The corresponding newer Android features remain pending.
 
 The following commits landed after the pinned cutoff and are **not ported here**:
 

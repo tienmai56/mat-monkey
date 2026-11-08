@@ -60,17 +60,41 @@ struct MMAppShell: View {
 /// Members who joined before monkeys get one invitation on Activity once the feed is up,
 /// and members whose monkey predates extras get one new-gear sheet the same way;
 /// the builder opens over whatever screen is showing and closes back onto it.
-/// The what's-new widget sheet follows the same rules, on a later launch.
+/// The Activity calendar introduction takes priority; older invitations wait for later launches.
 /// One of these sheets per launch, so they never stack.
 private struct MonkeyPresentation: ViewModifier {
     @Environment(AppModel.self) private var mm
     @Environment(\.scenePhase) private var scenePhase
     @State private var buildAfterPrompt = false
     @State private var tryOnAfterPrompt = false
+    @State private var showCalendarAfterPrompt = false
+    @State private var calendarStampAccount: String?
 
     func body(content: Content) -> some View {
         @Bindable var mm = mm
         content
+            .task(id: mm.shouldAnnounceCalendarStamp && scenePhase == .active) {
+                guard mm.shouldAnnounceCalendarStamp, scenePhase == .active else { return }
+                do { try await Task.sleep(for: .seconds(1.2)) } catch { return }
+                guard mm.shouldAnnounceCalendarStamp, scenePhase == .active else { return }
+                mm.noteAnnouncementShown()
+                calendarStampAccount = mm.quickLogAccount
+                mm.calendarStampPromptVisible = true
+            }
+            .sheet(isPresented: $mm.calendarStampPromptVisible, onDismiss: {
+                let showCalendar = showCalendarAfterPrompt
+                showCalendarAfterPrompt = false
+                // A sign-out can dismiss the sheet while a different account loads.
+                guard mm.isSignedIn, mm.quickLogAccount == calendarStampAccount else { return }
+                // Both buttons and swipe dismissal remember the introduction.
+                mm.answerCalendarStampPrompt()
+                if showCalendar { mm.showActivityCalendar() }
+            }) {
+                CalendarStampPromptSheet(
+                    onShowCalendar: { showCalendarAfterPrompt = true; mm.calendarStampPromptVisible = false },
+                    onLater: { mm.calendarStampPromptVisible = false }
+                )
+            }
             .task(id: mm.shouldAskForMonkey) {
                 guard mm.shouldAskForMonkey else { return }
                 // Let the feed settle before asking.

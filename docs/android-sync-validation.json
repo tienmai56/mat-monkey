@@ -373,5 +373,12 @@
     "Long, rotated and HDR videos on physical devices",
     "Hosted policies, verified App Links and production release configuration",
     "iOS XCTest and recent Android API runtime checks not executed"
-  ]
+  ],
+  "source_integration": {
+    "ios_source_merged": "e457071503790d3ffa1c99c80b5805490efdf51a",
+    "android_tree_unchanged_from_verified_commit": true,
+    "shared_worker_mocked_tests_passed": 27,
+    "shared_worker_deployed_in_this_run": false,
+    "newer_android_ports": "pending"
+  }
 }

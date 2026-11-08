@@ -187,6 +187,9 @@ struct AppNotification: Identifiable, Hashable {
         case goalShare = "goal_share"
         /// The owner updated a goal you've accepted; `session` holds its shared id.
         case goalUpdate = "goal_update"
+        /// Push-only, at 12:01 AM on the day of a session you're going to; `session` holds its id.
+        /// The server keeps these out of the in-app list.
+        case sessionToday = "session_today"
     }
 
     let id: String
@@ -208,7 +211,7 @@ struct AppNotification: Identifiable, Hashable {
     static func destination(kind: Kind, entityID: String?) -> Route? {
         guard let id = entityID, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         switch kind {
-        case .invite, .joined, .sessionPhoto: return .session(id: id)
+        case .invite, .joined, .sessionPhoto, .sessionToday: return .session(id: id)
         case .comment, .published, .like, .mention: return .post(id: id)
         case .friend: return .friend(id: id)
         case .goalShare, .goalUpdate: return .sharedGoal(id: id)

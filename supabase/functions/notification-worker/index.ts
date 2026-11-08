@@ -59,6 +59,17 @@ Deno.serve(async (request: Request) => {
       try {
         const [note] = await api(`notifications?id=eq.${query(job.id)}&select=*`);
         if (!note) { await api(`notification_outbox?id=eq.${query(job.id)}`, 'PATCH', { delivered_at: new Date().toISOString(), last_error: null }); continue; }
+        const quiet = note.kind === 'session_today';
+        if (quiet) {
+          // Recheck eligibility on each retry, including after cancellation or an RSVP change.
+          const [session] = await api(`sessions?id=eq.${query(note.entity_id)}&select=status,starts_at`);
+          const [participant] = session?.status === 'planned' && Date.parse(session.starts_at) > Date.now()
+            ? await api(`session_participants?session_id=eq.${query(note.entity_id)}&user_id=eq.${query(note.recipient)}&select=rsvp`) : [];
+          if (participant?.rsvp !== 'going') {
+            await api(`notification_outbox?id=eq.${query(job.id)}`, 'PATCH', { delivered_at: new Date().toISOString(), last_error: null });
+            continue;
+          }
+        }
         const [settings] = await api(`account_settings?user_id=eq.${query(note.recipient)}&select=push_enabled`);
         const devices = settings?.push_enabled === false ? [] : await api(`device_tokens?user_id=eq.${query(note.recipient)}&select=*`);
         const previous = devices.length ? await api(`notification_deliveries?notification_id=eq.${query(note.id)}&select=token`) : [];
@@ -75,12 +86,12 @@ Deno.serve(async (request: Request) => {
             if (provider === 'fcm') {
               const auth = await fcmAuthorization();
               const invites = ['invite', 'joined', 'friend', 'goal_share'].includes(note.kind);
-              result = await fetch(`https://fcm.googleapis.com/v1/projects/${auth.project}/messages:send`, { method: 'POST', headers: { authorization: `Bearer ${auth.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ message: { token: device.token, notification: { title: 'Mat Monkey', body }, data, android: { priority: 'HIGH', collapse_key: job.id, notification: { channel_id: invites ? 'invites' : 'social', tag: job.id, click_action: 'OPEN_NOTIFICATION' } } } }) });
+              result = await fetch(`https://fcm.googleapis.com/v1/projects/${auth.project}/messages:send`, { method: 'POST', headers: { authorization: `Bearer ${auth.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ message: { token: device.token, notification: { title: note.title || 'Mat Monkey', body }, data, android: { priority: 'HIGH', collapse_key: job.id, notification: { channel_id: invites ? 'invites' : 'social', tag: job.id, click_action: 'OPEN_NOTIFICATION' } } } }) });
             } else if (provider === 'apns') {
               apns ??= apnsJWT();
               const jwt = await apns;
               const host = device.environment === 'production' ? 'api.push.apple.com' : 'api.sandbox.push.apple.com';
-              result = await fetch(`https://${host}/3/device/${query(device.token)}`, { method: 'POST', headers: { authorization: `bearer ${jwt}`, 'apns-topic': Deno.env.get('APNS_TOPIC')!, 'apns-push-type': 'alert', 'apns-collapse-id': job.id }, body: JSON.stringify({ aps: { alert: { title: 'Mat Monkey', body }, sound: 'default', 'thread-id': note.kind }, ...data }) });
+              result = await fetch(`https://${host}/3/device/${query(device.token)}`, { method: 'POST', headers: { authorization: `bearer ${jwt}`, 'apns-topic': Deno.env.get('APNS_TOPIC')!, 'apns-push-type': 'alert', 'apns-collapse-id': job.id }, body: JSON.stringify({ aps: { alert: { title: note.title || 'Mat Monkey', body }, 'thread-id': note.kind, ...(quiet ? { 'interruption-level': 'passive' } : { sound: 'default' }) }, ...data }) });
             } else throw new Error('unknown_provider');
             const failure = result.ok ? {} : await result.json().catch(() => ({}));
             const fcmCode = failure.error?.details?.find((item: { '@type'?: string; errorCode?: string }) => item['@type'] === 'type.googleapis.com/google.firebase.fcm.v1.FcmError')?.errorCode;
