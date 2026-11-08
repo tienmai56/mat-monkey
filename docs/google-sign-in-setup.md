@@ -7,10 +7,11 @@ The installed app uses Supabase's Google OAuth flow with PKCE in an iOS system a
 1. Open Google Cloud Console → Google Auth Platform (or APIs & Services) → Credentials/Clients in the app's Google project.
 2. If prompted, configure the consent screen with the Mat Monkey name, support email and developer contact. In Testing mode, add the Google accounts used for verification under Audience → Test users.
 3. Create an OAuth client with application type **Web application**. The existing iOS client recorded as `GoogleClientID` in Info.plist is a different client type; this hosted OAuth flow needs the web client.
-4. Add this exact authorized redirect URI:
+4. Add both authorized redirect URIs (keep the original for older builds):
 
    ```text
    https://cmiqavyrazypmulrfezj.supabase.co/auth/v1/callback
+   https://auth.mymatmonkey.com/auth/v1/callback
    ```
 
 5. Save the web Client ID and Client secret in the Supabase provider settings below. Keep the secret out of the iOS app, repository and chat.
@@ -23,6 +24,14 @@ The installed app uses Supabase's Google OAuth flow with PKCE in an iOS system a
 4. Under Authentication → URL Configuration → Redirect URLs, allow `matmind://auth`. This is the return URL to iOS, separate from Google's hosted callback above.
 
 The settings in `supabase/config.toml` describe local development; they do not automatically enable Google on the hosted project. Hosted provider credentials must be saved separately.
+
+## Branded iOS sign-in prompt
+
+iOS displays the host of the URL passed to `ASWebAuthenticationSession`. The app reads that URL from `SupabaseURL` in `IntentionalTrainingNotes/Info.plist`, now set to `https://auth.mymatmonkey.com`. Updating the Site URL or Redirect URLs in Supabase Authentication does not change the host opened by an installed app.
+
+Before distributing this build, confirm that `auth.mymatmonkey.com` is verified and activated as the project's custom domain in Supabase project settings, and add its callback URI in Google Cloud as shown above. Rebuild and install the updated app; existing installed builds continue opening the original Supabase host. The app return URL remains `matmind://auth`.
+
+Reference: [Supabase custom domains](https://supabase.com/docs/guides/platform/custom-domains).
 
 ## Verify
 
