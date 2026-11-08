@@ -291,6 +291,7 @@ final class AppModel {
         usernamePeople = [:]; pendingFollows = []; followGeneration = UUID()
         gymMates = []; gymMatesLoaded = nil
         contactDiscovery = nil; onboardingRollCall = false; onboardingPhone = nil
+        onboardingIntroductionVisible = false; onboardingIntroduction = .widgets; onboardingIntroductionAccount = nil
     }
 
     /// Roll call matches are an explicit lookup too: you have their number, so Follow uses their
@@ -305,16 +306,63 @@ final class AppModel {
     /// "Let people with my number find me". nil until loaded.
     var contactDiscovery: ContactDiscovery?
     /// New members meet Roll call right after "Complete my profile": find your crew, then
-    /// let teammates find you, then meet the widgets. Shown full screen, once, over the app.
+    /// let teammates find you, then meet widgets and monkey stamps. Shown full screen over the app.
     var onboardingRollCall = false
     /// The optional number from profile setup, prefilled when confirming it in onboarding.
     var onboardingPhone: String?
 
-    /// The final widget step was dismissed. Its answer is shared with the what's-new sheet.
-    func finishProfileOnboarding() {
+    enum OnboardingIntroduction: Equatable { case widgets, stamps }
+    private(set) var onboardingIntroduction: OnboardingIntroduction = .widgets
+    var onboardingIntroductionVisible = false
+    @ObservationIgnored private var onboardingIntroductionAccount: String?
+
+    private var isCurrentOnboardingIntroduction: Bool {
+        isSignedIn && onboardingRollCall && onboardingIntroductionAccount == quickLogAccount
+    }
+
+    func beginOnboardingIntroductions() {
+        guard isSignedIn, onboardingRollCall else { return }
+        onboardingIntroductionAccount = quickLogAccount
+        onboardingIntroduction = .widgets
+        onboardingIntroductionVisible = true
+        noteAnnouncementShown()
+    }
+
+    func continueOnboardingAfterWidgets() {
+        guard isCurrentOnboardingIntroduction, onboardingIntroduction == .widgets else { return }
         answerWidgetPrompt()
+        onboardingIntroduction = .stamps
+    }
+
+    /// A swipe on widgets still leads to stamps after the current sheet closes.
+    /// The return value tells the view to re-present the next step after dismissal.
+    func dismissOnboardingIntroduction(showStamps: Bool = false) -> Bool {
+        guard isCurrentOnboardingIntroduction else { return false }
+        if onboardingIntroduction == .widgets {
+            continueOnboardingAfterWidgets()
+            return true
+        }
+        finishProfileOnboarding(showStamps: showStamps)
+        return false
+    }
+
+    func resumeOnboardingIntroduction(account: String?) {
+        guard isCurrentOnboardingIntroduction, onboardingIntroductionAccount == account,
+              onboardingIntroduction == .stamps else { return }
+        onboardingIntroductionVisible = true
+    }
+
+    /// The final stamp step was dismissed. Both answers are shared with what's-new prompts.
+    func finishProfileOnboarding(showStamps: Bool = false) {
+        guard onboardingRollCall else { return }
+        answerWidgetPrompt()
+        answerCalendarStampPrompt()
+        noteAnnouncementShown()
+        onboardingIntroductionVisible = false
+        onboardingIntroductionAccount = nil
         onboardingPhone = nil
         onboardingRollCall = false
+        if showStamps { showActivityCalendar() }
     }
     var posts: [Post] = []
     var upcoming: [Session] = []
@@ -2013,6 +2061,7 @@ final class AppModel {
         case .onboardingRollCall:
             // A new member who just tapped Complete my profile, with a number from setup.
             setTab(.activity)
+            noteAnnouncementShown()
             onboardingPhone = "+15550142233"
             // Wait for the review panel to finish closing before covering the screen.
             Task { @MainActor in

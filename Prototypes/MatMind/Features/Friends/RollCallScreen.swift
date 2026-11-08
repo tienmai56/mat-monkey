@@ -6,7 +6,7 @@ import UIKit
 /// tap to leave someone out, follow the rest in one go, then invite the contacts who aren't here yet.
 ///
 /// In onboarding (right after Complete my profile) it runs intro → picks → "Let teammates find
-/// you", then the widget introduction. Every step is skippable. Invites wait for Friends.
+/// you", then widgets and monkey stamps. Every step is skippable. Invites wait for Friends.
 struct RollCallScreen: View {
     @Environment(AppModel.self) private var mm
     @Environment(\.openURL) private var openURL
@@ -26,7 +26,7 @@ struct RollCallScreen: View {
     @State private var composing: RollCallInviteDraft?
     @State private var sharing: RollCallInviteDraft?
     @State private var query = ""
-    @State private var showingWidgetIntro = false
+    @State private var showStampsAfterIntroduction = false
 
     private var newPartners: [RollCallMatch] { result.newPartners(following: mm.following) }
     private var picks: [RollCallMatch] { newPartners.filter { !leftOut.contains($0.id) } }
@@ -34,6 +34,7 @@ struct RollCallScreen: View {
     private var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
+        @Bindable var mm = mm
         MMScreen {
             if onboarding {
                 HStack {
@@ -75,11 +76,21 @@ struct RollCallScreen: View {
             RollCallShareSheet(text: draft.body) { shared in finishInvite(draft, sent: shared) }
                 .presentationDetents([.medium, .large])
         }
-        .sheet(isPresented: $showingWidgetIntro, onDismiss: {
-            // Got it, Maybe later and a swipe all finish setup and prevent a later repeat.
-            mm.finishProfileOnboarding()
+        .sheet(isPresented: $mm.onboardingIntroductionVisible, onDismiss: {
+            let showStamps = showStampsAfterIntroduction
+            showStampsAfterIntroduction = false
+            let account = mm.quickLogAccount
+            guard mm.dismissOnboardingIntroduction(showStamps: showStamps) else { return }
+            Task { @MainActor in
+                // A swipe finishes the widget sheet before opening the stamp step.
+                do { try await Task.sleep(for: .seconds(0.35)) } catch { return }
+                mm.resumeOnboardingIntroduction(account: account)
+            }
         }) {
-            WidgetPromptSheet(onDone: { showingWidgetIntro = false })
+            OnboardingTrainingIntroduction(onShowStamps: {
+                showStampsAfterIntroduction = true
+                mm.onboardingIntroductionVisible = false
+            }, onLater: { mm.onboardingIntroductionVisible = false })
         }
         .animation(MMMotion.easeOut(), value: stage)
         .onChange(of: stage) { _, _ in query = "" }
@@ -446,7 +457,7 @@ struct RollCallScreen: View {
     }
 
     private func continueToWidget() {
-        showingWidgetIntro = true
+        mm.beginOnboardingIntroductions()
     }
 
     private func redeemPasted(_ text: String?) async {
@@ -513,6 +524,21 @@ struct RollCallScreen: View {
 }
 
 // MARK: - Pieces
+
+private struct OnboardingTrainingIntroduction: View {
+    @Environment(AppModel.self) private var mm
+    var onShowStamps: () -> Void
+    var onLater: () -> Void
+
+    var body: some View {
+        switch mm.onboardingIntroduction {
+        case .widgets:
+            WidgetPromptSheet(onDone: { mm.continueOnboardingAfterWidgets() })
+        case .stamps:
+            CalendarStampPromptSheet(onboarding: true, onShowCalendar: onShowStamps, onLater: onLater)
+        }
+    }
+}
 
 private struct RollCallArt: View {
     var body: some View {
