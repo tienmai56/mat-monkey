@@ -596,46 +596,77 @@ struct FindMeByNumberSection: View {
     @Environment(AppModel.self) private var mm
     var compact = false
     @State private var confirming = false
+    @State private var showingPrivacy = false
     @State private var saving = false
 
     init(compact: Bool = false) { self.compact = compact }
 
     var body: some View {
         let status = mm.contactDiscovery
-        VStack(alignment: .leading, spacing: 14) {
-            if !compact {
-                Text("Find me by number").mmFont(.display, 18, tracking: -0.02, lineHeight: 1.2).foregroundStyle(MMColor.ink900)
-            }
-            VStack(alignment: .leading, spacing: 14) {
-                MMSwitch(isOn: Binding(get: { status?.discoverable == true }, set: { toggle($0) }),
-                         label: compact ? "Let teammates find you too" : "Let people with my number find me",
-                         description: "Teammates who have your number see you in Roll call. They see your name, gym and belt, never your number.")
-                    .disabled(saving || status == nil)
-                if let status, status.phoneConfirmed {
-                    Rectangle().fill(MMColor.borderDefault).frame(height: 1)
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Number ending \(status.phoneHint ?? "")").mmFont(.body, 15, .semibold).foregroundStyle(MMColor.ink900)
-                            MMBadge("Confirmed", variant: .success, icon: "check")
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        MMButton("Change", variant: .secondary, size: .sm) { confirming = true }
+        VStack(alignment: .leading, spacing: compact ? 14 : 8) {
+            if compact {
+                VStack(alignment: .leading, spacing: 14) {
+                    MMSwitch(isOn: discoveryBinding,
+                             label: "Let teammates find you too",
+                             description: "Teammates who have your number see you in Roll call. They see your name, gym and belt, never your number.")
+                        .disabled(saving || status == nil)
+                    if let status, status.phoneConfirmed {
+                        Rectangle().fill(MMColor.borderDefault).frame(height: 1)
+                        confirmedNumber(status)
                     }
                 }
-            }
-            .padding(16)
-            .background(RoundedRectangle(cornerRadius: MMRadius.lg, style: .continuous).fill(MMColor.paper2))
-            if !compact {
-                HStack(alignment: .top, spacing: 6) {
-                    MMIcon("lock", size: 14, color: MMColor.textTertiary)
-                    Text("Private. Mat Monkey keeps only a scrambled copy for matching and never texts your contacts. Turning this off takes you out of matches straight away.")
-                        .mmFont(.body, 13, lineHeight: 1.4).foregroundStyle(MMColor.textTertiary)
+                .padding(16)
+                .background(RoundedRectangle(cornerRadius: MMRadius.lg, style: .continuous).fill(MMColor.paper2))
+            } else {
+                HStack(spacing: 8) {
+                    Text("Find me by number")
+                        .mmFont(.display, 14, .bold, tracking: 0, lineHeight: 1.2)
+                        .foregroundStyle(MMColor.textPrimary)
+                    Spacer(minLength: 0)
+                    MMIconButton("info", iconSize: 16, label: "About finding you by number") { showingPrivacy = true }
+                    MMSwitch(isOn: discoveryBinding)
+                        .accessibilityLabel("Find me by number")
+                        .accessibilityHint("Lets teammates who have your number find you in Roll call.")
+                        .disabled(saving || status == nil)
                 }
+                Text("Teammates with your number can find you in Roll call. Your number stays private.")
+                    .mmFont(.body, 13, lineHeight: 1.4)
+                    .foregroundStyle(MMColor.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let status, status.phoneConfirmed { confirmedNumber(status) }
             }
         }
         .task { if mm.contactDiscovery == nil { await mm.loadContactDiscovery() } }
         .mmSheet(isPresented: $confirming) {
             PhoneConfirmFlow { confirming = false }
+        }
+        .mmSheet(isPresented: $showingPrivacy, title: "Find me by number") {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Teammates who have your number see you in Roll call. They see your name, gym and belt, never your number.")
+                Text("Mat Monkey uses a scrambled copy of your confirmed number for matching and never texts your contacts. Turning this off takes you out of matches straight away.")
+                MMButton("Done", variant: .secondary, fullWidth: true) { showingPrivacy = false }
+            }
+            .mmFont(.body, 15, lineHeight: 1.45)
+            .foregroundStyle(MMColor.textSecondary)
+        }
+    }
+
+    private var discoveryBinding: Binding<Bool> {
+        Binding(get: { mm.contactDiscovery?.discoverable == true }, set: { toggle($0) })
+    }
+
+    private func confirmedNumber(_ status: ContactDiscovery) -> some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 6) {
+                MMIcon("circle-check", size: 14, color: MMColor.mint700)
+                Text("Number ending \(status.phoneHint ?? "")")
+                    .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Confirmed number ending \(status.phoneHint ?? "")")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            MMButton("Change", variant: .secondary, size: .sm) { confirming = true }
+                .frame(minHeight: MMLayout.tapTarget)
         }
     }
 
