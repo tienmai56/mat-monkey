@@ -2,6 +2,8 @@
 
 Native SwiftUI app for planning training with partners, sharing completed sessions and maintaining weekly friendship streaks.
 
+Activity shows **Train with people you know** whenever someone qualifies: people Roll call found in your contacts, people who train with your training partners, and people who list your home gym. Each tile gives one reason and a **Follow** button. The **x** hides the card at once with Undo, and it comes back only when someone new qualifies. Apply `20261108140000_gym_mate_suggestions.sql` before shipping the client (until then the card shows contacts and partners' partners only); this PR does not deploy it. This client change requires a new iOS build.
+
 Reopening the app shows a neutral loading screen while the saved account is restored, then opens cached content before refreshing in the background. Welcome and profile setup wait until the account and profile state are known. This client fix requires a new iOS build.
 
 Account settings show your sign-in email in the read-only Email field, including for existing saved sign-ins. The email stays private to your account. This client fix requires a new iOS build.
