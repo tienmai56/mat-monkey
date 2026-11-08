@@ -139,8 +139,8 @@ app/prototype builds and XCTest suite run in the existing macOS CI workflow.
 
 ## Photo comment rollout
 
-`20261108181850_participant_photo_comments.sql` is prepared locally and has not
-been deployed to the hosted database. Deploy it with the client changes. The
+Deploy the participant photo comment migration with the client changes; the
+hosted Supabase migration history records its deployment version and status. The
 optional `participant_photo_comments_available` snapshot flag prevents the new
 client from silently submitting a comment to an older server. Existing clients
 can still upload without a comment. Native build and device checks require
