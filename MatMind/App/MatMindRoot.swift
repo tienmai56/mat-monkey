@@ -1190,6 +1190,11 @@ final class LiveMatMindRuntime: AppRuntime {
         guard model.userID == owner else { throw CancellationError() }
         return rows.map(person)
     }
+    func gymMates() async -> [Person]? {
+        // nil on failure (or before the migration ships): the card just leaves gym mates out.
+        guard let owner = model.userID, let rows = try? await model.backend.gymMates(), model.userID == owner else { return nil }
+        return rows.map(person)
+    }
     func matchContacts(_ phones: [String]) async throws -> [ContactPhoneMatch] {
         guard let owner = model.userID else { throw CancellationError() }
         let rows: [SocialRow]

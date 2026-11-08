@@ -612,14 +612,11 @@ private struct SharedGoalNoteRow: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(Array(note.videos.enumerated()), id: \.offset) { _, source in
+                                let url = GoalVideoDraft(stored: source).url
                                 Button {
-                                    let url = URL(string: source).flatMap { $0.scheme == "https" ? $0 : nil }
-                                        ?? URL(fileURLWithPath: source)
-                                    video = VideoTarget(url: url)
+                                    if let url { video = VideoTarget(url: url) }
                                 } label: {
-                                    MMIcon("play", size: 20, color: MMColor.textSecondary)
-                                        .frame(width: 56, height: 56)
-                                        .background(RoundedRectangle(cornerRadius: MMRadius.sm).fill(MMColor.paper2))
+                                    GoalVideoThumbnail(url: url).id(url)
                                 }
                                 .accessibilityLabel("Play video for note \(number)")
                             }

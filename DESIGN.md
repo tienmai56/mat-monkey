@@ -2,7 +2,7 @@
 
 > **Source of truth.** Future Claude (and human) sessions should read this file first. When this file and any other doc disagree, this file wins; when this file and the token CSS disagree, the CSS in `design-system/tokens/` wins and this file should be updated.
 >
-> Version 1.5.0 · Last updated 2026-11-07
+> Version 1.6.0 · Last updated 2026-11-08
 
 ## Contents
 1. Product
@@ -435,6 +435,8 @@ completes them. Social posts follow under **Activity** when posts exist.
 
 The preview Activity card uses ink-900, paper text, 24pt radius and no shadow. Its heading is **This week**, followed by **Tap a day you trained. It counts right away.** in 13pt ink-200. For five seconds after a log, that line becomes **[circle-check] Training logged** with a small paper-tint **Undo** pill (28pt, 44pt hit area), so confirmation and Undo sit next to the tap instead of in the top toast; removals show **Quick log removed** there too. There is no trained-day count. Seven equal columns have an 11pt weekday and a 40pt date circle. Days with a quick log are solid coral (Activity shows quick logs only); today has a coral ring; future dates are outlined, with a dashed outline for plans. Corner badges show ×N and/or a calendar. Below the dates, show **[calendar] = You have a planned session** in 12pt ink-300 when a plan exists.
 
+Activity's dates are a native paged week slider: hold and drag left for the next week or right for the previous week. Start on this week, allow the loaded 16 earlier weeks and 52 weeks ahead, and keep future dates view-only. The heading follows the selected week (**Last week**, **This week**, **Next week**, otherwise **Week of {date}**); future weeks say **Future days are here to view your plans.** Below the strip, 44pt previous/next controls surround the date range and **Swipe to change week** / **Back to this week**. Tapping the range on another week returns to this week. Badges stay inside the pager's clipping bounds. Browsing away dismisses the previous week's technique follow-up without changing its log or Undo; the widget's Log training action resets the slider to this week before logging today. Older-week rhythm sheets retain their single-week layout. See `docs/quick-log-week-slider.md` for device acceptance checks.
+
 Tapping any elapsed day logs it immediately: one private quick log, no sheet. Planned days work the same way. There is no planned-session chooser and no separate plan entry on this card; the calendar badge stays on the day as a reminder only and is not a control. A quick log never completes or changes a plan; hosts still complete sessions with **Complete & Share** from Training or session details, and only that confirms attendance. Future days are disabled. The ×N badge removes the latest quick log on any elapsed date (with its hits), never a plan, attendance or post. Successful logs offer Undo and never publish automatically. The result is shown in the same frame as the tap: the day dips while pressed (scale 0.92, none with Reduce Motion), then fills, the ×N badge, **Training logged · Undo** and the follow-up row appear together with a light haptic. The live save runs behind it with the log's client-made ID as its idempotency key, never locks the app (rapid taps each add a log) and skips the full reload; one quiet reload follows a burst of taps. A failed save takes that log and its hits back off the card, shows **Couldn't save training. Try again.** in the subtitle and plays an error haptic. Undo or ×N on a log that is still saving waits for its save, so a delete never reaches the server before its create.
 
 After a log, a 1pt paper-14% divider and a single row appear under the dates: **Not now** (ink-300 text) and an outlined **[plus] Log techniques** pill (paper text, 1.5pt paper-35% border), which pulses twice with a soft coral ring (none with Reduce Motion). Nothing is listed or expanded until Log techniques is tapped. Not now hides the row; the day stays logged. Once hits are counted, the row summarizes them (**[check] Heel hook ×2 · Armbar**) with an outlined **Edit** pill and a hide ×. Undo or removal of that log hides the row.
@@ -543,9 +545,21 @@ layout and caching.
 Implementation: website repository `your-note-haven`, with the read-only
 `invitation_preview` RPC in this repository. Rollout: `website-link-handoff/README.md`.
 
+### Train with people you know (Activity)
+
+A white card (22 radius, card shadow) between the Activity cards above it (This week, Invites, the share prompt) and **Free open mats**. It shows whenever at least one person qualifies, and never as an empty state.
+
+- **Who:** people Roll call found in your contacts, people who train with your training partners (your circle), and people who list the same home gym. Gyms match ignoring case and extra spaces. Never yourself, people you already follow or train with, or blocks either way. Each person gets one reason, strongest first: **In your contacts** (plum-100 chip, plum-700, `user-check`) → **Trains with Sarah** or **3 shared partners** (mint, `users`; most shared partners first) → **At Tidewater BJJ** (sky, `map-pin`).
+- **Layout:** title **Train with people you know** (display 18) with a 44pt ghost `x` (**Dismiss suggestions**) on the right; the subtitle names the one source when only one qualified ("Teammates at Tidewater BJJ you don't follow yet.") and otherwise reads "From your gym, your contacts and your partners' partners." Below, one sideways rail of 148pt paper tiles (22 radius): a 60pt avatar with belt ring, name (display 16), the reason chip, "Blue belt", and a full-width small inverse **Follow** pill with `user-plus`. Tapping the tile opens the profile. Up to 8 tiles, then a paper-2 **See all** tile that opens Search.
+- **Follow:** the same explicit follow as Search, Roll call or scanning a code, instant and mutual. The pill turns into a secondary **Following** with `check` (bounce), and the tile leaves after 1.5s. Following everyone hides the card.
+- **Dismiss:** one tap on the `x` hides the card at once, with no confirmation. A paper-2 row (14 radius) takes its place for 5 seconds: "Hidden. New faces will bring it back, or find people in Search." with a secondary **Undo**. The card stays hidden until someone who wasn't on it when you dismissed it qualifies (a new gym mate, a new Roll call match, a partner's new partner). Dismissal is kept per account on the device.
+- **Privacy:** gym mates come from `gym_mates()`, which returns only the profile card (name, @username, belt, stripes, gym, monkey), at most 20, and never widens profile RLS, name search or the circle. Contact matches are the ones from your last Roll call, kept on the device; the card never reads your contacts on its own.
+
+Native: `FollowSuggestionsSection` in `Features/Activity/ActivityScreen.swift`, `AppModel.followSuggestions(keeping:)`, `showsFollowSuggestions`, `dismissFollowSuggestions`, `loadFollowSuggestions`. Backend: `supabase/migrations/20261108140000_gym_mate_suggestions.sql` (`gym_mates`).
+
 ### Search & people profiles
 
-**Your circle** is your training partners plus the people they train with (one shared partner is enough). Suggestions and name search come from it. Explicit username search can find someone outside your circle; following that account has the same behavior as scanning their code. **Roll call** (below) is the other opt-in way to find someone outside it: people whose number is already in your phone and who let people with their number find them. Circle members can see each other's name, belt, gym and photo.
+**Your circle** is your training partners plus the people they train with (one shared partner is enough). Name search and Search's **Suggested for you** come from it. Activity's **Train with people you know** card also suggests people who list your home gym (see below). Explicit username search can find someone outside your circle; following that account has the same behavior as scanning their code. **Roll call** (below) is the other opt-in way to find someone outside it: people whose number is already in your phone and who let people with their number find them. Circle members can see each other's name, belt, gym and photo.
 
 - **Profile navigation:** tapping a member name or avatar in a post, comment, participant list or shared-goal sender opens that member's profile. Inline names keep their existing typography and link by member ID; tapping your own name opens your Profile tab. In Notifications, names and avatars are plain content: tapping them opens the notification's destination, just like the rest of the row. Comment expansion, RSVP and guest selection keep their separate actions.
 - **Entry:** a round paper-2 **Search** button (Lucide `search`) in Activity, Training, Goals and Friends headers, before Notifications and My code. It pushes Search from the current screen; Back returns there.
@@ -612,7 +626,7 @@ Two independent widget kinds, each small (5 weeks) and medium (12 weeks), with n
 
 **Never**
 - Free-form posts.
-- Public browsing or matching. Suggestions and name search stay inside your circle; explicit username lookup is available to follow someone as you would by scanning their code, and Roll call matches only people whose number is in your contacts and who turned on Let people with my number find me.
+- Public browsing or matching. Name search and Search's suggestions stay inside your circle, and Activity's suggestions add only people who list your home gym (name, @username, belt, gym and monkey, nothing else); explicit username lookup is available to follow someone as you would by scanning their code, and Roll call matches only people whose number is in your contacts and who turned on Let people with my number find me.
 - Group chat / DMs.
 - Daily streaks.
 - Leaderboards.

@@ -53,6 +53,7 @@ struct ActivityScreen: View {
                     .padding(.top, mm.quickTrainingLogEnabled ? MMSpace.s0 : MMSpace.s5)
                     .padding(.bottom, MMSpace.s5)
             }
+            FollowSuggestionsSection()
             MMEyebrow("Free open mats", topPadding: MMSpace.s4)
             FreeOpenMatsCard()
                 .padding(.horizontal, MMSpace.s6)
@@ -94,6 +95,225 @@ struct ActivityScreen: View {
         }
         .onChange(of: prompt?.id, initial: true) { _, id in
             if mm.quickTrainingLogEnabled { mm.activityQuickLogPromptID = id }
+        }
+        .task(id: mm.me.gym) { await mm.loadFollowSuggestions() }
+    }
+}
+
+/// "Train with people you know": people at your gym, in your contacts (from Roll call) and
+/// who train with your training partners. It shows whenever someone qualifies. The x hides it
+/// at once, with Undo for five seconds; it comes back only when someone new qualifies.
+private struct FollowSuggestionsSection: View {
+    @Environment(AppModel.self) private var mm
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// People just followed from the card: their tile says Following, then leaves.
+    @State private var kept: Set<String> = []
+    @State private var undo: Undo?
+
+    private struct Undo: Equatable {
+        let id = UUID()
+        let previous: Set<String>?
+    }
+
+    var body: some View {
+        Group {
+            if let undo {
+                undoRow(undo)
+                    .transition(.opacity)
+            } else if mm.showsFollowSuggestions(keeping: kept) {
+                card(mm.followSuggestions(keeping: kept))
+                    .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+            }
+        }
+        .padding(.horizontal, MMSpace.s6)
+        .animation(MMMotion.easeOut(), value: undo)
+    }
+
+    private func card(_ suggestions: [FollowSuggestion]) -> some View {
+        let shown = Array(suggestions.prefix(AppModel.followSuggestionLimit))
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: MMSpace.s4) {
+                VStack(alignment: .leading, spacing: MMSpace.s2) {
+                    Text("Train with people you know")
+                        .mmFont(.display, 18, tracking: -0.015, lineHeight: 1.2)
+                        .foregroundStyle(MMColor.textPrimary)
+                    Text(subtitle(suggestions))
+                        .mmFont(.body, 13, lineHeight: 1.4)
+                        .foregroundStyle(MMColor.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 2)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                MMIconButton("x", label: "Dismiss suggestions") { dismiss() }
+                    .padding(.top, -10)
+            }
+            .padding(.leading, MMSpace.s6)
+            .padding(.trailing, MMSpace.s3)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(shown) { tile($0) }
+                    if suggestions.count > shown.count { seeAll }
+                }
+                .padding(.horizontal, MMSpace.s6)
+                .padding(.vertical, 2)
+            }
+        }
+        .padding(.vertical, MMSpace.s6)
+        .mmCardSurface(radius: MMRadius.lg)
+        .padding(.bottom, MMSpace.s6)
+    }
+
+    private func tile(_ s: FollowSuggestion) -> some View {
+        let p = s.person
+        let following = mm.isFollowing(p.id)
+        return VStack(spacing: MMSpace.s4) {
+            Button { mm.openPerson(p.id) } label: {
+                VStack(spacing: MMSpace.s4) {
+                    MMAvatar(name: p.name, photo: p.photo, size: 60, belt: p.belt)
+                        .padding(.top, MMSpace.s2)
+                    Text(p.name)
+                        .mmFont(.display, 16, tracking: -0.015, lineHeight: 1.25)
+                        .foregroundStyle(MMColor.textPrimary)
+                        .lineLimit(1)
+                    reasonChip(s.reason)
+                    Text("\(p.belt.title) belt")
+                        .mmFont(.body, 12, .medium)
+                        .foregroundStyle(MMColor.textTertiary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(MMPressStyle(scale: 0.98))
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(p.name), \(reasonText(s.reason)), \(p.belt.title) belt")
+            .accessibilityHint("Opens \(p.firstName)'s profile")
+            Group {
+                if following {
+                    MMButton("Following", variant: .secondary, size: .sm, iconLeft: "check", fullWidth: true) { mm.setFollowing(p.id, false) }
+                        .accessibilityLabel("Following \(p.name)")
+                        .accessibilityHint("Unfollows")
+                } else {
+                    MMButton("Follow", variant: .inverse, size: .sm, iconLeft: "user-plus", fullWidth: true) { follow(p.id) }
+                        .accessibilityLabel("Follow \(p.name)")
+                }
+            }
+            .disabled(mm.pendingFollows.contains(p.id))
+        }
+        .padding(.horizontal, MMSpace.s5)
+        .padding(.top, MMSpace.s6)
+        .padding(.bottom, MMSpace.s5)
+        .frame(width: 148)
+        .background(RoundedRectangle(cornerRadius: MMRadius.lg, style: .continuous).fill(MMColor.bgApp))
+        .animation(MMMotion.bounce(MMMotion.base), value: following)
+        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+    }
+
+    private func reasonChip(_ reason: FollowSuggestion.Reason) -> some View {
+        let (icon, fill, ink): (String, Color, Color) = switch reason {
+        case .contact: ("user-check", MMColor.plum100, MMColor.plum700)
+        case .partners: ("users", MMColor.mint100, MMColor.mint700)
+        case .gym: ("map-pin", MMColor.sky100, MMColor.sky700)
+        }
+        return HStack(spacing: MMSpace.s2) {
+            MMIcon(icon, size: 13, weight: .bold, color: ink)
+            Text(reasonText(reason))
+                .mmFont(.body, 12, .semibold, lineHeight: 1)
+                .foregroundStyle(ink)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, MMSpace.s4)
+        .frame(height: 24)
+        .background(Capsule().fill(fill))
+    }
+
+    private func reasonText(_ reason: FollowSuggestion.Reason) -> String {
+        switch reason {
+        case .contact: "In your contacts"
+        case .partners(let ids):
+            ids.count == 1 ? "Trains with \(mm.person(ids[0]).firstName)" : "\(ids.count) shared partners"
+        case .gym(let gym): "At \(gym)"
+        }
+    }
+
+    /// Names the one source when there's only one, so the card says why it's here.
+    private func subtitle(_ suggestions: [FollowSuggestion]) -> String {
+        var contacts = false, partners = false, gym: String?
+        for s in suggestions {
+            switch s.reason {
+            case .contact: contacts = true
+            case .partners: partners = true
+            case .gym(let name): gym = name
+            }
+        }
+        switch (contacts, partners, gym) {
+        case (true, false, nil): return "Teammates from your contacts you don't follow yet."
+        case (false, true, nil): return "People who train with your training partners."
+        case (false, false, let gym?): return "Teammates at \(gym) you don't follow yet."
+        default: return "From your gym, your contacts and your partners' partners."
+        }
+    }
+
+    private var seeAll: some View {
+        Button { mm.go(.people) } label: {
+            VStack(spacing: MMSpace.s4) {
+                MMIcon("search", size: 20, color: MMColor.textPrimary)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(MMColor.white))
+                Text("See all")
+                    .mmFont(.display, 14, tracking: -0.01, lineHeight: 1)
+                    .foregroundStyle(MMColor.textPrimary)
+            }
+            .frame(width: 112)
+            .frame(maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: MMRadius.lg, style: .continuous).fill(MMColor.surfaceSunken))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(MMPressStyle(scale: 0.97))
+        .accessibilityLabel("See all suggestions")
+        .accessibilityHint("Opens people search")
+    }
+
+    private func undoRow(_ undo: Undo) -> some View {
+        HStack(spacing: 10) {
+            Text("Hidden. New faces will bring it back, or find people in Search.")
+                .mmFont(.body, 13, lineHeight: 1.4)
+                .foregroundStyle(MMColor.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            MMButton("Undo", variant: .secondary, size: .sm) {
+                mm.undoDismissFollowSuggestions(undo.previous)
+                self.undo = nil
+            }
+        }
+        .padding(.leading, MMSpace.s6)
+        .padding(.trailing, MMSpace.s3)
+        .padding(.vertical, MMSpace.s3)
+        .background(RoundedRectangle(cornerRadius: MMRadius.md, style: .continuous).fill(MMColor.surfaceSunken))
+        .padding(.bottom, MMSpace.s6)
+        .accessibilityElement(children: .contain)
+        .task(id: undo.id) {
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled, self.undo == undo else { return }
+            self.undo = nil
+        }
+    }
+
+    private func dismiss() {
+        let previous = mm.dismissFollowSuggestions()
+        kept = []
+        undo = Undo(previous: previous)
+        AccessibilityNotification.Announcement("Suggestions hidden").post()
+    }
+
+    /// Follow flips to Following right away; a moment later the tile slides out.
+    private func follow(_ id: String) {
+        kept.insert(id)
+        mm.setFollowing(id, true)
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            withAnimation(reduceMotion ? nil : MMMotion.easeOut()) { _ = kept.remove(id) }
         }
     }
 }
@@ -1320,15 +1540,29 @@ struct TrainingWeekCard: View {
     @State private var trainingSaveFailed = false
     @State private var followUp: QuickLogFollowUp?
     @State private var loggedTaps = 0
-    private var days: [Date] { TrainingCalendar.week(anchor) }
+    @State private var weekOffset = 0
+    @ScaledMetric(relativeTo: .body) private var weekStripHeight: CGFloat = 82
+    // Match the loaded 17-week history, with a year ahead for viewing plans.
+    private let weekOffsets = -16...52
+    private func weekDays(_ offset: Int) -> [Date] {
+        let date = TrainingCalendar.calendar.date(byAdding: .weekOfYear, value: offset, to: anchor) ?? anchor
+        return TrainingCalendar.week(date)
+    }
+    private var days: [Date] { weekDays(isActivity ? weekOffset : 0) }
+    private var weekTitle: String {
+        switch weekOffset {
+        case 0: "This week"
+        case 1: "Next week"
+        case -1: "Last week"
+        default: "Week of \(days[0].formatted(.dateTime.month(.abbreviated).day()))"
+        }
+    }
     var body: some View {
         let planDays = mm.rhythmPlanDays()
         VStack(alignment: .leading, spacing: 12) {
             header(planDays: planDays)
             if isActivity {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 0) {
-                    ForEach(days, id: \.self) { day in activityTile(day) }
-                }
+                activityWeekSlider
                 if days.contains(where: { !mm.openPlans($0).isEmpty }) {
                     HStack(spacing: MMSpace.s2) {
                         MMIcon("calendar", size: 12, color: MMColor.ink300)
@@ -1373,6 +1607,12 @@ struct TrainingWeekCard: View {
             }
         }
         .onChange(of: selected) { _, _ in trainingSaveFailed = false }
+        .onChange(of: weekOffset) { _, _ in
+            // Keep technique prompts attached to the week where the log was made.
+            if let followUp, !days.contains(where: { TrainingCalendar.calendar.isDate($0, inSameDayAs: followUp.date) }) {
+                self.followUp = nil
+            }
+        }
         // Felt at the same moment the day fills, and again if a save fails and the log comes back off.
         .sensoryFeedback(.impact(weight: .light), trigger: loggedTaps)
         .sensoryFeedback(trigger: mm.toast?.id) { _, _ in
@@ -1386,6 +1626,7 @@ struct TrainingWeekCard: View {
     private func openWidgetQuickLog() {
         guard isActivity, mm.widgetQuickLogRequest != nil else { return }
         mm.widgetQuickLogRequest = nil
+        weekOffset = 0
         let today = Date()
         guard days.contains(where: { TrainingCalendar.calendar.isDate($0, inSameDayAs: today) }) else { return }
         Task { @MainActor in
@@ -1393,6 +1634,61 @@ struct TrainingWeekCard: View {
             try? await Task.sleep(nanoseconds: 350_000_000)
             if selected == nil { log(today) }
         }
+    }
+
+    private var activityWeekSlider: some View {
+        VStack(spacing: MMSpace.s0) {
+            // Native paging follows a held finger and cancels day-button taps once dragging begins.
+            // Keep badges inset from the pager's clipping bounds.
+            TabView(selection: $weekOffset) {
+                ForEach(weekOffsets, id: \.self) { offset in
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 0) {
+                        ForEach(weekDays(offset), id: \.self) { day in activityTile(day) }
+                    }
+                    .padding(.vertical, MMSpace.s4)
+                    .padding(.horizontal, MMSpace.s4)
+                    .tag(offset)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(height: weekStripHeight)
+            .padding(.horizontal, -MMSpace.s4)
+            .accessibilityIdentifier("quick-log-week-slider")
+
+            HStack(spacing: MMSpace.s2) {
+                MMIconButton("chevron-left", variant: .inverse, label: "Previous week") {
+                    showWeek(weekOffset - 1)
+                }
+                .disabled(weekOffset == weekOffsets.lowerBound)
+                Spacer(minLength: MMSpace.s0)
+                Button { showWeek(0) } label: {
+                    VStack(spacing: MMSpace.s1) {
+                        Text(days[0].formatted(.dateTime.month(.abbreviated).day()) + " – " + days[6].formatted(.dateTime.month(.abbreviated).day().year()))
+                            .mmFont(.body, 12)
+                            .foregroundStyle(MMColor.ink300)
+                        Text(weekOffset == 0 ? "Swipe to change week" : "Back to this week")
+                            .mmFont(.body, 11, .semibold)
+                            .foregroundStyle(MMColor.paper)
+                    }
+                    .frame(minHeight: MMLayout.tapTarget)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(weekOffset == 0)
+                .accessibilityLabel("\(weekTitle), \(days[0].formatted(.dateTime.month(.wide).day().year())) through \(days[6].formatted(.dateTime.month(.wide).day().year()))")
+                .accessibilityHint(weekOffset == 0 ? "" : "Returns to this week")
+                Spacer(minLength: MMSpace.s0)
+                MMIconButton("chevron-right", variant: .inverse, label: "Next week") {
+                    showWeek(weekOffset + 1)
+                }
+                .disabled(weekOffset == weekOffsets.upperBound)
+            }
+        }
+    }
+
+    private func showWeek(_ offset: Int) {
+        guard weekOffsets.contains(offset) else { return }
+        withAnimation(reduceMotion ? nil : MMMotion.easeOut()) { weekOffset = offset }
     }
 
     @ViewBuilder
@@ -1404,7 +1700,7 @@ struct TrainingWeekCard: View {
             let confirmation = toast.flatMap { $0.message == "Training logged" ? nil : $0 }
             VStack(alignment: .leading, spacing: MMSpace.s2) {
                 HStack(spacing: MMSpace.s3) {
-                    Text("This week")
+                    Text(weekTitle)
                         .mmFont(.display, 18)
                         .foregroundStyle(MMColor.paper)
                     Spacer(minLength: MMSpace.s3)
@@ -1412,7 +1708,7 @@ struct TrainingWeekCard: View {
                     inlineUndo(undoToast)
                 }
                 ZStack(alignment: .leading) {
-                    Text("Tap a day you trained. It counts right away.")
+                    Text(weekOffset > 0 ? "Future days are here to view your plans." : "Tap a day you trained. It counts right away.")
                         .mmFont(.body, 13)
                         .foregroundStyle(MMColor.ink200)
                         .fixedSize(horizontal: false, vertical: true)

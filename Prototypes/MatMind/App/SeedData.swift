@@ -55,6 +55,15 @@ enum SeedData {
 
     static let following: Set<String> = ["nina"]
 
+    /// Activity suggestions: one member Roll call found in your contacts, and teammates who
+    /// list your gym but aren't in your circle yet.
+    static let contactSuggestions: [Person] = ["dev"].compactMap { people[$0] }
+
+    static func gymMates(for gym: String) -> [Person] {
+        ["hana", "lucas", "owen"].compactMap { people[$0] }
+            .filter { $0.gym.caseInsensitiveCompare(gym) == .orderedSame }
+    }
+
     private static let T = true, F = false
 
     static let friends: [Friendship] = [
