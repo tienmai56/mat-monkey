@@ -75,6 +75,7 @@
 		B15F6A784CA14D3B8E070101 /* Prototypes/MatMind/Features/Activity/QuickLogSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B15F6A784CA14D3B8E070102 /* Prototypes/MatMind/Features/Activity/QuickLogSheet.swift */; };
 		B15F6A784CA14D3B8E070201 /* Prototypes/MatMind/App/TechniqueTrend.swift in Sources */ = {isa = PBXBuildFile; fileRef = B15F6A784CA14D3B8E070202 /* Prototypes/MatMind/App/TechniqueTrend.swift */; };
 		B15F6A784CA14D3B8E070211 /* Prototypes/MatMind/Features/Profile/TechniqueStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = B15F6A784CA14D3B8E070212 /* Prototypes/MatMind/Features/Profile/TechniqueStats.swift */; };
+		C27A1E5D4B3F4A6E9D0C1101 /* Prototypes/MatMind/Features/Profile/TrainingCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = C27A1E5D4B3F4A6E9D0C1102 /* Prototypes/MatMind/Features/Profile/TrainingCalendar.swift */; };
 		B1C64B7570AA764BC692E0A9 /* Prototypes/MatMind/Resources/Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9F6A715634014148DD4B6D43 /* Prototypes/MatMind/Resources/Assets.xcassets */; };
 		B45F4CC0AB8F8930EDB010CF /* PlanTrainingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A32E4759B699C4010003F9AC /* PlanTrainingView.swift */; };
 		B5584A8CB9032C9DD2406D86 /* MainAppView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD914323941C4EEC5FA50258 /* MainAppView.swift */; };
@@ -253,6 +254,7 @@
 		B15F6A784CA14D3B8E070102 /* Prototypes/MatMind/Features/Activity/QuickLogSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Activity/QuickLogSheet.swift; sourceTree = SOURCE_ROOT; };
 		B15F6A784CA14D3B8E070202 /* Prototypes/MatMind/App/TechniqueTrend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/App/TechniqueTrend.swift; sourceTree = SOURCE_ROOT; };
 		B15F6A784CA14D3B8E070212 /* Prototypes/MatMind/Features/Profile/TechniqueStats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Profile/TechniqueStats.swift; sourceTree = SOURCE_ROOT; };
+		C27A1E5D4B3F4A6E9D0C1102 /* Prototypes/MatMind/Features/Profile/TrainingCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Profile/TrainingCalendar.swift; sourceTree = SOURCE_ROOT; };
 		B7294687A3A9918588C4CBAE /* StatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StatView.swift; path = IntentionalTrainingNotes/Features/Stats/StatView.swift; sourceTree = SOURCE_ROOT; };
 		B8E24E279FD368FAEE345E24 /* BountyViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = BountyViews.swift; path = IntentionalTrainingNotes/Features/Bounty/BountyViews.swift; sourceTree = SOURCE_ROOT; };
 		C0C54DC883CF40FD83AEE754 /* GoalDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GoalDetailView.swift; path = IntentionalTrainingNotes/Features/Goals/GoalDetailView.swift; sourceTree = SOURCE_ROOT; };
@@ -592,6 +594,7 @@
 				E0C8567A23A92D8CAA5C9E70 /* Prototypes/MatMind/Features/Activity/ActivityScreen.swift */,
 				B15F6A784CA14D3B8E070102 /* Prototypes/MatMind/Features/Activity/QuickLogSheet.swift */,
 				B15F6A784CA14D3B8E070212 /* Prototypes/MatMind/Features/Profile/TechniqueStats.swift */,
+				C27A1E5D4B3F4A6E9D0C1102 /* Prototypes/MatMind/Features/Profile/TrainingCalendar.swift */,
 				B15F6A784CA14D3B8E070202 /* Prototypes/MatMind/App/TechniqueTrend.swift */,
 				348BD8E8056701917AE42710 /* Prototypes/MatMind/Features/Complete/CompleteScreen.swift */,
 				5D97BD0D27AB580CB8A20980 /* Prototypes/MatMind/Features/Create/CreateScreen.swift */,
@@ -913,6 +916,7 @@
 				17328182857ED572E024AA0A /* Prototypes/MatMind/Features/Activity/ActivityScreen.swift in Sources */,
 				B15F6A784CA14D3B8E070101 /* Prototypes/MatMind/Features/Activity/QuickLogSheet.swift in Sources */,
 				B15F6A784CA14D3B8E070211 /* Prototypes/MatMind/Features/Profile/TechniqueStats.swift in Sources */,
+				C27A1E5D4B3F4A6E9D0C1101 /* Prototypes/MatMind/Features/Profile/TrainingCalendar.swift in Sources */,
 				B15F6A784CA14D3B8E070201 /* Prototypes/MatMind/App/TechniqueTrend.swift in Sources */,
 				2A7AAF37A22E06B2F714D488 /* Prototypes/MatMind/Features/Complete/CompleteScreen.swift in Sources */,
 				AB9B2BC30629B3A05BFD3C49 /* Prototypes/MatMind/Features/Create/CreateScreen.swift in Sources */,
