@@ -510,7 +510,12 @@ final class LiveMatMindRuntime: AppRuntime {
         }
         ui.loadGoals(account: userID)
         ui.loadQuickLogTechniques(account: userID)
-        ui.loadMonkeyPrompt(account: userID, settingUp: (model.me?.text("name") ?? "").isEmpty)
+        // Only once this account's snapshot is in: before that the profile row is missing
+        // from the empty placeholder, which would read as profile setup and use up the
+        // what's-new sheets (extras for good, the widget for this launch).
+        if model.snapshotOwner == userID {
+            ui.loadMonkeyPrompt(account: userID, settingUp: (model.me?.text("name") ?? "").isEmpty)
+        }
         ui.me = model.me.map(person) ?? Person(id: "me", name: "", belt: .white, stripes: 0, gym: "", hue: .coral)
         // Account email belongs only to you, never to the shared partner profiles.
         ui.me.email = model.accountEmail
