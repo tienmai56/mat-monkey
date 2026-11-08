@@ -16,11 +16,12 @@ enum GoalVideoPreparation {
 
     static func prepare(
         _ source: GoalVideoFile,
-        maximumBytes: Int = AppModel.goalVideoSizeLimit,
+        maximumBytes: Int? = nil,
         targetBytes: Int = 45 * 1024 * 1024,
         progress: @escaping @MainActor (Double) -> Void
     ) async throws -> GoalVideoFile {
         try Task.checkCancellation()
+        let maximumBytes = maximumBytes ?? AppModel.goalVideoSizeLimit
         let originalBytes = try size(of: source.url)
         guard originalBytes > 0 else { throw Failure.unreadable }
         // Avoid quality loss and unnecessary processing for files that already fit.
@@ -92,6 +93,7 @@ enum GoalVideoPreparation {
                   let bytes = try? size(of: output.url), bytes > 0, bytes <= maximumBytes else { continue }
             // A size-limited export must contain the whole clip, never a truncated success.
             let exportedDuration = try await AVURLAsset(url: output.url).load(.duration)
+            try Task.checkCancellation()
             guard abs(exportedDuration.seconds - duration.seconds) < 0.1 else { continue }
             progress(1)
             return output
