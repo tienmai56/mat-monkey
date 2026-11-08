@@ -58,4 +58,4 @@ Keep the keystore in a password manager/CI secrets, outside source control. Use 
 
 The current debug rebuild uses a new signing certificate. For Google OAuth registration use SHA-1 `1F:86:7A:0C:14:C4:57:75:99:89:3C:A4:38:2A:CB:86:FF:AD:9A:E7`. Reinstall the staging package if you previously installed the November 5 APK, whose debug certificate differs. See `APK-SIGNING.txt` in the artifact bundle for the current certificate digests.
 
-Synchronized with main through `95ca92d7`; see [the parity record](../docs/android-main-parity.md). Local goals and techniques persist across sign-out. Native Android widgets are installed from the launcher’s widget picker.
+Synchronized with main through `c5a0f6c3`; see [the parity record](../docs/android-main-parity.md). Local goals and techniques persist across sign-out. Native Android widgets are installed from the launcher’s widget picker.

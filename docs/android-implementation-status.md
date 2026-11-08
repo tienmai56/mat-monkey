@@ -1,6 +1,6 @@
 # Android implementation status
 
-The uploaded client is restored into `android/` and synchronized with main through `95ca92d7`. See [main parity](android-main-parity.md) for the behavior mapping, verification and outstanding account/device setup.
+The uploaded client is restored into `android/` and synchronized with main through `c5a0f6c3`. See [main parity](android-main-parity.md) for the behavior mapping, verification and outstanding account/device setup.
 
 Implemented: Credential Manager Google sign-in; account-isolated caches/drafts/idempotency; future and past planning; focus checklists; private quick logs/Undo and technique trends; rhythm history and home-screen widgets; media galleries and participant photos; Activity, likes, comments and notifications; partner connections, Roll call and optional phone discovery; local/shared goals with per-note references; monkey extras; read-only email, blocking, sign-out and deletion. Design tokens, fonts, icons and server contracts come from this repository.
 

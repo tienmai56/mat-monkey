@@ -561,10 +561,10 @@
     "google_sign_in_device_verified": false,
     "lint_warnings": 19,
     "debug_sha1": "1F:86:7A:0C:14:C4:57:75:99:89:3C:A4:38:2A:CB:86:FF:AD:9A:E7",
-    "source_main_commit": "95ca92d7"
+    "source_main_commit": "c5a0f6c3"
   },
   "main_sync": {
-    "source_commit": "95ca92d7",
+    "source_commit": "c5a0f6c3",
     "migration_count": 12,
     "stage_smoke": "passed; all synthetic data rolled back",
     "production_modified": false,

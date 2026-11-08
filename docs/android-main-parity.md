@@ -1,6 +1,6 @@
 # Android synchronization with main
 
-Source: `95ca92d7` (7 November 2026, America/Los_Angeles). The uploaded native Android client is restored into `android/` and updated against main. Kotlin and Swift have separate UIs; this is an explicit port of the changes below.
+Source: `c5a0f6c3` (7 November 2026, America/Los_Angeles). The uploaded native Android client is restored into `android/` and updated against main. Kotlin and Swift have separate UIs; this is an explicit port of the changes below.
 
 | Main behavior | Android implementation |
 | --- | --- |
@@ -18,6 +18,7 @@ Source: `95ca92d7` (7 November 2026, America/Los_Angeles). The uploaded native A
 | Immediate likes and focus checks | Per-entity serialized commands and optimistic state; completion survives codec round trips; numbered Worked on list |
 | Goals with per-note references | Local goals, notes with links/photos/videos, shared goals, republishing edited shared copies, animated note insertion/deferred focus, removal confirmation sheet |
 | Inline goal-media errors (`c6a0dec9`) | Errors beside the affected note; successful imports retained when another item fails |
+| Static customization choices | Native choice chips stay still while the main preview changes |
 | Monkey extras | Three spots: head, eyes and mouth; shared fields and renderer |
 | What's-new timing and recovery (`#140`, `#141`) | Account-owned snapshot first; one sheet per launch; monkey/extras before widgets; unknown widget state shows nothing; extras recovery uses a v2 key |
 | Home-screen widgets | Native Your rhythm and Next session providers; account-bound taps, Log training, accepted/organized next plan |
