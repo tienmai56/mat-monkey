@@ -158,7 +158,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000001202',true);
 select pg_temp.assert_discussion(pg_temp.discussion_refused('add_session_photo_comment',jsonb_build_object('media_id',:'replacement','body','Too many')),
  'photo discussion retains per-minute rate limiting');
-select public.command('prepare_participant_photo','{"session_id":"10000000-0000-0000-000000001201"}',gen_random_uuid())->>'id' as rate_limited_media \gset
+select public.command('prepare_participant_photo','{"session_id":"10000000-0000-0000-0000-000000001201"}',gen_random_uuid())->>'id' as rate_limited_media \gset
 insert into storage.objects(bucket_id,name) select 'session-photos',object_key from public.media_assets where id=:'rate_limited_media';
 select pg_temp.assert_discussion(pg_temp.discussion_refused('post_participant_photo',jsonb_build_object(
  'session_id','10000000-0000-0000-0000-000000001201','media_id',:'rate_limited_media','expected_media_id',:'replacement','comment','Too many uploads')),
