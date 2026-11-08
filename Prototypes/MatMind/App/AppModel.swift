@@ -214,6 +214,7 @@ final class AppModel {
         editingMonkey = false; monkeyPromptVisible = false; monkeyPromptAnswered = true; monkeyAccount = nil
         extrasPromptVisible = false; extrasPromptAnswered = true; monkeyEditorStartsOnExtras = false
         widgetPromptVisible = false; widgetPromptAnswered = true; hasRhythmWidget = nil; announcedThisLaunch = false
+        openMatsWaitlisted = false; savingOpenMatsWaitlist = false
         goals = []; sessionGoals = [:]; goalAccount = nil
         sharedGoals = []; sharedGoalIDs = [:]; goalRecipients = [:]; goalPublishes = [:]
         widgetQuickLogRequest = nil; widgetProfileSectionRequest = nil
@@ -741,6 +742,14 @@ final class AppModel {
     var monkeyEditorStartsOnExtras = false
     @ObservationIgnored private var monkeyAccount: String?
 
+    // MARK: Free open mats (coming soon)
+
+    /// Whether this account tapped Notify me on the Activity teaser. Live accounts are on
+    /// the server's waitlist; this device remembers the answer per account.
+    private(set) var openMatsWaitlisted = false
+    /// A join or leave is on its way, so the card doesn't take a second tap.
+    private(set) var savingOpenMatsWaitlist = false
+
     // MARK: What's new
 
     /// The one-time "Log training in one tap" sheet for members without Your rhythm.
@@ -787,6 +796,7 @@ final class AppModel {
     // Give eligible members one invitation again, then persist their answer here.
     private static func extrasPromptKey(_ account: String) -> String { "matmonkeys.extrasPrompt.v2.\(account)" }
     private static func widgetPromptKey(_ account: String) -> String { "matmonkeys.widgetPrompt.\(account)" }
+    private static func openMatsWaitlistKey(_ account: String) -> String { "matmonkeys.openMatsWaitlist.\(account)" }
 
     /// Installed app: reads whether the signed-in account already answered the invitations.
     /// Someone still setting up their profile meets extras in the builder, so they're
@@ -797,6 +807,7 @@ final class AppModel {
         monkeyPromptAnswered = UserDefaults.standard.bool(forKey: Self.monkeyPromptKey(account))
         extrasPromptAnswered = UserDefaults.standard.bool(forKey: Self.extrasPromptKey(account))
         widgetPromptAnswered = UserDefaults.standard.bool(forKey: Self.widgetPromptKey(account))
+        openMatsWaitlisted = UserDefaults.standard.bool(forKey: Self.openMatsWaitlistKey(account))
         // Someone setting up meets extras in the builder and widgets after Roll call.
         // Suppress what's-new sheets while that onboarding flow is in progress.
         if settingUp { answerExtrasPrompt(); announcedThisLaunch = true }
@@ -818,6 +829,26 @@ final class AppModel {
     func answerMonkeyPrompt() {
         monkeyPromptAnswered = true
         if isLive, let monkeyAccount { UserDefaults.standard.set(true, forKey: Self.monkeyPromptKey(monkeyAccount)) }
+    }
+
+    /// Notify me / Undo on the free open mats teaser. Live, the set_open_mat_waitlist command
+    /// keeps the server's list (the launch push goes to it) and joining asks for push
+    /// permission, since that's how the news arrives. The preview only flips the card.
+    func setOpenMatsWaitlist(_ joined: Bool) async {
+        guard !savingOpenMatsWaitlist, openMatsWaitlisted != joined else { return }
+        if isLive {
+            guard let runtime, let account = monkeyAccount else { return }
+            savingOpenMatsWaitlist = true
+            let saved = await runtime.perform("set_open_mat_waitlist", ["joined": joined])
+            savingOpenMatsWaitlist = false
+            // On failure the app's error alert explains it and the card stays as it was.
+            guard saved else { return }
+            UserDefaults.standard.set(joined, forKey: Self.openMatsWaitlistKey(account))
+            openMatsWaitlisted = joined
+            if joined, let failure = await runtime.enableNotifications() { showToast(failure) }
+        } else {
+            openMatsWaitlisted = joined
+        }
     }
 
     /// Saves the signed-in member's monkey: the set_monkey command when live, this device in preview.
