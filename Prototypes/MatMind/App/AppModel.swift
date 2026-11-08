@@ -75,6 +75,9 @@ extension AppRuntime {
 final class AppModel {
     /// Live clients wait for the migration's snapshot capability before offering writes.
     var participantPhotosAvailable = false
+    var photoCommentsAvailable = false
+    var participantPhotoCommentsAvailable = false
+    var fullyLoadedPhotoComments: Set<String> = []
     var sessionMediaAvailable = false
     var runtime: (any AppRuntime)?
 #if DEBUG
@@ -204,6 +207,9 @@ final class AppModel {
 
     func clearLiveData() {
         participantPhotosAvailable = false
+        photoCommentsAvailable = false
+        participantPhotoCommentsAvailable = false
+        fullyLoadedPhotoComments = []
         resetTrainingActions()
         quickLogs = []; sharedSessionIDs = []
 
@@ -959,6 +965,11 @@ final class AppModel {
             change(&session)
             toComplete = session
         }
+        if !isLive, let session = findSession(id) {
+            for i in posts.indices where posts[i].sessionID == id {
+                posts[i].photoContributions = session.sessionPhotos.filter { $0.author != session.organizer }
+            }
+        }
     }
 
     func like(_ id: String) {
@@ -1253,19 +1264,68 @@ final class AppModel {
 
     @discardableResult
     func postParticipantPhoto(_ sessionID: String, photo: String, comment: String = "", replacing photoID: String?) async -> Bool {
-        guard comment.unicodeScalars.count <= 2000, let session = findSession(sessionID), canPostParticipantPhoto(session),
+        let body = comment.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard body.unicodeScalars.count <= 2000, body.isEmpty || !isLive || photoCommentsAvailable || participantPhotoCommentsAvailable else { return false }
+        guard let session = findSession(sessionID), canPostParticipantPhoto(session),
               session.sessionPhotos.first(where: { $0.author == "me" })?.id == photoID else { return false }
         if let runtime {
-            return await runtime.postParticipantPhoto(sessionID, photo: photo, comment: comment, replacing: photoID)
+            return await runtime.postParticipantPhoto(sessionID, photo: photo, comment: body, replacing: photoID)
         }
         guard !isLive else { return false }
         updateSession(sessionID) { session in
             var contributions = session.sessionPhotos.filter { $0.author != "me" }
-            contributions.append(SessionPhoto(id: UUID().uuidString, author: "me", source: photo, comment: comment.trimmingCharacters(in: .whitespacesAndNewlines)))
+            contributions.append(SessionPhoto(id: UUID().uuidString, author: "me", source: photo, comment: body,
+                comments: body.isEmpty ? [] : [Comment(who: "me", text: body, cloudID: UUID().uuidString, createdAt: Date())]))
             session.photoContributions = contributions
             if session.organizer == "me" { session.photos = [photo] }
         }
         showToast("Your photo is in the session", .success)
+        return true
+    }
+
+    func setPostAudience(_ sessionID: String, audience: PostAudience, expected: PostAudience) async -> Bool {
+        guard !isLive || photoCommentsAvailable else { return false }
+        if let runtime {
+            return await runtime.perform("set_session_post_audience", ["session_id": sessionID,
+                "audience": audience.rawValue, "expected_audience": expected.rawValue])
+        }
+        guard let session = findSession(sessionID), session.organizer == "me", session.postAudience == expected else { return false }
+        updateSession(sessionID) { $0.postAudience = audience }
+        for i in posts.indices where posts[i].sessionID == sessionID { posts[i].audience = audience }
+        return true
+    }
+
+    func addPhotoComment(_ photoID: String, text: String, actionID: UUID) async -> Bool {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty, body.unicodeScalars.count <= 2000, !isLive || photoCommentsAvailable else { return false }
+        if let runtime {
+            return await runtime.perform("add_session_photo_comment", ["media_id": photoID, "body": body,
+                "action_id": actionID.uuidString])
+        }
+        let sessions = upcoming + completedSessions + drafts
+        guard let session = sessions.first(where: { $0.sessionPhotos.contains { $0.id == photoID } }) else { return false }
+        if session.sessionPhotos.contains(where: { photo in photo.id == photoID && photo.comments.contains { $0.cloudID == actionID.uuidString } }) { return true }
+        updateSession(session.id) { session in
+            var photos = session.sessionPhotos
+            if let i = photos.firstIndex(where: { $0.id == photoID }) {
+                photos[i].comments.append(Comment(who: "me", text: body, cloudID: actionID.uuidString, createdAt: Date()))
+            }
+            session.photoContributions = photos
+        }
+        return true
+    }
+
+    func deletePhotoComment(_ photoID: String, comment: Comment) async -> Bool {
+        guard let id = comment.cloudID else { return false }
+        if let runtime { return await runtime.perform("delete_session_photo_comment", ["comment_id": id]) }
+        for session in upcoming + completedSessions + drafts where session.sessionPhotos.contains(where: { $0.id == photoID }) {
+            guard comment.who == "me" || session.organizer == "me" else { return false }
+            updateSession(session.id) { session in
+                var photos = session.sessionPhotos
+                if let i = photos.firstIndex(where: { $0.id == photoID }) { photos[i].comments.removeAll { $0.id == comment.id } }
+                session.photoContributions = photos
+            }
+        }
         return true
     }
 
@@ -1329,7 +1389,8 @@ final class AppModel {
         let post = Post(id: "p\(Int(Date().timeIntervalSince1970 * 1000))", organizer: "me", title: s.title, gym: s.gym,
                         date: "\(s.day), \(s.month) \(s.date)", ago: "now", photo: photo, participants: people,
                         caption: caption, likes: [], extraLikes: 0, comments: [], focusItems: s.focusItems,
-                        occurredAt: s.startsAt ?? Date(), time: s.time)
+                        occurredAt: s.startsAt ?? Date(), time: s.time, sessionID: s.id, audience: s.postAudience,
+                        photoContributions: s.sessionPhotos.filter { $0.author != s.organizer })
         let streaks = friends
             .filter { people.contains($0.id) && $0.thisWeek != .done }
             .map { StreakTick(id: $0.id, from: $0.streak, to: $0.streak + 1, friendship: $0) }

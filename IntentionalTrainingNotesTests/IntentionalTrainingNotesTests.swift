@@ -5,6 +5,110 @@ import SwiftUI
 
 final class IntentionalTrainingNotesTests: XCTestCase {
     @MainActor
+    func testParticipantCanPostPhotoWithCommentAndReplyWithoutHostPublication() async throws {
+        let ui = AppModel(live: false)
+        ui.run(.participantPhotos)
+        let id = "participant-photos"
+        let saved = await ui.postParticipantPhoto(id, photo: "group-class", comment: " Great rounds! ", replacing: nil)
+        XCTAssertTrue(saved)
+        let first = try XCTUnwrap(ui.findSession(id)?.sessionPhotos.first { $0.author == "me" })
+        XCTAssertEqual(first.comments.map(\.text), ["Great rounds!"])
+        XCTAssertEqual(first.comments.first?.who, "me")
+        let action = UUID()
+        let replied = await ui.addPhotoComment(first.id, text: " Thanks for training ", actionID: action)
+        XCTAssertTrue(replied)
+        let retried = await ui.addPhotoComment(first.id, text: " Thanks for training ", actionID: action)
+        XCTAssertTrue(retried)
+        let updated = try XCTUnwrap(ui.findSession(id)?.sessionPhotos.first { $0.id == first.id })
+        XCTAssertEqual(updated.comments.map(\.text), ["Great rounds!", "Thanks for training"])
+        let blank = await ui.addPhotoComment(first.id, text: "   ", actionID: UUID())
+        XCTAssertFalse(blank)
+        let oversized = await ui.addPhotoComment(first.id, text: String(repeating: "a", count: 2001), actionID: UUID())
+        XCTAssertFalse(oversized)
+        let reply = try XCTUnwrap(updated.comments.last)
+        let deleted = await ui.deletePhotoComment(first.id, comment: reply)
+        XCTAssertTrue(deleted)
+        XCTAssertEqual(ui.findSession(id)?.sessionPhotos.first { $0.id == first.id }?.comments.count, 1)
+        let original = try XCTUnwrap(ui.findSession(id)?.sessionPhotos.first { $0.id == first.id })
+        let refused = await ui.postParticipantPhoto(id, photo: "coach-help", comment: String(repeating: "a", count: 2001),
+                                                    replacing: first.id)
+        XCTAssertFalse(refused)
+        XCTAssertEqual(ui.findSession(id)?.sessionPhotos.first { $0.id == first.id }, original)
+    }
+
+    @MainActor
+    func testSharedPostAudienceIsHostControlledAndSurvivesPublishing() async throws {
+        let ui = AppModel(live: false)
+        let session = try XCTUnwrap(ui.toComplete)
+        XCTAssertEqual(session.postAudience, .friends)
+        let changed = await ui.setPostAudience(session.id, audience: .everyone, expected: .friends)
+        XCTAssertTrue(changed)
+        let stale = await ui.setPostAudience(session.id, audience: .friends, expected: .friends)
+        XCTAssertFalse(stale)
+        XCTAssertEqual(ui.findSession(session.id)?.postAudience, .everyone)
+        let result = try XCTUnwrap(ui.publish(session.id, photo: nil, caption: "Good rounds", people: session.going))
+        XCTAssertEqual(result.post.sessionID, session.id)
+        XCTAssertEqual(result.post.audience, .everyone)
+        let narrowed = await ui.setPostAudience(session.id, audience: .friends, expected: .everyone)
+        XCTAssertTrue(narrowed)
+        XCTAssertEqual(ui.post(result.post.id)?.audience, .friends)
+        ui.run(.participantPhotos)
+        let guestChange = await ui.setPostAudience("participant-photos", audience: .everyone, expected: .friends)
+        XCTAssertFalse(guestChange)
+    }
+
+    @MainActor
+    func testLivePhotoCommentsHydrateForPostReadersWithoutPrivateSessionAccess() throws {
+        let model = SocialAppModel()
+        model.userID = "reader"
+        model.snapshot = try JSONDecoder().decode(SocialSnapshot.self, from: Data(#"""
+        {"participant_photos_available":true,"session_photo_comments_available":true,
+         "profiles":[{"id":"guest","name":"Guest"},{"id":"host","name":"Host"}],"friendships":[],
+         "sessions":[],"participants":[],"tags":[],"likes":[],"comments":[],"credits":[],"notifications":[],
+         "posts":[{"id":"post","session_id":"private-session","author":"host","audience":"everyone"}],
+         "media":[{"id":"guest-image","owner":"guest","session_id":"private-session","state":"ready","session_photo":true}],
+         "photo_comments":[{"id":"comment","media_id":"guest-image","author":"guest","body":"Great rounds","created_at":"2026-11-08T19:00:00Z"}]}
+        """#.utf8))
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
+        runtime.sync()
+        XCTAssertTrue(ui.photoCommentsAvailable)
+        XCTAssertNil(ui.findSession("private-session"), "Post access must not grant private session metadata")
+        let post = try XCTUnwrap(ui.post("post"))
+        XCTAssertEqual(post.audience, .everyone)
+        let photo = try XCTUnwrap(post.photoContributions.first)
+        XCTAssertNil(photo.source, "The photo and discussion remain visible while image bytes load")
+        XCTAssertEqual(photo.author, "guest")
+        XCTAssertEqual(photo.comments.first?.text, "Great rounds")
+        XCTAssertEqual(photo.comments.first?.cloudID, "comment")
+        model.snapshot.media = []
+        model.snapshot.photo_comments = []
+        runtime.sync()
+        XCTAssertTrue(try XCTUnwrap(ui.post("post")).photoContributions.isEmpty)
+        model.userID = nil
+        runtime.sync()
+        XCTAssertFalse(ui.photoCommentsAvailable)
+        XCTAssertTrue(ui.posts.isEmpty)
+    }
+
+    @MainActor
+    func testPhotoCommentCapabilityIsAbsentInLegacyCaches() async throws {
+        let legacy = try JSONDecoder().decode(SocialSnapshot.self, from: Data(#"{"profiles":[],"friendships":[],"sessions":[],"participants":[],"posts":[],"tags":[],"likes":[],"comments":[],"credits":[],"media":[],"notifications":[]}"#.utf8))
+        XCTAssertNil(legacy.session_photo_comments_available)
+        XCTAssertNil(legacy.photo_comments)
+        let ui = AppModel(live: true)
+        let runtime = TrainingRuntimeStub()
+        var sent = false
+        runtime.command = { _, _ in sent = true; return true }
+        ui.runtime = runtime
+        let reply = await ui.addPhotoComment("photo", text: "New feature", actionID: UUID())
+        let audience = await ui.setPostAudience("session", audience: .everyone, expected: .friends)
+        XCTAssertFalse(reply)
+        XCTAssertFalse(audience)
+        XCTAssertFalse(sent, "Old backends must not receive unsupported photo discussion commands")
+    }
+
+    @MainActor
     func testMixedSessionGalleryLimitOrderAndCaptionOnlyPublishing() async throws {
         let ui = AppModel(live: false)
         ui.toComplete?.startsAt = Date().addingTimeInterval(-3600)
@@ -3225,6 +3329,24 @@ final class BackendSessionTests: XCTestCase {
         calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
         let dates = ["2026-11-03T20:00:00Z", "2026-11-05T20:00:00Z", "2026-11-07T20:00:00Z"].map { ISO8601DateFormatter().date(from: $0)! }
         return draft.scheduled(on: dates, calendar: calendar).map { SessionCreationRequest(draft: $0) }
+    }
+
+    @MainActor
+    func testNarrowedAudienceRemovesCachedPostPhotosAndCommentsDuringHydration() async throws {
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data())
+        let fresh = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
+        let (client, _) = try makeClient(credential: fresh, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        model.userID = "owner"
+        model.snapshot.posts = [SocialRow(values: ["id": .string("post"), "session_id": .string("session")])]
+        model.snapshot.media = [SocialRow(values: ["id": .string("photo"), "session_id": .string("session"), "owner": .string("guest")])]
+        model.snapshot.photo_comments = [SocialRow(values: ["id": .string("comment"), "media_id": .string("photo")])]
+        // No private session membership; an empty post response means audience access was removed.
+        await model.hydratePost("post")
+        XCTAssertTrue(model.snapshot.posts.isEmpty)
+        XCTAssertTrue(model.snapshot.media.isEmpty)
+        XCTAssertTrue(model.snapshot.photo_comments?.isEmpty == true)
+        XCTAssertNil(model.error)
     }
 
     private func makeClient(credential: CloudCredential = CloudCredential(access_token: "old-token", refresh_token: "old-refresh", user: CloudUser(id: "owner")), fixture: BackendHTTPFixture) throws -> (BackendClient, BackendCredentialStore) {

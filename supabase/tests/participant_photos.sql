@@ -105,7 +105,8 @@ select pg_temp.assert_photo(not exists(select 1 from public.media_assets where i
 select pg_temp.assert_photo(not exists(select 1 from storage.objects where name=:'replacement_key'),'friends image denied');
 -- Link mode exposes the post, image and text to the same signed-in audience.
 reset role;
-update public.sessions set join_mode='link' where id='10000000-0000-0000-0000-000000000901';
+update public.sessions set join_mode='link',post_audience='everyone' where id='10000000-0000-0000-0000-000000000901';
+update public.posts set audience='everyone' where session_id='10000000-0000-0000-0000-000000000901';
 set local role authenticated;
 select pg_temp.assert_photo(public.can_post(:'parent_post'),'link post available to outsider');
 select pg_temp.assert_photo((select comment='Great rounds!' from public.media_assets where id=:'replacement'),'link comment available');
@@ -118,7 +119,8 @@ select pg_temp.assert_photo(not exists(select 1 from public.media_assets where i
 select pg_temp.assert_photo(not exists(select 1 from storage.objects where name=:'replacement_key'),'blocked contribution image hidden');
 reset role;
 delete from public.blocks where actor='00000000-0000-0000-0000-000000000902' and target='00000000-0000-0000-0000-000000000907';
-update public.sessions set join_mode='friends' where id='10000000-0000-0000-0000-000000000901';
+update public.sessions set join_mode='friends',post_audience='friends' where id='10000000-0000-0000-0000-000000000901';
+update public.posts set audience='friends' where session_id='10000000-0000-0000-0000-000000000901';
 set local role authenticated;
 select pg_temp.assert_photo(not exists(select 1 from public.media_assets where id=:'replacement'),'privacy change revokes comment access');
 select pg_temp.assert_photo(not exists(select 1 from storage.objects where name=:'replacement_key'),'privacy change revokes image access');

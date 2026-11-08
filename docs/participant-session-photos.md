@@ -4,7 +4,43 @@ Confirmed attendees can contribute one photo to a session once its start time
 has passed, including when the host has not completed or published the session.
 This implements the participant-photo design reviewed in PR #102 using the
 current native `SessionTicket`, metadata card, `MMPhotoTile`, `MMButton`,
-`MMScreen` and empty-photo reminder. It adds no captions or reactions to photos.
+`MMScreen` and empty-photo reminder. Participants can include a comment with
+their upload and continue a discussion beneath the photo.
+
+## Photo comments and shared audience
+
+Migration `20261108194509_session_photo_comments_and_audience.sql` adds photo
+comments and a shared **Post audience** control. These changes require a new
+iOS build and the migration; they have not been deployed by this change.
+
+- The host chooses **Friends** (the default) or **Everyone** from session details,
+  the share composer, or a published memory's options. Friends retains the
+  existing published audience: tagged participants and their friends. Everyone
+  includes all signed-in Mat Monkey members. This is separate from who can join.
+- Before the host publishes, accepted participants can see saved photos and
+  comments. Selecting Everyone does not publish a draft or expose invitation
+  details, training notes, or the guest list to nonmembers.
+- After publication, participant photos and their comments appear in the memory
+  detail and follow its audience. The same thread appears beneath the photo in
+  session details. Changes to the shared audience apply to the post, photo
+  metadata, private image bytes, reading comments and adding comments.
+- Post photo saves the image and optional comment atomically. Each photo has a
+  thread with comments up to 2,000 Unicode code points. Failed saves retain the
+  draft; retries use the existing command receipts to avoid duplicate comments.
+  Replies retain their text on failure, with stable action IDs for retry.
+- Authors and the session host can delete comments. A reply notifies the host
+  and photo owner once, with normal push preferences and block checks.
+- Replacing a photo starts a new thread; removing it hides its thread. Neither
+  changes attendance or the host's published gallery. Unpublished host gallery
+  selections remain session-only; published galleries keep their existing IDs.
+- Older backends/caches keep the photo-only flow. The new snapshot capability
+  enables comments and audience editing after migration and refresh.
+
+Database checks cover upload/comment atomicity, replay, access before and after
+publication, Friends/Everyone changes, storage enforcement independent of media
+RLS, blocks, pagination, moderation and removed photos. Native tests cover
+preview posting/replies, host-only audience changes, legacy caches, post readers
+without session access, refresh and sign-out. The native suite runs in macOS CI.
 
 ## Behavior
 
@@ -64,9 +100,9 @@ object, owner, session and expected previous media ID. The unique index also
 enforces the limit independently of the UI.
 
 The current slot uses the existing private `session-photos` bucket. Before
-publication, media RLS and object RLS require accepted session access, with blocks
-respected for the host and photo author. After publication, guest slots and their
-comments share the parent post's audience (see Photo comment rollout below). Owners retain access
+publication, media RLS and object RLS require accepted session access, with
+blocks respected for the host and the photo's author. After publication, the
+shared post audience can also view participant contributions. Owners retain access
 to their private uploads. Replacement/removal detaches the previous image from
 the session; its private media row/object remains for retries, existing Activity
 references and account cleanup. This change does not delete storage objects

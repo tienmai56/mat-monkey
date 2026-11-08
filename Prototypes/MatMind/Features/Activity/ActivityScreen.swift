@@ -1070,10 +1070,12 @@ struct PostDetailScreen: View {
 
     @State private var text = ""
     @State private var showMenu = false
+    @State private var checkedAccess = false
 
     var body: some View {
         if let post = mm.post(id) {
             content(post)
+                .task(id: id) { await refreshAccess() }
                 .onAppear {
                     if openMenu { showMenu = true }
                 }
@@ -1081,10 +1083,15 @@ struct PostDetailScreen: View {
             MMScreen {
                 MMHeader(title: "Memory", leading: { MMIconButton("chevron-left", label: "Back") { mm.back() } })
             } content: {
-                Text("Loading memory…").mmFont(.body, 15).padding(24)
+                Text(checkedAccess ? "This memory is no longer available." : "Loading memory…").mmFont(.body, 15).padding(24)
             }
-            .task { if mm.isLive { _ = await mm.runtime?.perform("hydrate_post", ["post_id": id]) } }
+            .task { if !checkedAccess { await refreshAccess() } }
         }
+    }
+
+    private func refreshAccess() async {
+        if mm.isLive { _ = await mm.runtime?.perform("hydrate_post", ["post_id": id]) }
+        checkedAccess = true
     }
 
     private func content(_ post: Post) -> some View {
@@ -1114,13 +1121,20 @@ struct PostDetailScreen: View {
                         Text("What we worked on").mmFont(.display, 16).padding(.top, MMSpace.s8)
                         TrainingFocusNames(items: post.focusItems, wraps: true).padding(.top, MMSpace.s5)
                     }
+                    if !post.photoContributions.isEmpty && (mm.photoCommentsAvailable || !mm.isLive) {
+                        Text("Photos from the session").mmFont(.display, 18).padding(.top, MMLayout.sectionGap)
+                        Text(post.audience.detail).mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
+                            .padding(.top, MMSpace.s3)
+                    }
                     ForEach(post.photoContributions) { contribution in
                         VStack(alignment: .leading, spacing: MMSpace.s4) {
                             PersonProfileButton(person: mm.person(contribution.author)) {
                                 Text(mm.person(contribution.author).name).mmFont(.body, 15, .bold)
                             }
                             MMPhotoTile(photo: contribution.source, height: 240, radius: MMRadius.md)
-                            if !contribution.comment.isEmpty {
+                            if mm.photoCommentsAvailable || !mm.isLive {
+                                SessionPhotoComments(photo: contribution, host: post.organizer)
+                            } else if !contribution.comment.isEmpty {
                                 Text(contribution.comment).mmFont(.body, 15).foregroundStyle(MMColor.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -1224,6 +1238,9 @@ private struct PostOptionsModifier: ViewModifier {
                     } else if post.organizer == "me" {
                         switch panel {
                         case .options:
+                            if let sessionID = post.sessionID, mm.photoCommentsAvailable || !mm.isLive {
+                                SessionPostAudienceControl(sessionID: sessionID, audience: post.audience, isHost: true)
+                            }
                             MMButton("Edit caption", variant: .secondary, iconLeft: "pencil", fullWidth: true) {
                                 caption = post.caption
                                 panel = .edit

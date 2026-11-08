@@ -61,13 +61,13 @@ struct ParticipantPhotoComposer: View {
                     Text("\(mm.me.name) (you)").mmFont(.body, 15, .bold).padding(.top, MMSpace.s5)
                     Text("One photo per person, per session.")
                         .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary).padding(.top, MMSpace.s4)
-                    MMTextField(label: "Comment (optional)", placeholder: "Add a few words about your photo",
-                                text: $comment, multiline: true, rows: 2)
-                        .disabled(posting)
-                        .padding(.top, MMSpace.s5)
-                    if comment.unicodeScalars.count > 2000 {
-                        Text("Keep your comment to 2,000 characters.")
-                            .mmFont(.body, 13).foregroundStyle(MMColor.danger500)
+                    if !mm.isLive || mm.photoCommentsAvailable || mm.participantPhotoCommentsAvailable {
+                        MMTextField(label: "Comment", placeholder: "Add a few words about your session", text: $comment, multiline: true, rows: 3)
+                            .disabled(posting)
+                            .padding(.top, MMSpace.s6)
+                        if comment.unicodeScalars.count > 2000 {
+                            Text("Keep your comment to 2,000 characters.").mmFont(.body, 13).foregroundStyle(MMColor.danger500)
+                        }
                     }
                     if reading { ProgressView("Reading photo…").padding(.top, MMSpace.s5) }
                     if let error {
@@ -79,11 +79,13 @@ struct ParticipantPhotoComposer: View {
                 .padding(.bottom, MMSpace.s6)
             } footer: {
                 VStack(spacing: MMSpace.s4) {
-                    Text(session.privacy == .link ? "Photo and comment follow this post’s link access." : "Photo and comment are shared with this post’s friends-only audience.")
+                    Text(mm.photoCommentsAvailable || !mm.isLive
+                         ? "Photos and comments follow the host's post audience: \(session.postAudience.label)."
+                         : "Shared with the same people as this session.")
                         .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary).multilineTextAlignment(.center)
                     MMButton(posting ? "Posting…" : replacingPhotoID == nil ? "Post photo" : "Replace photo",
                              size: .lg, iconLeft: "check", fullWidth: true) { post() }
-                        .disabled(photo == nil || comment.unicodeScalars.count > 2000 || reading || posting || mm.busy || !mm.canPostParticipantPhoto(session))
+                        .disabled(photo == nil || reading || posting || mm.busy || comment.unicodeScalars.count > 2000 || !mm.canPostParticipantPhoto(session))
                 }
             }
             .onAppear {
@@ -241,6 +243,146 @@ struct ParticipantPhotoComposer: View {
             posting = false
             if saved { posted = true; dismiss() }
             else { error = "Couldn't post your photo. Try again, or reopen the session if it changed." }
+        }
+    }
+}
+
+/// All contributions inherit one audience chosen by the session's host.
+struct SessionPostAudienceControl: View {
+    @Environment(AppModel.self) private var mm
+    let sessionID: String
+    let audience: PostAudience
+    let isHost: Bool
+    @State private var saving = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: MMSpace.s3) {
+            HStack {
+                Text("Post audience").mmFont(.body, 15, .bold)
+                Spacer()
+                if isHost {
+                    Menu {
+                        ForEach(PostAudience.allCases, id: \.rawValue) { choice in
+                            Button(choice.label) { save(choice) }
+                        }
+                    } label: {
+                        HStack(spacing: MMSpace.s3) {
+                            MMIcon(audience == .everyone ? "globe" : "users", size: 16)
+                            Text(saving ? "Saving…" : audience.label).mmFont(.body, 15, .semibold)
+                            MMIcon("chevron-down", size: 14)
+                        }
+                        .frame(minHeight: MMLayout.tapTarget)
+                    }
+                    .accessibilityLabel("Post audience: \(audience.label)")
+                    .disabled(saving || mm.busy)
+                } else {
+                    Text(audience.label).mmFont(.body, 15, .semibold)
+                }
+            }
+            Text(audience.detail).mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
+            Text("Until the host publishes, photos and comments stay with the session participants.")
+                .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
+            if let error { Text(error).mmFont(.body, 13).foregroundStyle(MMColor.danger500) }
+        }
+    }
+
+    private func save(_ choice: PostAudience) {
+        guard choice != audience, !saving else { return }
+        saving = true
+        error = nil
+        Task {
+            let saved = await mm.setPostAudience(sessionID, audience: choice, expected: audience)
+            saving = false
+            if !saved { error = "Couldn't change the audience. Reopen the session and try again." }
+        }
+    }
+}
+
+/// The same photo discussion appears in session details and its published memory.
+struct SessionPhotoComments: View {
+    @Environment(AppModel.self) private var mm
+    let photo: SessionPhoto
+    let host: String
+    @State private var text = ""
+    @State private var sending = false
+    @State private var loading = false
+    @State private var error: String?
+    @State private var actionID = UUID()
+    @State private var deleting: Comment?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: MMSpace.s4) {
+            if mm.isLive && photo.comments.count >= 50 && !mm.fullyLoadedPhotoComments.contains(photo.id) {
+                MMButton(loading ? "Loading…" : "Load earlier comments", variant: .ghost, size: .sm) { loadEarlier() }
+                    .disabled(loading)
+            }
+            ForEach(photo.comments) { comment in
+                HStack(alignment: .top, spacing: MMSpace.s3) {
+                    VStack(alignment: .leading, spacing: MMSpace.s2) {
+                        PersonProfileButton(person: mm.person(comment.who)) {
+                            Text(mm.person(comment.who).name).mmFont(.body, 13, .bold)
+                        }
+                        Text(comment.text).mmFont(.body, 15, lineHeight: 1.4)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if (comment.who == "me" || host == "me") && comment.cloudID != nil {
+                        MMIconButton("trash-2", label: "Delete comment") { deleting = comment }
+                            .disabled(sending)
+                    }
+                }
+            }
+            MMTextField(placeholder: "Add a comment", text: $text, multiline: true, rows: 2)
+                .disabled(sending)
+                .onChange(of: text) { _, _ in actionID = UUID() }
+            HStack {
+                if text.unicodeScalars.count > 2000 {
+                    Text("Keep it to 2,000 characters.").mmFont(.body, 13).foregroundStyle(MMColor.danger500)
+                }
+                Spacer()
+                MMButton(sending ? "Sending…" : "Send", variant: .secondary, size: .sm, iconLeft: "send") { send() }
+                    .disabled(sending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.unicodeScalars.count > 2000 || mm.busy)
+            }
+            if let error { Text(error).mmFont(.body, 13).foregroundStyle(MMColor.danger500) }
+        }
+        .confirmationDialog("Delete this comment?", isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } }
+        ), titleVisibility: .visible) {
+            Button("Delete comment", role: .destructive) {
+                guard let comment = deleting else { return }
+                deleting = nil
+                Task {
+                    if !(await mm.deletePhotoComment(photo.id, comment: comment)) {
+                        error = "Couldn't delete this comment. Try again."
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) { deleting = nil }
+        }
+    }
+
+    private func send() {
+        guard !sending else { return }
+        sending = true
+        error = nil
+        Task {
+            let saved = await mm.addPhotoComment(photo.id, text: text, actionID: actionID)
+            sending = false
+            if saved { text = ""; actionID = UUID() }
+            else { error = "Couldn't send your comment. Try again." }
+        }
+    }
+
+    private func loadEarlier() {
+        guard let first = photo.comments.first, let id = first.cloudID,
+              let date = first.createdAt, !loading else { return }
+        loading = true
+        Task {
+            let loaded = await mm.runtime?.perform("load_photo_comments", ["media_id": photo.id,
+                "before_id": id, "before_time": ISO8601DateFormatter().string(from: date)]) ?? false
+            loading = false
+            if !loaded { error = "Couldn't load earlier comments. Try again." }
         }
     }
 }
