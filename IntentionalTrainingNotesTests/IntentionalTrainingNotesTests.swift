@@ -5262,6 +5262,29 @@ final class OptimisticFocusChecklistTests: XCTestCase {
 }
 
 final class RollCallTests: XCTestCase {
+    @MainActor
+    func testSearchFindsSavedNamesUsernamesAndFormattedNumbers() {
+        let dani = Person(id: "dani", name: "Daniela Ruiz", belt: .blue, stripes: 0, gym: "Northside", hue: .mint, username: "dani_rolls")
+        let match = RollCallMatch(person: dani, contactName: "Coach Tuesday")
+        let quynh = RollCallContact(id: "quynh", name: "A Quỳnh/Lộc", phone: "+15551234567")
+        let nina = RollCallContact(id: "nina", name: "Nina Larsen", phone: "+15559876543")
+        let result = RollCallResult(matches: [match], invites: [quynh, nina])
+
+        XCTAssertEqual(result.searching(for: "  \n "), result, "Clearing search restores the full list in its original order")
+        XCTAssertEqual(result.searching(for: "  QUYNH  ").invites, [quynh])
+        XCTAssertEqual(result.searching(for: "loc").invites, [quynh])
+        XCTAssertEqual(result.searching(for: "LARSEN").invites, [nina])
+        XCTAssertEqual(result.searching(for: "+1 (555) 123-4567").invites, [quynh])
+        XCTAssertEqual(result.searching(for: "987-6543").invites, [nina])
+        XCTAssertTrue(result.searching(for: "---").invites.isEmpty, "Separators alone must not match every number")
+        XCTAssertTrue(result.searching(for: "Nina 123").invites.isEmpty, "Digits in a name query must not match unrelated numbers")
+        XCTAssertEqual(result.searching(for: "coach").matches, [match])
+        XCTAssertEqual(result.searching(for: "daniela").matches, [match])
+        XCTAssertEqual(result.searching(for: "@DANI").matches, [match])
+        XCTAssertEqual(result.searching(for: "nobody here"), RollCallResult(matches: [], invites: []))
+        XCTAssertEqual(result.invites, [quynh, nina], "Searching must not mutate contacts or their invite identities")
+    }
+
     func testPhoneNumbersNormalizeToE164() {
         XCTAssertEqual(PhoneNumbers.e164("(555) 123-4567", callingCode: "1"), "+15551234567")
         XCTAssertEqual(PhoneNumbers.e164("1 555 123 4567", callingCode: "1"), "+15551234567")
@@ -5285,16 +5308,26 @@ final class RollCallTests: XCTestCase {
     func testRollCallResultKeepsOneCardPerMemberAndInvitesTheRest() {
         let dani = Person(id: "dani", name: "Dani Ruiz", belt: .blue, stripes: 0, gym: "Northside", hue: .mint, username: "dani")
         let marcus = Person(id: "marcus", name: "Marcus Okafor", belt: .brown, stripes: 1, gym: "Atlas", hue: .sky, username: "marcus")
+        let me = Person(id: "me", name: "Me", belt: .blue, stripes: 0, gym: "Atlas", hue: .sun, username: "myself")
         let entries = [
             ContactBook.Entry(id: "c1", name: "Dani nogi Tues", phones: ["+15550000001"]),
             ContactBook.Entry(id: "c2", name: "Dani work", phones: ["+15550000002", "+15550000001"]),
             ContactBook.Entry(id: "c3", name: "Marcus", phones: ["+15550000003"]),
-            ContactBook.Entry(id: "c4", name: "Nina Larsen", phones: ["+15550000004", "+15550000005"])
+            ContactBook.Entry(id: "c4", name: "Nina Larsen", phones: ["+15550000004", "+15550000005"]),
+            ContactBook.Entry(id: "c5", name: "My number", phones: ["+15550000006"]),
+            ContactBook.Entry(id: "c6", name: "Marcus work", phones: ["+15550000003"])
         ]
         let result = AppModel.rollCallResult(entries: entries,
-                                             matched: ["+15550000001": dani, "+15550000003": marcus],
-                                             following: ["marcus"])
-        XCTAssertEqual(result.matches, [RollCallMatch(person: dani, contactName: "Dani nogi Tues")])
+                                             matched: ["+15550000001": dani, "+15550000003": marcus, "+15550000006": me])
+        let daniMatch = RollCallMatch(person: dani, contactName: "Dani nogi Tues")
+        let marcusMatch = RollCallMatch(person: marcus, contactName: "Marcus")
+        XCTAssertEqual(result.matches, [daniMatch, marcusMatch])
+        XCTAssertEqual(result.trainingPartners(following: ["marcus"]), [marcusMatch])
+        XCTAssertEqual(result.newPartners(following: ["marcus"]), [daniMatch])
+        XCTAssertEqual(result.searching(for: "MARCUS").trainingPartners(following: ["marcus"]), [marcusMatch])
+        XCTAssertTrue(result.newPartners(following: ["dani", "marcus"]).isEmpty)
+        XCTAssertEqual(result.trainingPartners(following: ["dani", "marcus"]), result.matches)
+        XCTAssertEqual(result.newPartners(following: []), result.matches, "Unfollowing makes a contact available to follow again")
         XCTAssertEqual(result.invites, [RollCallContact(id: "c4", name: "Nina Larsen", phone: "+15550000004")])
     }
 
@@ -5304,12 +5337,18 @@ final class RollCallTests: XCTestCase {
         let result = try await ui.runRollCall()
         XCTAssertFalse(result.matches.isEmpty)
         XCTAssertFalse(result.invites.isEmpty)
-        XCTAssertTrue(result.matches.allSatisfy { !ui.isFollowing($0.id) && ui.canFollow($0.id) })
-        ui.followFromRollCall(result.matches.map(\.id))
+        let newPartners = result.newPartners(following: ui.following)
+        XCTAssertFalse(newPartners.isEmpty)
+        XCTAssertTrue(newPartners.allSatisfy { !ui.isFollowing($0.id) && ui.canFollow($0.id) })
+        let existingPartners = result.trainingPartners(following: ui.following)
+        XCTAssertFalse(existingPartners.isEmpty)
+        ui.followFromRollCall(newPartners.map(\.id))
         XCTAssertTrue(result.matches.allSatisfy { ui.isFollowing($0.id) })
         let again = try await ui.runRollCall()
-        let followed = Set(result.matches.map(\.id))
-        XCTAssertTrue(again.matches.allSatisfy { !followed.contains($0.id) }, "people you follow don't come back as matches")
+        XCTAssertEqual(again.matches, result.matches, "Resync keeps already-followed contacts visible")
+        XCTAssertEqual(again.trainingPartners(following: ui.following), result.matches)
+        XCTAssertTrue(again.newPartners(following: ui.following).isEmpty, "Existing partners never enter the follow picks")
+        XCTAssertTrue(existingPartners.allSatisfy { ui.isFollowing($0.id) })
     }
 
     @MainActor
