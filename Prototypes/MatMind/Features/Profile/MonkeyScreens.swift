@@ -313,7 +313,7 @@ struct MonkeyBuilderView: View {
         var preview = MMMonkeyLook()
         apply(&preview)
         var next = look
-        (onSelect ?? apply)(&next)
+        if let onSelect { onSelect(&next) } else { apply(&next) }
         return Button { change(next) } label: {
             VStack(spacing: 6) {
                 MMMonkey(look: preview, size: 64)
