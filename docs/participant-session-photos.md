@@ -139,8 +139,11 @@ app/prototype builds and XCTest suite run in the existing macOS CI workflow.
 
 ## Photo comment rollout
 
-Deploy the participant photo comment migration with the client changes; the
-hosted Supabase migration history records its deployment version and status. The
+`20261108192748_participant_photo_comments.sql` was deployed to the live Mat Mind
+project on November 8, 2026 (Pacific). The filename matches the version assigned
+by the hosted migration service. Post-deployment checks verified the column,
+capability flag and grants, unchanged record counts, and unchanged security
+advisories. The app changes still need to ship for the updated composer. The
 optional `participant_photo_comments_available` snapshot flag prevents the new
 client from silently submitting a comment to an older server. Existing clients
 can still upload without a comment. Native build and device checks require
