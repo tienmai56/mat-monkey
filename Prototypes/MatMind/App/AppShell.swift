@@ -60,7 +60,7 @@ struct MMAppShell: View {
 /// Members who joined before monkeys get one invitation on Activity once the feed is up,
 /// and members whose monkey predates extras get one new-gear sheet the same way;
 /// the builder opens over whatever screen is showing and closes back onto it.
-/// The Activity calendar introduction takes priority; older invitations wait for later launches.
+/// The Stats Activity stamp introduction takes priority; older invitations wait for later launches.
 /// One of these sheets per launch, so they never stack.
 private struct MonkeyPresentation: ViewModifier {
     @Environment(AppModel.self) private var mm

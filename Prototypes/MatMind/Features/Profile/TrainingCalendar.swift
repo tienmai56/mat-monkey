@@ -12,6 +12,8 @@ struct TrainingStampCalendar: View {
     let history: ProfileHistory
     /// Whose profile this is: picks the stamp monkey and the ticket's "with …" line.
     var owner = "me"
+    /// The introduction reuses the real calendar with isolated example history.
+    var previewOnly = false
 
     /// nil means the current month.
     @State private var month: Date?
@@ -42,10 +44,10 @@ struct TrainingStampCalendar: View {
             .padding(.top, 10)
             .padding(.bottom, 12)
             .mmCardSurface(radius: MMRadius.lg)
-            .padding(.horizontal, 16)
-            .padding(.top, 18)
+            .padding(.horizontal, previewOnly ? 0 : 16)
+            .padding(.top, previewOnly ? 0 : 18)
 
-            if owner == "me" {
+            if !previewOnly, owner == "me" {
                 TrainingQuipBubble(text: TrainingQuips.line(day: selected, month: interval, history: history,
                                                             isCurrentMonth: shown == thisMonth,
                                                             firstName: { mm.person($0).firstName }))
@@ -53,7 +55,7 @@ struct TrainingStampCalendar: View {
                     .padding(.top, 14)
             }
 
-            if let selected, let items = byDay[selected] {
+            if !previewOnly, let selected, let items = byDay[selected] {
                 MMEyebrow(dayTitle(selected), topPadding: 18)
                 VStack(spacing: 12) {
                     ForEach(items) { item in
@@ -61,7 +63,7 @@ struct TrainingStampCalendar: View {
                     }
                 }
                 .padding(.horizontal, 16)
-            } else if owner != "me" {
+            } else if !previewOnly, owner != "me" {
                 // On your own profile the Silverback already says so.
                 Text("Nothing logged in \(format(shown, "MMMM")).")
                     .mmFont(.body, 15, lineHeight: 1.45)

@@ -3,20 +3,9 @@ import SwiftUI
 /// Tab 1: open upcoming plans and completed memories from your crew.
 struct ActivityScreen: View {
     @Environment(AppModel.self) private var mm
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
-        ScrollViewReader { proxy in
-            TimelineView(.periodic(from: .now, by: 30)) { context in
-                feed(at: context.date)
-            }
-            .onChange(of: mm.calendarStampFocusRequest, initial: true) { _, request in
-                guard request != nil else { return }
-                withAnimation(reduceMotion ? nil : MMMotion.easeOut()) {
-                    proxy.scrollTo("activity-training-calendar", anchor: .top)
-                }
-                mm.calendarStampFocusRequest = nil
-            }
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            feed(at: context.date)
         }
     }
 
@@ -36,7 +25,6 @@ struct ActivityScreen: View {
         } content: {
             if mm.quickTrainingLogEnabled {
                 TrainingWeekCard(anchor: now, isActivity: true)
-                    .id("activity-training-calendar")
                     .accessibilityIdentifier("activity-training-calendar")
                     .padding(.horizontal, MMSpace.s6)
                     .padding(.top, MMSpace.s2)

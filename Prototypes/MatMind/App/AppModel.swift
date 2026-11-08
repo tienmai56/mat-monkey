@@ -218,7 +218,7 @@ final class AppModel {
         editingMonkey = false; monkeyPromptVisible = false; monkeyPromptAnswered = true; monkeyAccount = nil
         extrasPromptVisible = false; extrasPromptAnswered = true; monkeyEditorStartsOnExtras = false
         widgetPromptVisible = false; widgetPromptAnswered = true; hasRhythmWidget = nil; announcedThisLaunch = false
-        calendarStampPromptVisible = false; calendarStampPromptAnswered = true; calendarStampFocusRequest = nil
+        calendarStampPromptVisible = false; calendarStampPromptAnswered = true; profileActivityRequest = nil
         openMatsWaitlisted = false; savingOpenMatsWaitlist = false; openMatsConfirmationVisible = false
         goals = []; sessionGoals = [:]; goalAccount = nil
         sharedGoals = []; sharedGoalIDs = [:]; goalRecipients = [:]; goalPublishes = [:]
@@ -774,14 +774,14 @@ final class AppModel {
 
     var calendarStampPromptVisible = false
     private(set) var calendarStampPromptAnswered = true
-    /// Scroll to the real calendar after the introduction closes. Never logs training.
-    var calendarStampFocusRequest: UUID?
+    /// Open Stats → Activity after the introduction closes. Never changes training history.
+    var profileActivityRequest: UUID?
 
     private var calendarStampAnnouncementPending: Bool {
-        !calendarStampPromptAnswered && quickTrainingLogEnabled
+        !calendarStampPromptAnswered
     }
 
-    /// Introduce the Activity calendar before older announcements, once per account.
+    /// Introduce Stats → Activity monkey stamps before older announcements, once per account.
     var shouldAnnounceCalendarStamp: Bool {
         isSignedIn && !me.name.isEmpty && calendarStampAnnouncementPending && !announcedThisLaunch
             && path.isEmpty && tab == .activity && !busy && !onboardingRollCall && !showDemoPanel
@@ -797,8 +797,9 @@ final class AppModel {
     }
 
     func showActivityCalendar() {
-        setTab(.activity)
-        calendarStampFocusRequest = UUID()
+        widgetProfileSectionRequest = nil
+        setTab(.profile)
+        profileActivityRequest = UUID()
     }
 
     /// The one-time "Log training in one tap" sheet for members without Your rhythm.
@@ -848,7 +849,7 @@ final class AppModel {
     // Give eligible members one invitation again, then persist their answer here.
     private static func extrasPromptKey(_ account: String) -> String { "matmonkeys.extrasPrompt.v2.\(account)" }
     private static func widgetPromptKey(_ account: String) -> String { "matmonkeys.widgetPrompt.\(account)" }
-    private static func calendarStampPromptKey(_ account: String) -> String { "matmonkeys.calendarStampPrompt.v1.\(account)" }
+    private static func calendarStampPromptKey(_ account: String) -> String { "matmonkeys.profileStampPrompt.v1.\(account)" }
     private static func openMatsWaitlistKey(_ account: String) -> String { "matmonkeys.openMatsWaitlist.\(account)" }
 
     /// Installed app: reads whether the signed-in account already answered the invitations.
@@ -1912,7 +1913,7 @@ final class AppModel {
         announcedThisLaunch = false
         calendarStampPromptVisible = false
         calendarStampPromptAnswered = true
-        calendarStampFocusRequest = nil
+        profileActivityRequest = nil
     }
 
     /// Deep links from the web prototype's review panel (`index.html#…`).
@@ -1974,6 +1975,7 @@ final class AppModel {
             setTab(.activity)
         case .calendarStampAnnouncement:
             monkeyPromptAnswered = true
+            me.monkey = MMMonkeyLook(mood: .happy, head: .earguards, eyes: .specs)
             calendarStampPromptAnswered = false
             setTab(.activity)
         case .empty:
