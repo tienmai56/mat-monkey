@@ -482,15 +482,6 @@ struct ProfileHistory {
         return best
     }
 
-    /// Newest first, grouped "This week", "Last week", then by month.
-    func activityGroups() -> [Group] {
-        group(items, by: { item in
-            if item.day >= thisWeek.start { return "This week" }
-            if item.day >= week(-1).start { return "Last week" }
-            return monthTitle(item.day)
-        })
-    }
-
     /// Newest first, grouped by month.
     func photoGroups() -> [Group] {
         group(items.filter { $0.post.photo != nil }, by: { monthTitle($0.day) })
@@ -548,22 +539,10 @@ private struct ProfileActivitySection: View {
     var emptyText = "Your finished sessions land here, with notes and who you rolled with."
 
     var body: some View {
-        let groups = history.activityGroups()
-        VStack(alignment: .leading, spacing: 0) {
-            if groups.isEmpty {
-                emptyNote(emptyText)
-            }
-            ForEach(groups) { group in
-                MMEyebrow(title: group.title, topPadding: 18) {
-                    MMMeta(group.items.count == 1 ? "1 session" : "\(group.items.count) sessions")
-                }
-                VStack(spacing: 12) {
-                    ForEach(group.items) { item in
-                        PastSessionTicket(item: item, owner: owner) { mm.go(.post(id: item.post.id)) }
-                    }
-                }
-                .padding(.horizontal, 16)
-            }
+        if history.items.isEmpty {
+            emptyNote(emptyText)
+        } else {
+            TrainingStampCalendar(history: history, owner: owner)
         }
     }
 }
@@ -578,7 +557,7 @@ private struct ProfileDashedLine: Shape {
 }
 
 /// A finished session as a ticket stub, tinted with the organizer's hue.
-private struct PastSessionTicket: View {
+struct PastSessionTicket: View {
     @Environment(AppModel.self) private var mm
     let item: ProfileHistory.Item
     var owner = "me"
