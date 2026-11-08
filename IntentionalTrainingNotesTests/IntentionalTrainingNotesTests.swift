@@ -4223,12 +4223,14 @@ final class MonkeyTests: XCTestCase {
               Date() < coverDeadline {
             try await Task.sleep(for: .milliseconds(50))
         }
+        try await Task.sleep(for: .milliseconds(500))
         ui.beginOnboardingIntroductions()
         let widgetDeadline = Date().addingTimeInterval(5)
         while host.presentedViewController?.presentedViewController == nil, Date() < widgetDeadline {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTAssertNotNil(host.presentedViewController?.presentedViewController, "Widget setup appears over Roll call")
+        try await Task.sleep(for: .milliseconds(500))
         // A widget swipe must lead to the stamp step through the real sheet dismissal callback.
         ui.onboardingIntroductionVisible = false
         let stampDeadline = Date().addingTimeInterval(5)
