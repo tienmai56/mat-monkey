@@ -112,7 +112,9 @@ struct ProfileScreen: View {
                     }
                     .disabled(savingUsername || username == mm.me.username)
                 }
-                if mm.isLive { MMTextField(label: "Home gym", text: $gym) }
+                if mm.isLive {
+                    MMPlaceSearchField(label: "Home gym", placeholder: "Search for your academy", text: $gym)
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     MMTextField(label: "Email", text: mm.isLive ? .constant(mm.me.email ?? "") : $email, iconLeft: "mail")
                         .disabled(mm.isLive)
