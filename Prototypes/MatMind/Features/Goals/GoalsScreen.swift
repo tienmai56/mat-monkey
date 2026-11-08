@@ -815,7 +815,6 @@ private struct GoalNoteAttachmentLabel: View {
 }
 
 private struct GoalNoteRow: View {
-    @Environment(AppModel.self) private var mm
     @Binding var note: GoalNoteDraft
     let number: Int
     let textFocus: FocusState<String?>.Binding
@@ -823,6 +822,7 @@ private struct GoalNoteRow: View {
     @State private var editingLink = false
     @State private var linkDraft = ""
     @State private var linkError: String?
+    @State private var mediaError: String?
     @State private var picked: [PhotosPickerItem] = []
     @State private var viewingPhoto: PhotoTarget?
     @State private var viewingVideo: GoalVideoDraft?
@@ -889,6 +889,12 @@ private struct GoalNoteRow: View {
                 .padding(.vertical, MMSpace.s2)
                 if note.isLoadingMedia {
                     ProgressView("Adding media…").mmFont(.body, 12).padding(.vertical, 8)
+                }
+                if let mediaError {
+                    Text(mediaError)
+                        .mmFont(.body, 12)
+                        .foregroundStyle(MMColor.danger500)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if editingLink { linkField }
             }
@@ -991,22 +997,29 @@ private struct GoalNoteRow: View {
 
     private func load(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
+        mediaError = nil
         note.isLoadingMedia = true
         Task { @MainActor in
-            defer { note.isLoadingMedia = false; picked = [] }
+            var errors: [String] = []
+            defer {
+                // Keep failures in the editor: app-level toasts sit behind this sheet.
+                mediaError = errors.isEmpty ? nil : Set(errors).sorted().joined(separator: "\n")
+                note.isLoadingMedia = false
+                picked = []
+            }
             for item in items {
                 if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
                     if let movie = try? await item.loadTransferable(type: GoalPickedVideo.self) {
                         let size = (try? movie.file.url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
                         if size > 0 && size <= AppModel.goalVideoSizeLimit {
                             note.videos.append(GoalVideoDraft(file: movie.file))
-                        } else { mm.showToast("Choose a video under 50 MB") }
-                    } else { mm.showToast("That video couldn't be read") }
+                        } else { errors.append("Choose a video under 50 MB") }
+                    } else { errors.append("That video couldn't be read") }
                 } else if let data = try? await item.loadTransferable(type: Data.self),
                           let image = UIImage(data: data), let jpeg = AppModel.goalPhotoJPEG(image),
                           let preview = UIImage(data: jpeg) {
                     note.photos.append(GoalPhotoDraft(data: jpeg, preview: preview))
-                } else { mm.showToast("That photo couldn't be read") }
+                } else { errors.append("That photo couldn't be read") }
             }
         }
     }
