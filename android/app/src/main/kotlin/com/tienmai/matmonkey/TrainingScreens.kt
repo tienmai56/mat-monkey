@@ -32,7 +32,6 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
-private fun Set<String>.takeLastDate(): Set<String> = maxOrNull()?.let(::setOf).orEmpty()
 fun displayDate(value: String): String = runCatching { Instant.parse(value).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE, MMM d · h:mm a")) }.getOrDefault(value)
 @Composable fun SessionTicket(session: JsonObject, snapshot: SocialSnapshot, onClick: () -> Unit) {
     val date = session.instant("starts_at")?.atZone(ZoneId.systemDefault())
@@ -70,19 +69,13 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
         mine.forEach { SessionTicket(it, snapshot) { nav.navigate(TrainingDetail(it.id)) } }
     }
 }
-@Serializable data class PlanDraft(
-    val intent: String = UUID.randomUUID().toString(), val title: String = "Open mat", val gym: String = "", val note: String = "",
-    val date: String = LocalDate.now().plusDays(1).toString(), val time: String = "18:00", val privacy: String = "friends",
-    val invited: Set<String> = emptySet(), val focus: List<TrainingFocus> = emptyList(),
-    val dates: Set<String> = emptySet(), val past: Boolean = false, val locked: Boolean = false, val created: Map<String, String> = emptyMap(),
-)
 @Composable fun CreateScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, back: () -> Unit, created: (String) -> Unit, editing: JsonObject? = null) {
     val initial = remember(editing?.id) {
         if (editing == null) PlanDraft(gym = snapshot.person(owner)?.text("gym").orEmpty())
         else {
             val start = editing.instant("starts_at")!!.atZone(ZoneId.systemDefault())
             val note = SessionNoteCodec.decode(editing.text("note"))
-            PlanDraft(title = editing.text("title"), gym = editing.text("venue"), date = start.toLocalDate().toString(), past = start.toLocalDate().isBefore(LocalDate.now()), time = start.toLocalTime().withSecond(0).withNano(0).toString(), note = note.note, focus = note.focus, privacy = editing.text("join_mode"), invited = snapshot.participants.filter { it.text("session_id") == editing.id && it.text("user_id") != owner }.map { it.text("user_id") }.toSet())
+            PlanDraft(title = editing.text("title"), gym = editing.text("venue"), date = start.toLocalDate().toString(), dates = setOf(start.toLocalDate().toString()), time = start.toLocalTime().withSecond(0).withNano(0).toString(), note = note.note, focus = note.focus, privacy = editing.text("join_mode"), invited = snapshot.participants.filter { it.text("session_id") == editing.id && it.text("user_id") != owner }.map { it.text("user_id") }.toSet())
         }
     }
     val draftKey = editing?.let { "edit:${it.id}" } ?: "plan"
@@ -94,21 +87,39 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
     val busy by model.busy.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { model.repository.draft(draftKey)?.let { if (runCatching { wireJson.decodeFromString<PlanDraft>(it) }.isSuccess) raw = it }; loaded = true }
     LaunchedEffect(raw, loaded) { if (loaded) { delay(350); model.repository.saveDraft(draftKey, raw) } }
+    if (!loaded) { ScreenContent("Training", back) { Text("Loading your saved plan…") }; return }
     ScreenContent(if (editing == null) "Plan a training" else "Edit training", back) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Get the crew on the mat.", style = MaterialTheme.typography.headlineMedium)
-        MMInput(draft.title, { update(draft.copy(title = it)) }, "What are you planning?")
+        MMInput(draft.title, { update(draft.copy(title = it)) }, "Session title")
         if (editing == null && !draft.locked) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(!draft.past, { update(draft.copy(past = false, dates = emptySet())) }, { Text("Upcoming") })
             FilterChip(draft.past, { update(draft.copy(past = true, dates = setOf(LocalDate.now().minusDays(1).toString()))) }, { Text("Already happened") })
         }
         Text("When", style = MaterialTheme.typography.titleMedium)
-        SessionCalendar(draft.dates.ifEmpty { setOf(draft.date) }, draft.past, !draft.locked) { selected ->
-            update(draft.copy(dates = if (editing != null) selected.takeLastDate() else selected))
+        SessionCalendar(draft.dates.ifEmpty { setOf(draft.date) }, draft.past, !draft.locked, editingDate = if (editing != null) initial.date else null) { selected ->
+            update(draft.copy(dates = selected))
         }
-        MMButton(draft.time, {
-            val t = LocalTime.parse(draft.time)
-            TimePickerDialog(context, { _, h, m -> update(draft.copy(time = LocalTime.of(h, m).toString())) }, t.hour, t.minute, false).show()
-        }, primary = false, enabled = !draft.locked)
+        SessionTimeChoices(draft.time, !draft.locked) { update(draft.copy(time = it)) }
+        if (editing != null) {
+            draft.additional.forEach { extra -> key(extra.id) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Additional session", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    IconButton({ update(draft.copy(additional = draft.additional.filterNot { it.id == extra.id })) }, enabled = !draft.locked) { MMIcon("x", "Remove time") }
+                }
+                SessionCalendar(setOf(extra.date), false, !draft.locked, editingDate = initial.date) { days ->
+                    update(draft.copy(additional = draft.additional.map { if (it.id == extra.id) it.copy(date = days.single()) else it }))
+                }
+                SessionTimeChoices(extra.time, !draft.locked) { time -> update(draft.copy(additional = draft.additional.map { if (it.id == extra.id) it.copy(time = time) else it })) }
+            } }
+            MMButton("Add another time", {
+                val last = draft.additional.lastOrNull()?.let { LocalDateTime.of(LocalDate.parse(it.date), LocalTime.parse(it.time)) }
+                    ?: LocalDateTime.of(LocalDate.parse(draft.dates.firstOrNull() ?: draft.date), LocalTime.parse(draft.time))
+                val next = last.plusHours(1)
+                update(draft.copy(additional = draft.additional + ExtraSessionTime(date = next.toLocalDate().toString(), time = next.toLocalTime().toString())))
+            }, primary = false, enabled = !draft.locked)
+            Text("The first time updates this session. Each added time creates a separate session with the same details and guest list.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+        }
         MMInput(draft.gym, { update(draft.copy(gym = it)) }, "Gym or venue")
         MMInput(draft.note, { update(draft.copy(note = it)) }, "Anything your partners should know?", singleLine = false)
         Text("What are we working on?", style = MaterialTheme.typography.titleMedium)
@@ -117,30 +128,31 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
         FocusEditor(draft.focus, onChange = { update(draft.copy(focus = it)) })
         Text("Bring your people", style = MaterialTheme.typography.titleMedium)
         if (snapshot.inviteeIDs(owner).isEmpty()) Text("Connect with a partner from your Profile to invite them.", color = MMColor.textTertiary)
-        (snapshot.inviteeIDs(owner) + draft.invited).distinct().forEach { id ->
-            Row(Modifier.fillMaxWidth().clickable { update(draft.copy(invited = if (id in draft.invited) draft.invited-id else draft.invited+id)) }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                MMAvatar(snapshot.name(id)); Text(snapshot.name(id), Modifier.weight(1f).padding(start = 12.dp)); Checkbox(id in draft.invited, { checked -> update(draft.copy(invited = if (checked) draft.invited+id else draft.invited-id)) })
+        SessionInvitePicker(snapshot, (snapshot.inviteeIDs(owner) + draft.invited).distinct(), draft.invited, !draft.locked) { update(draft.copy(invited = it)) }
+        if (editing != null) Text("Guests you keep retain their RSVP.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+        else {
+            Text("Who can join?", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(draft.privacy == "friends", { update(draft.copy(privacy = "friends")) }, { Text("Invited partners") })
+                FilterChip(draft.privacy == "link", { update(draft.copy(privacy = "link")) }, { Text("Anyone with the link") })
             }
         }
-        Text("Who can join?", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(draft.privacy == "friends", { update(draft.copy(privacy = "friends")) }, { Text("Invited partners") })
-            FilterChip(draft.privacy == "link", { update(draft.copy(privacy = "link")) }, { Text("Anyone with the link") })
         }
-        MMButton(if (editing != null) "Save training" else if (draft.locked) "Retry remaining sessions" else if (draft.past) "Log a past session" else "Plan a training", { model.run {
+        if (draft.locked) Text(if (draft.originalSaved) "Session updated. Retry to save any remaining additional sessions." else "Your schedule is saved for retry. Completed sessions will not be created again.", color = MMColor.textSecondary)
+        MMButton(if (draft.locked) "Retry remaining sessions" else if (editing != null) "Save training" else if (draft.past) "Log a past session" else "Plan a training", { model.run {
             val chosen = draft.dates.ifEmpty { setOf(draft.date) }.sorted()
             require(chosen.isNotEmpty()) { "Choose at least one day." }
             val window = CalendarWindow(LocalDate.now(), draft.past)
-            val starts = chosen.associateWith { date -> LocalDateTime.of(LocalDate.parse(date), LocalTime.parse(draft.time)).atZone(ZoneId.systemDefault()).toInstant() }
+            val starts = draft.schedules(ZoneId.systemDefault()).mapValues { Instant.parse(it.value) }
             require(editing != null || draft.locked || chosen.all { window.contains(LocalDate.parse(it)) }) { "The calendar changed. Check your dates and try again." }
             require(editing != null || draft.locked || starts.values.all { if (draft.past) it.isBefore(Instant.now()) else it.isAfter(Instant.now()) }) { "Choose a future time for your plan, or log a past session." }
             val focus = FocusTree.optional(draft.focus)
             require(FocusTree.valid(focus)) { "Give each focus item a title." }
             val note = SessionNoteCodec.encode(draft.note, focus)
             require(note.length <= 4000) { "Shorten your note or focus outline before saving." }
-            val fields = jsonObject("title" to draft.title.trim(), "starts_at" to starts.getValue(chosen.first()).toString(), "timezone" to model.timezone, "venue" to draft.gym.trim(), "note" to note, "invited" to if (draft.past) emptySet<String>() else draft.invited, "join_mode" to draft.privacy)
+            val fields = jsonObject("title" to draft.submittedTitle, "starts_at" to starts.getValue(chosen.first()).toString(), "timezone" to (draft.frozenZone ?: model.timezone), "venue" to draft.gym.trim(), "note" to note, "invited" to if (draft.past) emptySet<String>() else draft.invited, "join_mode" to draft.privacy)
             if (editing == null) {
-                var progress = draft.copy(locked = true, dates = chosen.toSet())
+                var progress = draft.frozen(ZoneId.systemDefault()).copy(dates = chosen.toSet())
                 update(progress, force = true)
                 model.repository.saveDraft(draftKey, wireJson.encodeToString(PlanDraft.serializer(), progress))
                 for (date in chosen) {
@@ -157,11 +169,14 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
                 created(progress.created.getValue(chosen.first()))
             } else {
                 val guests = snapshot.participants.filter { it.text("session_id") == editing.id && it.text("user_id") != owner }.map { it.text("user_id") }.toSet()
-                val payload = JsonObject(fields + jsonObject("session_id" to editing.id, "version" to editing.number("version"), "added_guests" to (draft.invited-guests), "removed_guests" to (guests-draft.invited)))
-                model.command("edit_session_details", payload, "edit:${editing.id}:${draft.intent}")
+                com.tienmai.matmonkey.data.SessionEditSaver(
+                    command = { operation, payload, intent -> model.command(operation, payload, intent, refresh = false) },
+                    persist = { progress -> model.repository.saveDraft(draftKey, wireJson.encodeToString(PlanDraft.serializer(), progress)); update(progress, force = true) },
+                ).save(draft, editing, fields, guests, ZoneId.systemDefault())
+                model.repository.refresh()
                 model.repository.clearDraft(draftKey); created(editing.id)
             }
-        } }, Modifier.fillMaxWidth(), enabled = !busy && loaded && draft.title.isNotBlank() && draft.gym.isNotBlank())
+        } }, Modifier.fillMaxWidth(), enabled = !busy && loaded && draft.gym.isNotBlank() && runCatching { draft.schedules(ZoneId.systemDefault()); true }.getOrDefault(false))
     }
 }
 @Composable private fun FocusEditor(items: List<TrainingFocus>, onChange: (List<TrainingFocus>) -> Unit, depth: Int = 0) {

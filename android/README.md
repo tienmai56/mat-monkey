@@ -56,6 +56,8 @@ Production releases require configured policy URLs, Google/Supabase settings and
 
 Keep the keystore in a password manager/CI secrets, outside source control. Use Play App Signing's SHA-1 for Google OAuth and SHA-256 for website associations. See [implementation status](../docs/android-implementation-status.md) and [device acceptance](../docs/android-beta-testers.md). This implementation has not passed staging/device acceptance or been uploaded to Play.
 
-The current debug rebuild uses a new signing certificate. For Google OAuth registration use SHA-1 `1F:86:7A:0C:14:C4:57:75:99:89:3C:A4:38:2A:CB:86:FF:AD:9A:E7`. Reinstall the staging package if you previously installed the November 5 APK, whose debug certificate differs. See `APK-SIGNING.txt` in the artifact bundle for the current certificate digests.
+The current debug rebuild uses a new signing certificate. For Google OAuth registration use SHA-1 `86:EB:3F:E4:55:7A:C1:49:47:D0:63:CD:66:CC:82:95:6C:F0:69:E7`. The previous signing key was unavailable in this environment. An earlier debug APK with a different certificate cannot be updated in place. Uninstalling clears account-local goals and notes; preserve anything needed before uninstalling. See `APK-SIGNING.txt` in the artifact bundle for the current certificate digests.
 
-Synchronized with main through `666687ef`; see [the parity record](../docs/android-main-parity.md). Local goals and techniques persist across sign-out. Native Android widgets are installed from the launcher’s widget picker.
+Synchronized with the pinned iOS main cutoff `a42637ed`; see [the parity record](../docs/android-main-parity.md). Local goals and techniques persist across sign-out. Native Android widgets are installed from the launcher’s widget picker.
+
+The latest verification report records this run’s checks and later upstream commits: [Android sync verification](../docs/android-sync-verification.md). New goal videos above 50 MB are prepared at up to 1080p/720p and 30 fps; unreadable or still-oversized clips show an inline error. Input clips above 2 GB require trimming first.

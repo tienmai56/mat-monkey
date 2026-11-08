@@ -15,6 +15,8 @@ dependencies {
     ksp(libs.room.compiler)
     api(libs.work.runtime)
     implementation(libs.exif)
+    implementation(libs.media3.transformer)
+    implementation(libs.media3.effect)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.mockwebserver)

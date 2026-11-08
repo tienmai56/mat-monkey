@@ -63,7 +63,11 @@ private suspend fun readRollCallContacts(context: Context): List<RollCallContact
             if (model.owner.value == owner) { contacts = local; matches = found }
         }
     }
-    ScreenContent("Roll call", back) {
+    val onboarding by model.showOnboardingContacts.collectAsStateWithLifecycle()
+    fun finish() { back(); if (onboarding) model.finishContactOnboarding() }
+    androidx.activity.compose.BackHandler(onboarding) { finish() }
+    ScreenContent("Roll call", if (onboarding) ({ finish() }) else back) {
+        if (onboarding) TextButton({ finish() }) { Text("Skip to widget setup") }
         Text("Find your people on the mat.", style = MaterialTheme.typography.headlineMedium)
         Text("Check your contacts for training partners who let people with their number find them. Names stay on this device; numbers are sent once for matching and aren't stored by Mat Monkey.")
         if (!permission) MMButton("Check my contacts", { requester.launch(Manifest.permission.READ_CONTACTS) }, Modifier.fillMaxWidth(), enabled = !busy)
@@ -140,7 +144,7 @@ private suspend fun readRollCallContacts(context: Context): List<RollCallContact
             TextButton({ trigger++ }, enabled = !busy) { Text("Check again") }
         }
         ContactDiscoverySetting(model)
-        MMButton("Done", back, Modifier.fillMaxWidth(), primary = false)
+        MMButton(if (onboarding) "Continue to widgets" else "Done", { finish() }, Modifier.fillMaxWidth(), primary = false)
     }
 }
 

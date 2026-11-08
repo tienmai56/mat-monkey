@@ -23,9 +23,10 @@ fun SocialSnapshot.upcoming(owner: String, now: Instant): List<JsonObject> =
     }.sortedBy { it.text("starts_at") }
 
 /** Monday-first, two-week window shared by upcoming multi-select and past single-select. */
-data class CalendarWindow(val today: LocalDate, val past: Boolean, val expanded: Boolean = false, val anchor: LocalDate = home(today, past)) {
-    val first: LocalDate get() = if (past) today.minusYears(1) else today
-    val last: LocalDate get() = if (past) today.minusDays(1) else today.plusYears(1)
+data class CalendarWindow(val today: LocalDate, val past: Boolean, val expanded: Boolean = false,
+    val editingDate: LocalDate? = null, val anchor: LocalDate = editingDate ?: home(today, past)) {
+    val first: LocalDate get() = if (editingDate != null) minOf(today.minusYears(1), editingDate) else if (past) today.minusYears(1) else today
+    val last: LocalDate get() = if (editingDate != null) maxOf(today.plusYears(1), editingDate) else if (past) today.minusDays(1) else today.plusYears(1)
     private val minWeek get() = monday(first)
     private val maxWeek get() = maxOf(minWeek, monday(last).minusWeeks(if (past) 1 else 0))
     val days: List<LocalDate> get() {

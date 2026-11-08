@@ -87,7 +87,7 @@ import java.io.File
                                 }
                             }
                             TextButton({ change(note.copy(links = note.links + "https://")) }) { Text("Add a link") }
-                            MediaPicker(model, owner, note.photos + note.videos, { paths -> change(note.copy(photos = paths.filterNot(SessionMedia::isVideo), videos = paths.filter(SessionMedia::isVideo))) }, maxItems = 20, onMediaError = { mediaError = it })
+                            MediaPicker(model, owner, note.photos + note.videos, { paths -> change(note.copy(photos = paths.filterNot(SessionMedia::isVideo), videos = paths.filter(SessionMedia::isVideo))) }, maxItems = 20, prepareGoalVideo = true, onMediaError = { mediaError = it })
                             mediaError?.let { Text(it, color = MMColor.danger500, style = MaterialTheme.typography.bodySmall) }
                             TextButton({ changePart(part.copy(noteItems = part.noteItems.filterNot { it.id == note.id })) }) { Text("Remove note") }
                         } }

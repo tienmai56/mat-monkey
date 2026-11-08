@@ -23,8 +23,11 @@ import kotlinx.serialization.json.*
 import java.io.File
 import java.util.UUID
 
-@Composable fun MediaPicker(model: MatMonkeyViewModel, owner: String, paths: List<String>, onChange: (List<String>) -> Unit, singlePhoto: Boolean = false, maxItems: Int = SessionMedia.maxItems, onMediaError: ((String?) -> Unit)? = null) {
+@Composable fun MediaPicker(model: MatMonkeyViewModel, owner: String, paths: List<String>, onChange: (List<String>) -> Unit, singlePhoto: Boolean = false, maxItems: Int = SessionMedia.maxItems, onMediaError: ((String?) -> Unit)? = null, prepareGoalVideo: Boolean = false) {
     val context = LocalContext.current
+    var importJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    DisposableEffect(owner) { onDispose { importJob?.cancel() } }
+    var preparing by remember { mutableStateOf<Int?>(null) }
     var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
     val currentPaths by rememberUpdatedState(paths)
     val currentChange by rememberUpdatedState(onChange)
@@ -59,6 +62,8 @@ import java.util.UUID
     }
     val multiple = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(maxItems)) { uris ->
         if (uris.isNotEmpty()) model.run {
+            importJob = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+            try {
             errorHandler?.invoke(null)
             if (currentPaths.size + uris.size > maxItems) {
                 report(IllegalArgumentException("Choose up to $maxItems photos or videos in total."))
@@ -67,18 +72,26 @@ import java.util.UUID
             val imported = mutableListOf<String>()
             val errors = mutableSetOf<String>()
             for (uri in uris) {
-                try { imported += MediaPipeline.import(context, uri, owner).absolutePath }
+                try {
+                    val video = context.contentResolver.getType(uri)?.startsWith("video/") == true
+                    val file = if (prepareGoalVideo && video) com.tienmai.matmonkey.data.GoalVideoPreparation.prepare(context, uri, owner) { value -> preparing = value }
+                        else MediaPipeline.import(context, uri, owner)
+                    imported += file.absolutePath
+                }
                 catch (e: kotlinx.coroutines.CancellationException) { imported.forEach { File(it).delete() }; throw e }
                 catch (e: Exception) { errors += if (e is IllegalArgumentException) e.message ?: "That media couldn't be read." else "That photo or video couldn't be read." }
             }
+            preparing = null
             if (model.owner.value == owner) currentChange(currentPaths + imported)
             else imported.forEach { File(it).delete() }
             if (errors.isNotEmpty()) {
                 if (errorHandler != null) errorHandler?.invoke(errors.sorted().joinToString("\n"))
                 else model.error.value = errors.sorted().joinToString("\n")
             }
+            } finally { preparing = null; importJob = null }
         }
     }
+    preparing?.let { Text("Preparing video… $it%", style = MaterialTheme.typography.bodySmall) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         MMButton(if (singlePhoto) "Choose photo" else "Add photos or videos", {
             if (singlePhoto) single.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))

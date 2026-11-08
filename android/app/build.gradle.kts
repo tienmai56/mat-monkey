@@ -8,7 +8,7 @@ plugins {
 android {
     namespace = "com.tienmai.matmonkey"
     compileSdk = 36
-    defaultConfig { applicationId = "com.tienmai.matmonkey"; minSdk = 29; targetSdk = 36; versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 1; versionName = "0.1.0" }
+    defaultConfig { applicationId = "com.tienmai.matmonkey"; minSdk = 29; testInstrumentationRunner = "android.test.InstrumentationTestRunner"; targetSdk = 36; versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 1; versionName = "0.1.0" }
     flavorDimensions += "environment"
     productFlavors {
         listOf("staging", "prod").forEach { env -> create(env) {
@@ -62,6 +62,8 @@ dependencies {
     implementation(libs.code.scanner)
     implementation(libs.compose.tooling.preview)
     debugImplementation(libs.compose.tooling)
+    androidTestCompileOnly(files("${android.sdkDirectory}/platforms/android-${android.compileSdk}/optional/android.test.base.jar"))
+    androidTestCompileOnly(files("${android.sdkDirectory}/platforms/android-${android.compileSdk}/optional/android.test.runner.jar"))
 }
 // A release must be deliberately configured; an empty developer build can still be inspected.
 tasks.matching { it.name == "preProdReleaseBuild" || it.name == "preStagingReleaseBuild" }.configureEach {

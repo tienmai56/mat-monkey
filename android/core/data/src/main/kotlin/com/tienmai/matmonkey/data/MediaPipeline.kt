@@ -15,7 +15,7 @@ import java.util.UUID
 object MediaPipeline {
     /** Remux supported video tracks to MP4 without copying container location metadata. */
     suspend fun import(context: Context, uri: Uri, owner: String): File = withContext(Dispatchers.IO) {
-        val mime = context.contentResolver.getType(uri).orEmpty()
+        val mime = context.contentResolver.getType(uri) ?: if (uri.scheme == "file") SessionMedia.contentType(uri.path.orEmpty()) else ""
         if (!mime.startsWith("video/")) return@withContext PhotoPipeline.import(context, uri, owner)
         require(mime in setOf("video/mp4", "video/quicktime", "video/x-m4v")) { "Choose an MP4, MOV, or M4V video." }
         context.contentResolver.openAssetFileDescriptor(uri, "r")?.use {

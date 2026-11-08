@@ -49,6 +49,27 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             widgetRequest.value = Triple(action, intent.getStringExtra("widget_session"), intent.getStringExtra("widget_owner"))
         }
     }
+    data class OpenMatsVisit(val owner: String, val joined: Boolean = false, val saving: Boolean = false,
+        val confirmation: Boolean = false, val requestNotifications: Boolean = false)
+    val openMats = MutableStateFlow<OpenMatsVisit?>(null)
+    private val waitlistPreferences get() = app.getSharedPreferences("open-mats", Context.MODE_PRIVATE)
+    fun settleOpenMats() { openMats.value = openMats.value?.copy(confirmation = false, requestNotifications = false) }
+    fun notificationsRequested() { openMats.value = openMats.value?.copy(requestNotifications = false) }
+    fun joinOpenMats() {
+        val uid = owner.value ?: return
+        val state = openMats.value?.takeIf { it.owner == uid && !it.joined && !it.saving } ?: return
+        openMats.value = state.copy(saving = true)
+        background {
+            try {
+                val result = repository.command("set_open_mat_waitlist", jsonObject("joined" to true), "open-mats:$uid")
+                require(result.flag("joined")) { "Couldn't join the list. Try again." }
+                if (owner.value == uid) {
+                    waitlistPreferences.edit().putBoolean(uid, true).apply()
+                    openMats.value = state.copy(joined = true, confirmation = true, requestNotifications = true)
+                }
+            } finally { if (owner.value == uid) openMats.value = openMats.value?.copy(saving = false) }
+        }
+    }
     val undoLog = MutableStateFlow<String?>(null)
     val undoTraining = MutableStateFlow<String?>(null)
     private val logSaves = mutableMapOf<String, Job>()
@@ -157,6 +178,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         val answered = listOf("monkey", "extras", "widget").filter { announcements.getBoolean(AnnouncementPolicy.preferenceKey(uid, it), false) }.toSet()
         val hasWidget = runCatching { TrainingWidgets.hasRhythm(app) }.getOrNull()
         val next = AnnouncementPolicy.next(uid, repository.snapshotOwner.value, snapshot.person(uid), answered, snapshot.quick_logs != null, hasWidget, announcementShown)
+        if (showOnboardingContacts.value) return
         if (next != null) { announcementShown = true; announcement.value = next }
     }
     fun answerAnnouncement(kind: String) {
@@ -164,6 +186,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         announcement.value = null
     }
     fun completedProfileSetup() { showOnboardingContacts.value = true; announcementShown = true; answerAnnouncement("monkey"); answerAnnouncement("extras") }
+    fun finishContactOnboarding() { showOnboardingContacts.value = false; announcement.value = "widget" }
     suspend fun loadGoals() { techniques.value = repository.draft("private-techniques")?.let { runCatching { wireJson.decodeFromString<PrivateTechniques>(it) }.getOrNull() } ?: PrivateTechniques(); goals.value = repository.draft("local-goals")?.let { runCatching { wireJson.decodeFromString<List<LocalGoal>>(it) }.getOrNull() }.orEmpty() }
     suspend fun saveGoals(value: List<LocalGoal>) {
         val uid = owner.value ?: return
@@ -189,7 +212,10 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     }
     val linkVersion = MutableStateFlow(0)
     val jobs = owner.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else app.database.dao().jobs(id) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    init { viewModelScope.launch { snapshot.collect { if (it != null && repository.snapshotOwner.value == owner.value) ready.value = true; TrainingWidgets.update(app) } }; viewModelScope.launch { try { repository.restore() } catch (e: Exception) { handle(e) } finally { ready.value = true } } }
+    init { viewModelScope.launch { owner.collect { uid ->
+        openMats.value = uid?.let { OpenMatsVisit(it, waitlistPreferences.getBoolean(it, false)) }
+        if (uid == null) { showOnboardingContacts.value = false; announcement.value = null }
+    } }; viewModelScope.launch { snapshot.collect { if (it != null && repository.snapshotOwner.value == owner.value) ready.value = true; TrainingWidgets.update(app) } }; viewModelScope.launch { try { repository.restore() } catch (e: Exception) { handle(e) } finally { ready.value = true } } }
     fun run(action: suspend () -> Unit) {
         if (busy.value) return
         viewModelScope.launch {
@@ -252,6 +278,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         val previous = owner.value
         repository.clearSession(delete = true) { PushCoordinator.unregister(app) }
         if (previous != null) {
+            waitlistPreferences.edit().remove(previous).apply()
             WorkManager.getInstance(app).cancelAllWorkByTag("account:$previous")
             withContext(Dispatchers.IO) { java.io.File(app.noBackupFilesDir, "photos/$previous").deleteRecursively(); java.io.File(app.noBackupFilesDir, "goals/$previous").deleteRecursively() }
         }

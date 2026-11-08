@@ -52,6 +52,7 @@ import kotlinx.serialization.Serializable
     LaunchedEffect(owner, snapshot?.person(owner.orEmpty())?.id, linkVersion) {
         if (owner != null && snapshot?.person(owner!!) != null) model.redeemPending()
     }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { model.settleOpenMats() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (ready && owner != null) model.refresh() }
     Surface(Modifier.fillMaxSize(), color = MMColor.bgApp) {
         Scaffold(containerColor = MMColor.bgApp, snackbarHost = { SnackbarHost(snack) }) { insets ->
@@ -80,7 +81,7 @@ import kotlinx.serialization.Serializable
     val widget by model.widgetRequest.collectAsStateWithLifecycle()
     val onboardingContacts by model.showOnboardingContacts.collectAsStateWithLifecycle()
     LaunchedEffect(owner) { PushCoordinator.register(context); model.loadGoals() }
-    LaunchedEffect(onboardingContacts) { if (onboardingContacts) { model.showOnboardingContacts.value = false; nav.navigate(RollCall) } }
+    LaunchedEffect(onboardingContacts) { if (onboardingContacts) { nav.navigate(RollCall) } }
     LaunchedEffect(widget, owner) {
         widget?.let { (action, id, requestedOwner) ->
             model.widgetRequest.value = null
@@ -112,7 +113,7 @@ import kotlinx.serialization.Serializable
         composable<SharedGoal> { entry -> SharedGoalScreen(model, snapshot, owner, entry.toRoute<SharedGoal>().id) { nav.popBackStack() } }
         composable<PostDetail> { entry -> PostScreen(model, snapshot, owner, entry.toRoute<PostDetail>().id, nav) }
         composable<Complete> { entry -> CompleteScreen(model, snapshot, owner, entry.toRoute<Complete>().id, nav) }
-        composable<RollCall> { RollCallScreen(model, snapshot, owner) { nav.popBackStack() } }
+        composable<RollCall> { RollCallScreen(model, snapshot, owner, back = { nav.popBackStack() }) }
         composable<Friends> { FriendsScreen(model, snapshot, owner, nav) }
         composable<FriendDetail> { entry -> FriendScreen(model, snapshot, owner, entry.toRoute<FriendDetail>().id, nav) }
         composable<Notifications> { NotificationsScreen(model, snapshot, nav) }
@@ -173,6 +174,7 @@ import kotlinx.serialization.Serializable
                         if (me.text("username").isNotBlank()) Text("@${me.text("username")}", fontFamily = MonoFont)
                         MMButton("Edit your profile", { nav.navigate(EditProfile) }, primary = false)
                     }
+                    ProfileActivityCalendar(snapshot, owner) { nav.navigate(PostDetail(it)) }
                     ProfileRhythm(model, snapshot, owner)
                     TechniqueStats(model, snapshot)
                     MMButton("Find your training partners", { nav.navigate(Friends) }, Modifier.fillMaxWidth())

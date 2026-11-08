@@ -223,6 +223,7 @@ import androidx.compose.ui.text.style.TextOverflow
                 MMStreak((7L downTo 0L).map { monday.minusWeeks(it).toString() in credits }, result.current, result.best)
             }
         }
+        ProfileActivityCalendar(snapshot, id, own = false) { nav.navigate(PostDetail(it)) }
         MMButton("See training partners", { model.run {
             val rows = model.repository.backend.partners(id)
             partners = rows; showPartners = true

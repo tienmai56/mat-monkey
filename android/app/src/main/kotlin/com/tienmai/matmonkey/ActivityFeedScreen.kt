@@ -72,6 +72,7 @@ import java.time.*
                 if (job.state == "failed") MMButton("Retry upload", { model.retryPublish(job) }, primary = false)
             } }
             items(snapshot.pendingInvitations(owner), key = { "invite:${it.id}" }) { invite -> InvitationCard(model, invite, snapshot.invitationPreview(invite.id)) { nav.navigate(TrainingDetail(invite.id)) } }
+            item(key = "open-mats") { OpenMatsCard(model, owner) }
             if (snapshot.upcoming(owner, Instant.now()).isNotEmpty()) item(key = "upcoming-roll") { UpcomingTickets(snapshot.upcoming(owner, Instant.now()), snapshot) { nav.navigate(TrainingDetail(it)) } }
             if (snapshot.posts.isEmpty()) item { MMEmpty("Your crew's story starts here", "Train together, then share a memory. Your partners' rolls will show up here.", action = "Find your partners", onAction = { nav.navigate(Friends) }) }
             items(snapshot.posts.sortedByDescending { it.text("published_at") }, key = { "post:${it.id}" }) { post -> PostCard(model, snapshot, owner, post) { nav.navigate(PostDetail(post.id)) } }

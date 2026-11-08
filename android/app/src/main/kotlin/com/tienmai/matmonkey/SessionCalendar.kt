@@ -18,10 +18,11 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
 
-@Composable fun SessionCalendar(selected: Set<String>, past: Boolean, enabled: Boolean = true, onSelect: (Set<String>) -> Unit) {
+@Composable fun SessionCalendar(selected: Set<String>, past: Boolean, enabled: Boolean = true, editingDate: String? = null, onSelect: (Set<String>) -> Unit) {
     var today by remember { mutableStateOf(LocalDate.now()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); today = LocalDate.now() } }
-    var window by remember(today, past) { mutableStateOf(CalendarWindow(today, past)) }
+    var window by remember(past, editingDate) { mutableStateOf(CalendarWindow(today, past, editingDate = editingDate?.let(LocalDate::parse), anchor = if (editingDate != null) LocalDate.parse(selected.firstOrNull() ?: editingDate) else CalendarWindow.home(today, past))) }
+    LaunchedEffect(today) { window = window.copy(today = today) }
     val days = window.days
     val range = DateTimeFormatter.ofPattern("MMM d")
     val title = if (window.expanded) window.anchor.format(DateTimeFormatter.ofPattern(if (window.anchor.year == today.year) "MMMM" else "MMMM yyyy"))
@@ -46,7 +47,7 @@ import kotlinx.coroutines.delay
                     .semantics { contentDescription = day.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy")); this.selected = chosen }
                     .clickable(enabled = pickable) {
                         val key = day.toString()
-                        onSelect(if (past) setOf(key) else if (chosen) selected - key else selected + key)
+                        onSelect(if (editingDate != null || past) setOf(key) else if (chosen) selected - key else selected + key)
                     }, contentAlignment = Alignment.Center) {
                     Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.titleSmall,
                         color = if (chosen) MMColor.white else if (pickable) MMColor.textPrimary else MMColor.textDisabled)
@@ -54,6 +55,6 @@ import kotlinx.coroutines.delay
             } }
         }
         TextButton({ window = window.expand() }) { Text(if (window.expanded) "Show two weeks" else "Show full month") }
-        Text(if (past) "Choose one day before today." else "Choose any days up to a year ahead.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+        Text(if (editingDate != null) "Choose one day for this session." else if (past) "Choose one day before today." else "Choose any days up to a year ahead.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
     }
 }
