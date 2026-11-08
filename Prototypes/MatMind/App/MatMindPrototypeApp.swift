@@ -22,6 +22,9 @@ struct MatMindPrototypeApp: App {
         goalNotesReview = ProcessInfo.processInfo.arguments.contains("--goal-notes-review")
         let preview = invite ? AppModel.trainingInvitationMock() : mock ? AppModel.quickTrainingLogMock() : AppModel(live: false)
         preview.loadQuickLogTechniques(account: "preview")
+        if ProcessInfo.processInfo.arguments.contains("--calendar-stamp-review") {
+            preview.run(.calendarStampAnnouncement)
+        }
         if mediaReview { preview.enterDemo() }
         if mediaReview, let session = preview.toComplete {
             let sources = ["roll-gi", "group-class", "coach-help"]
