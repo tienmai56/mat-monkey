@@ -275,8 +275,10 @@ struct CreateScreen: View {
     private func dayChip(_ d: SessionDaySelection.Day, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 3) {
-                Text(d.label).mmFont(.body, 12, .bold, lineHeight: 1).opacity(0.75)
-                Text("\(d.date)").mmFont(.display, 24, tracking: -0.03, lineHeight: 1)
+                Text(d.label)
+                    .mmFont(.body, 13, .semibold, lineHeight: 1)
+                    .foregroundStyle(on ? MMColor.textInverse : MMColor.textSecondary)
+                Text("\(d.date)").mmFont(.body, 24, on ? .semibold : .regular, lineHeight: 1)
             }
             .foregroundStyle(on ? MMColor.paper : MMColor.ink900)
             .frame(width: 62, height: 74)
@@ -643,8 +645,8 @@ private struct SessionMonthCalendar: View {
             HStack(spacing: 0) {
                 ForEach(Array(selection.weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
                     Text(symbol)
-                        .mmFont(.body, 12, .bold, lineHeight: 1)
-                        .foregroundStyle(MMColor.textTertiary)
+                        .mmFont(.body, 13, .semibold, lineHeight: 1)
+                        .foregroundStyle(MMColor.textSecondary)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -710,7 +712,7 @@ private struct SessionMonthCalendar: View {
             withAnimation(MMMotion.bounce(MMMotion.fast)) { selection.toggle(day) }
         } label: {
             Text("\(selection.calendar.component(.day, from: day))")
-                .mmFont(.display, 16, tracking: -0.02, lineHeight: 1)
+                .mmFont(.body, 16, on ? .semibold : .regular, lineHeight: 1)
                 .foregroundStyle(on ? MMColor.paper : enabled ? MMColor.ink900 : MMColor.textDisabled)
                 .frame(width: 40, height: 40)
                 .overlay(alignment: .top) {
