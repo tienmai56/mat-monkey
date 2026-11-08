@@ -2,7 +2,7 @@
 
 Native SwiftUI app for planning training with partners, sharing completed sessions and maintaining weekly friendship streaks.
 
-Participants can add a **Comment** when posting their session photo and reply beneath it. The host chooses one **Post audience**, **Friends** or **Everyone**, for the published memory, participant photos and photo comments. Saved contributions stay with accepted session participants until the host publishes. Apply `20261108194509_session_photo_comments_and_audience.sql` and ship a new iOS build to enable this. See [photo comments and audience checks](docs/participant-session-photos.md#photo-comments-and-shared-audience).
+Participants can add a **Comment** when posting their session photo and reply beneath it. The host chooses one **Post audience**, **Friends** or **Everyone**, for the published memory, participant photos and photo comments. Saved contributions stay with accepted session participants until the host publishes. The `session_photo_comments_and_audience` migration is deployed; the updated controls require a new iOS build. See [photo comments and audience checks](docs/participant-session-photos.md#photo-comments-and-shared-audience).
 
 Activity shows **Train with people you know** whenever someone qualifies: people Roll call found in your contacts, people who train with your training partners, and people who list your home gym. Each tile gives one reason and a **Follow** button. The **x** hides the card at once with Undo, and it comes back only when someone new qualifies. Apply `20261108140000_gym_mate_suggestions.sql` before shipping the client (until then the card shows contacts and partners' partners only); this PR does not deploy it. This client change requires a new iOS build.
 

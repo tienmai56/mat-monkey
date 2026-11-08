@@ -9,10 +9,13 @@ their upload and continue a discussion beneath the photo.
 
 ## Photo comments and shared audience
 
-Migration `20261108194509_session_photo_comments_and_audience.sql` adds photo
+Migration `20261108205225_session_photo_comments_and_audience.sql` adds photo
 comments and a shared **Post audience** control. These changes require a new
-iOS build and the migration. The upgrade preserves existing photo comments and
-existing link audiences.
+iOS build and the migration. The migration was deployed to the live Mat Mind
+backend on November 8, 2026 as version `20261108205225`. Existing photo comments
+and link audiences are preserved. Authenticated capability and audience-command
+verification passed in a rolled-back transaction; content counts were unchanged,
+the bucket stayed private, and security advisory findings matched the baseline.
 
 - The host chooses **Friends** (the default) or **Everyone** from session details,
   the share composer, or a published memory's options. Friends retains the
