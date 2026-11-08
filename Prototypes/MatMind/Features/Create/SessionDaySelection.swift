@@ -278,16 +278,12 @@ struct SessionDaySelection {
         return formatter.string(from: month)
     }
 
-    /// "Next 2 weeks" / "Last 2 weeks" on the opening page, else a month name.
+    /// Header title: the visible date range when collapsed, or the expanded month.
     func title(_ mode: Mode) -> String {
-        let win = window(mode)
-        if win.isExpanded { return monthTitle(win.visibleMonth) }
-        if win.isHome(calendar) { return mode == .upcoming ? "Next 2 weeks" : "Last 2 weeks" }
-        let shown = mode == .upcoming ? win.visibleWeekStart : win.collapsedGrid(calendar).last ?? win.visibleWeekStart
-        return monthTitle(CalendarWindow.monthStart(of: shown, in: calendar))
+        collapsedRange(mode) ?? monthTitle(window(mode).visibleMonth)
     }
 
-    /// Collapsed range beside the title, e.g. "Nov 2–15" or "Nov 30 – Dec 13".
+    /// Collapsed title range, e.g. "Nov 2–15" or "Nov 30 – Dec 13".
     func collapsedRange(_ mode: Mode) -> String? {
         let win = window(mode)
         guard !win.isExpanded, let last = win.collapsedGrid(calendar).last else { return nil }

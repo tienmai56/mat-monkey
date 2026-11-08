@@ -1985,7 +1985,7 @@ final class SessionDaySelectionTests: XCTestCase {
         XCTAssertEqual(selection.pastDateHint, "Yesterday")
         let grid = selection.past.collapsedGrid(calendar)
         XCTAssertEqual(civil([grid.first!, grid.last!]), ["2026-10-26", "2026-11-8"], "Last week and this week")
-        XCTAssertEqual(selection.title(.past), "Last 2 weeks")
+        XCTAssertEqual(selection.title(.past), "Oct 26 – Nov 8")
         XCTAssertEqual(selection.collapsedRange(.past), "Oct 26 – Nov 8")
         XCTAssertTrue(selection.isSelected(day(2026, 11, 4), mode: .past))
         XCTAssertFalse(selection.isPickable(day(2026, 11, 5), mode: .past), "Today is planned, not logged")
@@ -2006,7 +2006,7 @@ final class SessionDaySelectionTests: XCTestCase {
         XCTAssertEqual(civil([selection.pastDate]), ["2026-11-2"], "Future days can't be logged")
 
         selection.page(.past, forward: false)
-        XCTAssertEqual(selection.title(.past), "October")
+        XCTAssertEqual(selection.title(.past), "Oct 12–25")
         XCTAssertEqual(selection.collapsedRange(.past), "Oct 12–25")
         XCTAssertEqual(selection.elsewhereSummary(.past), "Picked Mon, Nov 2")
         selection.pick(day(2026, 10, 14), mode: .past)
@@ -2022,7 +2022,7 @@ final class SessionDaySelectionTests: XCTestCase {
         selection.showMonth(offset: 12, mode: .past)
         XCTAssertEqual(selection.title(.past), "November")
         selection.setExpanded(false, mode: .past)
-        XCTAssertEqual(selection.title(.past), "Last 2 weeks", "Collapsing the current month returns to the last two weeks")
+        XCTAssertEqual(selection.title(.past), "Oct 26 – Nov 8", "Collapsing the current month returns to the last two weeks")
 
         selection.showWeeks(offset: -200, mode: .past)
         XCTAssertEqual(civil([selection.past.visibleWeekStart]), ["2025-11-3"], "Stops at the week of the first loggable day")
@@ -2030,7 +2030,7 @@ final class SessionDaySelectionTests: XCTestCase {
 
         selection.resetPast()
         XCTAssertEqual(civil([selection.pastDate]), ["2026-11-4"])
-        XCTAssertEqual(selection.title(.past), "Last 2 weeks")
+        XCTAssertEqual(selection.title(.past), "Oct 26 – Nov 8")
     }
 
     func testLocalDayDoesNotAdvanceAtUTCMidnight() {
@@ -2094,12 +2094,12 @@ final class SessionDaySelectionTests: XCTestCase {
         XCTAssertEqual(civil([grid.first!, grid.last!]), ["2026-11-2", "2026-11-15"])
         XCTAssertEqual(selection.visibleGrid(.upcoming).count, 14)
         XCTAssertEqual(grid.filter { selection.isPlannable($0) }.count, 9, "Even on a Saturday, nine days can be picked")
-        XCTAssertEqual(selection.title(.upcoming), "Next 2 weeks")
+        XCTAssertEqual(selection.title(.upcoming), "Nov 2–15")
         XCTAssertEqual(selection.collapsedRange(.upcoming), "Nov 2–15")
         XCTAssertFalse(selection.canPageBack(.upcoming))
 
         selection.page(.upcoming, forward: true)
-        XCTAssertEqual(selection.title(.upcoming), "November")
+        XCTAssertEqual(selection.title(.upcoming), "Nov 16–29")
         XCTAssertEqual(selection.collapsedRange(.upcoming), "Nov 16–29")
         selection.page(.upcoming, forward: true)
         XCTAssertEqual(selection.collapsedRange(.upcoming), "Nov 30 – Dec 13")
@@ -2123,7 +2123,7 @@ final class SessionDaySelectionTests: XCTestCase {
         selection.page(.upcoming, forward: false)
         XCTAssertEqual(selection.title(.upcoming), "November")
         selection.setExpanded(false, mode: .upcoming)
-        XCTAssertEqual(selection.title(.upcoming), "Next 2 weeks", "Collapsing the current month returns to the first weeks")
+        XCTAssertEqual(selection.title(.upcoming), "Nov 2–15", "Collapsing the current month returns to the first weeks")
         XCTAssertEqual(selection.elsewhereSummary(.upcoming), "Also 1 in Dec")
 
         selection.showWeeks(offset: 200)
@@ -2175,7 +2175,7 @@ final class SessionDaySelectionTests: XCTestCase {
         XCTAssertFalse(selection.canPageBack(.upcoming))
         XCTAssertEqual(civil(selection.sortedSelectedDates), ["2026-12-15"])
         selection.setExpanded(false, mode: .upcoming)
-        XCTAssertEqual(selection.title(.upcoming), "Next 2 weeks")
+        XCTAssertEqual(selection.title(.upcoming), "Nov 30 – Dec 13")
         XCTAssertEqual(civil([selection.upcoming.visibleWeekStart]), ["2026-11-30"])
     }
 
@@ -2211,8 +2211,10 @@ final class SessionDaySelectionTests: XCTestCase {
         var newYear = SessionDaySelection(now: date("2027-01-01T20:00:00Z"), calendar: calendar)
         XCTAssertEqual(civil([newYear.pastDate]), ["2026-12-31"])
         XCTAssertEqual(newYear.collapsedRange(.past), "Dec 21 – Jan 3")
-        XCTAssertEqual(newYear.title(.past), "Last 2 weeks")
+        XCTAssertEqual(newYear.title(.past), "Dec 21 – Jan 3")
         newYear.page(.past, forward: false)
+        XCTAssertEqual(newYear.title(.past), "Dec 7–20")
+        newYear.setExpanded(true, mode: .past)
         XCTAssertEqual(newYear.title(.past), "December 2026")
         newYear.setExpanded(true, mode: .upcoming)
         XCTAssertEqual(newYear.title(.upcoming), "January")
@@ -3575,6 +3577,55 @@ final class MonkeyTests: XCTestCase {
         noMonkey.enterDemo()
         XCTAssertTrue(noMonkey.shouldAskForMonkey)
         XCTAssertFalse(noMonkey.shouldAnnounceExtras, "no monkey yet: they get Your monkey's waiting instead")
+    }
+
+    func testWidgetSheetComesOnceTheMonkeySheetsAreAnswered() {
+        let ui = AppModel(live: false)
+        ui.run(.widgetAnnouncement)
+        XCTAssertTrue(ui.shouldAnnounceWidget, "Quick Log, no Your rhythm widget: the sheet waits on Activity")
+        ui.go(.notifications())
+        XCTAssertFalse(ui.shouldAnnounceWidget, "never over a pushed screen")
+        ui.back()
+        ui.setTab(.goals)
+        XCTAssertFalse(ui.shouldAnnounceWidget, "only on Activity")
+        ui.setTab(.activity)
+        ui.hasRhythmWidget = true
+        XCTAssertFalse(ui.shouldAnnounceWidget, "already on a home screen")
+        ui.hasRhythmWidget = nil
+        XCTAssertFalse(ui.shouldAnnounceWidget, "never on a guess before WidgetKit answers")
+        ui.hasRhythmWidget = false
+        XCTAssertTrue(ui.shouldAnnounceWidget)
+        ui.answerWidgetPrompt()
+        XCTAssertFalse(ui.shouldAnnounceWidget, "Got it or Maybe later: it doesn't come back")
+    }
+
+    func testWhatsNewShowsOneSheetPerLaunch() {
+        let extras = AppModel(live: false)
+        extras.run(.monkeyExtras)
+        XCTAssertTrue(extras.shouldAnnounceExtras)
+        extras.noteAnnouncementShown()
+        XCTAssertFalse(extras.shouldAnnounceExtras, "a sheet already showed this launch")
+
+        let ui = AppModel(live: false)
+        ui.run(.widgetAnnouncement)
+        ui.noteAnnouncementShown()
+        XCTAssertFalse(ui.shouldAnnounceWidget, "never right after another sheet in the same launch")
+
+        let skipped = AppModel(live: false)
+        skipped.run(.widgetAnnouncement)
+        skipped.me.monkey = nil
+        XCTAssertTrue(skipped.shouldAnnounceWidget, "Maybe later on the monkey still hears about the widget")
+    }
+
+    func testNewMembersHearAboutTheWidgetOnALaterLaunch() {
+        let ui = AppModel(live: false)
+        ui.run(.widgetAnnouncement)
+        ui.noteAnnouncementShown()
+        XCTAssertFalse(ui.shouldAnnounceWidget, "not in the launch where they set up their profile")
+
+        let later = AppModel(live: false)
+        later.run(.widgetAnnouncement)
+        XCTAssertTrue(later.shouldAnnounceWidget, "the widget prompt stays unanswered, so a later launch shows it")
     }
 
     func testMaybeLaterStopsTheInvitation() {
