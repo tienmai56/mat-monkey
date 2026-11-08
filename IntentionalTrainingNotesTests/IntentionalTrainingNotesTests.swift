@@ -3997,22 +3997,25 @@ final class MonkeyTests: XCTestCase {
 
     func testOnboardingWidgetAnswerSurvivesRelaunchAndStaysScopedToAccount() {
         withWhatsNewAccount { account in
-            let setup = liveWhatsNewModel(account: account, settingUp: true)
+            let setup = liveWhatsNewModel(account: account, settingUp: true, calendarStampAnswered: false)
             setup.onboardingRollCall = true
             setup.onboardingPhone = "+15550142233"
-            // Got it, Maybe later and swipe dismissal all use this completion action.
+            // Finishing the final stamp step also remembers the earlier widget step.
             setup.finishProfileOnboarding()
             XCTAssertFalse(setup.onboardingRollCall)
             XCTAssertNil(setup.onboardingPhone)
             XCTAssertTrue(setup.widgetPromptAnswered)
+            XCTAssertTrue(setup.calendarStampPromptAnswered)
 
-            let nextLaunch = liveWhatsNewModel(account: account)
+            let nextLaunch = liveWhatsNewModel(account: account, calendarStampAnswered: false)
             XCTAssertTrue(nextLaunch.widgetPromptAnswered)
             XCTAssertFalse(nextLaunch.shouldAnnounceWidget, "onboarding already introduced widgets")
+            XCTAssertFalse(nextLaunch.shouldAnnounceCalendarStamp, "onboarding already introduced stamps")
 
             withWhatsNewAccount { otherAccount in
-                let other = liveWhatsNewModel(account: otherAccount, settingUp: true)
+                let other = liveWhatsNewModel(account: otherAccount, settingUp: true, calendarStampAnswered: false)
                 XCTAssertFalse(other.widgetPromptAnswered, "another new member still gets an introduction")
+                XCTAssertFalse(other.calendarStampPromptAnswered)
             }
         }
     }
@@ -4181,13 +4184,156 @@ final class MonkeyTests: XCTestCase {
         }
     }
 
-    func testCalendarStampIntroductionWaitsUntilAfterProfileSetup() {
+    func testCalendarStampIntroductionDoesNotRepeatAfterOnboarding() {
         withWhatsNewAccount { account in
             let setup = liveWhatsNewModel(account: account, settingUp: true, calendarStampAnswered: false)
             XCTAssertFalse(setup.shouldAnnounceCalendarStamp)
+            setup.onboardingRollCall = true
             setup.finishProfileOnboarding()
-            XCTAssertFalse(setup.shouldAnnounceCalendarStamp, "Do not stack after onboarding's widget introduction")
-            XCTAssertTrue(liveWhatsNewModel(account: account, calendarStampAnswered: false).shouldAnnounceCalendarStamp)
+            XCTAssertFalse(setup.shouldAnnounceCalendarStamp, "Onboarding already introduced stamps")
+            XCTAssertTrue(setup.calendarStampPromptAnswered)
+            XCTAssertFalse(liveWhatsNewModel(account: account, calendarStampAnswered: false).shouldAnnounceCalendarStamp)
+        }
+    }
+
+    func testOnboardingMonkeyStampPreviewAndDestinationInUIKitHost() async throws {
+        let account = "onboarding-stamp-host-\(UUID().uuidString)"
+        defer {
+            for prefix in ["widgetPrompt", "profileStampPrompt.v1", "extrasPrompt.v2"] {
+                UserDefaults.standard.removeObject(forKey: "matmonkeys.\(prefix).\(account)")
+            }
+        }
+        let ui = liveWhatsNewModel(account: account, settingUp: true, calendarStampAnswered: false)
+        ui.me.monkey = MMMonkeyLook(mood: .happy, head: .earguards, eyes: .specs)
+        ui.onboardingRollCall = true
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let host = UIHostingController(rootView: MMAppShell().environment(ui).environment(\.scenePhase, .inactive))
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            host.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+        let coverDeadline = Date().addingTimeInterval(5)
+        while host.presentedViewController == nil || host.presentedViewController?.isBeingPresented == true,
+              Date() < coverDeadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try await Task.sleep(for: .milliseconds(500))
+        ui.beginOnboardingIntroductions()
+        let widgetDeadline = Date().addingTimeInterval(5)
+        while host.presentedViewController?.presentedViewController == nil, Date() < widgetDeadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertNotNil(host.presentedViewController?.presentedViewController, "Widget setup appears over Roll call")
+        try await Task.sleep(for: .milliseconds(500))
+        // A widget swipe must lead to the stamp step through the real sheet dismissal callback.
+        ui.onboardingIntroductionVisible = false
+        let stampDeadline = Date().addingTimeInterval(5)
+        while (ui.onboardingIntroduction != .stamps || !ui.onboardingIntroductionVisible
+               || host.presentedViewController?.presentedViewController == nil), Date() < stampDeadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(ui.onboardingIntroduction, .stamps)
+        XCTAssertTrue(ui.onboardingIntroductionVisible)
+        XCTAssertTrue(ui.onboardingRollCall)
+        XCTAssertTrue(ui.widgetPromptAnswered)
+        XCTAssertFalse(ui.calendarStampPromptAnswered)
+        try await Task.sleep(for: .seconds(1))
+        let preview = XCTAttachment(image: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        })
+        preview.name = "First-time onboarding monkey stamps"
+        preview.lifetime = .keepAlways
+        add(preview)
+
+        XCTAssertFalse(ui.dismissOnboardingIntroduction(showStamps: true))
+        let destinationDeadline = Date().addingTimeInterval(5)
+        while (host.presentedViewController != nil || ui.profileActivityRequest != nil), Date() < destinationDeadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertFalse(ui.onboardingRollCall)
+        XCTAssertTrue(ui.calendarStampPromptAnswered)
+        XCTAssertEqual(ui.tab, .profile)
+        XCTAssertNil(ui.profileActivityRequest)
+        XCTAssertTrue(ui.posts.isEmpty)
+        XCTAssertTrue(ui.quickLogs.isEmpty)
+        let destination = XCTAttachment(image: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        })
+        destination.name = "Onboarding See my stamps opens Stats Activity"
+        destination.lifetime = .keepAlways
+        add(destination)
+    }
+
+    func testOnboardingWidgetsContinueToStampsBeforeFinishingSetup() {
+        withWhatsNewAccount { account in
+            let ui = liveWhatsNewModel(account: account, settingUp: true, calendarStampAnswered: false)
+            ui.onboardingRollCall = true
+            ui.onboardingPhone = "+15550142233"
+            ui.beginOnboardingIntroductions()
+            XCTAssertEqual(ui.onboardingIntroduction, .widgets)
+            XCTAssertTrue(ui.onboardingIntroductionVisible)
+            ui.continueOnboardingAfterWidgets()
+            XCTAssertTrue(ui.widgetPromptAnswered)
+            XCTAssertEqual(ui.onboardingIntroduction, .stamps)
+            ui.beginOnboardingIntroductions()
+            XCTAssertEqual(ui.onboardingIntroduction, .stamps, "A late Roll call result cannot restart widget setup")
+            XCTAssertTrue(ui.onboardingRollCall, "The stamp preview is still part of onboarding")
+            XCTAssertFalse(ui.calendarStampPromptAnswered)
+            XCTAssertNotNil(ui.onboardingPhone, "Only the final step clears onboarding state")
+            XCTAssertFalse(ui.dismissOnboardingIntroduction(showStamps: true))
+            XCTAssertFalse(ui.onboardingRollCall)
+            XCTAssertFalse(ui.onboardingIntroductionVisible)
+            XCTAssertNil(ui.onboardingPhone)
+            XCTAssertTrue(ui.calendarStampPromptAnswered)
+            XCTAssertEqual(ui.tab, .profile)
+            XCTAssertNotNil(ui.profileActivityRequest)
+            XCTAssertTrue(ui.quickLogs.isEmpty)
+            let nextLaunch = liveWhatsNewModel(account: account, calendarStampAnswered: false)
+            XCTAssertFalse(nextLaunch.shouldAnnounceCalendarStamp)
+            XCTAssertFalse(nextLaunch.shouldAnnounceWidget)
+        }
+    }
+
+    func testSwipingWidgetSetupStillIntroducesStampsAndCanBeSkipped() {
+        withWhatsNewAccount { account in
+            let ui = liveWhatsNewModel(account: account, settingUp: true, calendarStampAnswered: false)
+            ui.onboardingRollCall = true
+            ui.beginOnboardingIntroductions()
+            ui.onboardingIntroductionVisible = false
+            XCTAssertTrue(ui.dismissOnboardingIntroduction(), "Re-present stamps after the widget swipe settles")
+            XCTAssertEqual(ui.onboardingIntroduction, .stamps)
+            XCTAssertTrue(ui.onboardingRollCall)
+            XCTAssertFalse(ui.calendarStampPromptAnswered)
+            ui.resumeOnboardingIntroduction(account: ui.quickLogAccount)
+            XCTAssertTrue(ui.onboardingIntroductionVisible)
+            ui.onboardingIntroductionVisible = false
+            XCTAssertFalse(ui.dismissOnboardingIntroduction())
+            XCTAssertFalse(ui.onboardingRollCall)
+            XCTAssertTrue(ui.calendarStampPromptAnswered)
+            XCTAssertEqual(ui.tab, .activity, "Maybe later or a swipe finishes on Activity")
+            XCTAssertNil(ui.profileActivityRequest)
+        }
+    }
+
+    func testInterruptedWidgetSetupKeepsTheStampAnnouncementAsFallback() {
+        withWhatsNewAccount { account in
+            let ui = liveWhatsNewModel(account: account, settingUp: true, calendarStampAnswered: false)
+            ui.onboardingRollCall = true
+            ui.beginOnboardingIntroductions()
+            ui.continueOnboardingAfterWidgets()
+            let nextLaunch = liveWhatsNewModel(account: account, calendarStampAnswered: false)
+            XCTAssertTrue(nextLaunch.widgetPromptAnswered)
+            XCTAssertFalse(nextLaunch.calendarStampPromptAnswered)
+            XCTAssertTrue(nextLaunch.shouldAnnounceCalendarStamp)
+            ui.clearLiveData()
+            ui.resumeOnboardingIntroduction(account: account)
+            XCTAssertFalse(ui.onboardingIntroductionVisible, "A delayed sheet never returns after sign-out")
         }
     }
 

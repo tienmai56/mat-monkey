@@ -21,7 +21,7 @@ struct MMAppShell: View {
             }
         }
         .modifier(ShellToast())
-        // New members meet Roll call, then widgets, right after Complete my profile.
+        // New members meet Roll call, widgets, then monkey stamps after profile setup.
         .fullScreenCover(isPresented: $mm.onboardingRollCall) {
             RollCallScreen(onboarding: true)
                 .environment(mm)
