@@ -110,7 +110,8 @@ struct MonkeyMeetView: View {
 
 // MARK: - Build
 
-/// Mood, fur, haircut and extras. Every tile shows *your* monkey with that option applied.
+/// Mood, fur, haircut and extras. Tiles show fixed examples of each option;
+/// the large preview and name chip show the member's current selections.
 /// Extras mix: one per spot (head, eyes, mouth), so up to three at once.
 struct MonkeyBuilderView: View {
     enum Mode { case setup, edit }
@@ -237,19 +238,22 @@ struct MonkeyBuilderView: View {
             extrasGroup("Head", note: "Mat gear") {
                 ForEach(MMMonkeyLook.Head.allCases) { item in
                     let on = look.head == item
-                    tile(item.title, with: { $0.head = on ? nil : item }, selected: on, checked: on)
+                    tile(item.title, with: { $0.head = item }, selected: on, checked: on,
+                         onSelect: { $0.head = on ? nil : item })
                 }
             }
             extrasGroup("Eyes", note: "Eyewear and masks") {
                 ForEach(MMMonkeyLook.Eyes.allCases) { item in
                     let on = look.eyes == item
-                    tile(item.title, with: { $0.eyes = on ? nil : item }, selected: on, checked: on)
+                    tile(item.title, with: { $0.eyes = item }, selected: on, checked: on,
+                         onSelect: { $0.eyes = on ? nil : item })
                 }
             }
             extrasGroup("Mouth", note: "Mat gear") {
                 ForEach(MMMonkeyLook.Mouth.allCases) { item in
                     let on = look.mouth == item
-                    tile(item.title, with: { $0.mouth = on ? nil : item }, selected: on, checked: on)
+                    tile(item.title, with: { $0.mouth = item }, selected: on, checked: on,
+                         onSelect: { $0.mouth = on ? nil : item })
                 }
             }
         }
@@ -302,13 +306,17 @@ struct MonkeyBuilderView: View {
         .accessibilityLabel("Take off \(title)")
     }
 
-    private func tile(_ title: String, with apply: (inout MMMonkeyLook) -> Void, selected: Bool, checked: Bool = false) -> some View {
-        var preview = look
+    private func tile(_ title: String, with apply: (inout MMMonkeyLook) -> Void, selected: Bool, checked: Bool = false,
+                      onSelect: ((inout MMMonkeyLook) -> Void)? = nil) -> some View {
+        // Keep the thumbnail independent of both the draft and the tap action:
+        // even a selected extra always illustrates the accessory it represents.
+        var preview = MMMonkeyLook()
         apply(&preview)
-        let next = preview
+        var next = look
+        (onSelect ?? apply)(&next)
         return Button { change(next) } label: {
             VStack(spacing: 6) {
-                MMMonkey(look: next, size: 64)
+                MMMonkey(look: preview, size: 64)
                 Text(title).mmFont(.body, 13, .semibold, lineHeight: 1.2).foregroundStyle(MMColor.ink900)
             }
             .frame(maxWidth: .infinity)
