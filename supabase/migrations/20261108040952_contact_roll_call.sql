@@ -141,3 +141,6 @@ revoke all on function public.match_contacts(text[]) from public,anon,authentica
 grant execute on function public.contact_discovery() to authenticated;
 grant execute on function public.set_contact_discovery(boolean) to authenticated;
 grant execute on function public.match_contacts(text[]) to authenticated;
+
+-- Make the new RPC signatures visible to PostgREST as soon as this commits.
+notify pgrst, 'reload schema';

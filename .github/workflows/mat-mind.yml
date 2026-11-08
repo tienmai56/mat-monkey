@@ -139,6 +139,10 @@ jobs:
         env:
           PGPASSWORD: local-test-password
         run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f supabase/tests/username_search.sql
+      - name: Validate contact matching and discovery authorization
+        env:
+          PGPASSWORD: local-test-password
+        run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f supabase/tests/contact_roll_call.sql
       - name: Verify simultaneous username allocation
         env:
           PGPASSWORD: local-test-password

@@ -47,7 +47,7 @@ select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000001103'
 select pg_temp.assert_true(public.contact_discovery()='{"phone_confirmed":true,"phone_hint":"1103","discoverable":false}','confirmed numbers stay hidden until switched on');
 
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000001102',true);
-select pg_temp.assert_true(public.set_contact_discovery(true)='{"phone_confirmed":true,"phone_hint":"1102","discoverable":true}','switching on reports findable');
+select pg_temp.assert_true(public.set_contact_discovery(enabled => true)='{"phone_confirmed":true,"phone_hint":"1102","discoverable":true}','switching on reports findable using the app RPC argument name');
 select pg_temp.assert_true(public.set_contact_discovery(true)->>'discoverable'='true','switching on twice is harmless');
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000001104',true);
 select public.set_contact_discovery(true);
@@ -62,8 +62,9 @@ select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000001104'
 select pg_temp.assert_true(public.contact_discovery()->>'discoverable'='false','a changed number needs switching on again');
 
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000001101',true);
-select pg_temp.assert_true(public.match_contacts(null)='[]' and public.match_contacts('{}')='[]','nothing to check');
-select pg_temp.assert_true(public.match_contacts(array['+15550001102',' +15550001102 ','15550001102','+1555','not a number','+15550001101',
+-- PostgREST resolves RPCs by JSON argument names, not just SQL argument types.
+select pg_temp.assert_true(public.match_contacts(phones => null)='[]' and public.match_contacts(phones => '{}')='[]','nothing to check using the app RPC argument name');
+select pg_temp.assert_true(public.match_contacts(phones => array['+15550001102',' +15550001102 ','15550001102','+1555','not a number','+15550001101',
  '+15550001103','+15550001104','+447700901105','+15550001106',null]) =
  '[{"id":"00000000-0000-0000-0000-000000001102","gym":"Atlas Grappling","belt":"purple","name":"Dani Roll","phone":"+15550001102","monkey":null,"stripes":0,"username":"roll_dani","monkey_extras":null}]',
  'only findable, confirmed, unblocked members match, once each, with minimal fields');
