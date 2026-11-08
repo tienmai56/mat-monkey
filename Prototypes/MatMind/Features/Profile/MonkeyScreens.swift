@@ -313,7 +313,6 @@ struct MonkeyBuilderView: View {
         var preview = MMMonkeyLook()
         apply(&preview)
         var next = look
-        // `onSelect ?? apply` would let the non-escaping `apply` escape, so branch instead.
         if let onSelect { onSelect(&next) } else { apply(&next) }
         return Button { change(next) } label: {
             VStack(spacing: 6) {

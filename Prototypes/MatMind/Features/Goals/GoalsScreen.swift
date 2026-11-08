@@ -826,6 +826,9 @@ private struct GoalNoteRow: View {
     @State private var picked: [PhotosPickerItem] = []
     @State private var viewingPhoto: PhotoTarget?
     @State private var viewingVideo: GoalVideoDraft?
+    @State private var mediaTask: Task<Void, Never>?
+    @State private var mediaProgress: Double?
+    @State private var mediaStatus = "Adding media…"
     @State private var confirmRemove = false
     @FocusState private var linkFocused: Bool
 
@@ -888,7 +891,17 @@ private struct GoalNoteRow: View {
                 }
                 .padding(.vertical, MMSpace.s2)
                 if note.isLoadingMedia {
-                    ProgressView("Adding media…").mmFont(.body, 12).padding(.vertical, 8)
+                    HStack(spacing: MMSpace.s4) {
+                        if let mediaProgress {
+                            ProgressView(mediaStatus, value: mediaProgress)
+                        } else {
+                            ProgressView(mediaStatus)
+                        }
+                        MMButton("Cancel", variant: .ghost, size: .sm) { mediaTask?.cancel() }
+                            .frame(minHeight: MMLayout.tapTarget)
+                            .accessibilityLabel("Cancel adding media to note \(number)")
+                    }
+                    .mmFont(.body, 12).padding(.vertical, MMSpace.s2)
                 }
                 if let mediaError {
                     Text(mediaError)
@@ -901,6 +914,7 @@ private struct GoalNoteRow: View {
         }
         .padding(.bottom, 12)
         .onChange(of: picked) { _, items in load(items) }
+        .onDisappear { mediaTask?.cancel() }
         .confirmationDialog("Delete note \(number)?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Delete note", role: .destructive, action: onRemove)
             Button("Keep it", role: .cancel) {}
@@ -996,30 +1010,42 @@ private struct GoalNoteRow: View {
     }
 
     private func load(_ items: [PhotosPickerItem]) {
-        guard !items.isEmpty else { return }
+        guard !items.isEmpty, !note.isLoadingMedia else { return }
         mediaError = nil
         note.isLoadingMedia = true
-        Task { @MainActor in
+        mediaTask = Task { @MainActor in
             var errors: [String] = []
             defer {
-                // Keep failures in the editor: app-level toasts sit behind this sheet.
                 mediaError = errors.isEmpty ? nil : Set(errors).sorted().joined(separator: "\n")
                 note.isLoadingMedia = false
                 picked = []
+                mediaProgress = nil
+                mediaTask = nil
             }
             for item in items {
-                if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
-                    if let movie = try? await item.loadTransferable(type: GoalPickedVideo.self) {
-                        let size = (try? movie.file.url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
-                        if size > 0 && size <= AppModel.goalVideoSizeLimit {
-                            note.videos.append(GoalVideoDraft(file: movie.file))
-                        } else { errors.append("Choose a video under 50 MB") }
-                    } else { errors.append("That video couldn't be read") }
-                } else if let data = try? await item.loadTransferable(type: Data.self),
-                          let image = UIImage(data: data), let jpeg = AppModel.goalPhotoJPEG(image),
-                          let preview = UIImage(data: jpeg) {
-                    note.photos.append(GoalPhotoDraft(data: jpeg, preview: preview))
-                } else { errors.append("That photo couldn't be read") }
+                mediaProgress = nil
+                mediaStatus = "Adding media…"
+                do {
+                    try Task.checkCancellation()
+                    if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+                        mediaStatus = "Preparing video…"
+                        guard let movie = try await item.loadTransferable(type: GoalPickedVideo.self) else {
+                            throw GoalVideoPreparation.Failure.unreadable
+                        }
+                        let file = try await GoalVideoPreparation.prepare(movie.file) { mediaProgress = $0 }
+                        try Task.checkCancellation()
+                        note.videos.append(GoalVideoDraft(file: file))
+                    } else if let data = try await item.loadTransferable(type: Data.self),
+                              let image = UIImage(data: data), let jpeg = AppModel.goalPhotoJPEG(image),
+                              let preview = UIImage(data: jpeg) {
+                        try Task.checkCancellation()
+                        note.photos.append(GoalPhotoDraft(data: jpeg, preview: preview))
+                    } else { errors.append("That photo couldn't be read") }
+                } catch {
+                    if Task.isCancelled { return }
+                    errors.append((error as? GoalVideoPreparation.Failure)?.localizedDescription
+                                 ?? "That media couldn't be added. Try again.")
+                }
             }
         }
     }
