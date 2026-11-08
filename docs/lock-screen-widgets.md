@@ -58,10 +58,11 @@ session selection and deep links shared with these new layouts.
 
 ## Android
 
-This checkout contains no Android application, Gradle project or AppWidget
-provider. The iOS WidgetKit implementation cannot run on Android. Android
-implementation requires the Android app repository and its account-data and
-navigation integration. Lock Screen widget availability also depends on the
-device and OS; the Android implementation must check supported widget hosts
-and provide Home Screen instructions where no Lock Screen host is available.
-Android support has not been implemented or verified by this change.
+The native Android app and its existing Your rhythm and Next session providers
+are on `codex/android-main-parity`, rather than this iOS branch. Port this change
+there using `.agents/skills/ios-to-android-sync/SKILL.md`. The iOS WidgetKit
+implementation cannot run on Android. Lock Screen widget availability also
+depends on the device and OS; the Android implementation must support eligible
+Lock Screen widget hosts and provide Home Screen instructions where no Lock
+Screen host is available. Android support has not been implemented or verified
+by this iOS change.
