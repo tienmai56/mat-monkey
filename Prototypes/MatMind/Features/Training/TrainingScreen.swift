@@ -534,6 +534,10 @@ struct SessionDetailScreen: View {
                     }
                 }
                 if mine != .invited {
+                    if mm.photoCommentsAvailable || !mm.isLive {
+                        SessionPostAudienceControl(sessionID: s.id, audience: s.postAudience, isHost: isOrganizer)
+                            .padding(.top, MMLayout.sectionGap)
+                    }
                     sessionPhotos(s)
                         .padding(.top, MMLayout.sectionGap)
                 }
@@ -758,7 +762,9 @@ struct SessionDetailScreen: View {
                                 else { MMPhotoTile(photo: nil, height: 240, radius: MMRadius.md) }
                             }
                                 .accessibilityLabel("Session photo from \(mm.person(photo.author).name)")
-                            if !photo.comment.isEmpty {
+                            if mm.photoCommentsAvailable || !mm.isLive {
+                                SessionPhotoComments(photo: photo, host: session.organizer)
+                            } else if !photo.comment.isEmpty {
                                 Text(photo.comment).mmFont(.body, 15).foregroundStyle(MMColor.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }

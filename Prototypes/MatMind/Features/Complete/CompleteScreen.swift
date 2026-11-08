@@ -89,6 +89,11 @@ struct CompleteScreen: View {
                 MMTextField(label: "Caption", placeholder: media.isEmpty ? "What happened on the mat? @tag a partner" : "Add a few words? @tag a partner",
                             text: $caption, multiline: true, rows: 2, focusRequest: noteFocus)
                     .padding(.top, 16)
+                if mm.photoCommentsAvailable || !mm.isLive {
+                    SessionPostAudienceControl(sessionID: s.id, audience: s.postAudience, isHost: true)
+                        .disabled(publishing || savingPhoto)
+                        .padding(.top, MMSpace.s6)
+                }
                 MentionSuggestions(text: $caption, people: mm.mentionCandidates(including: people))
                 HStack {
                     Text("Who trained").mmFont(.display, 16).foregroundStyle(MMColor.ink900)
