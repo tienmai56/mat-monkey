@@ -65,8 +65,11 @@ struct MMAppShell: View {
 /// Members who joined before monkeys get one invitation on Activity once the feed is up,
 /// and members whose monkey predates extras get one new-gear sheet the same way;
 /// the builder opens over whatever screen is showing and closes back onto it.
+/// The what's-new widget sheet follows the same rules, on a later launch.
+/// One of these sheets per launch, so they never stack.
 private struct MonkeyPresentation: ViewModifier {
     @Environment(AppModel.self) private var mm
+    @Environment(\.scenePhase) private var scenePhase
     @State private var buildAfterPrompt = false
     @State private var tryOnAfterPrompt = false
 
@@ -77,7 +80,7 @@ private struct MonkeyPresentation: ViewModifier {
                 guard mm.shouldAskForMonkey else { return }
                 // Let the feed settle before asking.
                 try? await Task.sleep(for: .seconds(1.2))
-                if mm.shouldAskForMonkey { mm.monkeyPromptVisible = true }
+                if mm.shouldAskForMonkey { mm.noteAnnouncementShown(); mm.monkeyPromptVisible = true }
             }
             .sheet(isPresented: $mm.monkeyPromptVisible, onDismiss: {
                 // Swiping the sheet away counts as Maybe later.
@@ -92,7 +95,7 @@ private struct MonkeyPresentation: ViewModifier {
             .task(id: mm.shouldAnnounceExtras) {
                 guard mm.shouldAnnounceExtras else { return }
                 try? await Task.sleep(for: .seconds(1.2))
-                if mm.shouldAnnounceExtras { mm.extrasPromptVisible = true }
+                if mm.shouldAnnounceExtras { mm.noteAnnouncementShown(); mm.extrasPromptVisible = true }
             }
             .sheet(isPresented: $mm.extrasPromptVisible, onDismiss: {
                 // Swiping the sheet away counts as Maybe later.
@@ -107,6 +110,21 @@ private struct MonkeyPresentation: ViewModifier {
                     onTryOn: { tryOnAfterPrompt = true; mm.extrasPromptVisible = false },
                     onLater: { mm.extrasPromptVisible = false }
                 )
+            }
+            .task(id: scenePhase) {
+                // Someone may have added or removed the widget while the app was away.
+                if scenePhase == .active { mm.refreshWidgetPresence() }
+            }
+            .task(id: mm.shouldAnnounceWidget) {
+                guard mm.shouldAnnounceWidget else { return }
+                try? await Task.sleep(for: .seconds(1.2))
+                if mm.shouldAnnounceWidget { mm.noteAnnouncementShown(); mm.widgetPromptVisible = true }
+            }
+            .sheet(isPresented: $mm.widgetPromptVisible, onDismiss: {
+                // Swiping the sheet away counts as Maybe later.
+                mm.answerWidgetPrompt()
+            }) {
+                WidgetPromptSheet(onDone: { mm.widgetPromptVisible = false })
             }
             .fullScreenCover(isPresented: $mm.editingMonkey, onDismiss: {
                 mm.monkeyEditorStartsOnExtras = false

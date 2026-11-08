@@ -252,3 +252,152 @@ struct QuickLogSheet: View {
         }
     }
 }
+
+// MARK: - What's new: the widget
+
+/// The one-time "Log training in one tap" sheet for members who haven't put Your rhythm
+/// on a home screen. Same shape as the new-gear sheet: their kind of widget in the
+/// picture, one primary, a ghost Maybe later. Show me how swaps in three steps.
+struct WidgetPromptSheet: View {
+    @Environment(AppModel.self) private var mm
+    var onDone: () -> Void
+    @State private var showingSteps = false
+
+    var body: some View {
+        Group {
+            if showingSteps { steps } else { intro }
+        }
+        .padding(.horizontal, MMLayout.gutter)
+        .padding(.bottom, 12)
+        .presentationDetents([.height(showingSteps ? 480 : 530)])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(MMRadius.xl)
+        .presentationBackground(MMColor.bgApp)
+        .animation(.easeOut(duration: MMMotion.base), value: showingSteps)
+    }
+
+    private var intro: some View {
+        VStack(spacing: 18) {
+            RhythmWidgetPreview()
+                .frame(maxWidth: .infinity, minHeight: 168)
+                .background(RoundedRectangle(cornerRadius: MMRadius.xl, style: .continuous).fill(MMColor.surfaceSunken))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("The Your rhythm widget, with a Log training button")
+                .padding(.top, 18)
+            VStack(spacing: 8) {
+                Text("Log training in one tap, \(mm.me.firstName).")
+                    .mmFont(.display, 28, tracking: -0.03, lineHeight: 1.05)
+                    .foregroundStyle(MMColor.ink900)
+                Text("Put Your rhythm on your home screen. Log training opens today's quick log.")
+                    .mmFont(.body, 17, lineHeight: 1.45)
+                    .foregroundStyle(MMColor.textSecondary)
+            }
+            .multilineTextAlignment(.center)
+            VStack(spacing: 6) {
+                MMButton("Show me how", size: .lg, fullWidth: true) { showingSteps = true }
+                MMButton("Maybe later", variant: .ghost, fullWidth: true, action: onDone)
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    private var steps: some View {
+        VStack(spacing: 18) {
+            VStack(spacing: 8) {
+                Text("Add Your rhythm")
+                    .mmFont(.display, 28, tracking: -0.03, lineHeight: 1.05)
+                    .foregroundStyle(MMColor.ink900)
+                Text("Takes ten seconds. Your log stays private to you.")
+                    .mmFont(.body, 17, lineHeight: 1.45)
+                    .foregroundStyle(MMColor.textSecondary)
+            }
+            .multilineTextAlignment(.center)
+            .padding(.top, 30)
+            VStack(alignment: .leading, spacing: 0) {
+                step(1, "Touch and hold the Mat Monkey app icon.")
+                Divider().overlay(MMColor.borderSubtle)
+                step(2, "Pick the size you like, small or medium, and add it.")
+                Divider().overlay(MMColor.borderSubtle)
+                step(3, "Log training in one tap, right from your home screen.")
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .mmCardSurface()
+            Text("Next session works the same way: when and where you're training next.")
+                .mmFont(.body, 13, lineHeight: 1.4)
+                .foregroundStyle(MMColor.textTertiary)
+                .multilineTextAlignment(.center)
+            MMButton("Got it", size: .lg, fullWidth: true, action: onDone)
+                .padding(.top, 4)
+        }
+    }
+
+    private func step(_ number: Int, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text("\(number)").mmFont(.body, 11, .bold)
+                .foregroundStyle(MMColor.white)
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(MMColor.ink900))
+                .padding(.top, 1)
+                .accessibilityHidden(true)
+            Text(text).mmFont(.body, 15, lineHeight: 1.45).foregroundStyle(MMColor.textPrimary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Step \(number). \(text)")
+    }
+}
+
+/// The small Your rhythm widget at sheet size: a count, five weeks of Mon–Sun cells
+/// (coral trained, paper-3 no entry, outlined future, ink ring on today) and the button.
+/// Illustration only; the real widget lives in MatMonkeyWidgets.
+private struct RhythmWidgetPreview: View {
+    /// Five weeks, oldest first, Monday to Sunday. 1 trained, 0 no entry, 2 today, 3 future.
+    private let weeks: [[Int]] = [
+        [1, 0, 1, 0, 0, 1, 0], [0, 1, 0, 0, 1, 0, 0], [1, 0, 0, 1, 0, 1, 0],
+        [0, 1, 0, 1, 0, 0, 1], [1, 0, 1, 0, 0, 2, 3],
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 6) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("12").mmFont(.display, 30, tracking: -0.04)
+                    Text("sessions").mmFont(.display, 12, tracking: -0.015)
+                    Text("this month").mmFont(.body, 11, .semibold).foregroundStyle(MMColor.textSecondary)
+                }
+                .foregroundStyle(MMColor.ink900)
+                Spacer(minLength: 0)
+                HStack(spacing: 2) {
+                    ForEach(weeks.indices, id: \.self) { w in
+                        VStack(spacing: 2) {
+                            ForEach(weeks[w].indices, id: \.self) { d in cell(weeks[w][d]) }
+                        }
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 4) {
+                MMIcon("plus-bold", size: 13, color: MMColor.textOnAccent)
+                Text("Log training").mmFont(.display, 12, tracking: -0.015).foregroundStyle(MMColor.textOnAccent)
+            }
+            .frame(maxWidth: .infinity, minHeight: 32)
+            .background(Capsule().fill(MMColor.accent))
+        }
+        .padding(12)
+        .frame(width: 140, height: 140)
+        .mmCardSurface(radius: 26, fill: MMColor.paper)
+    }
+
+    @ViewBuilder
+    private func cell(_ state: Int) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 2)
+        switch state {
+        case 1: shape.fill(MMColor.accent).frame(width: 7, height: 7)
+        case 2: shape.fill(MMColor.paper3).frame(width: 7, height: 7).overlay(shape.stroke(MMColor.ink900, lineWidth: 1.5))
+        case 3: shape.strokeBorder(MMColor.ink200, lineWidth: 1).frame(width: 7, height: 7)
+        default: shape.fill(MMColor.paper3).frame(width: 7, height: 7)
+        }
+    }
+}

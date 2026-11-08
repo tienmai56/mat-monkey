@@ -46,6 +46,7 @@ struct DemoPanel: View {
         (.empty, "Empty training schedule · keep activity history"), (.invite, "Pending invitation"), (.active, "Active streak"),
         (.broken, "Broken streak"), (.scan, "Scan → instant friends"), (.post, "Post detail + comments"),
         (.monkeyExtras, "Monkey extras · new-gear sheet for existing members"),
+        (.widgetAnnouncement, "Log training widget · what's-new sheet"),
     ]
 
     var body: some View {
