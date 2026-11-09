@@ -2666,7 +2666,7 @@ final class AppleCloudSignInTests: XCTestCase {
         }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
-        let host = UIHostingController(rootView: WelcomeScreen().environment(ui).environment(\.accessibilityReduceMotion, true))
+        let host = UIHostingController(rootView: WelcomeScreen().environment(ui).environment(\.scenePhase, .inactive))
         let window = UIWindow(windowScene: scene)
         window.rootViewController = host
         window.makeKeyAndVisible()
@@ -2683,8 +2683,8 @@ final class AppleCloudSignInTests: XCTestCase {
         let button = try XCTUnwrap(appleButton(in: host.view))
         XCTAssertTrue(button.isEnabled)
         XCTAssertGreaterThanOrEqual(button.bounds.height, MMLayout.tapTarget)
-        button.sendActions(for: .touchUpInside)
-        button.sendActions(for: .touchUpInside)
+        button.sendActions(for: UIControl.Event.touchUpInside)
+        button.sendActions(for: UIControl.Event.touchUpInside)
         await fulfillment(of: [requested], timeout: 2)
         XCTAssertFalse(ui.isSignedIn, "A provider request alone must never count as a successful sign-in")
     }
