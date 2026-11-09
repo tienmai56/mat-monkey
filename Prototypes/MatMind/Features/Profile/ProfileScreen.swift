@@ -131,6 +131,10 @@ struct ProfileScreen: View {
                 FindMeByNumberSection()
                     .padding(.top, 4)
                 if mm.isLive {
+                    CalendarSyncSection()
+                        .padding(.top, 4)
+                }
+                if mm.isLive {
                     Text("Export").mmFont(.display, 18)
                     MMButton("Export local sessions", variant: .secondary, iconLeft: "download") { showExport = true }
                     notificationsRow

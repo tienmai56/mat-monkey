@@ -499,7 +499,12 @@ final class LiveMatMindRuntime: AppRuntime {
     }
     func sync(now: Date = Date()) {
         // Every exit, signed in or out, refreshes what the home-screen widgets show.
-        defer { publishWidgets(now: now) }
+        defer {
+            publishWidgets(now: now)
+            // Only a real server snapshot (fresh or cached) may move calendar events,
+            // so an unloaded or failed refresh never reads as "every plan was cancelled".
+            if model.userID != nil, model.snapshot.server_time != nil { ui.syncCalendar(now: now) }
+        }
         if photoOwner != model.userID {
             ui.resetTrainingActions()
             ui.resetPeopleLookup()
@@ -807,7 +812,7 @@ final class LiveMatMindRuntime: AppRuntime {
         await model.authenticate("google"); sync()
         if model.userID != nil, model.me != nil, let pending = model.pendingLink { _ = await connect(pending.absoluteString) }
     }
-    func signOut() async { await model.logout(); sync() }
+    func signOut() async { await ui.calendarSync.signOut(); await model.logout(); sync() }
     /// Publishes the widget snapshot, stamped with the server time of the last fetch so
     /// widgets can say "As of …" when the app hasn't refreshed in a while.
     func publishWidgets(now: Date = Date()) {
@@ -822,7 +827,11 @@ final class LiveMatMindRuntime: AppRuntime {
     func perform(_ operation: String, _ payload: [String: Any]) async -> Bool {
         if operation == "sign_in_apple" { await model.authenticate("apple"); sync(); return model.userID != nil }
         if operation == "enable_notifications" { return await enableNotifications() == nil }
-        if operation == "delete_account" { await model.deleteAccount(); sync(); return model.userID == nil }
+        if operation == "delete_account" {
+            await model.deleteAccount()
+            if model.userID == nil { await ui.calendarSync.signOut() }
+            sync(); return model.userID == nil
+        }
         if operation == "load_more_feed" { await model.loadMoreFeed(); await loadPhotos(); return true }
         if operation == "hydrate_post", let id = payload["post_id"] as? String { await model.hydratePost(id); await loadPhotos(); return true }
         if operation == "load_more_comments", let id = payload["post_id"] as? String { await model.loadMoreComments(id); sync(); return true }

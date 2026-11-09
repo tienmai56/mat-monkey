@@ -80,6 +80,8 @@ final class AppModel {
     var fullyLoadedPhotoComments: Set<String> = []
     var sessionMediaAvailable = false
     var runtime: (any AppRuntime)?
+    /// Profile › Account › Add to my calendar. Live accounts only; see `syncCalendar`.
+    let calendarSync = CalendarSync()
 #if DEBUG
     var previewAction: (() -> Void)?
 

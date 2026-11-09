@@ -102,6 +102,8 @@
 		DB6A424926194000D4A45D5C /* MatMind/Archive/LegacyArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 411C0E0A78A2D7E8B74814FF /* MatMind/Archive/LegacyArchive.swift */; };
 		E4B306F2B5F6EDB2F343874D /* Prototypes/MatMind/App/TrainingFocus.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA475D8E9179524D5255ADB4 /* Prototypes/MatMind/App/TrainingFocus.swift */; };
 		C0A7AC7000000000000000A1 /* Prototypes/MatMind/App/ContactRollCall.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7AC7000000000000000B1 /* Prototypes/MatMind/App/ContactRollCall.swift */; };
+		C0A7CA1000000000000000A1 /* Prototypes/MatMind/App/CalendarSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7CA1000000000000000B1 /* Prototypes/MatMind/App/CalendarSync.swift */; };
+		C0A7CA1000000000000000A2 /* Prototypes/MatMind/Features/Profile/CalendarSyncSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7CA1000000000000000B2 /* Prototypes/MatMind/Features/Profile/CalendarSyncSection.swift */; };
 		E51C4262A228ACD9BEBE661E /* KeychainAccountStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EC84A54BEC8701A1983BFA0 /* KeychainAccountStore.swift */; };
 		E749E3039BA705AB9E8CF0FA /* Prototypes/MatMind/App/Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52E20B8D3C7F9EF3DCD41EDA /* Prototypes/MatMind/App/Models.swift */; };
 		EA2A2EB09E5B6D261ED2496B /* Prototypes/MatMind/Resources/Fonts/JetBrainsMono-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 6C53363CF4C8897E20849676 /* Prototypes/MatMind/Resources/Fonts/JetBrainsMono-SemiBold.ttf */; };
@@ -263,6 +265,8 @@
 		C755D63629D9085C443F6B20 /* Prototypes/MatMind/Resources/Fonts/Archivo-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Prototypes/MatMind/Resources/Fonts/Archivo-SemiBold.ttf"; sourceTree = SOURCE_ROOT; };
 		CA475D8E9179524D5255ADB4 /* Prototypes/MatMind/App/TrainingFocus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/App/TrainingFocus.swift; sourceTree = SOURCE_ROOT; };
 		C0A7AC7000000000000000B1 /* Prototypes/MatMind/App/ContactRollCall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/App/ContactRollCall.swift; sourceTree = SOURCE_ROOT; };
+		C0A7CA1000000000000000B1 /* Prototypes/MatMind/App/CalendarSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/App/CalendarSync.swift; sourceTree = SOURCE_ROOT; };
+		C0A7CA1000000000000000B2 /* Prototypes/MatMind/Features/Profile/CalendarSyncSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Profile/CalendarSyncSection.swift; sourceTree = SOURCE_ROOT; };
 		CAA0DC92F3E2740105EDE4FE /* MatMind/Data/BackendClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatMind/Data/BackendClient.swift; sourceTree = SOURCE_ROOT; };
 		CBF3A4A0210818A1E7017D69 /* Prototypes/MatMind/App/DemoPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/App/DemoPanel.swift; sourceTree = SOURCE_ROOT; };
 		CDF443869EF35C5563141DBA /* ReflectionQuotesSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ReflectionQuotesSheet.swift; path = IntentionalTrainingNotes/Features/Stats/ReflectionQuotesSheet.swift; sourceTree = SOURCE_ROOT; };
@@ -590,6 +594,7 @@
 				D255B232A15124E9BAB02C89 /* Prototypes/MatMind/App/SeedData.swift */,
 				CA475D8E9179524D5255ADB4 /* Prototypes/MatMind/App/TrainingFocus.swift */,
 				C0A7AC7000000000000000B1 /* Prototypes/MatMind/App/ContactRollCall.swift */,
+				C0A7CA1000000000000000B1 /* Prototypes/MatMind/App/CalendarSync.swift */,
 				1774482F0CED9E9963BD30B1 /* Prototypes/MatMind/DesignSystem/Patterns/EmptyState.swift */,
 				E0C8567A23A92D8CAA5C9E70 /* Prototypes/MatMind/Features/Activity/ActivityScreen.swift */,
 				B15F6A784CA14D3B8E070102 /* Prototypes/MatMind/Features/Activity/QuickLogSheet.swift */,
@@ -604,6 +609,7 @@
 				C0A7AC7000000000000000B2 /* Prototypes/MatMind/Features/Friends/RollCallScreen.swift */,
 				09EED90C8E8CA5985FBA5243 /* Prototypes/MatMind/Features/Friends/QRScreen.swift */,
 				CF2FB0A9E196D362EFDEBD92 /* Prototypes/MatMind/Features/Profile/ProfileScreen.swift */,
+				C0A7CA1000000000000000B2 /* Prototypes/MatMind/Features/Profile/CalendarSyncSection.swift */,
 				B0A7C3E1D2F4051627384902 /* Prototypes/MatMind/Features/Profile/MonkeyScreens.swift */,
 				80A353A743A34E43A10D35E6 /* Prototypes/MatMind/Features/Profile/PersonLinks.swift */,
 				455C5FBC927A9FC6672D0068 /* Prototypes/MatMind/Features/Training/SessionTicket.swift */,
@@ -912,6 +918,7 @@
 				EE38387FFCE1748F3B276B51 /* Prototypes/MatMind/App/SeedData.swift in Sources */,
 				E4B306F2B5F6EDB2F343874D /* Prototypes/MatMind/App/TrainingFocus.swift in Sources */,
 				C0A7AC7000000000000000A1 /* Prototypes/MatMind/App/ContactRollCall.swift in Sources */,
+				C0A7CA1000000000000000A1 /* Prototypes/MatMind/App/CalendarSync.swift in Sources */,
 				B155B7B8427288AA79E95E6E /* Prototypes/MatMind/DesignSystem/Patterns/EmptyState.swift in Sources */,
 				17328182857ED572E024AA0A /* Prototypes/MatMind/Features/Activity/ActivityScreen.swift in Sources */,
 				B15F6A784CA14D3B8E070101 /* Prototypes/MatMind/Features/Activity/QuickLogSheet.swift in Sources */,
@@ -926,6 +933,7 @@
 				C0A7AC7000000000000000A2 /* Prototypes/MatMind/Features/Friends/RollCallScreen.swift in Sources */,
 				F24B403108FC3A004A0CAC85 /* Prototypes/MatMind/Features/Friends/QRScreen.swift in Sources */,
 				D1ED25FB9729ADB44EC11D42 /* Prototypes/MatMind/Features/Profile/ProfileScreen.swift in Sources */,
+				C0A7CA1000000000000000A2 /* Prototypes/MatMind/Features/Profile/CalendarSyncSection.swift in Sources */,
 				1EFF6AEDF3BF46629E51351F /* Prototypes/MatMind/Features/Profile/PersonLinks.swift in Sources */,
 				8F416419E76DD93937F2CDD2 /* Prototypes/MatMind/Features/Training/SessionTicket.swift in Sources */,
 				A03E700ED47B80AA1D8EA3E9 /* Prototypes/MatMind/Features/Training/TrainingScreen.swift in Sources */,
