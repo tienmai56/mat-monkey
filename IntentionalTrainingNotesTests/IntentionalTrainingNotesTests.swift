@@ -6243,7 +6243,8 @@ final class RollCallTests: XCTestCase {
         let asset = AVURLAsset(url: url)
         let duration = try await asset.load(.duration).seconds
         XCTAssertEqual(duration, StoryMove.ossBow.duration * 3, accuracy: 0.1)
-        let track = try XCTUnwrap(try await asset.loadTracks(withMediaType: .video).first)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first)
         let size = try await track.load(.naturalSize)
         XCTAssertEqual(size.width, 1080)
         XCTAssertEqual(size.height, 1920)
