@@ -62,7 +62,7 @@ import java.util.UUID
             photo?.let { LocalPhoto(it) }
             MMButton("Choose a profile photo", { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, primary = false)
             MMInput(name, { name = it }, "Your name")
-            MMInput(gym, { gym = it }, "Your home gym")
+            GymSearchField(gym, { gym = it }, snapshot.profiles.map { it.text("gym") }.filter { it.isNotBlank() }.distinct())
             MMInput(phone, { phone = it }, "Phone (optional, e.g. +14155552671)")
             Text("Your belt", style = MaterialTheme.typography.titleMedium)
             ChipChoices(listOf("white", "blue", "purple", "brown", "black", "coral", "red", "grey", "yellow", "orange", "green"), belt) { belt = it }

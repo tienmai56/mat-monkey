@@ -18,7 +18,9 @@ import java.time.*
 @Composable fun ActivityFeedScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, jobs: List<PublishJob>, nav: NavHostController) {
     val undo by model.undoLog.collectAsStateWithLifecycle()
     val undoTraining by model.undoTraining.collectAsStateWithLifecycle()
-    LaunchedEffect(owner, snapshot) { model.checkAnnouncement(snapshot, owner) }
+    val busy by model.busy.collectAsStateWithLifecycle()
+    val techniqueLog by model.techniqueLog.collectAsStateWithLifecycle()
+    LaunchedEffect(owner, snapshot, busy, techniqueLog) { model.checkAnnouncement(snapshot, owner) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             MMLogo(Modifier.size(32.dp))
@@ -72,6 +74,7 @@ import java.time.*
                 if (job.state == "failed") MMButton("Retry upload", { model.retryPublish(job) }, primary = false)
             } }
             items(snapshot.pendingInvitations(owner), key = { "invite:${it.id}" }) { invite -> InvitationCard(model, invite, snapshot.invitationPreview(invite.id)) { nav.navigate(TrainingDetail(invite.id)) } }
+            item(key = "follow-suggestions") { FollowSuggestions(model, snapshot, owner) { nav.navigate(FriendDetail(it)) } }
             item(key = "open-mats") { OpenMatsCard(model, owner) }
             if (snapshot.upcoming(owner, Instant.now()).isNotEmpty()) item(key = "upcoming-roll") { UpcomingTickets(snapshot.upcoming(owner, Instant.now()), snapshot) { nav.navigate(TrainingDetail(it)) } }
             if (snapshot.posts.isEmpty()) item { MMEmpty("Your crew's story starts here", "Train together, then share a memory. Your partners' rolls will show up here.", action = "Find your partners", onAction = { nav.navigate(Friends) }) }

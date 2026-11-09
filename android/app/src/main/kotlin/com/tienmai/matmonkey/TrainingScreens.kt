@@ -225,6 +225,7 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
             Text(item.title, style = (if (depth == 0) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium).copy(textDecoration = if (item.isCompleted) TextDecoration.LineThrough else TextDecoration.None))
         } }
         if (session.instant("starts_at")?.isAfter(Instant.now()) == false && session.text("status") != "cancelled") {
+            PostAudience(model, snapshot, session, owner)
             SessionPhotos(model, snapshot, session, owner)
             val myAttendance = snapshot.participants.firstOrNull { it.text("session_id") == id && it.text("user_id") == owner }
             if (myAttendance?.text("rsvp") == "going" && !myAttendance.flag("attended") && session.text("status") == "planned" && snapshot.quick_logs != null)
@@ -271,8 +272,9 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
         snapshot.participants.filter { it.text("session_id") == id && it.text("rsvp") == "going" }.forEach { p -> val uid = p.text("user_id")
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text(snapshot.name(uid), Modifier.weight(1f)); Checkbox(uid in draft.attendees, { checked -> if (uid != owner) update(draft.copy(attendees = if (checked) draft.attendees+uid else draft.attendees-uid)) }, enabled = uid != owner) }
         }
+        snapshot.session(id)?.let { PostAudience(model, snapshot, it, owner) }
         MediaPicker(model, owner, draft.media.ifEmpty { listOfNotNull(draft.photo) }, { update(draft.copy(media = it, photo = null)) })
-        MMInput(draft.caption, { update(draft.copy(caption = it)) }, "How were the rolls?", singleLine = false)
+        MMInput(draft.caption, { update(draft.copy(caption = it)) }, "How were the rolls?", Modifier.heightIn(min = 180.dp), singleLine = false)
         if (!accepted) TermsAcceptance { accepted = true; terms.edit().putBoolean("$owner:v1", true).apply() }
         Text("Your memory is shared with your training circle. Only confirmed attendees count toward friendship streaks.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
         MMButton("Share with the crew", { model.run { model.enqueuePublish(id, draft.caption, draft.attendees+owner, SessionMedia.store(draft.media.ifEmpty { listOfNotNull(draft.photo) }), draft.job); nav.popBackStack() } }, Modifier.fillMaxWidth(), enabled = !busy && loaded && accepted && (draft.photo != null || draft.media.isNotEmpty() || draft.caption.isNotBlank() || snapshot.session(id)?.let { snapshot.gallery(it).isNotEmpty() } == true))

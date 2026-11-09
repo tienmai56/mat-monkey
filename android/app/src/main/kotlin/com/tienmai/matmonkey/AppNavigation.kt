@@ -52,7 +52,6 @@ import kotlinx.serialization.Serializable
     LaunchedEffect(owner, snapshot?.person(owner.orEmpty())?.id, linkVersion) {
         if (owner != null && snapshot?.person(owner!!) != null) model.redeemPending()
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { model.settleOpenMats() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (ready && owner != null) model.refresh() }
     Surface(Modifier.fillMaxSize(), color = MMColor.bgApp) {
         Scaffold(containerColor = MMColor.bgApp, snackbarHost = { SnackbarHost(snack) }) { insets ->
@@ -87,12 +86,14 @@ import kotlinx.serialization.Serializable
             model.widgetRequest.value = null
             if (requestedOwner != owner) return@let
             if (action.endsWith("WIDGET_LOG")) { nav.navigate(Home) { popUpTo<Home>() }; model.quickLog() }
+            else if (action.endsWith("WIDGET_STATS")) { nav.navigate(Home) { popUpTo<Home>() }; model.showStatsProgress.value = true }
+            else if (action.endsWith("WIDGET_PLAN")) nav.navigate(Create)
             else if (id != null) nav.navigate(TrainingDetail(id))
         }
     }
     LaunchedEffect(tap) { tap?.let { (kind,id) ->
         when (kind) {
-            "invite", "joined" -> nav.navigate(TrainingDetail(id))
+            "invite", "joined", "session_today", "session_photo" -> nav.navigate(TrainingDetail(id))
             "friend" -> nav.navigate(FriendDetail(id))
             "goal_share", "goal_update" -> nav.navigate(SharedGoal(id))
             else -> nav.navigate(PostDetail(id))
@@ -155,6 +156,11 @@ import kotlinx.serialization.Serializable
 @Composable private fun HomeScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, nav: androidx.navigation.NavHostController) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val jobs by model.jobs.collectAsStateWithLifecycle()
+    val statsProgress by model.showStatsProgress.collectAsStateWithLifecycle()
+    val statsActivity by model.showStatsActivity.collectAsStateWithLifecycle()
+    var statsTab by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(statsProgress) { if (statsProgress) { tab = 3; statsTab = 0; model.showStatsProgress.value = false } }
+    LaunchedEffect(statsActivity) { if (statsActivity) { tab = 3; statsTab = 1; model.showStatsActivity.value = false } }
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             when (tab) {
@@ -164,7 +170,7 @@ import kotlinx.serialization.Serializable
                 }
                 1 -> TrainingScreen(model, snapshot, owner, nav)
                 2 -> GoalsScreen(model, snapshot, owner, nav)
-                else -> ScreenContent("Profile", action = { IconButton({ nav.navigate(Settings) }) { MMIcon("settings", "Settings") } }) {
+                else -> ScreenContent("Stats", action = { IconButton({ nav.navigate(Settings) }) { MMIcon("settings", "Settings") } }) {
                     val me = snapshot.person(owner)!!
                     MMCard {
                         MMAvatar(me.text("name"), Modifier.size(80.dp))
@@ -174,16 +180,19 @@ import kotlinx.serialization.Serializable
                         if (me.text("username").isNotBlank()) Text("@${me.text("username")}", fontFamily = MonoFont)
                         MMButton("Edit your profile", { nav.navigate(EditProfile) }, primary = false)
                     }
-                    ProfileActivityCalendar(snapshot, owner) { nav.navigate(PostDetail(it)) }
-                    ProfileRhythm(model, snapshot, owner)
-                    TechniqueStats(model, snapshot)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(statsTab == 0, { statsTab = 0 }, label = { Text("Progress") })
+                        FilterChip(statsTab == 1, { statsTab = 1 }, label = { Text("Activity") })
+                    }
+                    if (statsTab == 1) ProfileActivityCalendar(snapshot, owner) { nav.navigate(PostDetail(it)) }
+                    else { ProfileRhythm(snapshot, owner); TechniqueStats(model, snapshot) }
                     MMButton("Find your training partners", { nav.navigate(Friends) }, Modifier.fillMaxWidth())
                     MMEmpty("Make time for your people", "A weekly roll is a good excuse to catch up. Your friendship streaks live with your partners.", "users")
                 }
             }
         }
         NavigationBar(containerColor = MMColor.white) {
-            listOf("Activity" to "activity", "Training" to "calendar", "Plan" to "plus", "Goals" to "notebook-pen", "Profile" to "user").forEachIndexed { i, (label, icon) ->
+            listOf("Activity" to "activity", "Training" to "calendar", "Plan" to "plus", "Goals" to "notebook-pen", "Stats" to "chart-column").forEachIndexed { i, (label, icon) ->
                 if (i == 2) NavigationBarItem(false, { nav.navigate(Create) }, icon = { MMIcon(icon, "Plan a training", tint = MMColor.accent) }, label = { Text("Plan") })
                 else { val index = if (i > 2) i - 1 else i
                     NavigationBarItem(tab == index, { tab = index }, icon = { MMIcon(icon, null, tint = if (tab == index) MMColor.accent else MMColor.ink500) }, label = { Text(label) }, colors = NavigationBarItemDefaults.colors(indicatorColor = MMColor.accentTint))

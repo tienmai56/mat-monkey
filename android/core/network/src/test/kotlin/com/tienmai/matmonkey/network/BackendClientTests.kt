@@ -14,6 +14,24 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.util.concurrent.TimeUnit
 
 class BackendClientTests {
+    @Test fun gymSuggestionRpcDoesNotSendGymOrSearchBroaderProfiles() = runBlocking {
+        val api = client(MemoryCredentialStore(credential()))
+        server.enqueue(response("[{\"id\":\"partner\",\"username\":\"partner_user\"}]"))
+        assertEquals("partner", api.gymMates().single().id)
+        val request = server.takeRequest()
+        assertEquals("/rest/v1/rpc/gym_mates", request.path)
+        assertEquals("{}", request.body.readUtf8())
+        assertEquals("Bearer valid", request.getHeader("Authorization"))
+    }
+    @Test fun photoCommentCursorUsesServerOrderedIdAndNoClientTimestamp() = runBlocking {
+        val api = client(MemoryCredentialStore(credential()))
+        server.enqueue(response("[]"))
+        api.photoComments("media", jsonObject("id" to "cursor", "created_at" to "untrusted-client-time"))
+        val request = server.takeRequest()
+        assertEquals("/rest/v1/rpc/session_photo_comment_page", request.path)
+        val body = request.body.readUtf8()
+        assertTrue(body.contains("cursor")); assertFalse(body.contains("untrusted-client-time"))
+    }
     private lateinit var server: MockWebServer
     @Before fun start() { server = MockWebServer(); server.start() }
     @After fun stop() { server.shutdown() }

@@ -201,6 +201,27 @@
       "source": "supabase/migrations/20261108120000_open_mat_waitlist.sql",
       "sha256": "20752be03fb2bad44b9c757282fc3508daa13aa0eef6d0464c072e196e552d77",
       "name": "android_sync_open_mat_waitlist"
+    },
+    {
+      "source": "supabase/migrations/20261108140000_gym_mate_suggestions.sql",
+      "name": "android_sync_gym_mate_suggestions",
+      "remote_version": "20261108225606",
+      "sha256": "d035b492a6fc68bdd1583be56aff6bf22487bd6c20cc7ea82e067972b9fef9d0",
+      "md5": "5475fa728715ad45d0253d334698034d"
+    },
+    {
+      "source": "supabase/migrations/20261108192748_participant_photo_comments.sql",
+      "name": "android_sync_participant_photo_comments",
+      "remote_version": "20261108225617",
+      "sha256": "d16057b4a3295285f8cc30ffeb70186da4c144e7b708c8bbf329ed9c354e2135",
+      "md5": "62f9bfbc5cf7614408bff782e80a71bb"
+    },
+    {
+      "source": "supabase/migrations/20261108205225_session_photo_comments_and_audience.sql",
+      "name": "android_sync_session_photo_comments_and_audience",
+      "remote_version": "20261109002008",
+      "sha256": "29f12dd4e6acc10a62eab04fdad0f84e1b7bbfaf2b132e43d6ca1a2735ee5646",
+      "md5": "a4e1d139e9277dbb82a78a7ab277c15a"
     }
   ],
   "source_migrations_skipped": [
@@ -588,31 +609,105 @@
     "security_advisor_errors": 0
   },
   "latest_android_sync": {
-    "ios_cutoff": "a42637ed36a7359d7d71ee855d38dd7d730329a3",
-    "migration": {
-      "source": "supabase/migrations/20261108120000_open_mat_waitlist.sql",
-      "sha256": "20752be03fb2bad44b9c757282fc3508daa13aa0eef6d0464c072e196e552d77",
-      "name": "android_sync_open_mat_waitlist",
-      "remote_version": "20261108084926"
-    },
-    "authorization": "Explicit owner approval in this chat after automatic approval review requested it",
-    "local_postgres_17_suites": [
-      "open_mat_waitlist",
-      "session_edit",
-      "session_media",
-      "goal_notes"
+    "ios_cutoff": "44249eaafab7b8847f3b981e8f215a6b5d105e42",
+    "checked_at_utc": "2026-11-09T00:26:00Z",
+    "authorization": "Routine existing staging project changes preapproved by the explicitly invoked ios-to-android-sync workflow",
+    "migrations": [
+      {
+        "source": "supabase/migrations/20261108140000_gym_mate_suggestions.sql",
+        "name": "android_sync_gym_mate_suggestions",
+        "remote_version": "20261108225606",
+        "sha256": "d035b492a6fc68bdd1583be56aff6bf22487bd6c20cc7ea82e067972b9fef9d0",
+        "md5": "5475fa728715ad45d0253d334698034d",
+        "action": "reused; deployed source MD5 matched"
+      },
+      {
+        "source": "supabase/migrations/20261108192748_participant_photo_comments.sql",
+        "name": "android_sync_participant_photo_comments",
+        "remote_version": "20261108225617",
+        "sha256": "d16057b4a3295285f8cc30ffeb70186da4c144e7b708c8bbf329ed9c354e2135",
+        "md5": "62f9bfbc5cf7614408bff782e80a71bb",
+        "action": "reused; deployed source MD5 matched"
+      },
+      {
+        "source": "supabase/migrations/20261108205225_session_photo_comments_and_audience.sql",
+        "name": "android_sync_session_photo_comments_and_audience",
+        "remote_version": "20261109002008",
+        "sha256": "29f12dd4e6acc10a62eab04fdad0f84e1b7bbfaf2b132e43d6ca1a2735ee5646",
+        "md5": "a4e1d139e9277dbb82a78a7ab277c15a",
+        "action": "applied after isolated regression tests"
+      }
     ],
-    "live_waitlist_regressions": "passed: join/repeat/leave, invalid input, profile gate and direct read/write denial; transaction rolled back",
+    "notification_worker": {
+      "previous_version": 2,
+      "deployed_version": 3,
+      "status": "ACTIVE",
+      "verify_jwt": false,
+      "authentication": "existing x-worker-secret guard retained",
+      "source_sha256": "a049e1597bba6f0bc839a0b1b90af0b12ba5da89a79e977c4411cf7138fe5d59",
+      "changes": [
+        "Recheck session-day eligibility after cancellations or RSVP changes",
+        "Use normal FCM priority and a quiet Android session_reminders channel"
+      ],
+      "mocked_tests_passed": 28,
+      "remote_source_verified": true,
+      "live_provider_delivery_tested": false
+    },
+    "local_postgres_17_suites": [
+      "gym_mates",
+      "participant_photos",
+      "session_photo_comments",
+      "session_day_reminders"
+    ],
+    "live_photo_discussion_regressions": "full source suite passed with psql variables converted to transaction-local settings; rollback",
     "synthetic_users_remaining": 0,
-    "synthetic_waitlist_rows_remaining": 0,
-    "profile_deletion": "ON DELETE CASCADE confirmed in deployed constraint; live profile-deletion scenario not executed",
+    "synthetic_sessions_remaining": 0,
     "security_advisors": {
       "errors": 0,
       "warning_findings": 11,
       "info_findings": 8,
-      "changed_from_pre_migration": false
+      "changed_from_pre_migration": false,
+      "remediation": [
+        "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
+        "https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy"
+      ]
     },
     "production_modified": false,
-    "later_upstream": "e457071503790d3ffa1c99c80b5805490efdf51a was observed after cutoff; its three commits are recorded separately in android-sync-verification.md"
-  }
+    "performance_advisors": {
+      "errors": 0,
+      "auth_rls_initplan_warnings": 8,
+      "new_photo_table_findings": 0,
+      "note": "No pre-migration performance comparison was collected; existing recommendations are not claimed resolved."
+    }
+  },
+  "android_sync_history": [
+    {
+      "ios_cutoff": "a42637ed36a7359d7d71ee855d38dd7d730329a3",
+      "migration": {
+        "source": "supabase/migrations/20261108120000_open_mat_waitlist.sql",
+        "sha256": "20752be03fb2bad44b9c757282fc3508daa13aa0eef6d0464c072e196e552d77",
+        "name": "android_sync_open_mat_waitlist",
+        "remote_version": "20261108084926"
+      },
+      "authorization": "Explicit owner approval in this chat after automatic approval review requested it",
+      "local_postgres_17_suites": [
+        "open_mat_waitlist",
+        "session_edit",
+        "session_media",
+        "goal_notes"
+      ],
+      "live_waitlist_regressions": "passed: join/repeat/leave, invalid input, profile gate and direct read/write denial; transaction rolled back",
+      "synthetic_users_remaining": 0,
+      "synthetic_waitlist_rows_remaining": 0,
+      "profile_deletion": "ON DELETE CASCADE confirmed in deployed constraint; live profile-deletion scenario not executed",
+      "security_advisors": {
+        "errors": 0,
+        "warning_findings": 11,
+        "info_findings": 8,
+        "changed_from_pre_migration": false
+      },
+      "production_modified": false,
+      "later_upstream": "e457071503790d3ffa1c99c80b5805490efdf51a was observed after cutoff; its three commits are recorded separately in android-sync-verification.md"
+    }
+  ]
 }

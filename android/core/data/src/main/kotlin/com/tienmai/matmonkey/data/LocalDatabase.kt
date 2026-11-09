@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.Flow
     @Query("SELECT * FROM publish_jobs WHERE id=:id") suspend fun job(id: String): PublishJob?
     @Query("SELECT * FROM publish_jobs WHERE owner=:owner ORDER BY rowid DESC") fun jobs(owner: String): Flow<List<PublishJob>>
     @Query("DELETE FROM snapshot_cache WHERE owner=:owner") suspend fun clearCache(owner: String)
-    @Query("DELETE FROM drafts WHERE owner=:owner AND `key` NOT IN ('local-goals','private-techniques')") suspend fun clearDrafts(owner: String)
+    @Query("DELETE FROM drafts WHERE owner=:owner AND `key` NOT IN ('local-goals','private-techniques','contact-suggestions')") suspend fun clearDrafts(owner: String)
     @Query("DELETE FROM drafts WHERE owner=:owner") suspend fun clearPrivateData(owner: String)
     @Query("DELETE FROM command_intents WHERE owner=:owner") suspend fun clearIntents(owner: String)
     @Query("DELETE FROM publish_jobs WHERE owner=:owner") suspend fun clearJobs(owner: String)

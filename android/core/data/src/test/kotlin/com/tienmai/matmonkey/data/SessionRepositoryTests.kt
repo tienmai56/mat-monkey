@@ -11,6 +11,34 @@ import org.junit.Test
 import java.util.concurrent.TimeUnit
 
 class SessionRepositoryTests {
+    @Test fun postHydrationReplacesRemovedPhotosAndTheirThreads() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val old = SocialSnapshot(posts = listOf(jsonObject("id" to "p", "session_id" to "s")), media = listOf(jsonObject("id" to "old", "session_id" to "s")), photo_comments = listOf(jsonObject("id" to "comment", "media_id" to "old")))
+            val dao = Dao()
+            val repo = SessionRepository(BackendClient(BackendConfiguration(server.url("/").toString(), "public"), MemoryCredentialStore(credential())), dao, Links())
+            server.enqueue(response(old)); repo.restore()
+            server.enqueue(MockResponse().setBody("""{"posts":[{"id":"p","session_id":"s"}],"media":[{"id":"new","session_id":"s"}],"photo_comments":[]}"""))
+            repo.hydratePost("p")
+            assertEquals(listOf("new"), repo.snapshot.value!!.media.map { it.id })
+            assertTrue(repo.snapshot.value!!.photo_comments.isEmpty())
+            val persisted = wireJson.decodeFromString<SocialSnapshot>(dao.snapshots.getValue("me").json)
+            assertEquals(listOf("new"), persisted.media.map { it.id }); assertTrue(persisted.photo_comments.isEmpty())
+        }
+    }
+    @Test fun audienceRevocationRemovesPreviouslyHydratedPhotoData() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val old = SocialSnapshot(posts = listOf(jsonObject("id" to "p", "session_id" to "s")), media = listOf(jsonObject("id" to "media", "session_id" to "s")), photo_comments = listOf(jsonObject("id" to "comment", "media_id" to "media")))
+            val dao = Dao()
+            val repo = SessionRepository(BackendClient(BackendConfiguration(server.url("/").toString(), "public"), MemoryCredentialStore(credential())), dao, Links())
+            server.enqueue(response(old)); repo.restore()
+            server.enqueue(MockResponse().setBody("""{"posts":[],"media":[],"photo_comments":[]}""")); repo.hydratePost("p")
+            assertTrue(repo.snapshot.value!!.posts.isEmpty()); assertTrue(repo.snapshot.value!!.media.isEmpty()); assertTrue(repo.snapshot.value!!.photo_comments.isEmpty())
+            val persisted = wireJson.decodeFromString<SocialSnapshot>(dao.snapshots.getValue("me").json)
+            assertTrue(persisted.posts.isEmpty()); assertTrue(persisted.media.isEmpty()); assertTrue(persisted.photo_comments.isEmpty())
+        }
+    }
     private class Dao : LocalDao {
         var privateDataCleared = false
         val snapshots = mutableMapOf<String, SnapshotCache>()

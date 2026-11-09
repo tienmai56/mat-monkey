@@ -20,12 +20,12 @@ class MainParityTests {
     }
     @Test fun monkeyAndExtrasPrecedeWidgetAndUnknownWidgetMeansNoSheet() {
         val noMonkey = jsonObject("id" to "me", "name" to "Mina")
-        assertEquals("monkey", AnnouncementPolicy.next("me", "me", noMonkey, emptySet(), true, false, false))
-        assertEquals("extras", AnnouncementPolicy.next("me", "me", me, emptySet(), true, false, false))
-        assertEquals("widget", AnnouncementPolicy.next("me", "me", me, setOf("extras"), true, false, false))
-        assertNull(AnnouncementPolicy.next("me", "me", me, setOf("extras"), true, null, false))
-        assertNull(AnnouncementPolicy.next("me", "me", me, setOf("extras"), true, true, false))
-        assertNull(AnnouncementPolicy.next("me", "me", me, setOf("extras", "widget"), true, false, false))
+        assertEquals("monkey", AnnouncementPolicy.next("me", "me", noMonkey, setOf("stamps"), true, false, false))
+        assertEquals("extras", AnnouncementPolicy.next("me", "me", me, setOf("stamps"), true, false, false))
+        assertEquals("widget", AnnouncementPolicy.next("me", "me", me, setOf("stamps", "extras"), true, false, false))
+        assertNull(AnnouncementPolicy.next("me", "me", me, setOf("stamps", "extras"), true, null, false))
+        assertNull(AnnouncementPolicy.next("me", "me", me, setOf("stamps", "extras"), true, true, false))
+        assertNull(AnnouncementPolicy.next("me", "me", me, setOf("stamps", "extras", "widget"), true, false, false))
     }
     @Test fun pastCalendarEndsAtYesterdayAndOpensOnLastTwoWeeks() {
         val window = CalendarWindow(LocalDate.of(2026, 11, 8), true)

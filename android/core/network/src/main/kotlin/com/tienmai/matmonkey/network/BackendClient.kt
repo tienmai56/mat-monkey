@@ -110,6 +110,8 @@ class BackendClient(
         return wireJson.parseToJsonElement(request("rest/v1/rpc/command", jsonObject("operation" to operation, "payload" to payload, "idempotency_key" to key), expectedOwner = expectedOwner).decodeToString()).jsonObject
     }
     suspend fun feed(before: JsonObject): List<JsonObject> = rpc("feed_page", jsonObject("before_time" to before.text("published_at"), "before_id" to before.id)).jsonArray.map { it.jsonObject }
+    suspend fun gymMates(): List<JsonObject> = rpc("gym_mates", jsonObject()).jsonArray.map { it.jsonObject }
+    suspend fun photoComments(media: String, before: JsonObject? = null): List<JsonObject> = rpc("session_photo_comment_page", jsonObject("target_media" to media, "before_id" to before?.id)).jsonArray.map { it.jsonObject }
     suspend fun postDetails(id: String) = rpc("post_details", jsonObject("post_id" to id)).jsonObject
     suspend fun comments(post: String, before: JsonObject) = rpc("comment_page", jsonObject("target_post" to post, "before_time" to before.text("created_at"), "before_id" to before.id)).jsonArray.map { it.jsonObject }
     suspend fun partners(person: String): List<JsonObject>? = rpc("partners_of", jsonObject("person" to person)).let { if (it == JsonNull) null else it.jsonArray.map { row -> row.jsonObject } }

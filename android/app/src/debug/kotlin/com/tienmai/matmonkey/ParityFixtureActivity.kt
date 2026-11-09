@@ -30,11 +30,18 @@ class ParityFixtureActivity : ComponentActivity() {
                                 Text("Selected: ${picked.sorted().joinToString()}")
                                 SessionTimeChoices("18:00", true) {}
                             }
-                            "waitlist" -> {
-                                var joined by remember { mutableStateOf(false) }
-                                var confirmation by remember { mutableStateOf(false) }
-                                OpenMatsTeaser(joined, confirmation, false) { joined = true; confirmation = true }
-                                MMButton("End visit", { confirmation = false }, primary = false)
+                            "waitlist" -> OpenMatsTeaser()
+                            "stamps" -> {
+                                var opened by remember { mutableStateOf(false) }
+                                if (opened) Text("Stats Activity opened")
+                                else StampIntroduction("happy.ink-900.clean", { opened = true }, {})
+                            }
+                            "photo" -> PhotoContribution({ Text("Test photo author") }, { Text("Great rounds together") }, { Text("Test photograph") })
+                            "video" -> VideoThumbnail(intent.getStringExtra("videoPath").orEmpty())
+                            "rhythm" -> ProfileRhythm(SocialSnapshot(quick_logs = listOf(jsonObject("id" to "log", "logged_on" to LocalDate.now().toString()))), "me")
+                            "suggestions" -> {
+                                var followed by remember { mutableStateOf(emptySet<String>()) }
+                                SuggestionRows(listOf(FollowSuggestion(jsonObject("id" to "p", "name" to "Test partner", "username" to "test_partner"), "In your contacts")), followed, false) { followed = if (it.person.id in followed) followed - it.person.id else followed + it.person.id }
                             }
                             "upcoming" -> {
                                 val plans = (1..3).map { jsonObject("id" to "plan$it", "title" to "Training $it", "starts_at" to "2026-11-1${it}T18:00:00Z", "venue" to "Test academy") }

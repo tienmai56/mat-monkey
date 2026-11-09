@@ -10,9 +10,9 @@ import java.io.File
 @Suppress("DEPRECATION")
 class ParityRuntimeTests : InstrumentationTestCase() {
     private var activity: Activity? = null
-    private fun launch(fixture: String, fontScale: Float = 1f) {
+    private fun launch(fixture: String, fontScale: Float = 1f, videoPath: String? = null) {
         val intent = Intent(instrumentation.targetContext, ParityFixtureActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            .putExtra("fixture", fixture).putExtra("fontScale", fontScale)
+            .putExtra("fixture", fixture).putExtra("fontScale", fontScale).putExtra("videoPath", videoPath)
         activity = instrumentation.startActivitySync(intent)
         instrumentation.waitForIdleSync()
     }
@@ -44,10 +44,29 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         Thread.sleep(300)
         val image = instrumentation.uiAutomation.takeScreenshot() ?: throw AssertionError("Screenshot failed")
         val additional = (instrumentation as? android.test.InstrumentationTestRunner)?.arguments?.getString("additionalTestOutputDir")
-        val directory = (additional?.let { File(it, "screenshots") }
-            ?: File(instrumentation.targetContext.getExternalFilesDir(null), "parity-screenshots")).apply { mkdirs() }
-        File(directory, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        image.recycle()
+        val preferred = additional?.let { File(it, "screenshots") }
+        val directory = preferred?.takeIf { (it.isDirectory || it.mkdirs()) && it.canWrite() }
+            ?: File(instrumentation.targetContext.getExternalFilesDir(null) ?: instrumentation.targetContext.filesDir, "parity-screenshots").apply { check(isDirectory || mkdirs()) }
+        try { File(directory, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        finally { image.recycle() }
+    }
+    fun testContactSuggestionsSurviveSignOutButNotAccountDeletion() = kotlinx.coroutines.runBlocking {
+        val app = instrumentation.targetContext.applicationContext as MatMonkeyApplication
+        val dao = app.database.dao()
+        val uid = "runtime-contact-persistence"
+        val other = "runtime-contact-other"
+        try {
+            dao.saveDraft(com.tienmai.matmonkey.data.Draft(uid, "contact-suggestions", "contacts", 1))
+            dao.saveDraft(com.tienmai.matmonkey.data.Draft(uid, "participant-photo:s", "private draft", 1))
+            dao.saveDraft(com.tienmai.matmonkey.data.Draft(other, "contact-suggestions", "other contacts", 1))
+            dao.clearAccount(uid)
+            assertEquals("contacts", dao.draft(uid, "contact-suggestions")?.json)
+            assertNull(dao.draft(uid, "participant-photo:s"))
+            assertEquals("other contacts", dao.draft(other, "contact-suggestions")?.json)
+            dao.clearPrivateData(uid)
+            assertNull(dao.draft(uid, "contact-suggestions"))
+            assertEquals("other contacts", dao.draft(other, "contact-suggestions")?.json)
+        } finally { dao.clearAccount(uid); dao.clearPrivateData(uid); dao.clearAccount(other); dao.clearPrivateData(other) }
     }
     fun testSavedDateIsRevealedAndCannotBeDeselected() {
         launch("calendar")
@@ -58,18 +77,66 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("Selected: 2028-02-28")
         screenshot("editing-calendar")
     }
-    fun testWaitlistConfirmationCollapsesOnLaterVisit() {
+    fun testOpenMatsAlwaysShowsComingSoonWithoutNotificationAction() {
         launch("waitlist")
-        tap("Notify me when it's live")
-        waitFor("You're on the list")
-        screenshot("waitlist-confirmation")
-        tap("End visit")
-        waitFor("Free open mats are coming soon. You're on the list.")
-        val settled = android.os.SystemClock.uptimeMillis() + 60_000
-        while (find("You're on the list") != null && android.os.SystemClock.uptimeMillis() < settled) Thread.sleep(150)
-        assertNull(find("You're on the list"))
+        waitFor("Free open mats map, coming soon")
+        waitFor("Free open mats in town")
         assertNull(find("Notify me when it's live"))
-        screenshot("waitlist-later-visit")
+        assertNull(find("You're on the list"))
+        screenshot("open-mats-coming-soon")
+    }
+    fun testStampIntroductionOpensCalendarAtLargeText() {
+        launch("stamps", 1.3f)
+        waitFor("Your monkey. Every mat memory.")
+        screenshot("stamp-introduction")
+        repeat(5) {
+            if (find("See my stamps") == null) {
+                val root = instrumentation.uiAutomation.rootInActiveWindow
+                fun scroll(node: AccessibilityNodeInfo?): Boolean {
+                    if (node == null) return false
+                    if (node.isScrollable && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
+                    return (0 until node.childCount).any { scroll(node.getChild(it)) }
+                }
+                scroll(root); Thread.sleep(200)
+            }
+        }
+        screenshot("stamp-introduction-actions")
+        tap("See my stamps")
+        waitFor("Stats Activity opened")
+    }
+    fun testSuggestionFollowKeepsFollowingState() {
+        launch("suggestions")
+        tap("Follow Test")
+        waitFor("Following")
+        screenshot("follow-suggestion")
+        tap("Following")
+        waitFor("Follow Test")
+    }
+    fun testRhythmIsReadOnly() {
+        launch("rhythm")
+        waitFor("Your rhythm")
+        assertNull(find("Log training on this day"))
+        assertNull(find("Remove"))
+        screenshot("read-only-rhythm")
+    }
+    fun testPhotoAuthorAndCommentAreAboveThePhotograph() {
+        launch("photo", 1.3f)
+        val author = waitFor("Test photo author")
+        val comment = waitFor("Great rounds together")
+        val photo = waitFor("Test photograph")
+        val a = android.graphics.Rect(); val c = android.graphics.Rect(); val p = android.graphics.Rect()
+        author.getBoundsInScreen(a); comment.getBoundsInScreen(c); photo.getBoundsInScreen(p)
+        assertTrue(a.bottom <= c.top); assertTrue(c.bottom <= p.top)
+        screenshot("photo-discussion-order")
+    }
+    fun testVideoThumbnailDecodesARealClip() {
+        val file = File(instrumentation.targetContext.cacheDir, "thumbnail-test.mp4")
+        try {
+            instrumentation.context.assets.open("goal-video.mp4").use { input -> file.outputStream().use { input.copyTo(it) } }
+            launch("video", videoPath = file.absolutePath)
+            waitFor("Video preview")
+            screenshot("goal-video-thumbnail")
+        } finally { file.delete() }
     }
     fun testUpcomingCarouselOffersAccessibleNextSession() {
         launch("upcoming")

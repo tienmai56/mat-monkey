@@ -60,7 +60,7 @@ private suspend fun readRollCallContacts(context: Context): List<RollCallContact
                 if (model.owner.value != owner) return@run
                 found += result
             }
-            if (model.owner.value == owner) { contacts = local; matches = found }
+            if (model.owner.value == owner) { contacts = local; matches = found; model.saveContactSuggestions(found, owner) }
         }
     }
     val onboarding by model.showOnboardingContacts.collectAsStateWithLifecycle()

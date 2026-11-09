@@ -1,16 +1,26 @@
 # Android synchronization with main
 
-Source cutoff: `a42637ed36a7359d7d71ee855d38dd7d730329a3` (pinned at the start of this run). The uploaded native Android client is restored into `android/` and updated against main. Kotlin and Swift have separate UIs; this is an explicit port of the changes below.
+Source cutoff: `44249eaafab7b8847f3b981e8f215a6b5d105e42` (pinned at the start of this run). The uploaded native Android client is restored into `android/` and updated against main. Kotlin and Swift have separate UIs; this is an explicit port of the changes below.
 
 | Main behavior | Android implementation |
 | --- | --- |
+| Latest Activity suggestions (#158) | Contact matches first, then mutual training partners by shared count, then same-gym members returned by the restricted gym_mates RPC. Compact scrolling tiles, profile links, Follow/Following, See all, per-account dismissal/Undo, and reappearance for new candidates. Cached contacts persist per account across sign-out and are removed on deletion; gym responses are account guarded. |
+| Photo discussions and shared post audience (#161, #164) | Atomic optional photo caption, durable upload/reply drafts and receipts, Unicode scalar limit, expected-photo replacement guards, author/host moderation, paginated threads, and separate Friends/Everyone post audience. Session and published-post details show comments above photos. Authoritative hydration removes replaced photos and revoked threads from memory and the restart cache. All new writes require backend capability flags. |
+| Monthly stamps introduction (#156, #163, #165) | Production Compose Activity announcement has priority over older announcements. Interactive example month; See my stamps routes to Stats → Activity. Stats separates Progress and Activity. |
+| Your rhythm (#160) | Read-only chart; day editing, quick logging, technique actions and deletion remain outside the chart. |
+| Goal video thumbnails (#157) | Native metadata thumbnails for local/imported and downloaded private goal videos, playback handoff and retryable private loading. Existing size preparation remains in place. |
+| Home gym search (#167) | Shared setup/settings field uses optional Android geocoder suggestions and known gym names, debounces queries and cancels stale results. Typed names remain valid when search is unavailable. |
+| Caption editor | Taller multiline creation and editing fields. |
+| Session-day reminders (#153) | session_today routes to training details. Worker rechecks cancellations/RSVP changes, uses a quiet Android channel and normal FCM priority; Android foreground delivery is silent. |
+| Lock Screen widgets (#169) | Both native providers advertise eligible keyguard hosts; account content is always redacted there and taps use existing app destinations behind unlock. Home widgets show monthly counts, ongoing sessions and stale captions. iOS accessory families have no direct Android equivalent; actual eligible Lock Screen-host acceptance remains pending. |
+| Branded iOS sign-in prompt (#166) | iOS browser-auth prompt only. Android continues to use native Google Credential Manager and the supplied Web client ID. |
 | Session editing from training details | Creation and editing share native calendar, preset/custom times and guest search. Saved dates are revealed, one date stays selected, privacy and retained RSVPs are preserved, blank titles use Jiu-Jitsu training, and added times create independent sessions with durable partial-save retries. |
 | Profile Activity stamp calendar (#152) | Published history on own/partner profiles, Monday-first monthly pages, owner monkey stamps, latest trained day selection, session tickets and the softened Silverback commentary. Private quick logs remain outside published history. |
-| Free open mats teaser (#146, #150, #151) | Account-owned waitlist, nonblocking server command, notification setup/denial handling, confirmation in the joining visit and a map-only card after backgrounding. No Undo control. |
-| Onboarding widgets | Roll call completion, Skip and Back continue to widget guidance; the shared answered key prevents the later introduction from repeating. |
+| Free open mats (#155) | Static Coming soon map for every account. The earlier waitlist CTA and notification request are removed from Android. Existing backend consent records are preserved. |
+| Onboarding introductions (#168) | Roll call completion, Skip and Back lead to widgets, then monthly stamps. Answers persist per account; See my stamps opens Stats → Activity. Interrupted setup retains unanswered announcements as a later-launch fallback. |
 | Oversized goal video preparation (#144) | Private streamed import; 1080p/720p AVC/AAC attempts with a 45 MB target and 50 MB acceptance limit; aspect ratio/rotation, SDR tone mapping, explicit 30 fps frame dropping, full-duration checks and cancellation cleanup. Failed items stay inline while successful imports remain. Inputs above 2 GB require trimming. |
 | Private one-tap logs and immediate Undo | Activity week card; optimistic changes survive stale refreshes; deletion waits for a pending create |
-| Optional technique counts and trends | Account-local counters, editable usual techniques, this-week/last-week charts in Profile |
+| Optional technique counts and trends | Account-local counters, editable usual techniques, this-week/last-week charts in Stats → Progress |
 | Confirm past plans and match private logs | Attendance commands, Activity prompt, undo, match acknowledgment/restoration |
 | Compact future and past calendars | Monday-first two-week/month view; multi-day plans a year ahead; single past-day selection; prominent weekdays and date-range heading |
 | Retry multi-day creation without duplicate sessions | Durable per-day command keys and persisted creation progress |
@@ -25,7 +35,7 @@ Source cutoff: `a42637ed36a7359d7d71ee855d38dd7d730329a3` (pinned at the start o
 | Inline goal-media errors (`c6a0dec9`) | Errors beside the affected note; successful imports retained when another item fails |
 | Static customization choices | Native choice chips stay still while the main preview changes |
 | Monkey extras | Three spots: head, eyes and mouth; shared fields and renderer |
-| What's-new timing and recovery (`#140`, `#141`) | Account-owned snapshot first; one sheet per launch; monkey/extras before widgets; unknown widget state shows nothing; extras recovery uses a v2 key |
+| What's-new timing and recovery (`#140`, `#141`) | Account-owned snapshot first; one sheet per launch; stamps before monkey/extras before widgets; unknown widget state shows nothing; extras recovery uses a v2 key |
 | Home-screen widgets | Native Your rhythm and Next session providers; account-bound taps, Log training, accepted/organized next plan |
 | Private rhythm history | Paginated RLS-filtered 17-week query; completed sessions require attendance; started accepted plans count |
 | Contact search and existing partners (#145) | Search loaded results locally by saved/profile names, username or formatted phone fragment; retain existing partners in their own section; selection changes affect visible new partners only; bulk-follow and invite steps retain all picks |
@@ -40,18 +50,16 @@ The existing staging project `kwqqglnpoqresgqttkbr` received the 12 missing auth
 
 The website-only anonymous invitation preview remains omitted, as in the original deployment. Authenticated previews are available. Staging's historical versions differ from source filenames; consult the deployment record before using `supabase db push`.
 
-## Current staging change
+## Current staging changes
 
-This run applied only `android_sync_open_mat_waitlist` (remote version `20261108084926`) to the existing staging project, after explicit owner approval. The waitlist regression passed locally and live with rollback; deployed client read privileges remain denied, and no synthetic users or waitlist rows remained. Security advisories were unchanged: zero errors, 11 warning findings and eight informational findings. Source checksums and mappings are in `android-staging-deployment.json`.
+Reused the already-deployed gym suggestions and initial photo-caption migrations after exact source MD5 reconciliation. Applied only `android_sync_session_photo_comments_and_audience` (remote `20261109002008`) and deployed notification-worker version 3 to `kwqqglnpoqresgqttkbr`. The full photo discussion/RLS/Storage regression passed live in a rollback transaction, with zero synthetic users or sessions remaining. Four affected SQL suites passed on isolated PostgreSQL 17; 28 notification worker tests passed. Security advisories were unchanged: zero errors, 11 warning findings and eight informational findings. Production was not modified. Exact mappings are in [the staging record](android-staging-deployment.json).
 
-## Validation and remaining setup
+## Verification and testing
 
-This run passed 75 JVM tests (47 model, 19 network, nine data), the generated-token check, whitespace check, staging lint and APK assembly under strict dependency verification. App unit tests report NO-SOURCE and are not included in the count. Lint has zero errors and 20 warnings. All 28 added verification artifacts were checked against official Maven repositories; previous checksum entries were preserved.
+Current Android checks, runtime evidence, source revision, signing fingerprints, APK checksum and remaining device checks are recorded in [the verification report](android-sync-verification.md). App NO-SOURCE tasks are excluded from executed test totals. The PR stays a draft until full signed-in acceptance and applicable device-host checks are completed.
 
-The API 29 x86_64 software emulator now runs in this environment. Current component scenarios, screenshots, exact commands, artifact/signing details, platform exceptions and remaining acceptance work are recorded in [the verification report](android-sync-verification.md). Full signed-in acceptance remains incomplete, and the PR remains a draft.
+[Android emulator instructions](android-emulator-testing.md) cover installing the APK on a Mac and building the Android branch separately from an iOS checkout with local changes.
 
-The APK contains the staging URL, publishable key and owner-supplied Google Web client ID. The previous debug signing key was unavailable, so this run uses a new certificate. Register SHA-1 `86:EB:3F:E4:55:7A:C1:49:47:D0:63:CD:66:CC:82:95:6C:F0:69:E7` for `com.tienmai.matmonkey.staging.debug` before testing Google sign-in. A different certificate prevents updating an older debug APK in place; uninstalling clears account-local notes, so preserve needed notes first. Firebase delivery, SMS availability, hosted policy URLs and verified website App Links retain their documented setup needs. Posting stays gated on configured policies and acceptance.
-
-Main advanced after the cutoff to `e457071503790d3ffa1c99c80b5805490efdf51a`. The session-day reminders (#153), open-mats coming-soon change (#155) and calendar introduction (#156) remain outside Android coverage and are listed separately in the report. Their iOS source is merged into this branch for integration; the shared worker conflict was resolved with 27 mocked tests passing, without another deployment.
+This pass preserves the a42637ed build's debug key. Google OAuth registration must match package `com.tienmai.matmonkey.staging.debug` and SHA-1 `86:EB:3F:E4:55:7A:C1:49:47:D0:63:CD:66:CC:82:95:6C:F0:69:E7`. A configured Web client ID does not prove device sign-in. Firebase, SMS discovery, policy URL configuration and website App Links retain their documented setup needs.
 
 Goals, their media and technique details persist per account across sign-out; deletion removes them. Local iPhone notes do not automatically migrate. Future Swift changes require an Android port; this record identifies the synchronized revision.

@@ -94,13 +94,37 @@ class SessionRepository(val backend: BackendClient, private val dao: LocalDao, p
         if (epoch == generation.get()) state.value = reconcile(next)
     }
     suspend fun hydratePost(id: String) = refreshLock.withLock {
+        val uid = backend.identity ?: return@withLock
         val epoch = generation.get(); val details = backend.postDetails(id)
-        if (epoch == generation.get()) state.value = reconcile(merge(state.value ?: SocialSnapshot(), details))
+        if (epoch == generation.get()) {
+            val old = state.value ?: SocialSnapshot()
+            if ((details["posts"] as? JsonArray).orEmpty().isEmpty()) {
+                val sessions = old.posts.filter { it.id == id }.map { it.text("session_id") }.toSet()
+                val media = old.media.filter { it.text("session_id") in sessions }.map { it.id }.toSet()
+                state.value = reconcile(old.copy(posts = old.posts.filterNot { it.id == id }, media = old.media.filterNot { it.id in media }, photo_comments = old.photo_comments.filterNot { it.text("media_id") in media }, comments = old.comments.filterNot { it.text("post_id") == id }))
+            } else state.value = reconcile(merge(old, details))
+            // Do not restore an already-observed privacy change from the launch cache.
+            state.value?.let { current ->
+                dao.cache(SnapshotCache(uid, wireJson.encodeToString(SocialSnapshot.serializer(), current), System.currentTimeMillis()))
+                if (epoch != generation.get() || backend.identity != uid) dao.clearCache(uid)
+            }
+        }
     }
     private fun merge(old: SocialSnapshot, details: JsonObject): SocialSnapshot {
         fun rows(name: String) = (details[name] as? JsonArray).orEmpty().map { it.jsonObject }
         fun merged(a: List<JsonObject>, b: List<JsonObject>) = (b + a).distinctBy { it.id }
-        return old.copy(posts = merged(old.posts, rows("posts")), profiles = merged(old.profiles, rows("profiles")), media = merged(old.media, rows("media")), comments = merged(old.comments, rows("comments")), likes = merged(old.likes, rows("likes")), tags = merged(old.tags, rows("participants")))
+        val sessions = rows("posts").map { it.text("session_id") }.filter(String::isNotBlank).toSet()
+        val replacedMedia = old.media.filter { it.text("session_id") in sessions }.map { it.id }.toSet()
+        val posts = rows("posts").map { it.id }.toSet()
+        return old.copy(posts = merged(old.posts, rows("posts")), profiles = merged(old.profiles, rows("profiles")), media = merged(old.media.filterNot { it.id in replacedMedia }, rows("media")), comments = merged(old.comments.filterNot { it.text("post_id") in posts }, rows("comments")), likes = merged(old.likes.filterNot { it.text("post_id") in posts }, rows("likes")), tags = merged(old.tags.filterNot { it.text("post_id") in posts }, rows("participants")), photo_comments = merged(old.photo_comments.filterNot { it.text("media_id") in replacedMedia }, rows("photo_comments")))
+    }
+    suspend fun loadPhotoComments(media: String, before: JsonObject? = null): Int = refreshLock.withLock {
+        val epoch = generation.get()
+        val rows = backend.photoComments(media, before)
+        if (epoch == generation.get()) state.value = state.value?.let { old ->
+            old.copy(photo_comments = ((if (before == null) old.photo_comments.filterNot { it.text("media_id") == media } else old.photo_comments) + rows).distinctBy { it.id })
+        }
+        rows.size
     }
     suspend fun saveDraft(key: String, json: String) { val owner = backend.identity ?: return; dao.saveDraft(Draft(owner, key, json, System.currentTimeMillis())) }
     suspend fun draft(key: String): String? = backend.identity?.let { dao.draft(it, key)?.json }

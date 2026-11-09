@@ -67,7 +67,7 @@ for (const note of [
 const rsa = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1,0,1]), hash: 'SHA-256' }, true, ['sign','verify']);
 const rsaPem = '-----BEGIN PRIVATE KEY-----\n' + Buffer.from(await crypto.subtle.exportKey('pkcs8',rsa.privateKey)).toString('base64') + '\n-----END PRIVATE KEY-----';
 const fcmAccount = JSON.stringify({ project_id:'android-test', client_email:'test@android-test.iam.gserviceaccount.com', private_key:rsaPem });
-function mixedMock(t, { statuses = [200], errorCode = 'UNAVAILABLE', attempts = 1, apnsConfigured = true, retryAfter = null, apnsStatus = 200 } = {}) {
+function mixedMock(t, { statuses = [200], errorCode = 'UNAVAILABLE', attempts = 1, apnsConfigured = true, retryAfter = null, apnsStatus = 200, kind = 'invite' } = {}) {
   const oldFcm = env.FCM_SERVICE_ACCOUNT_JSON, oldApns = env.APNS_PRIVATE_KEY;
   env.FCM_SERVICE_ACCOUNT_JSON = fcmAccount;
   if (!apnsConfigured) delete env.APNS_PRIVATE_KEY;
@@ -91,7 +91,9 @@ function mixedMock(t, { statuses = [200], errorCode = 'UNAVAILABLE', attempts = 
     }
     switch (target.pathname) {
       case '/rest/v1/rpc/claim_notifications': return Response.json([{id:'mixed-note',attempts}]);
-      case '/rest/v1/notifications': return Response.json([{id:'mixed-note',recipient:'recipient',actor:'actor',kind:'invite',entity_id:'session-id',message:'invited you to train'}]);
+      case '/rest/v1/notifications': return Response.json([{id:'mixed-note',recipient:'recipient',actor:'actor',kind,entity_id:'session-id',message:'invited you to train'}]);
+      case '/rest/v1/sessions': return Response.json([{status:'planned',starts_at:new Date(Date.now()+3600000).toISOString()}]);
+      case '/rest/v1/session_participants': return Response.json([{rsvp:'going'}]);
       case '/rest/v1/account_settings': return Response.json([{push_enabled:true}]);
       case '/rest/v1/profiles': return Response.json([{name:'Training partner'}]);
       case '/rest/v1/device_tokens':
@@ -268,4 +270,11 @@ test('other pushes keep the Mat Monkey title and sound', async t => {
   assert.equal(payload.aps.alert.title, 'Mat Monkey');
   assert.equal(payload.aps.sound, 'default');
   assert.equal(payload.aps['interruption-level'], undefined);
+});
+
+test('Android session-day reminders use a quiet channel and normal delivery priority', async t => {
+  const state = mixedMock(t, {kind:'session_today'});
+  assert.equal((await handler(request())).status,200);
+  assert.equal(state.payload.message.android.notification.channel_id,'session_reminders');
+  assert.equal(state.payload.message.android.priority,'NORMAL');
 });

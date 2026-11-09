@@ -86,7 +86,7 @@ Deno.serve(async (request: Request) => {
             if (provider === 'fcm') {
               const auth = await fcmAuthorization();
               const invites = ['invite', 'joined', 'friend', 'goal_share'].includes(note.kind);
-              result = await fetch(`https://fcm.googleapis.com/v1/projects/${auth.project}/messages:send`, { method: 'POST', headers: { authorization: `Bearer ${auth.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ message: { token: device.token, notification: { title: note.title || 'Mat Monkey', body }, data, android: { priority: 'HIGH', collapse_key: job.id, notification: { channel_id: invites ? 'invites' : 'social', tag: job.id, click_action: 'OPEN_NOTIFICATION' } } } }) });
+              result = await fetch(`https://fcm.googleapis.com/v1/projects/${auth.project}/messages:send`, { method: 'POST', headers: { authorization: `Bearer ${auth.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ message: { token: device.token, notification: { title: note.title || 'Mat Monkey', body }, data, android: { priority: quiet ? 'NORMAL' : 'HIGH', collapse_key: job.id, notification: { channel_id: quiet ? 'session_reminders' : invites ? 'invites' : 'social', tag: job.id, click_action: 'OPEN_NOTIFICATION' } } } }) });
             } else if (provider === 'apns') {
               apns ??= apnsJWT();
               const jwt = await apns;

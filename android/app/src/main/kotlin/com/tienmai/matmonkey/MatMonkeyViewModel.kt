@@ -45,31 +45,37 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     val widgetRequest = MutableStateFlow<Triple<String, String?, String?>?>(null)
     fun widget(intent: android.content.Intent) {
         val action = intent.action ?: return
-        if (action in setOf("com.tienmai.matmonkey.WIDGET_LOG", "com.tienmai.matmonkey.WIDGET_OPEN")) {
+        if (action in setOf("com.tienmai.matmonkey.WIDGET_LOG", "com.tienmai.matmonkey.WIDGET_OPEN", "com.tienmai.matmonkey.WIDGET_STATS", "com.tienmai.matmonkey.WIDGET_PLAN")) {
             widgetRequest.value = Triple(action, intent.getStringExtra("widget_session"), intent.getStringExtra("widget_owner"))
         }
     }
-    data class OpenMatsVisit(val owner: String, val joined: Boolean = false, val saving: Boolean = false,
-        val confirmation: Boolean = false, val requestNotifications: Boolean = false)
-    val openMats = MutableStateFlow<OpenMatsVisit?>(null)
     private val waitlistPreferences get() = app.getSharedPreferences("open-mats", Context.MODE_PRIVATE)
-    fun settleOpenMats() { openMats.value = openMats.value?.copy(confirmation = false, requestNotifications = false) }
-    fun notificationsRequested() { openMats.value = openMats.value?.copy(requestNotifications = false) }
-    fun joinOpenMats() {
+    val gymMates = MutableStateFlow<List<JsonObject>>(emptyList())
+    val contactSuggestions = MutableStateFlow<List<JsonObject>>(emptyList())
+    private var suggestionsLoaded: Pair<String, Long>? = null
+    suspend fun loadSuggestions() {
         val uid = owner.value ?: return
-        val state = openMats.value?.takeIf { it.owner == uid && !it.joined && !it.saving } ?: return
-        openMats.value = state.copy(saving = true)
-        background {
-            try {
-                val result = repository.command("set_open_mat_waitlist", jsonObject("joined" to true), "open-mats:$uid")
-                require(result.flag("joined")) { "Couldn't join the list. Try again." }
-                if (owner.value == uid) {
-                    waitlistPreferences.edit().putBoolean(uid, true).apply()
-                    openMats.value = state.copy(joined = true, confirmation = true, requestNotifications = true)
-                }
-            } finally { if (owner.value == uid) openMats.value = openMats.value?.copy(saving = false) }
-        }
+        val gym = snapshot.value?.person(uid)?.text("gym").orEmpty().trim()
+        val savedContacts = repository.draft("contact-suggestions")?.let { runCatching { wireJson.parseToJsonElement(it).jsonArray.map { row -> row.jsonObject } }.getOrNull() }.orEmpty()
+        if (owner.value != uid) return
+        contactSuggestions.value = savedContacts
+        if (gym.isBlank()) { gymMates.value = emptyList(); suggestionsLoaded = null; return }
+        if (suggestionsLoaded?.let { it.first == gym && System.currentTimeMillis() - it.second < 600_000 } == true) return
+        if (suggestionsLoaded?.first != gym) gymMates.value = emptyList()
+        try {
+            val rows = repository.backend.gymMates()
+            if (owner.value == uid && snapshot.value?.person(uid)?.text("gym").orEmpty().trim() == gym) {
+                gymMates.value = rows; suggestionsLoaded = gym to System.currentTimeMillis()
+            }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Optional on legacy/offline backends. */ }
     }
+    suspend fun saveContactSuggestions(rows: List<JsonObject>, uid: String) {
+        if (owner.value != uid) return
+        repository.saveDraft("contact-suggestions", JsonArray(rows).toString())
+        if (owner.value == uid) contactSuggestions.value = rows
+    }
+    fun dismissedSuggestions(uid: String): Set<String> = announcements.getStringSet("$uid:suggestions", emptySet()).orEmpty().toSet()
+    fun dismissSuggestions(uid: String, ids: Set<String>) { if (owner.value == uid) announcements.edit().putStringSet("$uid:suggestions", ids).apply() }
     val undoLog = MutableStateFlow<String?>(null)
     val undoTraining = MutableStateFlow<String?>(null)
     private val logSaves = mutableMapOf<String, Job>()
@@ -175,18 +181,23 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         background { command("undo_training_done", jsonObject("action_id" to id)); TrainingWidgets.update(app) }
     }
     fun checkAnnouncement(snapshot: SocialSnapshot, uid: String) {
-        val answered = listOf("monkey", "extras", "widget").filter { announcements.getBoolean(AnnouncementPolicy.preferenceKey(uid, it), false) }.toSet()
+        val answered = listOf("stamps", "monkey", "extras", "widget").filter { announcements.getBoolean(AnnouncementPolicy.preferenceKey(uid, it), false) }.toSet()
         val hasWidget = runCatching { TrainingWidgets.hasRhythm(app) }.getOrNull()
         val next = AnnouncementPolicy.next(uid, repository.snapshotOwner.value, snapshot.person(uid), answered, snapshot.quick_logs != null, hasWidget, announcementShown)
-        if (showOnboardingContacts.value) return
+        if (showOnboardingContacts.value || busy.value || techniqueLog.value != null || announcement.value != null) return
         if (next != null) { announcementShown = true; announcement.value = next }
     }
+    val showStatsProgress = MutableStateFlow(false)
+    val showStatsActivity = MutableStateFlow(false)
+    private var onboardingIntroductions = false
+    val isOnboardingIntroduction get() = onboardingIntroductions
     fun answerAnnouncement(kind: String) {
         owner.value?.let { announcements.edit().putBoolean(AnnouncementPolicy.preferenceKey(it, kind), true).apply() }
-        announcement.value = null
+        announcement.value = if (onboardingIntroductions && kind == "widget") "stamps" else null
+        if (kind == "stamps") onboardingIntroductions = false
     }
     fun completedProfileSetup() { showOnboardingContacts.value = true; announcementShown = true; answerAnnouncement("monkey"); answerAnnouncement("extras") }
-    fun finishContactOnboarding() { showOnboardingContacts.value = false; announcement.value = "widget" }
+    fun finishContactOnboarding() { showOnboardingContacts.value = false; onboardingIntroductions = true; announcement.value = "widget" }
     suspend fun loadGoals() { techniques.value = repository.draft("private-techniques")?.let { runCatching { wireJson.decodeFromString<PrivateTechniques>(it) }.getOrNull() } ?: PrivateTechniques(); goals.value = repository.draft("local-goals")?.let { runCatching { wireJson.decodeFromString<List<LocalGoal>>(it) }.getOrNull() }.orEmpty() }
     suspend fun saveGoals(value: List<LocalGoal>) {
         val uid = owner.value ?: return
@@ -213,7 +224,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     val linkVersion = MutableStateFlow(0)
     val jobs = owner.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else app.database.dao().jobs(id) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     init { viewModelScope.launch { owner.collect { uid ->
-        openMats.value = uid?.let { OpenMatsVisit(it, waitlistPreferences.getBoolean(it, false)) }
+        onboardingIntroductions = false; gymMates.value = emptyList(); contactSuggestions.value = emptyList(); suggestionsLoaded = null; announcement.value = null; showStatsActivity.value = false; showStatsProgress.value = false
         if (uid == null) { showOnboardingContacts.value = false; announcement.value = null }
     } }; viewModelScope.launch { snapshot.collect { if (it != null && repository.snapshotOwner.value == owner.value) ready.value = true; TrainingWidgets.update(app) } }; viewModelScope.launch { try { repository.restore() } catch (e: Exception) { handle(e) } finally { ready.value = true } } }
     fun run(action: suspend () -> Unit) {
@@ -260,7 +271,13 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         catch (_: NoCredentialException) { throw CloudError("Add a Google account to your device, then try signing in again.") }
     }
     suspend fun command(operation: String, payload: JsonObject, intent: String = UUID.randomUUID().toString(), refresh: Boolean = true): JsonObject {
+        val uid = owner.value
         val result = repository.command(operation, payload, intent)
+        if (operation == "block_user" && uid != null && owner.value == uid) {
+            val target = payload.text("user_id")
+            gymMates.value = gymMates.value.filterNot { it.id == target }
+            saveContactSuggestions(contactSuggestions.value.filterNot { it.id == target }, uid)
+        }
         if (refresh) repository.refresh()
         return result
     }
@@ -270,7 +287,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         if (previous != null) WorkManager.getInstance(app).cancelAllWorkByTag("account:$previous")
         repository.clearSession { PushCoordinator.unregister(app) }
         TrainingWidgets.update(app)
-        previous?.let { withContext(Dispatchers.IO) { java.io.File(app.noBackupFilesDir, "photos/$it").deleteRecursively() } }
+        previous?.let { withContext(Dispatchers.IO) { java.io.File(app.noBackupFilesDir, "photos/$it").deleteRecursively(); java.io.File(app.cacheDir, "private-videos/$it").deleteRecursively(); java.io.File(app.cacheDir, "camera").deleteRecursively() } }
         runCatching { CredentialManager.create(app).clearCredentialState(ClearCredentialStateRequest()) }
     }
     fun deleteAccount() = run {
@@ -279,8 +296,9 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         repository.clearSession(delete = true) { PushCoordinator.unregister(app) }
         if (previous != null) {
             waitlistPreferences.edit().remove(previous).apply()
+            announcements.edit().apply { announcements.all.keys.filter { it.startsWith("$previous:") }.forEach { remove(it) } }.apply()
             WorkManager.getInstance(app).cancelAllWorkByTag("account:$previous")
-            withContext(Dispatchers.IO) { java.io.File(app.noBackupFilesDir, "photos/$previous").deleteRecursively(); java.io.File(app.noBackupFilesDir, "goals/$previous").deleteRecursively() }
+            withContext(Dispatchers.IO) { java.io.File(app.noBackupFilesDir, "photos/$previous").deleteRecursively(); java.io.File(app.noBackupFilesDir, "goals/$previous").deleteRecursively(); java.io.File(app.cacheDir, "private-videos/$previous").deleteRecursively(); java.io.File(app.cacheDir, "camera").deleteRecursively() }
         }
         runCatching { CredentialManager.create(app).clearCredentialState(ClearCredentialStateRequest()) }
     }

@@ -55,7 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
     else if (failed) TextButton({ retry++ }) { Text("Load photo again") }
     else LinearProgressIndicator(Modifier.fillMaxWidth())
 }
-@Composable fun PostCard(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, post: JsonObject, onOpen: () -> Unit) {
+@Composable fun PostCard(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, post: JsonObject, showMedia: Boolean = true, onOpen: () -> Unit) {
     var expanded by rememberSaveable(post.id) { mutableStateOf(false) }
     MMCard {
         Row(Modifier.fillMaxWidth().clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -68,7 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
         }
         Text(post.text("title"), style = MaterialTheme.typography.titleLarge)
         Text(post.text("venue"), style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
-        snapshot.gallery(post, post = true).forEach { PrivateMedia(model, it, owner) }
+        snapshot.gallery(post, post = true).takeIf { showMedia }.orEmpty().forEach { PrivateMedia(model, it, owner) }
         if (post.text("caption").isNotBlank()) {
             Text(post.text("caption"), maxLines = if (expanded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
             if (post.text("caption").length > 120 || post.text("caption").count { it == '\n' } >= 3) TextButton({ expanded = !expanded }) { Text(if (expanded) "Show less" else "Read more") }
@@ -105,8 +105,15 @@ import androidx.compose.ui.text.style.TextOverflow
     ScreenContent("Training memory", { nav.popBackStack() }) {
         val post = snapshot.posts.firstOrNull { it.id == id }
         if (post == null) { MMEmpty("Memory unavailable", "It may have been removed, or your connection needs a refresh.", action = "Refresh", onAction = model::refresh); return@ScreenContent }
-        PostCard(model, snapshot, owner, post) { }
+        PostCard(model, snapshot, owner, post, showMedia = false) { }
+        snapshot.gallery(post, post = true).forEach { photo ->
+            if (snapshot.session_photo_comments_available == true) PhotoThread(model, snapshot, photo, post.text("author"), owner, id)
+            PrivateMedia(model, photo, owner)
+        }
         Row { TextButton({ report = true }) { Text("Report memory") }; if (post.text("author") == owner) TextButton({ caption = post.text("caption"); edit = true }) { Text("Edit caption") }; if (post.text("author") == owner) TextButton({ delete = true }) { Text("Delete memory", color = MMColor.danger500) } }
+        val photoSession = snapshot.session(post.text("session_id")) ?: jsonObject("id" to post.text("session_id"), "organizer" to post.text("author"), "post_audience" to post.text("audience"), "status" to "completed", "starts_at" to post.text("occurred_at"))
+        PostAudience(model, snapshot, photoSession, owner)
+        ParticipantPhotos(model, snapshot, photoSession, owner, publishedPost = id)
         Text("Mat chat", style = MaterialTheme.typography.titleLarge)
         val comments = snapshot.comments.filter { it.text("post_id") == id }.sortedBy { it.text("created_at") }
         comments.forEach { comment -> MMCard {
@@ -124,7 +131,7 @@ import androidx.compose.ui.text.style.TextOverflow
         }
         MMButton("Send comment", { model.run { model.command("add_comment", jsonObject("post_id" to id, "body" to body.trim()), "comment:$commentKey"); body = ""; commentKey = UUID.randomUUID().toString() } }, enabled = accepted && body.isNotBlank() && body.length <= 2000 && !busy)
     }
-    if (edit) AlertDialog(onDismissRequest = { edit = false }, title = { Text("Edit caption") }, text = { MMInput(caption, { caption = it }, "How were the rolls?", singleLine = false) }, confirmButton = { TextButton({ model.run { val post = snapshot.posts.first { it.id == id }; model.command("edit_post", jsonObject("post_id" to id, "version" to post.number("version"), "caption" to caption)); edit = false } }, enabled = caption.length <= 4000) { Text("Save caption") } }, dismissButton = { TextButton({ edit = false }) { Text("Cancel") } })
+    if (edit) AlertDialog(onDismissRequest = { edit = false }, title = { Text("Edit caption") }, text = { MMInput(caption, { caption = it }, "How were the rolls?", Modifier.heightIn(min = 180.dp), singleLine = false) }, confirmButton = { TextButton({ model.run { val post = snapshot.posts.first { it.id == id }; model.command("edit_post", jsonObject("post_id" to id, "version" to post.number("version"), "caption" to caption)); edit = false } }, enabled = caption.length <= 4000) { Text("Save caption") } }, dismissButton = { TextButton({ edit = false }) { Text("Cancel") } })
     if (report) AlertDialog(onDismissRequest = { report = false }, title = { Text("Report this memory") }, text = { MMInput(reason, { reason = it }, "What should be reviewed?", singleLine = false) }, confirmButton = { TextButton({ report = false; model.run { model.command("report_post", jsonObject("post_id" to id, "reason" to reason)); model.message.value = "Report sent. Thank you for looking out for your crew." } }, enabled = reason.isNotBlank() && reason.length <= 2000) { Text("Send report") } }, dismissButton = { TextButton({ report = false }) { Text("Cancel") } })
     if (delete) AlertDialog(onDismissRequest = { delete = false }, title = { Text("Delete this memory?") }, text = { Text("This removes it from Activity for everyone.") }, confirmButton = { TextButton({ delete = false; model.run { val post = snapshot.posts.first { it.id == id }; model.command("delete_post", jsonObject("post_id" to id, "version" to post.number("version"))); nav.popBackStack() } }) { Text("Delete memory") } }, dismissButton = { TextButton({ delete = false }) { Text("Keep memory") } })
 }
@@ -207,7 +214,9 @@ import androidx.compose.ui.text.style.TextOverflow
     var block by remember { mutableStateOf(false) }
     var partners by remember { mutableStateOf<List<JsonObject>?>(null) }
     var showPartners by remember { mutableStateOf(false) }
-    val person = snapshot.person(id)
+    val gymMates by model.gymMates.collectAsStateWithLifecycle()
+    val contacts by model.contactSuggestions.collectAsStateWithLifecycle()
+    val person = snapshot.person(id) ?: (gymMates + contacts).firstOrNull { it.id == id }
     ScreenContent("Training partner", { nav.popBackStack() }) {
         if (person == null) { MMEmpty("Partner unavailable", "Try refreshing your training circle.", action = "Refresh", onAction = model::refresh); return@ScreenContent }
         MMCard {
@@ -249,7 +258,7 @@ import androidx.compose.ui.text.style.TextOverflow
         snapshot.notifications.filter { !invitesOnly || it.text("kind") == "invite" || it.text("kind") == "goal_share" }.sortedByDescending { it.text("created_at") }.forEach { note -> MMCard(Modifier.clickable {
             val id = note.text("entity_id")
             when (note.text("kind")) {
-                "invite", "joined" -> nav.navigate(TrainingDetail(id))
+                "invite", "joined", "session_today", "session_photo" -> nav.navigate(TrainingDetail(id))
                 "friend" -> nav.navigate(FriendDetail(id))
                 "goal_share", "goal_update" -> nav.navigate(SharedGoal(id))
                 else -> nav.navigate(PostDetail(id))
