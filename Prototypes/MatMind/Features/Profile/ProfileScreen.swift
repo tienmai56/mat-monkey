@@ -540,14 +540,10 @@ private struct ProfileActivitySection: View {
     let history: ProfileHistory
     /// Whose profile this is: the ticket's "with …" line lists everyone else.
     var owner = "me"
-    var emptyText = "Your finished sessions land here, with notes and who you rolled with."
+    var emptyText = "Your stamps will appear here as you finish sessions."
 
     var body: some View {
-        if history.items.isEmpty {
-            emptyNote(emptyText)
-        } else {
-            TrainingStampCalendar(history: history, owner: owner)
-        }
+        TrainingStampCalendar(history: history, owner: owner, emptyText: emptyText)
     }
 }
 
