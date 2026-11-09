@@ -1058,6 +1058,9 @@ struct PostDetailScreen: View {
     var openMenu = false
     var focusComment = false
 
+    @State private var photoReplies = SessionPhotoReplyState()
+    @State private var replyFocusRequest = 0
+    @State private var replyPhotoID: String?
     @State private var text = ""
     @State private var showMenu = false
     @State private var checkedAccess = false
@@ -1122,7 +1125,10 @@ struct PostDetailScreen: View {
                                 Text(mm.person(contribution.author).name).mmFont(.body, 15, .bold)
                             }
                             if mm.photoCommentsAvailable || !mm.isLive {
-                                SessionPhotoComments(photo: contribution, host: post.organizer)
+                                SessionPhotoComments(photo: contribution, host: post.organizer) {
+                                    replyPhotoID = contribution.id
+                                    replyFocusRequest += 1
+                                }
                             } else if !contribution.comment.isEmpty {
                                 Text(contribution.comment).mmFont(.body, 15).foregroundStyle(MMColor.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -1186,7 +1192,22 @@ struct PostDetailScreen: View {
             }
             .padding(.horizontal, 12)
         } footer: {
-            CommentComposer(post: post, text: $text, autoFocus: focusComment) { send(post) }
+            VStack(alignment: .leading, spacing: MMSpace.s3) {
+                if let photo = post.photoContributions.first(where: { $0.id == replyPhotoID }),
+                   mm.photoCommentsAvailable || !mm.isLive {
+                    HStack {
+                        Text("Replying to \(mm.person(photo.author).firstName)'s photo").mmFont(.body, 13)
+                        Spacer()
+                        MMButton("Post comment", variant: .ghost, size: .sm) { replyPhotoID = nil }
+                    }
+                    SessionPhotoReplyComposer(photo: photo, state: photoReplies, focusRequest: replyFocusRequest)
+                } else {
+                    CommentComposer(post: post, text: $text, autoFocus: focusComment) { send(post) }
+                }
+            }
+            .onChange(of: post.photoContributions.map(\.id)) { _, ids in
+                if let replyPhotoID, !ids.contains(replyPhotoID) { self.replyPhotoID = nil }
+            }
         }
         .modifier(PostOptionsModifier(postID: post.id, isPresented: $showMenu))
     }

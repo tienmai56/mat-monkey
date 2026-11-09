@@ -431,6 +431,9 @@ struct SessionDetailScreen: View {
     @Environment(AppModel.self) private var mm
     let id: String
 
+    @State private var photoReplies = SessionPhotoReplyState()
+    @State private var replyFocusRequest = 0
+    @State private var replyPhotoID: String?
     @State private var showAdd = false
     @State private var editingSession: Session?
     @State private var picked: Set<String> = []
@@ -554,78 +557,101 @@ struct SessionDetailScreen: View {
             }
             .padding(.horizontal, 16)
         } footer: {
-            if completed {
-                VStack(spacing: 8) {
-                    MMBadge("Completed", variant: .success, dot: true)
-                    if isOrganizer && mm.quickTrainingLogEnabled && !mm.sharedSessionIDs.contains(s.id) {
-                        MMButton("Share a memory", iconLeft: "camera", fullWidth: true) { mm.go(.complete(id: s.id)) }
-                    } else if !isOrganizer && s.people.contains(where: { $0.id == "me" && $0.attended }) {
-                        if mm.canPostParticipantPhoto(s) {
-                            let hasPhoto = s.sessionPhotos.contains { $0.author == "me" }
-                            if !hasPhoto {
-                                Text("One photo per person, per session.")
+            VStack(spacing: MMSpace.s4) {
+                if completed {
+                    VStack(spacing: 8) {
+                        MMBadge("Completed", variant: .success, dot: true)
+                        if isOrganizer && mm.quickTrainingLogEnabled && !mm.sharedSessionIDs.contains(s.id) {
+                            MMButton("Share a memory", iconLeft: "camera", fullWidth: true) { mm.go(.complete(id: s.id)) }
+                        } else if !isOrganizer && s.people.contains(where: { $0.id == "me" && $0.attended }) {
+                            if mm.canPostParticipantPhoto(s) {
+                                let hasPhoto = s.sessionPhotos.contains { $0.author == "me" }
+                                if !hasPhoto {
+                                    Text("One photo per person, per session.")
+                                        .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
+                                }
+                                ViewThatFits(in: .horizontal) {
+                                    HStack(spacing: MMSpace.s4) { guestPhotoActions(hasPhoto: hasPhoto, session: s) }
+                                    VStack(spacing: MMSpace.s4) { guestPhotoActions(hasPhoto: hasPhoto, session: s) }
+                                }
+                            } else {
+                                Text("\(mm.person(s.organizer).firstName) can share a photo from this session.")
                                     .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
+                                    .multilineTextAlignment(.center)
+                                MMButton("I didn't attend", variant: .secondary) {
+                                    Task { await mm.removeOwnTrainingAttendance(s) }
+                                }
                             }
-                            ViewThatFits(in: .horizontal) {
-                                HStack(spacing: MMSpace.s4) { guestPhotoActions(hasPhoto: hasPhoto, session: s) }
-                                VStack(spacing: MMSpace.s4) { guestPhotoActions(hasPhoto: hasPhoto, session: s) }
+                        }
+                    }
+                } else if isOrganizer {
+                    VStack(spacing: 10) {
+                        let photoReady = mm.isReadyToShare(s.id)
+                        MMButton("Take a photo", variant: .secondary, size: .lg, iconLeft: "camera", fullWidth: true) {
+                            mm.go(.complete(id: s.id))
+                        }
+                        .disabled(!photoReady)
+                        .accessibilityHint(photoReady ? "Opens the session photo composer" : "Available after your session")
+                        if !photoReady {
+                            Text("Available after your session")
+                                .mmFont(.body, 12)
+                                .foregroundStyle(MMColor.textTertiary)
+                                .multilineTextAlignment(.center)
+                        }
+                        HStack(spacing: 8) {
+                            MMButton("Add people", variant: .secondary, iconLeft: "user-plus", fullWidth: true) {
+                                picked = []
+                                showAdd = true
+                            }
+                            MMButton("Copy link", variant: .soft, iconLeft: "link", fullWidth: true) { mm.copySessionLink(s.id) }
+                        }
+                    }
+                } else if mine == .invited || mine == .declined {
+                    HStack(spacing: 8) {
+                        if mine == .invited {
+                            MMButton("Decline", variant: .secondary, fullWidth: true) {
+                                mm.rsvp(s.id, .declined)
+                                mm.back()
                             }
                         } else {
-                            Text("\(mm.person(s.organizer).firstName) can share a photo from this session.")
-                                .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
-                                .multilineTextAlignment(.center)
-                            MMButton("I didn't attend", variant: .secondary) {
-                                Task { await mm.removeOwnTrainingAttendance(s) }
-                            }
+                            MMBadge("Declined", variant: .neutral)
                         }
+                        MMButton("Accept", iconLeft: "check", fullWidth: true) { mm.rsvp(s.id, .going) }
                     }
-                }
-            } else if isOrganizer {
-                VStack(spacing: 10) {
-                    let photoReady = mm.isReadyToShare(s.id)
-                    MMButton("Take a photo", variant: .secondary, size: .lg, iconLeft: "camera", fullWidth: true) {
-                        mm.go(.complete(id: s.id))
-                    }
-                    .disabled(!photoReady)
-                    .accessibilityHint(photoReady ? "Opens the session photo composer" : "Available after your session")
-                    if !photoReady {
-                        Text("Available after your session")
-                            .mmFont(.body, 12)
-                            .foregroundStyle(MMColor.textTertiary)
-                            .multilineTextAlignment(.center)
-                    }
+                    .disabled(mm.busy)
+                } else if mine == .going {
                     HStack(spacing: 8) {
-                        MMButton("Add people", variant: .secondary, iconLeft: "user-plus", fullWidth: true) {
-                            picked = []
-                            showAdd = true
-                        }
-                        MMButton("Copy link", variant: .soft, iconLeft: "link", fullWidth: true) { mm.copySessionLink(s.id) }
-                    }
-                }
-            } else if mine == .invited || mine == .declined {
-                HStack(spacing: 8) {
-                    if mine == .invited {
-                        MMButton("Decline", variant: .secondary, fullWidth: true) {
+                        MMBadge("You're going", variant: .success, dot: true, height: 34, fontSize: 14, paddingX: 14)
+                        MMButton("Can't make it", variant: .ghost, size: .sm) {
                             mm.rsvp(s.id, .declined)
                             mm.back()
                         }
-                    } else {
-                        MMBadge("Declined", variant: .neutral)
                     }
-                    MMButton("Accept", iconLeft: "check", fullWidth: true) { mm.rsvp(s.id, .going) }
+                    .frame(maxWidth: .infinity)
+                } else if s.privacy == .link && mm.startDate(of: s) > Date() {
+                    MMButton("Join session", iconLeft: "check", fullWidth: true) { mm.rsvp(s.id, .going) }
                 }
-                .disabled(mm.busy)
-            } else if mine == .going {
-                HStack(spacing: 8) {
-                    MMBadge("You're going", variant: .success, dot: true, height: 34, fontSize: 14, paddingX: 14)
-                    MMButton("Can't make it", variant: .ghost, size: .sm) {
-                        mm.rsvp(s.id, .declined)
-                        mm.back()
+                if mine != .invited, mm.photoCommentsAvailable || !mm.isLive,
+                   let photo = s.sessionPhotos.first(where: { $0.id == replyPhotoID }) ?? s.sessionPhotos.first {
+                    if s.sessionPhotos.count > 1 {
+                        Menu {
+                            ForEach(s.sessionPhotos) { candidate in
+                                Button("\(mm.person(candidate.author).firstName)'s photo") {
+                                    replyPhotoID = candidate.id
+                                    replyFocusRequest += 1
+                                }
+                            }
+                        } label: {
+                            HStack {
+                                Text("Replying to \(mm.person(photo.author).firstName)'s photo")
+                                MMIcon("chevron-down", size: 14)
+                            }
+                            .mmFont(.body, 13)
+                        }
+                        .accessibilityLabel("Choose photo to reply to")
                     }
+                    SessionPhotoReplyComposer(photo: photo, state: photoReplies, focusRequest: replyFocusRequest)
                 }
-                .frame(maxWidth: .infinity)
-            } else if s.privacy == .link && mm.startDate(of: s) > Date() {
-                MMButton("Join session", iconLeft: "check", fullWidth: true) { mm.rsvp(s.id, .going) }
             }
         }
         .sheet(item: $editingSession) { session in
@@ -754,7 +780,10 @@ struct SessionDetailScreen: View {
                             }
                             .frame(minHeight: MMLayout.tapTarget)
                             if mm.photoCommentsAvailable || !mm.isLive {
-                                SessionPhotoComments(photo: photo, host: session.organizer)
+                                SessionPhotoComments(photo: photo, host: session.organizer) {
+                                    replyPhotoID = photo.id
+                                    replyFocusRequest += 1
+                                }
                             } else if !photo.comment.isEmpty {
                                 Text(photo.comment).mmFont(.body, 15).foregroundStyle(MMColor.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)

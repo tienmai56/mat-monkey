@@ -190,3 +190,20 @@ optional `participant_photo_comments_available` snapshot flag prevents the new
 client from silently submitting a comment to an older server. Existing clients
 can still upload without a comment. Native build and device checks require
 Xcode on macOS; the local SQL regression suite exercises database behavior.
+
+## Bottom comment composer
+
+Session details and published post details show a single comment input in the
+screen's sticky footer, using the current user's avatar and send action. Photo
+threads show their existing comments and a **Reply to photo** action; they do not
+show inline text boxes above the image. In session details the footer targets the
+first photo by default, with a photo selector when there is more than one. In post
+details the footer defaults to the post discussion; **Reply to photo** switches it
+to that photo, and **Post comment** switches it back. Drafts stay separate for each
+photo and survive switching targets or returning to the post discussion. Failed
+sends retain the draft and retry ID.
+
+On a device, check that the footer stays below the scrolling content and above
+the keyboard. Reply to two different photos, switch back to the first, and verify
+its draft is retained and each sent reply appears in the correct thread. Switch
+between a post comment and photo reply and confirm only one input is visible.
