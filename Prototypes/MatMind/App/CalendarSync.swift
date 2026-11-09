@@ -103,6 +103,7 @@ final class CalendarSync {
     }
 
     private static var retryingCleanup = false
+    private static var cleaningAccounts = Set<String>()
 
     func waitForPendingWork() async { await running?.value }
 
@@ -236,6 +237,9 @@ final class CalendarSync {
     }
 
     private func finishCleanup(disconnectGoogle: Bool = true) async {
+        guard let accountID, !Self.cleaningAccounts.contains(accountID) else { return }
+        Self.cleaningAccounts.insert(accountID)
+        defer { Self.cleaningAccounts.remove(accountID) }
         for provider in CalendarProvider.allCases { await removeUpcoming(from: provider) }
         guard CalendarProvider.allCases.allSatisfy({ loadRecords($0).isEmpty }) else {
             status = .failed("Some sessions still need to be removed from your calendar. We'll retry when you're online.")
