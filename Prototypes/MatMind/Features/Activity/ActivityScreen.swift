@@ -616,8 +616,8 @@ private struct ActivityPlanCard: View {
     }
 }
 
-/// Activity › Open from your crew: friends' link-visible plans you can join in one tap.
-/// Joined sessions stay visible with a disabled confirmation action.
+/// Activity › Open from your crew: open plans with joining in session details.
+/// Joined sessions stay visible; all RSVP actions live in session details.
 private struct OpenFromCrewSection: View {
     let sessions: [Session]
 
@@ -639,13 +639,13 @@ private struct OpenFromCrewSection: View {
     }
 }
 
-/// Keep the host and join action inside the shared session ticket.
+/// Use the same ticket and avatar layout as the other upcoming session cards.
 private struct OpenCrewSessionCard: View {
     @Environment(AppModel.self) private var mm
     let session: Session
 
     var body: some View {
-        SessionTicket(session: session, showsCrewJoin: true) {
+        SessionTicket(session: session, showsHostNameOnly: true) {
             mm.go(.session(id: session.id))
         }
     }
