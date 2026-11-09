@@ -804,7 +804,10 @@ final class LiveMatMindRuntime: AppRuntime {
         }
     }
     func authenticate() async {
-        await model.authenticate("google"); sync()
+        await authenticate(provider: "google")
+    }
+    private func authenticate(provider: String) async {
+        await model.authenticate(provider); sync()
         if model.userID != nil, model.me != nil, let pending = model.pendingLink { _ = await connect(pending.absoluteString) }
     }
     func signOut() async { await model.logout(); sync() }
@@ -820,7 +823,7 @@ final class LiveMatMindRuntime: AppRuntime {
         sync()
     }
     func perform(_ operation: String, _ payload: [String: Any]) async -> Bool {
-        if operation == "sign_in_apple" { await model.authenticate("apple"); sync(); return model.userID != nil }
+        if operation == "sign_in_apple" { await authenticate(provider: "apple"); return model.userID != nil }
         if operation == "enable_notifications" { return await enableNotifications() == nil }
         if operation == "delete_account" { await model.deleteAccount(); sync(); return model.userID == nil }
         if operation == "load_more_feed" { await model.loadMoreFeed(); await loadPhotos(); return true }
