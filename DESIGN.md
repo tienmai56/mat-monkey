@@ -520,6 +520,18 @@ Native: `Features/Goals/GoalsScreen.swift`, `Features/Goals/GoalSharing.swift`, 
 
 **Goal editor sheet:** the **Add a goal** / **Edit goal** header leads directly into **Goal** and **Break it down**, both using the `titleM` typography token (18pt Bricolage Grotesque). The goal field keeps its example placeholder; the parts section offers **Add a part**. Omit the introductory paragraph and the instructions about adding notes and attachments. Keep the sticky **Add goal** / **Save goal** action and the existing part editor controls.
 
+### Share to your story
+
+People who trained in a published memory see a plain ink **share-2** icon button (44pt, same weight as Comment, aria "Share to your story") at the right end of the post's Like · Comment row. It is deliberately quiet: no tint, label or pulse, so Like stays the only coral on the card. "On N profiles" sits in the post's date line.
+
+The button opens a sheet, **Share to your story** ("The Silverback hops on your photo. Pick its move."): a half-size live preview of the 9:16 story, a **Monkey move** picker (3-column chips), a **Show who trained** switch ("First names and gym only", on by default), the primary **Share to Instagram story** and a ghost **Save video**. The story is a paper canvas with the first photo (or a video's first frame, or the caption for note-only posts) in a tilted polaroid, the gym on a tape label, the session title and first names, and the `MMWordmark` lockup; Instagram's top and bottom overlays stay clear.
+
+**Moves** (the official Silverback, moved only as a whole: offset, even scale, opacity; never rotated, squashed, mirrored, recolored or given props or expressions): **Oss bow** (dips and pops back, "Oss." stamps in), **Crash zoom** (slams in from 3×, the photo shakes, "Game face on."), **Duo bump** (two marks meet at the partner's friend-hue knot, "You & Sam."; only offered when someone else trained), **Tap tap** (three slams with coral rings and "tap tap tap."), **Round six** (sinks a little lower each breath, sweat drops, the round counter ticks to 6) and **Shrimp** (hip-escapes across a mat line in four hops, leaving a coral track, "Shrimped home."). Reduce Motion shows the settled pose in the preview.
+
+Sharing renders the loop to a 1080×1920 H.264 MP4 (two passes; three for the short bow) and hands it to Instagram Stories when it's installed and `FacebookAppID` is set in Info.plist, otherwise to the system share sheet. **Save video** adds it to Photos (add-only access). Failures are an ink toast: "Couldn't make your story. Try again."
+
+Native: `Prototypes/MatMind/Features/Activity/StoryShare.swift` (`StoryMove`, `StoryCard`, `StoryVideoExporter`, `StoryShareModifier`), button in `PostCard` (`ActivityScreen.swift`).
+
 ### External shared-link previews
 
 Training-session links show a useful summary before opening the app: session title,
