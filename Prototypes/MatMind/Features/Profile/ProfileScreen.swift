@@ -12,7 +12,8 @@ struct ProfileScreen: View {
     @State private var savingUsername = false
     @State private var gym = ""
     @State private var showExport = false
-    @State private var deleteAccount = false
+    @State private var showDeleteAccountConfirmation = false
+    @State private var isDeletingAccount = false
     @State private var email = ""
     @State private var belt = BeltRank.purple.rawValue
     @State private var stripes = "2"
@@ -138,7 +139,10 @@ struct ProfileScreen: View {
                     Text("Export").mmFont(.display, 18)
                     MMButton("Export local sessions", variant: .secondary, iconLeft: "download") { showExport = true }
                     notificationsRow
-                    MMButton("Delete account", variant: .ghost, iconLeft: "trash-2") { deleteAccount = true }
+                    MMButton("Delete account", variant: .ghost, iconLeft: "trash-2") {
+                        showDeleteAccountConfirmation = true
+                    }
+                    .disabled(isDeletingAccount)
                 }
                 MMButton("Sign out", variant: .ghost, iconLeft: "log-out") {
                     showSettings = false
@@ -147,16 +151,17 @@ struct ProfileScreen: View {
                     .padding(.leading, -10)
             }
             .sheet(isPresented: $showExport) { mm.runtime?.exportView() }
-            .mmSheet(isPresented: $deleteAccount,
-                     title: "Delete account?",
-                     description: "Your cloud account and shared training data will be deleted. This cannot be undone.") {
-                VStack(spacing: 12) {
-                    MMButton("Delete account", variant: .danger, iconLeft: "trash-2", fullWidth: true) {
-                        deleteAccount = false
-                        Task { _ = await mm.runtime?.perform("delete_account", [:]) }
+            .alert("Delete account?", isPresented: $showDeleteAccountConfirmation) {
+                Button("Cancel", role: .cancel) {}
+                Button("Delete account", role: .destructive) {
+                    isDeletingAccount = true
+                    Task {
+                        defer { isDeletingAccount = false }
+                        _ = await mm.runtime?.perform("delete_account", [:])
                     }
-                    MMButton("Cancel", variant: .secondary, fullWidth: true) { deleteAccount = false }
                 }
+            } message: {
+                Text("Your cloud account and shared training data will be deleted. This cannot be undone.")
             }
         }
         .onChange(of: pickedPhoto) { _, item in
