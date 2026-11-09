@@ -1,5 +1,7 @@
 # Mat Monkey iOS
 
+**Product insights:** a private onboarding, weekly engagement and feature-adoption dashboard is available at [Mat Monkey Insights](https://mat-monkey-insights.maiphuongthuytien98.chatgpt.site/). The telemetry migrations and 180-day cleanup are deployed; opt-in client collection requires the updated iOS build. See [collection, metrics and rollout](docs/product-telemetry.md).
+
 Native SwiftUI app for planning training with partners, sharing completed sessions and maintaining weekly friendship streaks.
 
 Participants can add a **Comment** when posting their session photo and reply beneath it. The host chooses one **Post audience**, **Friends** or **Everyone**, for the published memory, participant photos and photo comments. Saved contributions stay with accepted session participants until the host publishes. The `session_photo_comments_and_audience` migration is deployed; the updated controls require a new iOS build. See [photo comments and audience checks](docs/participant-session-photos.md#photo-comments-and-shared-audience).

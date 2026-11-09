@@ -38,8 +38,21 @@ do $$ begin
  if exists(
    select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
    where n.nspname='public' and has_function_privilege('anon',p.oid,'EXECUTE')
-   and p.oid<>'public.invitation_preview(text,text)'::regprocedure
+   and p.oid not in (
+    'public.invitation_preview(text,text)'::regprocedure,
+    'public.telemetry_ingest(jsonb)'::regprocedure,
+    'public.telemetry_consent(boolean,uuid)'::regprocedure
+   )
  ) then raise exception 'An app function is anonymously executable'; end if;
+ -- Anonymous onboarding collection and withdrawal are intentional invoker facades.
+ if exists(select 1 from pg_proc where oid in (
+  'public.telemetry_ingest(jsonb)'::regprocedure,
+  'public.telemetry_consent(boolean,uuid)'::regprocedure
+ ) and prosecdef) then raise exception 'Anonymous telemetry facade bypasses its private boundary'; end if;
+ if has_function_privilege('anon','public.telemetry_report_page(bigint)','EXECUTE')
+ or has_function_privilege('anon','public.telemetry_command(text,jsonb,uuid,jsonb)','EXECUTE') then
+  raise exception 'Anonymous clients can access analytics reports or business writes';
+ end if;
  if has_function_privilege('authenticated','public.emit_notification(uuid,uuid,text,uuid,text,text)','EXECUTE')
  or has_function_privilege('authenticated','public.rebuild_credits(uuid)','EXECUTE') then
    raise exception 'A client can call an internal write helper';

@@ -73,6 +73,8 @@ struct MatMindRoot: View {
                 }
 #endif
                 await model.start()
+                await ProductTelemetry.shared.lifecycle(active: true, screen: model.userID == nil ? "welcome" : "activity")
+                Task { await model.backend.flushTelemetry() }
                 services.sync()
                 // Reveal a resolved signed-out state or this account's cached content.
                 // With no cache, keep the loading screen until the first read finishes.
@@ -103,6 +105,15 @@ struct MatMindRoot: View {
             .onChange(of: model.accountEmail) { _, _ in runtime?.sync() }
             .onReceive(NotificationCenter.default.publisher(for: WidgetLaunchRequest.notification)) { _ in
                 if let destination = WidgetLaunchRequest.take() { openWidget(destination) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                Task {
+                    await ProductTelemetry.shared.lifecycle(active: true, screen: ui.isSignedIn ? (ui.tab == .profile ? "stats" : ui.tab.rawValue) : "welcome")
+                    await model.backend.flushTelemetry()
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+                Task { await ProductTelemetry.shared.lifecycle(active: false, screen: "unknown") }
             }
             .onChange(of: phase) { _, phase in
                 if phase == .active, let destination = WidgetLaunchRequest.take() { openWidget(destination) }
@@ -498,6 +509,7 @@ final class LiveMatMindRuntime: AppRuntime {
                monkey: MMMonkeyLook(code: row.text("monkey"), extras: row.text("monkey_extras")))
     }
     func sync(now: Date = Date()) {
+        ui.analyticsEnabled = UserDefaults.standard.bool(forKey: "matmonkey.analyticsConsent")
         // Every exit, signed in or out, refreshes what the home-screen widgets show.
         defer { publishWidgets(now: now) }
         if photoOwner != model.userID {
@@ -538,6 +550,7 @@ final class LiveMatMindRuntime: AppRuntime {
         // from the empty placeholder, which would read as profile setup and use up the
         // what's-new sheets (extras for good, the widget for this launch).
         if model.snapshotOwner == userID {
+            if (model.me?.text("name") ?? "").isEmpty { track("onboarding_step_viewed", screen: "profile_setup", properties: ["step_id": "profile_setup"]) }
             ui.loadMonkeyPrompt(account: userID, settingUp: (model.me?.text("name") ?? "").isEmpty)
         }
         ui.me = model.me.map(person) ?? Person(id: "me", name: "", belt: .white, stripes: 0, gym: "", hue: .coral)
@@ -803,6 +816,16 @@ final class LiveMatMindRuntime: AppRuntime {
             return result
         }
     }
+    func track(_ name: String, screen: String, properties: [String: String] = [:]) {
+        Task {
+            await ProductTelemetry.shared.record(name, screen: screen, properties: properties,
+                eventID: name == "quick_log_tapped" ? (properties["creation_attempt_id"].flatMap(UUID.init(uuidString:)) ?? UUID()) : UUID())
+            await model.backend.flushTelemetry()
+        }
+    }
+    func setTelemetryConsent(_ enabled: Bool) {
+        Task { await model.backend.telemetryConsent(enabled) }
+    }
     func authenticate() async {
         await authenticate(provider: "google")
     }
@@ -859,6 +882,10 @@ final class LiveMatMindRuntime: AppRuntime {
         // The open mats waitlist is bookkeeping too: the card shows its own state and
         // nothing in the snapshot changes, so it neither locks the app nor reloads.
         let waitlist = operation == "set_open_mat_waitlist"
+        if operation == "create_quick_log" {
+            await ProductTelemetry.shared.record("quick_log_tapped", screen: "quick_log", properties: ["creation_attempt_id": receiptKey.uuidString.lowercased()], eventID: receiptKey)
+            Task { await model.backend.flushTelemetry() }
+        }
         let result = await model.perform(operation, body, key: receiptKey,
                                          blocking: deleting == nil && deletingComment == nil && !quickLog && !acknowledgingMatch && !waitlist && !["share_goal", "set_follow", "follow_username"].contains(operation),
                                          refresh: !quickLog && !acknowledgingMatch && !waitlist)
@@ -899,7 +926,10 @@ final class LiveMatMindRuntime: AppRuntime {
         return model.error
     }
     func create(_ draft: SessionDraft, key: UUID) async -> String? {
+        await ProductTelemetry.shared.record("training_session_creation_started", screen: "create", properties: ["creation_attempt_id": key.uuidString.lowercased(), "attempt_stage": "save"])
+        Task { await model.backend.flushTelemetry() }
         guard let date = draft.startsAt, !draft.gym.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            track("training_session_creation_failed", screen: "create", properties: ["creation_attempt_id": key.uuidString.lowercased(), "error_code": "validation", "failure_stage": "frontend_validation"])
             model.error = "Choose a date, time and gym."; return nil
         }
         // A past session's partners are added below as attended, without an invitation

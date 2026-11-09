@@ -49,6 +49,7 @@ import SwiftData
     func start() async {
         await archive.discover()
         userID = await backend.identity()
+        await ProductTelemetry.shared.identify(userID)
         accountEmail = await backend.accountEmail()
         if let userID { restoreCache(userID) }
     }
@@ -162,6 +163,10 @@ import SwiftData
     }
     func authenticate(_ provider: String) async {
         guard !busy else { return }; busy = true; error = nil; defer { busy = false }
+        let authAttempt = UUID()
+        if provider == "google" { await ProductTelemetry.shared.record("google_auth_clicked", screen: "welcome", properties: ["auth_attempt_id": authAttempt.uuidString.lowercased(), "auth_provider": provider]) }
+        // Flush anonymous intent before entering the provider sheet.
+        Task { await backend.flushTelemetry() }
         do {
             guard let config = BackendConfiguration.configured else { throw CloudError(message:"Cloud configuration missing.") }
             if provider == "apple" {
@@ -174,15 +179,21 @@ import SwiftData
                 try await backend.exchange(code:code,verifier:verifier)
             }
             userID = await backend.identity(); epoch = UUID()
+            await ProductTelemetry.shared.identify(userID)
+            await ProductTelemetry.shared.record("auth_succeeded", screen: "welcome", properties: ["auth_attempt_id": authAttempt.uuidString.lowercased(), "auth_provider": provider, "auth_mode": "interactive"])
+            Task { await backend.flushTelemetry() }
             accountEmail = await backend.accountEmail()
             resetLikes()
             refreshRequest?.task.cancel(); refreshRequest = nil
             snapshot = SocialSnapshot(); snapshotOwner = nil
             if let userID { restoreCache(userID) }
             await refresh()
-        } catch CloudSignInError.cancelled {
-            // Closing the provider sheet leaves the user on Welcome.
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            let code = ProductTelemetry.errorCode(error)
+            await ProductTelemetry.shared.record("auth_failed", screen: "welcome", properties: ["auth_attempt_id": authAttempt.uuidString.lowercased(), "auth_provider": provider, "error_code": code])
+            Task { await backend.flushTelemetry() }
+            if code != "cancelled" { self.error = error.localizedDescription }
+        }
     }
     /// Update the heart/count in the same tap, then serialize each post's writes.
     /// Repeated taps replace the desired value while an earlier save is in flight.
@@ -289,6 +300,7 @@ import SwiftData
         if let token = SocialPushCoordinator.token { _ = try? await backend.command("unregister_device", payload:["token":token]) }
         SocialPushCoordinator.forget()
         await backend.signOut()
+        await ProductTelemetry.shared.identify(nil)
     }
     func deleteAccount() async {
         do { try await backend.deleteAccount(); await logout(); message = "Cloud account deleted. Local training archives remain on this device." }

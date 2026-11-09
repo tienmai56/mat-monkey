@@ -6199,3 +6199,74 @@ final class RollCallTests: XCTestCase {
         XCTAssertEqual(RollCallScreen.names(["Dani", "Marcus", "Priya", "Jess", "Ali"]), "Dani, Marcus & 3 more")
     }
 }
+
+final class ProductTelemetryTests: XCTestCase {
+    private func isolated() -> (ProductTelemetry, UserDefaults) {
+        let defaults = UserDefaults(suiteName: "telemetry-tests-\(UUID().uuidString)")!
+        return (ProductTelemetry(defaults: defaults), defaults)
+    }
+    func testDisabledUntilOptInAndRerendersDoNotCountAsOpens() async {
+        let (telemetry, _) = isolated()
+        await telemetry.lifecycle(active: true, screen: "welcome")
+        let disabled = await telemetry.batch(owner: nil)
+        XCTAssertTrue(disabled.isEmpty)
+        _ = await telemetry.consent(true)
+        let now = Date()
+        await telemetry.lifecycle(active: true, now: now, screen: "welcome")
+        await telemetry.lifecycle(active: true, now: now.addingTimeInterval(2), screen: "welcome")
+        var events = await telemetry.batch(owner: nil)
+        XCTAssertEqual(events.count, 1)
+        await telemetry.lifecycle(active: false, now: now.addingTimeInterval(3), screen: "welcome")
+        await telemetry.lifecycle(active: true, now: now.addingTimeInterval(1804), screen: "welcome")
+        events = await telemetry.batch(owner: nil)
+        XCTAssertEqual(events.count, 2)
+        XCTAssertNotEqual(events.first?["session_id"], events.last?["session_id"])
+    }
+    func testAnonymousIdentitySurvivesRestartAndLinksAtSignIn() async throws {
+        let (telemetry, defaults) = isolated()
+        _ = await telemetry.consent(true)
+        await telemetry.record("app_opened", screen: "welcome")
+        let before = await telemetry.batch(owner: nil)
+        let restarted = ProductTelemetry(defaults: defaults)
+        await restarted.identify("account-a")
+        let after = await restarted.batch(owner: "account-a")
+        XCTAssertEqual(before.first?["event_id"], after.first?["event_id"])
+        XCTAssertEqual(before.first?["anonymous_id"], after.first?["anonymous_id"])
+    }
+    func testAccountSwitchRequiresNewConsentAndKeepsQueuesSeparate() async {
+        let (telemetry, _) = isolated()
+        await telemetry.identify("account-a")
+        _ = await telemetry.consent(true)
+        await telemetry.record("navigation_clicked", screen: "training", properties: ["tab_id": "training"])
+        let old = await telemetry.batch(owner: "account-a")
+        await telemetry.identify(nil)
+        await telemetry.identify("account-b")
+        let enabled = await telemetry.enabled()
+        XCTAssertFalse(enabled)
+        _ = await telemetry.consent(true)
+        await telemetry.record("app_opened", screen: "activity")
+        let other = await telemetry.batch(owner: "account-b")
+        XCTAssertEqual(other.count, 1)
+        XCTAssertNotEqual(old.first?["anonymous_id"], other.first?["anonymous_id"])
+        XCTAssertFalse(other.contains { $0["user_id"]?.string == "account-a" })
+    }
+    func testDiskRetryKeepsIDsAndConsentWithdrawalRemainsPendingOffline() async {
+        let (telemetry, defaults) = isolated()
+        await telemetry.identify("account-a")
+        _ = await telemetry.consent(true)
+        let key = UUID()
+        let first = await telemetry.context(key: key, screen: "create")
+        let restarted = ProductTelemetry(defaults: defaults)
+        let retry = await restarted.context(key: key, screen: "create")
+        XCTAssertEqual(first, retry)
+        await restarted.record("quick_log_tapped", screen: "quick_log")
+        _ = await restarted.consent(false)
+        let queued = await restarted.batch(owner: "account-a")
+        XCTAssertTrue(queued.isEmpty)
+        let pending = await restarted.pendingConsent(owner: "account-a")
+        XCTAssertEqual(pending?["enabled"], .bool(false))
+        if let pending { await restarted.acknowledgeConsent(pending) }
+        let cleared = await restarted.pendingConsent(owner: "account-a")
+        XCTAssertNil(cleared)
+    }
+}
