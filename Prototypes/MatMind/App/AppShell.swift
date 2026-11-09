@@ -24,6 +24,7 @@ struct MMAppShell: View {
         // New members meet Roll call, widgets, then monkey stamps after profile setup.
         .fullScreenCover(isPresented: $mm.onboardingRollCall) {
             RollCallScreen(onboarding: true)
+                .onAppear { mm.runtime?.track("onboarding_step_viewed", screen: "roll_call", properties: ["step_id": "roll_call"]) }
                 .environment(mm)
                 .modifier(ShellToast())
         }
@@ -189,7 +190,11 @@ struct TabRoot: View {
                 ],
                 selection: Binding(
                     get: { mm.tab.rawValue },
-                    set: { mm.setTab(AppTab(rawValue: $0) ?? .activity) }
+                    set: {
+                        let tab = AppTab(rawValue: $0) ?? .activity
+                        mm.runtime?.track("navigation_clicked", screen: tab == .profile ? "stats" : tab.rawValue, properties: ["tab_id": tab == .profile ? "stats" : tab.rawValue])
+                        mm.setTab(tab)
+                    }
                 ),
                 centerAction: { mm.go(.create()) }
             )

@@ -2,6 +2,7 @@ import XCTest
 import AVFoundation
 import UIKit
 import SwiftUI
+import AuthenticationServices
 @testable import IntentionalTrainingNotes
 
 final class IntentionalTrainingNotesTests: XCTestCase {
@@ -2617,6 +2618,76 @@ final class MultiDayScheduleTests: XCTestCase {
         let result = await ui.createSessions([request])
         XCTAssertTrue(result)
         XCTAssertEqual(ui.path.last, ui.drafts.last.map { .complete(id: $0.id) })
+    }
+}
+
+@MainActor
+final class AppleCloudSignInTests: XCTestCase {
+    func testAppleSignInRequiresAppleRatherThanGoogleToBeEnabled() throws {
+        let enabled = try JSONDecoder().decode(CloudAuthSettings.self, from: Data(#"{"external":{"google":false,"apple":true}}"#.utf8))
+        XCTAssertNoThrow(try enabled.requireApple())
+        for fixture in [#"{"external":{"google":true,"apple":false}}"#, #"{"external":{"google":true}}"#, #"{"external":{}}"#] {
+            let disabled = try JSONDecoder().decode(CloudAuthSettings.self, from: Data(fixture.utf8))
+            XCTAssertThrowsError(try disabled.requireApple()) { error in
+                XCTAssertEqual(error as? CloudSignInError, .appleUnavailable)
+            }
+        }
+    }
+
+    func testDismissingAppleSheetIsCancellation() {
+        let error = NSError(domain: ASAuthorizationError.errorDomain, code: ASAuthorizationError.Code.canceled.rawValue)
+        XCTAssertEqual(NativeCloudSignIn.appleSignInError(error) as? CloudSignInError, .cancelled)
+    }
+
+    func testAppleFailuresAndUnrelatedErrorCodesAreNotHiddenAsCancellation() {
+        let failures = [
+            NSError(domain: ASAuthorizationError.errorDomain, code: ASAuthorizationError.Code.failed.rawValue),
+            NSError(domain: NSURLErrorDomain, code: ASAuthorizationError.Code.canceled.rawValue)
+        ]
+        for failure in failures {
+            let normalized = NativeCloudSignIn.appleSignInError(failure)
+            XCTAssertNil(normalized as? CloudSignInError)
+            let result = normalized as NSError
+            XCTAssertEqual(result.domain, failure.domain)
+            XCTAssertEqual(result.code, failure.code)
+        }
+    }
+
+    func testWelcomeOffersNativeAppleButtonAndRoutesItsTapToApple() async throws {
+        let ui = AppModel(live: true)
+        let runtime = TrainingRuntimeStub()
+        ui.runtime = runtime
+        let requested = expectation(description: "Apple sign-in requested")
+        requested.assertForOverFulfill = true
+        runtime.command = { operation, payload in
+            XCTAssertEqual(operation, "sign_in_apple")
+            XCTAssertTrue(payload.isEmpty)
+            requested.fulfill()
+            return false
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let host = UIHostingController(rootView: WelcomeScreen().environment(ui).environment(\.scenePhase, .inactive))
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+        host.view.layoutIfNeeded()
+        func appleButton(in view: UIView) -> ASAuthorizationAppleIDButton? {
+            if let button = view as? ASAuthorizationAppleIDButton { return button }
+            return view.subviews.lazy.compactMap { appleButton(in: $0) }.first
+        }
+        let button = try XCTUnwrap(appleButton(in: host.view))
+        XCTAssertTrue(button.isEnabled)
+        XCTAssertGreaterThanOrEqual(button.bounds.height, MMLayout.tapTarget)
+        button.sendActions(for: UIControl.Event.touchUpInside)
+        button.sendActions(for: UIControl.Event.touchUpInside)
+        await fulfillment(of: [requested], timeout: 2)
+        XCTAssertFalse(ui.isSignedIn, "A provider request alone must never count as a successful sign-in")
     }
 }
 
@@ -6179,3 +6250,73 @@ final class RollCallTests: XCTestCase {
     }
 }
 
+final class ProductTelemetryTests: XCTestCase {
+    private func isolated() -> (ProductTelemetry, UserDefaults) {
+        let defaults = UserDefaults(suiteName: "telemetry-tests-\(UUID().uuidString)")!
+        return (ProductTelemetry(defaults: defaults), defaults)
+    }
+    func testDisabledUntilOptInAndRerendersDoNotCountAsOpens() async {
+        let (telemetry, _) = isolated()
+        await telemetry.lifecycle(active: true, screen: "welcome")
+        let disabled = await telemetry.batch(owner: nil)
+        XCTAssertTrue(disabled.isEmpty)
+        _ = await telemetry.consent(true)
+        let now = Date()
+        await telemetry.lifecycle(active: true, now: now, screen: "welcome")
+        await telemetry.lifecycle(active: true, now: now.addingTimeInterval(2), screen: "welcome")
+        var events = await telemetry.batch(owner: nil)
+        XCTAssertEqual(events.count, 1)
+        await telemetry.lifecycle(active: false, now: now.addingTimeInterval(3), screen: "welcome")
+        await telemetry.lifecycle(active: true, now: now.addingTimeInterval(1804), screen: "welcome")
+        events = await telemetry.batch(owner: nil)
+        XCTAssertEqual(events.count, 2)
+        XCTAssertNotEqual(events.first?["session_id"], events.last?["session_id"])
+    }
+    func testAnonymousIdentitySurvivesRestartAndLinksAtSignIn() async throws {
+        let (telemetry, defaults) = isolated()
+        _ = await telemetry.consent(true)
+        await telemetry.record("app_opened", screen: "welcome")
+        let before = await telemetry.batch(owner: nil)
+        let restarted = ProductTelemetry(defaults: defaults)
+        await restarted.identify("account-a")
+        let after = await restarted.batch(owner: "account-a")
+        XCTAssertEqual(before.first?["event_id"], after.first?["event_id"])
+        XCTAssertEqual(before.first?["anonymous_id"], after.first?["anonymous_id"])
+    }
+    func testAccountSwitchRequiresNewConsentAndKeepsQueuesSeparate() async {
+        let (telemetry, _) = isolated()
+        await telemetry.identify("account-a")
+        _ = await telemetry.consent(true)
+        await telemetry.record("navigation_clicked", screen: "training", properties: ["tab_id": "training"])
+        let old = await telemetry.batch(owner: "account-a")
+        await telemetry.identify(nil)
+        await telemetry.identify("account-b")
+        let enabled = await telemetry.enabled()
+        XCTAssertFalse(enabled)
+        _ = await telemetry.consent(true)
+        await telemetry.record("app_opened", screen: "activity")
+        let other = await telemetry.batch(owner: "account-b")
+        XCTAssertEqual(other.count, 1)
+        XCTAssertNotEqual(old.first?["anonymous_id"], other.first?["anonymous_id"])
+        XCTAssertFalse(other.contains { $0["user_id"]?.string == "account-a" })
+    }
+    func testDiskRetryKeepsIDsAndConsentWithdrawalRemainsPendingOffline() async {
+        let (telemetry, defaults) = isolated()
+        await telemetry.identify("account-a")
+        _ = await telemetry.consent(true)
+        let key = UUID()
+        let first = await telemetry.context(key: key, screen: "create")
+        let restarted = ProductTelemetry(defaults: defaults)
+        let retry = await restarted.context(key: key, screen: "create")
+        XCTAssertEqual(first, retry)
+        await restarted.record("quick_log_tapped", screen: "quick_log")
+        _ = await restarted.consent(false)
+        let queued = await restarted.batch(owner: "account-a")
+        XCTAssertTrue(queued.isEmpty)
+        let pending = await restarted.pendingConsent(owner: "account-a")
+        XCTAssertEqual(pending?["enabled"], .bool(false))
+        if let pending { await restarted.acknowledgeConsent(pending) }
+        let cleared = await restarted.pendingConsent(owner: "account-a")
+        XCTAssertNil(cleared)
+    }
+}

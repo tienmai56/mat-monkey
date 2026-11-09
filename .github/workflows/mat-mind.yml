@@ -151,6 +151,10 @@ jobs:
         env:
           PGPASSWORD: local-test-password
         run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f supabase/tests/session_photo_comments.sql
+      - name: Validate telemetry identity, privacy, and committed events
+        env:
+          PGPASSWORD: local-test-password
+        run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f supabase/tests/telemetry.sql
       - name: Validate username search and following
         env:
           PGPASSWORD: local-test-password
@@ -171,3 +175,5 @@ jobs:
         run: node scripts/test-delete-account.mjs
       - name: Validate notification preferences and push routing
         run: node scripts/test-notification-worker.mjs
+      - name: Validate analytics metrics and funnel boundaries
+        run: node --test telemetry-dashboard/metrics.test.mjs

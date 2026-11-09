@@ -329,7 +329,7 @@ All upcoming sessions appear under Coming up in the host's and accepted guests' 
 
 | # | Screen | Prototype file |
 |---|---|---|
-| 0 | Welcome / Google sign-up and login | `Prototypes/MatMind/Features/Welcome/WelcomeScreen.swift` (native), `Prototypes/WelcomePreview/` (browser companion) |
+| 0 | Welcome / Google and Apple sign-up and login | `Prototypes/MatMind/Features/Welcome/WelcomeScreen.swift` (native), `Prototypes/WelcomePreview/` (browser companion) |
 | 1 | Activity feed | `ui_kits/app/Activity.jsx` |
 | 2 | Upcoming training (+ empty state) | `ui_kits/app/Training.jsx` |
 | 3 | Create training session (plan / log past) | `ui_kits/app/Create.jsx` |

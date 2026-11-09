@@ -1,0 +1,1 @@
+{"name":"mat-monkey-insights","version":"1.0.0","private":true,"type":"module","scripts":{"test":"node --test metrics.test.mjs","test:browser":"node browser-test.cjs","start":"python3 -m http.server 4180 --bind 0.0.0.0"},"devDependencies":{"playwright":"1.64.1"}}

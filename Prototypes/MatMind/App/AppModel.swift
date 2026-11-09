@@ -5,6 +5,8 @@ import SwiftUI
 @MainActor
 protocol AppRuntime: AnyObject {
     var busy: Bool { get }
+    func track(_ name: String, screen: String, properties: [String: String])
+    func setTelemetryConsent(_ enabled: Bool)
     func authenticate() async
     func signOut() async
     func perform(_ operation: String, _ payload: [String: Any]) async -> Bool
@@ -70,6 +72,11 @@ extension AppRuntime {
 }
 
 /// Shared UI state. Live models start empty; only an explicit preview model loads fixtures.
+extension AppRuntime {
+    func track(_ name: String, screen: String, properties: [String: String]) {}
+    func setTelemetryConsent(_ enabled: Bool) {}
+}
+
 @MainActor
 @Observable
 final class AppModel {
@@ -324,6 +331,8 @@ final class AppModel {
 
     func beginOnboardingIntroductions() {
         guard isSignedIn, onboardingRollCall, !onboardingIntroductionsStarted else { return }
+        runtime?.track("onboarding_step_completed", screen: "roll_call", properties: ["step_id": "roll_call"])
+        runtime?.track("onboarding_step_viewed", screen: "widgets", properties: ["step_id": "widgets"])
         onboardingIntroductionsStarted = true
         onboardingIntroductionAccount = quickLogAccount
         onboardingIntroduction = .widgets
@@ -333,6 +342,8 @@ final class AppModel {
 
     func continueOnboardingAfterWidgets() {
         guard isCurrentOnboardingIntroduction, onboardingIntroduction == .widgets else { return }
+        runtime?.track("onboarding_step_completed", screen: "widgets", properties: ["step_id": "widgets"])
+        runtime?.track("onboarding_step_viewed", screen: "stamps", properties: ["step_id": "stamps"])
         answerWidgetPrompt()
         onboardingIntroduction = .stamps
     }
@@ -358,6 +369,7 @@ final class AppModel {
     /// The final stamp step was dismissed. Both answers are shared with what's-new prompts.
     func finishProfileOnboarding(showStamps: Bool = false) {
         guard onboardingRollCall else { return }
+        runtime?.track("onboarding_step_completed", screen: "stamps", properties: ["step_id": "stamps"])
         answerWidgetPrompt()
         answerCalendarStampPrompt()
         noteAnnouncementShown()
@@ -726,7 +738,18 @@ final class AppModel {
         isSignedIn = false
     }
 
-    func go(_ route: Route) { path.append(route) }
+    var analyticsEnabled = UserDefaults.standard.bool(forKey: "matmonkey.analyticsConsent")
+    func setAnalyticsEnabled(_ enabled: Bool) {
+        analyticsEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: "matmonkey.analyticsConsent")
+        runtime?.setTelemetryConsent(enabled)
+    }
+    func go(_ route: Route) {
+        if case .create = route {
+            runtime?.track("training_session_creation_started", screen: "create", properties: ["creation_attempt_id": UUID().uuidString, "attempt_stage": "editor"])
+        }
+        path.append(route)
+    }
 
     /// Opens someone's profile: yours is the Profile tab; everyone else, partners included, gets the same profile page.
     func openPerson(_ id: String) {
@@ -2291,18 +2314,18 @@ extension AppModel {
         }
     }
 
-    @discardableResult func addQuickLog(_ date: Date, counts: [String: Int]? = nil) async -> Bool {
-        await createQuickLog(date, counts: counts) != nil
+    @discardableResult func addQuickLog(_ date: Date, counts: [String: Int]? = nil, attemptID: String? = nil) async -> Bool {
+        await createQuickLog(date, counts: counts, attemptID: attemptID) != nil
     }
     /// One tap logs the day. `inline` keeps "Training logged · Undo" on Activity's week card.
-    @discardableResult func createQuickLog(_ date: Date, counts: [String: Int]? = nil, inline: Bool = false) async -> QuickLog? {
+    @discardableResult func createQuickLog(_ date: Date, counts: [String: Int]? = nil, inline: Bool = false, attemptID: String? = nil) async -> QuickLog? {
         guard quickTrainingLogEnabled, !busy, !isLive || runtime != nil, trainingTap(date) != .disabled else { return nil }
         let hits = counts.map { quickLogHits(counts: $0) } ?? []
         guard counts == nil || !hits.isEmpty else { return nil }
         let generation = trainingGeneration
         savingTraining = true
         defer { if generation == trainingGeneration { savingTraining = false } }
-        let log = QuickLog(id: UUID().uuidString.lowercased(), loggedOn: TrainingCalendar.key(date), loggedAt: Date(), timezone: TimeZone.current.identifier)
+        let log = QuickLog(id: attemptID ?? UUID().uuidString.lowercased(), loggedOn: TrainingCalendar.key(date), loggedAt: Date(), timezone: TimeZone.current.identifier)
         if let runtime {
             let saved = await runtime.perform("create_quick_log", ["id": log.id, "logged_on": log.loggedOn, "timezone": log.timezone])
             guard generation == trainingGeneration else { return nil }

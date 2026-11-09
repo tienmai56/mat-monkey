@@ -1,5 +1,7 @@
 # Mat Monkey iOS
 
+**Product insights:** a private onboarding, weekly engagement and feature-adoption dashboard is available at [Mat Monkey Insights](https://mat-monkey-insights.maiphuongthuytien98.chatgpt.site/). The telemetry migrations and 180-day cleanup are deployed; opt-in client collection requires the updated iOS build. See [collection, metrics and rollout](docs/product-telemetry.md).
+
 Native SwiftUI app for planning training with partners, sharing completed sessions and maintaining weekly friendship streaks.
 
 **Share to your story:** people who trained in a published memory get a quiet share icon on the post. It opens **Share to your story**, where the Silverback plays one of six moves (Oss bow, Crash zoom, Duo bump, Tap tap, Round six, Shrimp) over the photo, with a **Show who trained** switch. **Share to Instagram story** renders a 1080×1920 MP4 on device and opens Instagram Stories; it uses the Meta app ID in `FacebookAppID` (`IntentionalTrainingNotes/Info.plist`); without Instagram installed it falls back to the system share sheet. **Save video** adds it to Photos. This client change requires a new iOS build. See DESIGN.md › Share to your story.
@@ -78,7 +80,7 @@ Open `IntentionalTrainingNotes.xcodeproj`, select `IntentionalTrainingNotes`, an
 
 **Quick training logging is deployed.** Migration [`20261105212524_quick_training_log.sql`](supabase/migrations/20261105212524_quick_training_log.sql) was applied to the Mat Mind project. Live accounts enable the strip and private quick logs when their next snapshot includes the feature fields. Use the regular **IntentionalTrainingNotes** scheme and refresh/restart the app for real data; **QuickTrainingLogMock** continues to use isolated seeded data.
 
-Google sign-in setup is described in [Google sign-in setup](docs/google-sign-in-setup.md). Apple sign-in is hidden for now. Backend migrations and functions are deployed; see [deployment and validation](docs/mat-mind-v2-deployment.md) for configuration and acceptance checks.
+The welcome screen offers Continue with Google and Continue with Apple. Provider setup is described in [Google sign-in setup](docs/google-sign-in-setup.md) and [Apple sign-in setup](docs/apple-sign-in-setup.md). Backend migrations and functions are deployed; see [deployment and validation](docs/mat-mind-v2-deployment.md) for configuration and acceptance checks.
 
 Previous local training data is available only through **Settings → Export → Export local sessions**, from Welcome or Profile. Legacy records are not imported into social sessions, photos or streaks. Goals are the one exception: **Goals → Import** reads that export file and brings over active goals with their task names, notes, links and photos (on the device only; sessions and reflections stay in the export).
 
