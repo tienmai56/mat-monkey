@@ -2203,7 +2203,8 @@ final class SessionDaySelectionTests: XCTestCase {
         XCTAssertEqual(selection.title(.past), "Oct 26 – Nov 8")
         XCTAssertEqual(selection.collapsedRange(.past), "Oct 26 – Nov 8")
         XCTAssertTrue(selection.isSelected(day(2026, 11, 4), mode: .past))
-        XCTAssertFalse(selection.isPickable(day(2026, 11, 5), mode: .past), "Today is planned, not logged")
+        XCTAssertTrue(selection.isPickable(day(2026, 11, 5), mode: .past), "A session earlier today can be logged")
+        XCTAssertFalse(selection.isPickable(day(2026, 11, 6), mode: .past), "Tomorrow can't be logged")
         XCTAssertTrue(selection.isPickable(day(2025, 11, 5), mode: .past))
         XCTAssertFalse(selection.isPickable(day(2025, 11, 4), mode: .past), "Beyond the 12-month range")
         XCTAssertFalse(selection.canPageForward(.past))
@@ -2246,6 +2247,28 @@ final class SessionDaySelectionTests: XCTestCase {
         selection.resetPast()
         XCTAssertEqual(civil([selection.pastDate]), ["2026-11-4"])
         XCTAssertEqual(selection.title(.past), "Oct 26 – Nov 8")
+    }
+
+    func testLoggingTodayAllowsOnlyTimesThatPassed() {
+        var selection = SessionDaySelection(now: date("2026-11-05T21:00:00Z"), calendar: calendar)
+        XCTAssertFalse(selection.pastDateIsToday)
+        selection.pick(day(2026, 11, 5), mode: .past)
+        XCTAssertTrue(selection.pastDateIsToday)
+        XCTAssertEqual(selection.pastDateHint, "Today")
+
+        // 1:00 PM in Los Angeles.
+        let now = date("2026-11-05T21:00:00Z")
+        XCTAssertTrue(SessionTimeChoices.isAllowed("10:00 AM", latest: now, calendar: calendar))
+        XCTAssertTrue(SessionTimeChoices.isAllowed("1:00 PM", latest: now, calendar: calendar))
+        XCTAssertFalse(SessionTimeChoices.isAllowed("6:00 PM", latest: now, calendar: calendar))
+        XCTAssertTrue(SessionTimeChoices.isAllowed("6:00 PM", latest: nil, calendar: calendar), "No limit on other days")
+        XCTAssertEqual(SessionTimeChoices.fit("10:00 AM", latest: now, calendar: calendar), "10:00 AM", "A time that passed stays")
+        XCTAssertEqual(SessionTimeChoices.fit("6:00 PM", latest: now, calendar: calendar), "12:15 PM", "Moves to the latest preset that passed")
+        XCTAssertEqual(SessionTimeChoices.fit("6:00 PM", latest: date("2026-11-05T13:20:00Z"), calendar: calendar), "5:15 AM",
+                       "Before the first preset, rounds now down to the quarter hour")
+
+        selection.resetPast()
+        XCTAssertEqual(civil([selection.pastDate]), ["2026-11-4"], "Switching tabs still defaults to yesterday")
     }
 
     func testLocalDayDoesNotAdvanceAtUTCMidnight() {

@@ -3,7 +3,7 @@ import Foundation
 /// The visible part of a planning or logging calendar: two Monday-to-Sunday
 /// weeks when collapsed, or a whole month when expanded, paged within a range
 /// of pickable days. Upcoming opens on the first weeks of its range; past opens
-/// on the last two weeks, ending with yesterday's week.
+/// on the last two weeks, ending with today's week.
 struct CalendarWindow: Equatable {
     static let collapsedWeekCount = 2
 
@@ -165,7 +165,8 @@ struct CalendarWindow: Equatable {
 }
 
 /// Local calendar dates for the session form. Upcoming plans pick any number of
-/// days up to a year ahead; past sessions pick one day up to a year back. Both
+/// days up to a year ahead; past sessions pick one day up to a year back, today
+/// included (the time must already have passed). Both
 /// use the same compact calendar. Refreshing keeps picks on the same civil dates.
 struct SessionDaySelection {
     enum Mode { case upcoming, past }
@@ -189,7 +190,7 @@ struct SessionDaySelection {
         let today = calendar.startOfDay(for: now)
         self.today = today
         let ranges = Self.ranges(today: today, calendar: calendar)
-        pastDate = ranges.past.last
+        pastDate = Self.dayBefore(today, calendar: calendar)
         upcoming = CalendarWindow(firstDay: ranges.upcoming.first, lastDay: ranges.upcoming.last, opensAtEnd: false, calendar: calendar)
         past = CalendarWindow(firstDay: ranges.past.first, lastDay: ranges.past.last, opensAtEnd: true, calendar: calendar)
     }
@@ -208,7 +209,9 @@ struct SessionDaySelection {
 
     var lastPlannableDay: Date { upcoming.lastDay }
     var firstLoggableDay: Date { past.firstDay }
-    var yesterday: Date { past.lastDay }
+    var yesterday: Date { Self.dayBefore(today, calendar: calendar) }
+    /// True when the past pick is today, so only times before now can be logged.
+    var pastDateIsToday: Bool { pastDate == today }
     var sortedSelectedDates: [Date] { selectedDates.sorted() }
 
     func window(_ mode: Mode) -> CalendarWindow { mode == .upcoming ? upcoming : past }
@@ -339,6 +342,7 @@ struct SessionDaySelection {
 
     /// "Yesterday" or "Sun, Oct 12": the past pick, shown beside When.
     var pastDateHint: String {
+        if pastDate == today { return "Today" }
         if pastDate == yesterday { return "Yesterday" }
         let formatter = Self.formatter(for: calendar)
         formatter.dateFormat = calendar.isDate(pastDate, equalTo: today, toGranularity: .year) ? "EEE, MMM d" : "MMM d, yyyy"
@@ -376,7 +380,7 @@ struct SessionDaySelection {
         calendar = newCalendar
         today = newToday
         selectedDates = Set(kept)
-        pastDate = newPast ?? ranges.past.last
+        pastDate = newPast ?? Self.dayBefore(newToday, calendar: newCalendar)
         past.reveal(pastDate, calendar: newCalendar)
         return true
     }
@@ -386,8 +390,11 @@ struct SessionDaySelection {
     private static func ranges(today: Date, calendar: Calendar) -> (upcoming: (first: Date, last: Date), past: (first: Date, last: Date)) {
         let ahead = calendar.date(byAdding: .month, value: rangeMonths, to: today) ?? today
         let back = calendar.date(byAdding: .month, value: -rangeMonths, to: today) ?? today
-        let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
-        return ((today, calendar.startOfDay(for: ahead)), (calendar.startOfDay(for: back), calendar.startOfDay(for: yesterday)))
+        return ((today, calendar.startOfDay(for: ahead)), (calendar.startOfDay(for: back), today))
+    }
+
+    private static func dayBefore(_ day: Date, calendar: Calendar) -> Date {
+        calendar.startOfDay(for: calendar.date(byAdding: .day, value: -1, to: day) ?? day)
     }
 
     private static func formatter(for calendar: Calendar) -> DateFormatter {
