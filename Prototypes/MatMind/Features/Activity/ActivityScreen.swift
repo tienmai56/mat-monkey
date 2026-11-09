@@ -770,6 +770,7 @@ struct PostCard: View {
     var highlight = false
 
     @State private var showMenu = false
+    @State private var showStoryShare = false
     @State private var burst = false
     @State private var commentsExpanded = false
     @State private var commentPreviewVisible = true
@@ -791,7 +792,7 @@ struct PostCard: View {
                         .body(others.isEmpty ? " trained" : " trained with ", 14, color: MMColor.textSecondary),
                     ] + PersonText.names(others, size: 14, color: MMColor.textSecondary))
                     .lineSpacing(1)
-                    Text("\(post.date)\(post.timeText.map { " · \($0)" } ?? "") · \(post.ago)").mmFont(.body, 13, .medium, lineHeight: 1).foregroundStyle(MMColor.textTertiary)
+                    Text("\(post.date)\(post.timeText.map { " · \($0)" } ?? "") · \(post.ago) · On \(post.participants.count) profiles").mmFont(.body, 13, .medium, lineHeight: 1).foregroundStyle(MMColor.textTertiary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 MMIconButton("ellipsis", size: 36, label: "Post options") { showMenu = true }
@@ -838,11 +839,11 @@ struct PostCard: View {
                 .accessibilityIdentifier("comments-toggle-\(post.id)")
                 Text("\(post.comments.count)").mmFont(.body, 14, .bold, lineHeight: 1).foregroundStyle(MMColor.textPrimary)
                 Spacer(minLength: 0)
-                HStack(spacing: 5) {
-                    MMIcon("users", size: 15, color: MMColor.textTertiary)
-                    Text("On \(post.participants.count) profiles").mmFont(.body, 12, .semibold, lineHeight: 1).foregroundStyle(MMColor.textTertiary)
+                // Only people who trained can put the memory on their story.
+                if post.participants.contains("me") {
+                    MMIconButton("share-2", size: 44, label: "Share to your story") { showStoryShare = true }
+                        .accessibilityIdentifier("story-share-\(post.id)")
                 }
-                .padding(.trailing, 6)
             }
             .padding(.top, 8)
             .padding(.leading, -4)
@@ -881,6 +882,7 @@ struct PostCard: View {
         .padding(.horizontal, 12)
         .padding(.bottom, 14)
         .modifier(PostOptionsModifier(postID: post.id, isPresented: $showMenu))
+        .modifier(StoryShareModifier(post: post, isPresented: $showStoryShare))
     }
 
     @ViewBuilder

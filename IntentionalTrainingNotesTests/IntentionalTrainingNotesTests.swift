@@ -1,4 +1,5 @@
 import XCTest
+import AVFoundation
 import UIKit
 import SwiftUI
 import AuthenticationServices
@@ -6197,6 +6198,55 @@ final class RollCallTests: XCTestCase {
         XCTAssertEqual(RollCallScreen.names(["Dani", "Marcus"]), "Dani & Marcus")
         XCTAssertEqual(RollCallScreen.names(["Dani", "Marcus", "Priya"]), "Dani, Marcus & Priya")
         XCTAssertEqual(RollCallScreen.names(["Dani", "Marcus", "Priya", "Jess", "Ali"]), "Dani, Marcus & 3 more")
+    }
+
+    // MARK: - Story share
+
+    func testStoryTrackHoldsEndsAndPassesThroughKeys() {
+        let track = StoryTrack((0, 0), (0.5, 10), (1, 4))
+        XCTAssertEqual(track(-1), 0)
+        XCTAssertEqual(track(0.5), 10, accuracy: 0.0001)
+        XCTAssertEqual(track(0.25), 5, accuracy: 0.0001)
+        XCTAssertEqual(track(2), 4)
+    }
+
+    func testStoryPeopleListReadsLikeASentence() {
+        XCTAssertEqual(StoryContent.list([]), "")
+        XCTAssertEqual(StoryContent.list(["You"]), "You")
+        XCTAssertEqual(StoryContent.list(["You", "Sam"]), "You & Sam")
+        XCTAssertEqual(StoryContent.list(["You", "Sam", "Kenji"]), "You, Sam & Kenji")
+    }
+
+    func testDuoBumpNeedsAPartner() {
+        XCTAssertFalse(StoryMove.available(hasPartner: false).contains(.duoBump))
+        XCTAssertEqual(StoryMove.available(hasPartner: true), StoryMove.allCases)
+    }
+
+    @MainActor
+    func testStoryContentPutsYouFirstAndKeepsPartnerHue() throws {
+        let ui = AppModel(live: false)
+        let post = try XCTUnwrap(ui.posts.first { $0.participants.contains("me") && $0.participants.count > 1 })
+        let story = StoryContent(post: post, mm: ui, photo: nil)
+        XCTAssertTrue(story.people.hasPrefix("You"))
+        let partner = try XCTUnwrap(post.participants.first { $0 != "me" })
+        XCTAssertEqual(story.partnerName, ui.person(partner).firstName)
+        XCTAssertEqual(story.partnerHue, ui.person(partner).hue)
+    }
+
+    @MainActor
+    func testStoryExportWritesAPortraitLoop() async throws {
+        let ui = AppModel(live: false)
+        let post = try XCTUnwrap(ui.posts.first)
+        let story = StoryContent(post: post, mm: ui, photo: UIImage(named: post.gallery.first ?? ""))
+        let url = try await StoryVideoExporter.export(move: .ossBow, content: story, showNames: true)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let asset = AVURLAsset(url: url)
+        let duration = try await asset.load(.duration).seconds
+        XCTAssertEqual(duration, StoryMove.ossBow.duration * 3, accuracy: 0.1)
+        let track = try XCTUnwrap(try await asset.loadTracks(withMediaType: .video).first)
+        let size = try await track.load(.naturalSize)
+        XCTAssertEqual(size.width, 1080)
+        XCTAssertEqual(size.height, 1920)
     }
 }
 

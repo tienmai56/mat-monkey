@@ -6,6 +6,14 @@
 	<string>AppIcon</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Mat Monkey uses the microphone so you can speak your reflections instead of typing.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save your session story to Photos so you can post it anywhere.</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>instagram-stories</string>
+	</array>
+	<key>FacebookAppID</key>
+	<string>1620157275951799</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Mat Monkey lets you attach photos from your library to your goals and tasks.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
