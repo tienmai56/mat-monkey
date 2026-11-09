@@ -1122,7 +1122,7 @@ struct PostDetailScreen: View {
                                 Text(mm.person(contribution.author).name).mmFont(.body, 15, .bold)
                             }
                             if mm.photoCommentsAvailable || !mm.isLive {
-                                SessionPhotoComments(photo: contribution, host: post.organizer, collapsibleComposer: true)
+                                SessionPhotoComments(photo: contribution, host: post.organizer)
                             } else if !contribution.comment.isEmpty {
                                 Text(contribution.comment).mmFont(.body, 15).foregroundStyle(MMColor.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)

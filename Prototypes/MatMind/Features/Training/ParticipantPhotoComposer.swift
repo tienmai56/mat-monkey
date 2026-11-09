@@ -304,7 +304,6 @@ struct SessionPhotoComments: View {
     @Environment(AppModel.self) private var mm
     let photo: SessionPhoto
     let host: String
-    var collapsibleComposer = false
     @State private var composerExpanded = false
     @State private var text = ""
     @State private var sending = false
@@ -335,7 +334,7 @@ struct SessionPhotoComments: View {
                     }
                 }
             }
-            if collapsibleComposer && !composerExpanded {
+            if !composerExpanded {
                 MMButton("Comment on photo", variant: .ghost, size: .sm) {
                     composerExpanded = true
                 }
