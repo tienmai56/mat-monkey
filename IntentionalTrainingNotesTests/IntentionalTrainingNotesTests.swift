@@ -520,18 +520,19 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         XCTAssertEqual(ui.plannedSessions.map(\.id), ["open"])
         XCTAssertEqual(ui.activityPlans().map(\.id), ["open"], "Joining keeps just one Activity entry")
         XCTAssertTrue(ui.discoverableSessions.isEmpty)
-        XCTAssertTrue(ui.openCrewSessions().isEmpty)
+        XCTAssertEqual(ui.openCrewSessions().map(\.id), ["open"], "Joined tickets stay visible")
         model.snapshot.sessions[0].values["status"] = .string("completed")
         runtime.sync()
         XCTAssertTrue(ui.activityPlans().isEmpty)
         XCTAssertTrue(ui.plannedSessions.isEmpty)
+        XCTAssertTrue(ui.openCrewSessions().isEmpty, "Completed sessions leave the crew section")
         model.userID = nil
         runtime.sync()
         XCTAssertTrue(ui.discoverableSessions.isEmpty)
     }
 
     @MainActor
-    func testOpenFromCrewSkipsAnsweredPastAndFriendsOnlySessions() {
+    func testOpenFromCrewKeepsJoinedButSkipsInvitedDeclinedPastAndFriendsOnlySessions() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let ui = AppModel(live: true)
         func openSession(_ id: String, privacy: Privacy = .link, rsvp: RSVP? = nil, offset: TimeInterval = 3600) -> Session {
@@ -542,12 +543,13 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         let joined = openSession("joined", rsvp: .going)
         ui.upcoming = [joined]
         ui.discoverableSessions = [openSession("later", offset: 7200), openSession("soon"), openSession("past", offset: -60),
-                                   openSession("friends", privacy: .friends), openSession("declined", rsvp: .declined), joined]
-        XCTAssertEqual(ui.openCrewSessions(at: now).map(\.id), ["soon", "later"])
+                                   openSession("friends", privacy: .friends), openSession("declined", rsvp: .declined),
+                                   openSession("invited", rsvp: .invited), joined]
+        XCTAssertEqual(ui.openCrewSessions(at: now).map(\.id), ["joined", "soon", "later"])
     }
 
     @MainActor
-    func testJoiningPreviewOpenSessionMovesItIntoComingUp() {
+    func testJoiningPreviewOpenSessionKeepsJoinedTicketAndAddsToSchedule() {
         let ui = AppModel(live: false)
         ui.upcoming = []; ui.completedSessions = []; ui.toComplete = nil; ui.drafts = []
         ui.discoverableSessions = [Session(id: "open", title: "Friday night rounds", day: "Fri", date: 15, month: "Jan", time: "6:00 PM",
@@ -555,9 +557,11 @@ final class IntentionalTrainingNotesTests: XCTestCase {
                                            startsAt: Date().addingTimeInterval(3600))]
         XCTAssertEqual(ui.openCrewSessions().map(\.id), ["open"])
         ui.rsvp("open", .going)
-        XCTAssertTrue(ui.openCrewSessions().isEmpty)
+        XCTAssertEqual(ui.openCrewSessions().map(\.id), ["open"], "Joined tickets stay visible")
         XCTAssertEqual(ui.activityPlans().map(\.id), ["open"])
         XCTAssertEqual(ui.findSession("open")?.status(of: "me"), .going)
+        ui.rsvp("open", .declined)
+        XCTAssertTrue(ui.openCrewSessions().isEmpty, "Declining removes the joined ticket")
     }
 
     @MainActor
