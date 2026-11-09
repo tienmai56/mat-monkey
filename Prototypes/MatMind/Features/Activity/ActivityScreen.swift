@@ -14,6 +14,7 @@ struct ActivityScreen: View {
             ? mm.quickLogActivityPrompt(keeping: mm.activityQuickLogPromptID, now: now)
             : mm.activityPrompt(at: now)
         let plans = mm.activityPlans(at: now)
+        let openSessions = mm.openCrewSessions(at: now)
         return MMScreen(tabPadding: true) {
             MMHeader(title: "Activity", large: true, leading: {
                 MMHeaderMark()
@@ -46,19 +47,22 @@ struct ActivityScreen: View {
             FreeOpenMatsCard()
                 .padding(.horizontal, MMSpace.s6)
                 .padding(.bottom, MMSpace.s6)
-            if mm.feedPosts.isEmpty && plans.isEmpty {
+            if mm.feedPosts.isEmpty && plans.isEmpty && openSessions.isEmpty {
                 EmptyActivity(prompt: prompt, now: now)
             } else {
                 if !plans.isEmpty {
                     MMEyebrow("Coming up", topPadding: MMSpace.s4)
                     if plans.count > 1 {
-                        ComingUpCarousel(plans: plans)
+                        SessionCarousel(plans: plans) { ActivityPlanCard(session: $0) }
                             .padding(.bottom, MMSpace.s6)
                     } else if let session = plans.first {
                         ActivityPlanCard(session: session)
                             .padding(.horizontal, MMSpace.s6)
                             .padding(.bottom, MMSpace.s6)
                     }
+                }
+                if !openSessions.isEmpty {
+                    OpenFromCrewSection(sessions: openSessions)
                 }
                 if !mm.feedPosts.isEmpty {
                     MMEyebrow("Activity", topPadding: MMSpace.s4)
@@ -611,10 +615,87 @@ private struct ActivityPlanCard: View {
     }
 }
 
-/// Two or more upcoming plans: a horizontal carousel of tickets at 90% width, so the
+/// Activity › Open from your crew: friends' link-visible plans you can join in one tap.
+/// Only the host's training partners see them; joining moves the ticket up into Coming up.
+private struct OpenFromCrewSection: View {
+    let sessions: [Session]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            MMEyebrow(title: "Open from your crew", topPadding: MMSpace.s4) {
+                if sessions.count > 1 { MMMeta("\(sessions.count) sessions") }
+            }
+            .padding(.bottom, -6)
+            Text("Your partners left the door open. Hop in.")
+                .mmFont(.body, 13, .medium, lineHeight: 1.4)
+                .foregroundStyle(MMColor.textTertiary)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 10)
+            if sessions.count > 1 {
+                SessionCarousel(plans: sessions) { OpenCrewSessionCard(session: $0) }
+                    .padding(.bottom, MMSpace.s6)
+            } else if let session = sessions.first {
+                OpenCrewSessionCard(session: session)
+                    .padding(.horizontal, MMSpace.s6)
+                    .padding(.bottom, MMSpace.s6)
+            }
+        }
+        .accessibilityIdentifier("activity-open-from-crew")
+    }
+}
+
+/// A friend's open session: who's going, the shared ticket, and a Join named after them.
+private struct OpenCrewSessionCard: View {
+    @Environment(AppModel.self) private var mm
+    let session: Session
+
+    /// Partners going besides the host, so the card leads with people you know.
+    private var guests: [Person] {
+        session.going.filter { $0 != session.organizer && $0 != "me" }.map { mm.person($0) }
+    }
+
+    private var goingText: String {
+        let host = mm.person(session.organizer).firstName
+        switch guests.count {
+        case 0: return "\(host)'s hosting · room for you"
+        case 1: return "\(guests[0].firstName) is going"
+        case 2: return "\(guests[0].firstName) and \(guests[1].firstName) are going"
+        default: return "\(guests[0].firstName), \(guests[1].firstName) + \(guests.count - 2) going"
+        }
+    }
+
+    private var joinTitle: String {
+        switch guests.count {
+        case 0: return "Join \(mm.person(session.organizer).firstName)"
+        case 1: return "Join \(guests[0].firstName)"
+        default: return "Join \(guests[0].firstName) & \(guests[1].firstName)"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: MMSpace.s4) {
+            HStack(spacing: MMSpace.s3) {
+                MMIcon("users", size: 14, color: MMColor.textTertiary)
+                Text(goingText)
+                    .mmFont(.body, 13, .medium).foregroundStyle(MMColor.textSecondary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            SessionTicket(session: session) { mm.go(.session(id: session.id)) }
+            MMButton(joinTitle, size: .sm, iconLeft: "check", fullWidth: true) {
+                mm.rsvp(session.id, .going)
+            }
+            .disabled(mm.busy)
+            .accessibilityLabel("\(joinTitle) at \(session.title)")
+        }
+    }
+}
+
+/// Two or more sessions: a horizontal carousel of tickets at 90% width, so the
 /// next one peeks in from the right. Cards snap into place; dots show the position.
-private struct ComingUpCarousel: View {
+private struct SessionCarousel<Card: View>: View {
     let plans: [Session]
+    @ViewBuilder let card: (Session) -> Card
 
     @State private var visibleID: Session.ID?
 
@@ -625,7 +706,7 @@ private struct ComingUpCarousel: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: MMSpace.s5) {
                     ForEach(plans) { session in
-                        ActivityPlanCard(session: session)
+                        card(session)
                             .containerRelativeFrame(.horizontal) { width, _ in width * 0.9 }
                     }
                 }
@@ -643,7 +724,7 @@ private struct ComingUpCarousel: View {
     }
 }
 
-/// Page dots under the Coming up carousel: the current card's dot stretches into a pill.
+/// Page dots under a session carousel: the current card's dot stretches into a pill.
 private struct ComingUpDots: View {
     let count: Int
     let index: Int

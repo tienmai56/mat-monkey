@@ -324,6 +324,20 @@ extension SeedData {
                      loggedAt: c.date(bySettingHour: 7, minute: 10, second: 0, of: date)!, timezone: c.timeZone.identifier)
         }
     }
+    /// Friends' open sessions for Activity › Open from your crew. You haven't answered either yet.
+    static var openCrewSessions: [Session] {
+        let c = TrainingCalendar.calendar, today = c.startOfDay(for: Date())
+        func plan(_ id: String, _ title: String, offset: Int, hour: Int, gym: String, host: String, going: [String]) -> Session {
+            let start = c.date(bySettingHour: hour, minute: 0, second: 0, of: c.date(byAdding: .day, value: offset, to: today)!)!
+            return Session(id: id, title: title, day: start.formatted(.dateTime.weekday(.abbreviated)),
+                           date: c.component(.day, from: start), month: start.formatted(.dateTime.month(.abbreviated)),
+                           time: start.formatted(.dateTime.hour().minute()), gym: gym, organizer: host, privacy: .link,
+                           people: ([host] + going).map { Attendee(id: $0, status: .going) }, startsAt: start)
+        }
+        return [plan("open-crew-1", "Friday night rounds", offset: 3, hour: 18, gym: "Tidewater BJJ", host: "lena", going: ["kenji", "sarah", "priya"]),
+                plan("open-crew-2", "Sunday leg-lock club", offset: 5, hour: 11, gym: "Harbor Jiu-Jitsu", host: "marco", going: [])]
+    }
+
     static var calendarPlans: [Session] {
         let c = TrainingCalendar.calendar, today = c.startOfDay(for: Date())
         func plan(_ id: String, offset: Int, host: String) -> Session {

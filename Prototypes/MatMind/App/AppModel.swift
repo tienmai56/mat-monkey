@@ -669,6 +669,20 @@ final class AppModel {
             }
     }
 
+    /// Open from your crew: friends' link-visible plans you haven't answered, soonest first.
+    /// Joining moves a session into Coming up, so it is never listed in both.
+    func openCrewSessions(at now: Date = Date()) -> [Session] {
+        let personal = Set(calendarSessions.map(\.id))
+        var seen: Set<String> = []
+        return discoverableSessions
+            .filter { seen.insert($0.id).inserted && !personal.contains($0.id) }
+            .filter { $0.organizer != "me" && $0.privacy == .link && $0.status(of: "me") == nil && startDate(of: $0) > now }
+            .sorted {
+                let first = startDate(of: $0), second = startDate(of: $1)
+                return first == second ? $0.id < $1.id : first < second
+            }
+    }
+
     /// Keep Activity tied to the nearest unshared session, on either side of now.
     /// Invitations and declined plans aren't training the member has committed to.
     func activityPrompt(at now: Date) -> Session? {
@@ -1127,11 +1141,18 @@ final class AppModel {
     func rsvp(_ sessionID: String, _ status: RSVP) {
         if isLive { send("set_rsvp", ["session_id": sessionID, "rsvp": status.rawValue]); return }
         trainingInvitations.removeAll { $0.id == sessionID }
+        // Joining a friend's open session from Activity makes it one of your plans.
+        let opened = discoverableSessions.firstIndex { $0.id == sessionID }.map { discoverableSessions.remove(at: $0) }
+        if let opened, status == .going { upcoming.append(opened) }
         updateSession(sessionID) { $0.set("me", status) }
         for i in notifications.indices where notifications[i].session == sessionID { notifications[i].unread = false }
         if status == .going {
             fresh = sessionID + "me"
-            showToast("You're in. See you on the mat.", .success)
+            if let opened {
+                showToast("You're in. \(person(opened.organizer).firstName)'s been told.", .success)
+            } else {
+                showToast("You're in. See you on the mat.", .success)
+            }
         } else {
             showToast("Declined. No hard feelings.")
         }
@@ -2020,7 +2041,7 @@ final class AppModel {
         quickLogs = SeedData.quickLogs
         completedSessions = SeedData.calendarCompleted
         sharedSessionIDs = []
-        discoverableSessions = []
+        discoverableSessions = SeedData.openCrewSessions
         toComplete = SeedData.toComplete
         notifications = SeedData.notifications
         gyms = SeedData.gyms

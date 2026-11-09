@@ -77,10 +77,25 @@ jobs:
           path: ${{ runner.temp }}/native-test-attachments
           if-no-files-found: ignore
       - name: Capture native checklist review states
-        timeout-minutes: 5
+        id: checklist-capture
+        timeout-minutes: 15
         run: |
           open -a Simulator --args -CurrentDeviceUDID "$SIMULATOR_ID"
-          xcrun simctl boot "$SIMULATOR_ID" || true
+          # Build and test normally leaves this device booted. Booting it again can
+          # stall for minutes before reporting "Unable to boot device ... Booted".
+          xcrun simctl list devices --json > "$RUNNER_TEMP/simulator-state.json"
+          if python3 - <<'PYTHON'
+          import json, os, sys
+          with open(os.path.join(os.environ['RUNNER_TEMP'], 'simulator-state.json')) as source:
+              devices = json.load(source)['devices']
+          device = next(d for rows in devices.values() for d in rows if d['udid'] == os.environ['SIMULATOR_ID'])
+          sys.exit(0 if device['state'] == 'Booted' else 1)
+          PYTHON
+          then
+            echo "Simulator is already booted"
+          else
+            xcrun simctl boot "$SIMULATOR_ID"
+          fi
           xcrun simctl bootstatus "$SIMULATOR_ID" -b
           xcrun simctl status_bar "$SIMULATOR_ID" override --time '9:41' --batteryState charged --batteryLevel 100
           xcrun simctl install "$SIMULATOR_ID" "$RUNNER_TEMP/MatMind/Build/Products/Debug-iphonesimulator/MatMindPrototype.app"
@@ -96,12 +111,14 @@ jobs:
           done
           xcrun simctl terminate "$SIMULATOR_ID" com.tienmai.intentionaltrainingnotes.matmind
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ always() && steps.checklist-capture.outcome != 'skipped' }}
         with:
           name: session-checklist-native
           path: ${{ runner.temp }}/session-checklist
           if-no-files-found: error
       - name: Capture native session gallery states
+        id: gallery-capture
+        timeout-minutes: 10
         run: |
           mkdir -p "$RUNNER_TEMP/session-media"
           for state in composer activity; do
@@ -113,12 +130,14 @@ jobs:
             xcrun simctl io "$SIMULATOR_ID" screenshot "$RUNNER_TEMP/session-media/$state.png"
           done
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ always() && steps.gallery-capture.outcome != 'skipped' }}
         with:
           name: session-media-native
           path: ${{ runner.temp }}/session-media
           if-no-files-found: error
       - name: Capture native goal notes editor
+        id: goal-notes-capture
+        timeout-minutes: 10
         run: |
           mkdir -p "$RUNNER_TEMP/goal-notes"
           xcrun simctl terminate "$SIMULATOR_ID" com.tienmai.intentionaltrainingnotes.matmind || true
@@ -127,7 +146,7 @@ jobs:
           xcrun simctl io "$SIMULATOR_ID" screenshot "$RUNNER_TEMP/goal-notes/editor.png"
           xcrun simctl terminate "$SIMULATOR_ID" com.tienmai.intentionaltrainingnotes.matmind
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ always() && steps.goal-notes-capture.outcome != 'skipped' }}
         with:
           name: goal-notes-native
           path: ${{ runner.temp }}/goal-notes
