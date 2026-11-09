@@ -99,7 +99,7 @@ struct CreateScreen: View {
                     field("Who can join") {
                         MMTabs(items: [MMTabItem("friends", "Invited people"), MMTabItem("link", "Anyone with link")], selection: $privacy)
                         if privacy == Privacy.link.rawValue {
-                            Text("Invited people accept before seeing session details.")
+                            Text("Friends can see this upcoming plan in Activity and join. Others can join using your invitation link.")
                                 .mmFont(.body, 14).foregroundStyle(MMColor.textSecondary).padding(.top, MMSpace.s4)
                         }
                         if mm.isLive {
