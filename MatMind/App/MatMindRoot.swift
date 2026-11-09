@@ -578,11 +578,7 @@ final class LiveMatMindRuntime: AppRuntime {
             return rows
         }
         var seenSessions = Set<String>()
-        let sessions = (model.snapshot.sessions + historical)
-            .filter { seenSessions.insert($0.id).inserted }.filter { row in
-                ["planned", "completed"].contains(row.text("status")) &&
-                (row.text("organizer") == userID || model.attendees(row.id).contains { $0.text("user_id") == userID && $0.text("rsvp") == "going" })
-            }.map { row in
+        func sessionValue(_ row: SocialRow) -> Session {
             let date = row.date("starts_at") ?? Date()
             let content = SessionNoteCodec.decode(row.text("note"))
             let media = sessionMedia(row)
@@ -594,8 +590,12 @@ final class LiveMatMindRuntime: AppRuntime {
                            photos: media.sources,
                            photoContributions: media.contributions, mediaLoading: media.loading, usesMediaGallery: media.usesGallery,
                            postAudience: PostAudience(rawValue: row.text("post_audience")) ?? .friends)
-
         }
+        let sessions = (model.snapshot.sessions + historical)
+            .filter { seenSessions.insert($0.id).inserted }.filter { row in
+                ["planned", "completed"].contains(row.text("status")) &&
+                (row.text("organizer") == userID || model.attendees(row.id).contains { $0.text("user_id") == userID && $0.text("rsvp") == "going" })
+            }.map(sessionValue)
         let plannedIDs = Set((model.snapshot.sessions + historical).filter { $0.text("status") == "planned" }.map(\.id))
         let completedIDs = Set((model.snapshot.sessions + historical).filter { $0.text("status") == "completed" }.map(\.id))
         ui.upcoming = sessions.filter { plannedIDs.contains($0.id) && ($0.organizer == "me" || $0.status(of: "me") != nil) }
@@ -614,7 +614,13 @@ final class LiveMatMindRuntime: AppRuntime {
             })
         }
         ui.rhythmSessionDates = rhythm.compactMap { $0.loggedDate(for: userID, now: now) }
-        ui.discoverableSessions = sessions.filter { model.session($0.id)?.text("status") == "planned" && $0.organizer != "me" && $0.status(of: "me") == nil && $0.privacy == .link }
+        // Friends' open plans for Activity › Open from your crew, until you answer or they start.
+        let personalSessionIDs = Set(sessions.map(\.id))
+        ui.discoverableSessions = (model.snapshot.activity_sessions ?? []).filter { row in
+            row.text("status") == "planned" && row.text("join_mode") == "link" && row.text("organizer") != userID &&
+            !personalSessionIDs.contains(row.id) && (row.date("starts_at") ?? .distantPast) > now &&
+            !model.attendees(row.id).contains { $0.text("user_id") == userID }
+        }.map(sessionValue)
         ui.posts = model.snapshot.posts.filter { $0.text("deleted_at").isEmpty && !deletingPosts.contains($0.id) }.map { row in
             let date = row.date("occurred_at") ?? Date()
             return Post(id: row.id, organizer: localID(row.text("author")), title: row.text("title"), gym: row.text("venue"),

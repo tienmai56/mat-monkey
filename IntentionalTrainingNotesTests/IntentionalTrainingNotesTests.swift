@@ -495,7 +495,7 @@ final class IntentionalTrainingNotesTests: XCTestCase {
     }
 
     @MainActor
-    func testOldDiscoveryCacheStaysHiddenUntilAcceptedAndLeavesAfterCompletion() throws {
+    func testFriendsOpenSessionShowsInOpenFromCrewUntilJoinedAndLeavesAfterCompletion() throws {
         let model = SocialAppModel()
         model.userID = "owner"
         model.snapshot.activity_sessions = try JSONDecoder().decode([SocialRow].self, from: Data(#"""
@@ -507,9 +507,10 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         let ui = AppModel(live: true)
         let runtime = LiveMatMindRuntime(model: model, ui: ui)
         runtime.sync()
-        XCTAssertTrue(ui.activityPlans().isEmpty)
+        XCTAssertTrue(ui.activityPlans().isEmpty, "An unanswered open session is not one of your plans")
         XCTAssertTrue(ui.plannedSessions.isEmpty)
-        XCTAssertNil(ui.findSession("open"), "Old discovery caches cannot reveal unaccepted session details")
+        XCTAssertEqual(ui.openCrewSessions().map(\.id), ["open"], "Friends' open sessions show under Open from your crew")
+        XCTAssertEqual(ui.findSession("open")?.going, ["friend"], "The ticket opens read-only details before joining")
         model.snapshot.participants += try JSONDecoder().decode([SocialRow].self, from: Data(#"""
         [{"session_id":"open","user_id":"owner","rsvp":"going"}]
         """#.utf8))
@@ -519,6 +520,7 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         XCTAssertEqual(ui.plannedSessions.map(\.id), ["open"])
         XCTAssertEqual(ui.activityPlans().map(\.id), ["open"], "Joining keeps just one Activity entry")
         XCTAssertTrue(ui.discoverableSessions.isEmpty)
+        XCTAssertTrue(ui.openCrewSessions().isEmpty)
         model.snapshot.sessions[0].values["status"] = .string("completed")
         runtime.sync()
         XCTAssertTrue(ui.activityPlans().isEmpty)
@@ -526,6 +528,36 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         model.userID = nil
         runtime.sync()
         XCTAssertTrue(ui.discoverableSessions.isEmpty)
+    }
+
+    @MainActor
+    func testOpenFromCrewSkipsAnsweredPastAndFriendsOnlySessions() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let ui = AppModel(live: true)
+        func openSession(_ id: String, privacy: Privacy = .link, rsvp: RSVP? = nil, offset: TimeInterval = 3600) -> Session {
+            Session(id: id, title: id, day: "Fri", date: 15, month: "Jan", time: "6:00 PM", gym: "Gym", organizer: "friend",
+                    privacy: privacy, people: [Attendee(id: "friend", status: .going)] + (rsvp.map { [Attendee(id: "me", status: $0)] } ?? []),
+                    startsAt: now.addingTimeInterval(offset))
+        }
+        let joined = openSession("joined", rsvp: .going)
+        ui.upcoming = [joined]
+        ui.discoverableSessions = [openSession("later", offset: 7200), openSession("soon"), openSession("past", offset: -60),
+                                   openSession("friends", privacy: .friends), openSession("declined", rsvp: .declined), joined]
+        XCTAssertEqual(ui.openCrewSessions(at: now).map(\.id), ["soon", "later"])
+    }
+
+    @MainActor
+    func testJoiningPreviewOpenSessionMovesItIntoComingUp() {
+        let ui = AppModel(live: false)
+        ui.upcoming = []; ui.completedSessions = []; ui.toComplete = nil; ui.drafts = []
+        ui.discoverableSessions = [Session(id: "open", title: "Friday night rounds", day: "Fri", date: 15, month: "Jan", time: "6:00 PM",
+                                           gym: "Gym", organizer: "lena", privacy: .link, people: [Attendee(id: "lena", status: .going)],
+                                           startsAt: Date().addingTimeInterval(3600))]
+        XCTAssertEqual(ui.openCrewSessions().map(\.id), ["open"])
+        ui.rsvp("open", .going)
+        XCTAssertTrue(ui.openCrewSessions().isEmpty)
+        XCTAssertEqual(ui.activityPlans().map(\.id), ["open"])
+        XCTAssertEqual(ui.findSession("open")?.status(of: "me"), .going)
     }
 
     @MainActor
