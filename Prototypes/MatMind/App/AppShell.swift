@@ -186,7 +186,7 @@ struct TabRoot: View {
                     MMTabBarItem(id: AppTab.training.rawValue, label: "Training", icon: "calendar"),
                     MMTabBarItem(id: AppTab.goals.rawValue, label: "Goals", icon: "notebook-pen"),
                     // Stats still contains your profile and friends.
-                    MMTabBarItem(id: AppTab.profile.rawValue, label: "Stats", icon: "user", badge: mm.friendsNeedAttention),
+                    MMTabBarItem(id: AppTab.profile.rawValue, label: "Stats", icon: "user"),
                 ],
                 selection: Binding(
                     get: { mm.tab.rawValue },

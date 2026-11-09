@@ -6,7 +6,7 @@ Stats uses the Quick Log technique sheet and personal saved hit details. Its emp
 
 1. Run the **QuickTrainingLogMock** Xcode scheme on an iPhone simulator.
 2. Choose **Mock data → Technique stats**. Stats opens with explicit sample hits for Heel hook, Armbar and Back take across the last two weeks.
-3. Below **Your rhythm**, verify three cards: technique name, both week totals, weekday labels, integer hit ticks, solid coral this week and muted dashed last week. The current line stops at today. There is no paragraph, percentage comparison or selector.
+3. Below **Your rhythm**, verify three cards: technique name, Weekly and Monthly mini tabs inside each card, both period totals, integer hit ticks, solid coral for the current period and muted dashed for the previous period. Weekly is selected initially, with Monday–Sunday labels. Tap Monthly: totals and legend switch to this month/last month, and the axis shows day-of-month labels. Compare calendar months with their actual lengths (including leap February); neither series invents days to pad a shorter month. The current line stops at today in both views. Each card keeps its own selection. There is no paragraph or percentage comparison.
 4. The personal tab and header read **Stats**, retaining the person icon. Other people's pages remain profiles; Activity/Gallery, Friends and Settings remain accessible.
 
 ## Real quick-log behavior
@@ -17,6 +17,7 @@ Stats uses the Quick Log technique sheet and personal saved hit details. Its emp
 - Save the same technique twice on one day; sum both logs at that day. Log an older date and verify its selected date, rather than the save time, determines the bucket.
 - Delete/Undo a log; counts update and the final technique chart gives way to the Peek-a-boo invitation when no saved hits remain. Removing a technique from the usual list preserves its chart. Re-add the same name with different casing; it shares a chart with the earlier name.
 - Log only last week: this week shows zero through today and last week's actual line. First-ever log this week: last week's line is zero. Older-only techniques retain a chart with zero recent totals. Future dates never add points.
+- At the start of a month, Monthly starts fresh and the completed month becomes last month. Verify 28/29/30/31-day months, Dec/Jan, backdated hits, multiple logs on one day and future-date exclusion. Switching tabs must update totals, legend, axis and VoiceOver summaries together.
 - At Monday midnight, this week starts fresh and the completed week becomes last week. Repeat across a daylight-saving change, timezone change and Dec/Jan boundary.
 - Sign out/switch accounts during a save: no list, rep totals or chart leaks into the next account. Hit details remain account-scoped device storage, without cross-device sync.
 - In the installed app, save hits against a live Quick Log and refresh: its lowercase server UUID must match the local hit key. Relaunch with an older uppercase-key cache: prior hits should appear without logging them again. Migration preserves counts and avoids counting a mixed-case duplicate twice; no backend deployment is required.
@@ -24,7 +25,7 @@ Stats uses the Quick Log technique sheet and personal saved hit details. Its emp
 
 ## Verification
 
-`TechniqueTrendTests` covers aggregation, empty states, removal/re-addition, date validation, older history, Monday/DST boundaries, selected-date timezone behavior, save/Undo, account clearing and the explicit preview. CI builds the shared prototype and tests the native app, then checks its Release archive. Swift syntax and Xcode project membership can be checked locally without Xcode.
+`TechniqueTrendTests` covers aggregation, empty states, removal/re-addition, date validation, older history, Monday/DST boundaries, unequal month lengths, leap February, month/year rollover, selected-date timezone behavior, save/Undo, account clearing and the explicit preview. CI builds the shared prototype and tests the native app, then checks its Release archive. Swift syntax and Xcode project membership can be checked locally without Xcode.
 
 ## Empty-state visual checks
 

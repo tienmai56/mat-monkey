@@ -72,12 +72,7 @@ struct WelcomeScreen: View {
         }
         .mmSheet(isPresented: $showSettings, title: "Settings") {
             VStack(alignment: .leading, spacing: 16) {
-                Toggle("Share usage data", isOn: Binding(get: { mm.analyticsEnabled }, set: { mm.setAnalyticsEnabled($0) }))
-                    .tint(MMColor.accent)
-                Text("Help improve Mat Monkey. No emails or training notes. Usage events are retained for 180 days. Turning this off deletes your collected history.")
-                    .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
-                Text("Export").mmFont(.display, 18)
-                MMButton("Export local sessions", variant: .secondary, iconLeft: "download") { showExport = true }
+                MMSettingsAction("Export local sessions", icon: "download") { showExport = true }
             }
             .sheet(isPresented: $showExport) { mm.runtime?.exportView() }
         }
