@@ -23,6 +23,8 @@ struct SessionTicket: View {
     var completionStatus: TrainingCompletionStatus? = nil
     /// Training can replace the host label with a session-specific completion action.
     var onComplete: (() -> Void)? = nil
+    /// Crew tickets retain the join action after RSVP confirmation.
+    var showsCrewJoin = false
     var onTap: (() -> Void)?
 
     var body: some View {
@@ -100,13 +102,22 @@ struct SessionTicket: View {
                             MMAvatarStack(people: going, size: 28, ring: .white)
                             Spacer(minLength: 4)
                             PersonProfileButton(person: organizer) {
-                                Text(session.organizer == "me" ? "You host" : "by \(organizer.firstName)")
+                                Text(session.organizer == "me" ? "You host" : (showsCrewJoin ? organizer.firstName : "by \(organizer.firstName)"))
                                     .mmFont(.body, 12, .semibold, lineHeight: 1).foregroundStyle(MMColor.textTertiary)
                             }
                         }
                     }
                 }
                 .padding(.top, 4)
+                if showsCrewJoin {
+                    let joined = session.status(of: "me") == .going
+                    MMButton(joined ? "Joined" : "Join", size: .md, iconLeft: "check", fullWidth: true) {
+                        mm.rsvp(session.id, .going)
+                    }
+                    .disabled(joined || mm.busy)
+                    .accessibilityLabel("\(joined ? "Joined" : "Join") \(session.title)")
+                    .padding(.top, MMSpace.s2)
+                }
             }
             .padding(.vertical, 14)
             .padding(.leading, 16)

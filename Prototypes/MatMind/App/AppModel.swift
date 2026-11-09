@@ -669,14 +669,13 @@ final class AppModel {
             }
     }
 
-    /// Open from your crew: friends' link-visible plans you haven't answered, soonest first.
-    /// Joining moves a session into Coming up, so it is never listed in both.
+    /// Crew plans remain visible after joining, with their confirmed RSVP.
+    /// Activity renders these once, separately from the other personal plans.
     func openCrewSessions(at now: Date = Date()) -> [Session] {
-        let personal = Set(calendarSessions.map(\.id))
         var seen: Set<String> = []
-        return discoverableSessions
-            .filter { seen.insert($0.id).inserted && !personal.contains($0.id) }
-            .filter { $0.organizer != "me" && $0.privacy == .link && $0.status(of: "me") == nil && startDate(of: $0) > now }
+        return (calendarSessions + discoverableSessions)
+            .filter { seen.insert($0.id).inserted }
+            .filter { $0.organizer != "me" && $0.privacy == .link && ($0.status(of: "me") == nil || $0.status(of: "me") == .going) && startDate(of: $0) > now && trainingCompletionStatus($0) == nil }
             .sorted {
                 let first = startDate(of: $0), second = startDate(of: $1)
                 return first == second ? $0.id < $1.id : first < second
