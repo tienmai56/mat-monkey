@@ -131,20 +131,14 @@ struct ProfileScreen: View {
                 FindMeByNumberSection()
                     .padding(.top, 4)
                 if mm.isLive {
-                    Toggle("Share usage data", isOn: Binding(get: { mm.analyticsEnabled }, set: { mm.setAnalyticsEnabled($0) }))
-                        .tint(MMColor.accent)
-                    Text("No emails or training notes. Usage events are retained for 180 days. Turning this off deletes your collected history.")
-                        .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
-                    Text("Export").mmFont(.display, 18)
-                    MMButton("Export local sessions", variant: .secondary, iconLeft: "download") { showExport = true }
+                    MMSettingsAction("Export local sessions", icon: "download") { showExport = true }
                     notificationsRow
-                    MMButton("Delete account", variant: .ghost, iconLeft: "trash-2") { deleteAccount = true }
+                    MMSettingsAction("Delete account", icon: "trash-2") { deleteAccount = true }
                 }
-                MMButton("Sign out", variant: .ghost, iconLeft: "log-out") {
+                MMSettingsAction("Sign out", icon: "log-out") {
                     showSettings = false
                     mm.signOutOfDemo()
                 }
-                    .padding(.leading, -10)
             }
             .sheet(isPresented: $showExport) { mm.runtime?.exportView() }
             .mmSheet(isPresented: $deleteAccount,
@@ -184,13 +178,13 @@ struct ProfileScreen: View {
     private var notificationsRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             if pushStatus == .denied {
-                MMButton("Turn on in Settings", variant: .ghost, iconLeft: "bell") {
+                MMSettingsAction("Turn on in Settings", icon: "bell") {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
                 }
                 Text("Notifications are off for Mat Monkey, so you could miss an invite to train.")
                     .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
             } else {
-                MMButton(enablingPush ? "Enabling…" : "Enable notifications", variant: .ghost, iconLeft: "bell") {
+                MMSettingsAction(enablingPush ? "Enabling…" : "Enable notifications", icon: "bell") {
                     Task { await enablePush() }
                 }
                 .disabled(enablingPush)
