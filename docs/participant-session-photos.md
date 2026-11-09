@@ -17,8 +17,9 @@ and link audiences are preserved. Authenticated capability and audience-command
 verification passed in a rolled-back transaction; content counts were unchanged,
 the bucket stayed private, and security advisory findings matched the baseline.
 
-- The host chooses **Friends** (the default) or **Everyone** from session details,
-  the share composer, or a published memory's options. Friends retains the
+- The host chooses **Friends** (the default) or **Everyone** from the share
+  composer or a published memory's options. Session details keep the focus and
+  photos together without a separate audience section. Friends retains the
   existing published audience: tagged participants and their friends. Everyone
   includes all signed-in Mat Monkey members. This is separate from who can join.
 - Before the host publishes, accepted participants can see saved photos and
@@ -189,3 +190,18 @@ optional `participant_photo_comments_available` snapshot flag prevents the new
 client from silently submitting a comment to an older server. Existing clients
 can still upload without a comment. Native build and device checks require
 Xcode on macOS; the local SQL regression suite exercises database behavior.
+
+## Bottom comment composer
+
+Published post details have one general post comment input in the sticky footer,
+with the current user's avatar and send action. There are no photo-specific reply
+buttons, photo target selectors, or photo reply composers in session or post
+details. Existing photo comments remain visible, with their deletion controls.
+The photo header identifies the owner, so their opening comment does not repeat
+their name. Comments by other people and later comments still identify the author.
+
+On a device, verify that only the general post comment field appears at the bottom
+of a published post, stays above the keyboard, and sends to the post discussion.
+Check that a photo owner's opening comment shows their name once, while comments
+from other people retain their author names. Session details should have no reply
+buttons or photo comment input. Photo upload captions remain available.
