@@ -304,6 +304,8 @@ struct SessionPhotoComments: View {
     @Environment(AppModel.self) private var mm
     let photo: SessionPhoto
     let host: String
+    var collapsibleComposer = false
+    @State private var composerExpanded = false
     @State private var text = ""
     @State private var sending = false
     @State private var loading = false
@@ -333,16 +335,22 @@ struct SessionPhotoComments: View {
                     }
                 }
             }
-            MMTextField(placeholder: "Add a comment", text: $text, multiline: true, rows: 2)
-                .disabled(sending)
-                .onChange(of: text) { _, _ in actionID = UUID() }
-            HStack {
-                if text.unicodeScalars.count > 2000 {
-                    Text("Keep it to 2,000 characters.").mmFont(.body, 13).foregroundStyle(MMColor.danger500)
+            if collapsibleComposer && !composerExpanded {
+                MMButton("Comment on photo", variant: .ghost, size: .sm) {
+                    composerExpanded = true
                 }
-                Spacer()
-                MMButton(sending ? "Sending…" : "Send", variant: .secondary, size: .sm, iconLeft: "send") { send() }
-                    .disabled(sending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.unicodeScalars.count > 2000 || mm.busy)
+            } else {
+                MMTextField(placeholder: "Add a comment", text: $text, multiline: true, rows: 2)
+                    .disabled(sending)
+                    .onChange(of: text) { _, _ in actionID = UUID() }
+                HStack {
+                    if text.unicodeScalars.count > 2000 {
+                        Text("Keep it to 2,000 characters.").mmFont(.body, 13).foregroundStyle(MMColor.danger500)
+                    }
+                    Spacer()
+                    MMButton(sending ? "Sending…" : "Send", variant: .secondary, size: .sm, iconLeft: "send") { send() }
+                        .disabled(sending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.unicodeScalars.count > 2000 || mm.busy)
+                }
             }
             if let error { Text(error).mmFont(.body, 13).foregroundStyle(MMColor.danger500) }
         }
