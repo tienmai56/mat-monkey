@@ -15,6 +15,7 @@ struct QuickLogSheet: View {
     var logID: String? = nil
     var onClose: () -> Void
 
+    @State private var telemetryAttempt = UUID().uuidString.lowercased()
     @State private var counts: [String: Int] = [:]
     @State private var editing = false
     @State private var adding = false
@@ -118,6 +119,7 @@ struct QuickLogSheet: View {
             if let logID, !ids.contains(logID) { onClose() }
         }
         .onAppear {
+            if logID == nil { mm.runtime?.track("quick_log_tapped", screen: "quick_log", properties: ["creation_attempt_id": telemetryAttempt]) }
             guard let logID else { return }
             counts = Dictionary((mm.quickLogHitsByID[logID] ?? []).map { ($0.id, $0.count) }, uniquingKeysWith: +)
         }
@@ -247,7 +249,7 @@ struct QuickLogSheet: View {
         guard canSave else { return }
         saveFailed = false
         Task {
-            if await mm.addQuickLog(date, counts: counts) { onClose() }
+            if await mm.addQuickLog(date, counts: counts, attemptID: telemetryAttempt) { onClose() }
             else { saveFailed = true }
         }
     }

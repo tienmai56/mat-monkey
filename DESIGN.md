@@ -329,7 +329,7 @@ All upcoming sessions appear under Coming up in the host's and accepted guests' 
 
 | # | Screen | Prototype file |
 |---|---|---|
-| 0 | Welcome / Google sign-up and login | `Prototypes/MatMind/Features/Welcome/WelcomeScreen.swift` (native), `Prototypes/WelcomePreview/` (browser companion) |
+| 0 | Welcome / Google and Apple sign-up and login | `Prototypes/MatMind/Features/Welcome/WelcomeScreen.swift` (native), `Prototypes/WelcomePreview/` (browser companion) |
 | 1 | Activity feed | `ui_kits/app/Activity.jsx` |
 | 2 | Upcoming training (+ empty state) | `ui_kits/app/Training.jsx` |
 | 3 | Create training session (plan / log past) | `ui_kits/app/Create.jsx` |
@@ -520,6 +520,18 @@ Native: `Features/Goals/GoalsScreen.swift`, `Features/Goals/GoalSharing.swift`, 
 
 **Goal editor sheet:** the **Add a goal** / **Edit goal** header leads directly into **Goal** and **Break it down**, both using the `titleM` typography token (18pt Bricolage Grotesque). The goal field keeps its example placeholder; the parts section offers **Add a part**. Omit the introductory paragraph and the instructions about adding notes and attachments. Keep the sticky **Add goal** / **Save goal** action and the existing part editor controls.
 
+### Share to your story
+
+People who trained in a published memory see a plain ink **share-2** icon button (44pt, same weight as Comment, aria "Share to your story") at the right end of the post's Like · Comment row. It is deliberately quiet: no tint, label or pulse, so Like stays the only coral on the card. "On N profiles" sits in the post's date line.
+
+The button opens a sheet, **Share to your story** ("The Silverback hops on your photo. Pick its move."): a half-size live preview of the 9:16 story, a **Monkey move** picker (3-column chips), a **Show who trained** switch ("First names and gym only", on by default), the primary **Share to Instagram story** and a ghost **Save video**. The story is a paper canvas with the first photo (or a video's first frame, or the caption for note-only posts) in a tilted polaroid, the gym on a tape label, the session title and first names, and the `MMWordmark` lockup; Instagram's top and bottom overlays stay clear.
+
+**Moves** (the official Silverback, moved only as a whole: offset, even scale, opacity; never rotated, squashed, mirrored, recolored or given props or expressions): **Oss bow** (dips and pops back, "Oss." stamps in), **Crash zoom** (slams in from 3×, the photo shakes, "Game face on."), **Duo bump** (two marks meet at the partner's friend-hue knot, "You & Sam."; only offered when someone else trained), **Tap tap** (three slams with coral rings and "tap tap tap."), **Round six** (sinks a little lower each breath, sweat drops, the round counter ticks to 6) and **Shrimp** (hip-escapes across a mat line in four hops, leaving a coral track, "Shrimped home."). Reduce Motion shows the settled pose in the preview.
+
+Sharing renders the loop to a 1080×1920 H.264 MP4 (two passes; three for the short bow) and hands it to Instagram Stories when it's installed and `FacebookAppID` is set in Info.plist, otherwise to the system share sheet. **Save video** adds it to Photos (add-only access). Failures are an ink toast: "Couldn't make your story. Try again."
+
+Native: `Prototypes/MatMind/Features/Activity/StoryShare.swift` (`StoryMove`, `StoryCard`, `StoryVideoExporter`, `StoryShareModifier`), button in `PostCard` (`ActivityScreen.swift`).
+
 ### External shared-link previews
 
 Training-session links show a useful summary before opening the app: session title,
@@ -585,7 +597,7 @@ Roll call finds training partners who are already in your phone. It is opt-in on
 - **Find me by number:** in Account for everyone, as a plain form row with one 14pt bold display label, a 16pt `info` icon in a 44pt button, and the standard 52×32 `MMSwitch` with a 44pt touch target. No separate heading or tinted card. A full-width 13pt helper reads "Teammates with your number can find you in Roll call. Your number stays private." Once confirmed, a compact row shows a mint-700 `circle-check`, "Number ending 4567" and a secondary **Change**. The info button opens a **Find me by number** sheet explaining that teammates see name, gym and belt, matching uses a scrambled copy of the confirmed number, Mat Monkey never texts contacts, and switching off removes matches immediately. A secondary **Done** closes it. The nudge at the end of Roll call keeps its paper-2 card. Turning it on without a confirmed number opens a two-step sheet: **Add your number** (mobile number field; numbers without a country code use your region's) → **Send code**, then **Check your texts** (6-digit code, one-time-code autofill) → **Confirm my number**, which also switches findability on. Confirming proves the number is yours, so no one can pose as you in someone else's contacts.
 - **Privacy:** contacts are read on the device. Only phone numbers, normalized to E.164, are sent, at most 1000 per check and 5000 per day, and they're compared against keyed hashes and never stored. Your own number is matched only while it is confirmed through Supabase Auth and the setting is on. A changed number needs switching on again. Matches carry name, @username, belt, stripes, gym and monkey only, and blocked people in either direction never match. Matching widens nothing else: profile RLS, circle suggestions and name search stay as they are. The invited list is kept on the device only.
 
-Native: `RollCallScreen`, `FindMeByNumberSection` (also in the Account sheet), `App/ContactRollCall.swift` (`PhoneNumbers`, `ContactBook`, `AppModel.runRollCall`), `LiveMatMindRuntime.matchContacts`. 
+Native: `RollCallScreen`, `FindMeByNumberSection` (also in the Account sheet), `App/ContactRollCall.swift` (`PhoneNumbers`, `ContactBook`, `AppModel.runRollCall`), `LiveMatMindRuntime.matchContacts`. Backend: `supabase/migrations/20261107213000_contact_roll_call.sql` (`match_contacts`, `contact_discovery`, `set_contact_discovery`). Setup: `docs/contact-roll-call.md`.
 
 ### Calendar sync (Account)
 
@@ -598,7 +610,7 @@ Profile › Settings gear › Account, right after **Find me by number** (live a
 - **Google not connected:** a 13pt secondary note ("Connect your Google account once. We only add and update Mat Monkey sessions, nothing else on your calendar.") and a full-width secondary **Connect Google Calendar** (system sign-in sheet; "Connecting…" while open). A revoked connection returns to this state. Builds without a Google client ID show "Google Calendar isn't available in this version yet."
 - **Errors:** coral-700 "Couldn't update your calendar. We'll try again soon." The next refresh retries.
 
-Native: `Features/Profile/CalendarSyncSection.swift`, `App/CalendarSync.swift` (`CalendarSync`, EventKit full access, Google Calendar API with PKCE and `calendar.events` scope), `AppModel.syncCalendar` called from `LiveMatMindRuntime.sync`. Setup: `NSCalendarsFullAccessUsageDescription` and `GoogleCalendarClientID` (an iOS OAuth client with the Calendar API enabled) in `IntentionalTrainingNotes/Info.plist`. Design canvas: Calendar Sync Directions (Claude design artifact), P1.Backend: `supabase/migrations/20261107213000_contact_roll_call.sql` (`match_contacts`, `contact_discovery`, `set_contact_discovery`). Setup: `docs/contact-roll-call.md`.
+Native: `Features/Profile/CalendarSyncSection.swift`, `App/CalendarSync.swift` (`CalendarSync`, EventKit full access, Google Calendar API with PKCE and `calendar.events` scope), `AppModel.syncCalendar` called from `LiveMatMindRuntime.sync`. Settings, event references and Google tokens are isolated by Mat Monkey account. Failed offline removals persist for cleanup retries, including after sign-out; another account never inherits that connection. Setup, privacy disclosure, Google verification and device checks: `docs/google-calendar-setup.md`. Design canvas: Calendar Sync Directions (Claude design artifact), P1.
 
 ### Monkeys
 

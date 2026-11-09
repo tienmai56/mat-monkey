@@ -133,8 +133,10 @@ struct ProfileScreen: View {
                 if mm.isLive {
                     CalendarSyncSection()
                         .padding(.top, 4)
-                }
-                if mm.isLive {
+                    Toggle("Share usage data", isOn: Binding(get: { mm.analyticsEnabled }, set: { mm.setAnalyticsEnabled($0) }))
+                        .tint(MMColor.accent)
+                    Text("No emails or training notes. Usage events are retained for 180 days. Turning this off deletes your collected history.")
+                        .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
                     Text("Export").mmFont(.display, 18)
                     MMButton("Export local sessions", variant: .secondary, iconLeft: "download") { showExport = true }
                     notificationsRow

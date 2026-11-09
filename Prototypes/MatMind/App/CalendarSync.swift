@@ -31,7 +31,7 @@ enum CalendarProvider: String, CaseIterable {
 /// Profile › Account › Add to my calendar. Keeps the sessions you host or joined on Apple
 /// Calendar (EventKit) or Google Calendar (Calendar API), adding, moving and removing events
 /// as plans change. Only events Mat Monkey created are ever touched.
-@Observable
+@MainActor @Observable
 final class CalendarSync {
     enum Status: Equatable {
         /// Off, or nothing to report yet.
@@ -51,18 +51,26 @@ final class CalendarSync {
     private(set) var provider: CalendarProvider
     private(set) var status: Status = .idle
     private(set) var connectingGoogle = false
+    let accountID: String?
 
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private let apple = AppleCalendarWriter()
-    @ObservationIgnored private let google = GoogleCalendarWriter(clientID: CalendarSync.googleClientID)
+    @ObservationIgnored private let apple: any AppleCalendarWriting
+    @ObservationIgnored private let google: any GoogleCalendarWriting
+    @ObservationIgnored private var connection: Task<Void, Never>?
     @ObservationIgnored private var latest: [CalendarSyncEvent]?
     @ObservationIgnored private var latestNow = Date()
     @ObservationIgnored private var running: Task<Void, Never>?
     @ObservationIgnored private var pending = false
 
-    private static let onKey = "matmonkeys.calendarSync.on"
-    private static let providerKey = "matmonkeys.calendarSync.provider"
-    private static func recordsKey(_ provider: CalendarProvider) -> String { "matmonkeys.calendarSync.records.\(provider.rawValue)" }
+    private static let cleanupKey = "matmonkeys.calendarSync.pendingCleanup"
+    private var prefix: String { "matmonkeys.calendarSync.\(accountID ?? "preview")" }
+    private var onKey: String { "\(prefix).on" }
+    private var providerKey: String { "\(prefix).provider" }
+    private func recordsKey(_ provider: CalendarProvider) -> String { "\(prefix).records.\(provider.rawValue)" }
+    var cleanupPending: Bool {
+        guard let accountID else { return false }
+        return (defaults.stringArray(forKey: Self.cleanupKey) ?? []).contains(accountID)
+    }
 
     /// `GoogleCalendarClientID` in Info.plist: an iOS OAuth client from Google Cloud with the Calendar API enabled.
     static var googleClientID: String? {
@@ -71,22 +79,54 @@ final class CalendarSync {
         return id
     }
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, accountID: String? = nil,
+         apple: (any AppleCalendarWriting)? = nil, google: (any GoogleCalendarWriting)? = nil) {
         self.defaults = defaults
-        isOn = defaults.bool(forKey: Self.onKey)
-        provider = CalendarProvider(rawValue: defaults.string(forKey: Self.providerKey) ?? "") ?? .apple
+        self.accountID = accountID
+        self.apple = apple ?? AppleCalendarWriter()
+        self.google = google ?? GoogleCalendarWriter(clientID: Self.googleClientID, accountID: accountID)
+        let prefix = "matmonkeys.calendarSync.\(accountID ?? "preview")"
+        isOn = accountID != nil && defaults.bool(forKey: "\(prefix).on")
+        provider = CalendarProvider(rawValue: defaults.string(forKey: "\(prefix).provider") ?? "") ?? .apple
         status = isOn ? currentBlocker() ?? .idle : .idle
+    }
+
+    /// Old accounts retain only removal work and their own token until cleanup succeeds.
+    /// Never load their sessions or enable sync when retrying this work.
+    static func retryPendingCleanup(excluding accountID: String?, defaults: UserDefaults = .standard) async {
+        guard !retryingCleanup else { return }
+        retryingCleanup = true
+        defer { retryingCleanup = false }
+        for owner in defaults.stringArray(forKey: cleanupKey) ?? [] where owner != accountID {
+            await CalendarSync(defaults: defaults, accountID: owner).signOut()
+        }
+    }
+
+    private static var retryingCleanup = false
+
+    func waitForPendingWork() async { await running?.value }
+
+    private func markCleanup(_ pending: Bool) {
+        guard let accountID else { return }
+        var owners = Set(defaults.stringArray(forKey: Self.cleanupKey) ?? [])
+        if pending { owners.insert(accountID) } else { owners.remove(accountID) }
+        defaults.set(Array(owners).sorted(), forKey: Self.cleanupKey)
     }
 
     // MARK: Settings
 
     func setOn(_ on: Bool) {
+        guard accountID != nil else { return }
+        if on, cleanupPending {
+            enqueue { await self.finishCleanup() }
+            return
+        }
         guard on != isOn else { return }
         isOn = on
-        defaults.set(on, forKey: Self.onKey)
+        defaults.set(on, forKey: onKey)
         if on {
             status = currentBlocker() ?? .idle
-            if provider == .apple, AppleCalendarWriter.accessStatus == .notDetermined {
+            if provider == .apple, apple.accessStatus == .notDetermined {
                 Task { @MainActor in
                     _ = await apple.requestAccess()
                     schedule()
@@ -96,8 +136,8 @@ final class CalendarSync {
             }
         } else {
             status = .idle
-            let old = provider
-            enqueue { await self.removeUpcoming(from: old) }
+            markCleanup(true)
+            enqueue { await self.finishCleanup(disconnectGoogle: false) }
         }
     }
 
@@ -106,11 +146,11 @@ final class CalendarSync {
         guard newProvider != provider else { return }
         let old = provider
         provider = newProvider
-        defaults.set(newProvider.rawValue, forKey: Self.providerKey)
+        defaults.set(newProvider.rawValue, forKey: providerKey)
         guard isOn else { return }
         status = currentBlocker() ?? .idle
         enqueue { await self.removeUpcoming(from: old) }
-        if newProvider == .apple, AppleCalendarWriter.accessStatus == .notDetermined {
+        if newProvider == .apple, apple.accessStatus == .notDetermined {
             Task { @MainActor in
                 _ = await apple.requestAccess()
                 schedule()
@@ -121,18 +161,25 @@ final class CalendarSync {
     }
 
     var googleConnected: Bool { google.isConnected }
+    var googleCleanupNeedsConnection: Bool { cleanupPending && !loadRecords(.google).isEmpty && !google.isConnected }
 
     /// Runs Google's sign-in in the system browser sheet, then syncs.
     func connectGoogle(_ authenticate: @escaping (URL, String) async throws -> URL) {
+        guard accountID != nil, isOn || cleanupPending else { return }
         guard !connectingGoogle else { return }
         guard google.clientID != nil else { status = .googleUnavailable; return }
         connectingGoogle = true
-        Task { @MainActor in
+        connection = Task { @MainActor in
             defer { connectingGoogle = false }
             do {
                 try await google.connect(authenticate)
+                try Task.checkCancellation()
                 status = .idle
-                schedule()
+                if cleanupPending {
+                    enqueue { await self.finishCleanup() }
+                } else {
+                    schedule()
+                }
             } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
                 status = currentBlocker() ?? .idle
             } catch {
@@ -143,8 +190,12 @@ final class CalendarSync {
 
     /// Back from iOS Settings: access may have changed while the app was away.
     func refreshAccess() {
+        if cleanupPending {
+            enqueue { await self.finishCleanup() }
+            return
+        }
         guard isOn else { return }
-        if status == .appleAccessOff || status == .idle { schedule() }
+        schedule()
     }
 
     // MARK: Sessions
@@ -153,27 +204,46 @@ final class CalendarSync {
     func update(_ events: [CalendarSyncEvent], now: Date = Date()) {
         latest = events
         latestNow = now
+        if cleanupPending {
+            enqueue { await self.finishCleanup() }
+            return
+        }
         guard isOn else { return }
         schedule()
     }
 
     /// Signing out takes this account's upcoming sessions off the calendar and turns sync off,
     /// so the next person to sign in on this phone starts clean.
-    func signOut() async {
+    func prepareForSignOut() {
+        guard accountID != nil else { return }
         latest = nil
-        let wasOn = isOn
         isOn = false
-        defaults.set(false, forKey: Self.onKey)
+        defaults.set(false, forKey: onKey)
         status = .idle
+        markCleanup(true)
         queued.removeAll()
         pending = false
+        connection?.cancel()
         running?.cancel()
+    }
+
+    func signOut() async {
+        guard accountID != nil else { return }
+        prepareForSignOut()
         await running?.value
         running = nil
-        if wasOn { await removeUpcoming(from: provider) }
-        // Past events stay as the member's history; forget their records either way.
-        for p in CalendarProvider.allCases { defaults.removeObject(forKey: Self.recordsKey(p)) }
-        await google.disconnect()
+        await finishCleanup()
+    }
+
+    private func finishCleanup(disconnectGoogle: Bool = true) async {
+        for provider in CalendarProvider.allCases { await removeUpcoming(from: provider) }
+        guard CalendarProvider.allCases.allSatisfy({ loadRecords($0).isEmpty }) else {
+            status = .failed("Some sessions still need to be removed from your calendar. We'll retry when you're online.")
+            return
+        }
+        if disconnectGoogle { await google.disconnect() }
+        markCleanup(false)
+        status = .idle
     }
 
     // MARK: Work queue
@@ -210,7 +280,7 @@ final class CalendarSync {
     private func currentBlocker() -> Status? {
         switch provider {
         case .apple:
-            switch AppleCalendarWriter.accessStatus {
+            switch apple.accessStatus {
             case .denied, .restricted, .writeOnly: return .appleAccessOff
             default: return nil
             }
@@ -222,18 +292,29 @@ final class CalendarSync {
 
     @MainActor
     private func reconcile() async {
-        guard isOn, let events = latest else { return }
+        guard isOn, !cleanupPending, let events = latest else { return }
         if let blocker = currentBlocker() { status = blocker; return }
         if provider == .apple, !apple.hasAccess { status = .appleAccessOff; return }
 
         let target = provider
+        // Retry a failed removal from the previous provider after a calendar switch.
+        for previous in CalendarProvider.allCases where previous != target {
+            await removeUpcoming(from: previous)
+        }
         var records = loadRecords(target)
-        var failed = false
+        var failed = CalendarProvider.allCases.contains { $0 != target && !loadRecords($0).isEmpty }
         let wanted = Set(events.map(\.sessionID))
 
         for event in events {
+            guard !Task.isCancelled, isOn, provider == target else { break }
             let record = records[event.sessionID]
             if record?.fingerprint == event.fingerprint { continue }
+            if target == .google, record == nil {
+                // Persist the deterministic ID before I/O: cancellation can hide a successful insert.
+                records[event.sessionID] = CalendarRecord(eventID: GoogleCalendarWriter.eventID(for: event.sessionID),
+                                                         fingerprint: "", start: event.start)
+                saveRecords(records, target)
+            }
             do {
                 let eventID: String
                 switch target {
@@ -253,6 +334,7 @@ final class CalendarSync {
         // Sessions that left your plans: cancelled, declined or left. Remove the ones still
         // ahead; ones that already happened stay on the calendar as history.
         for (sessionID, record) in records where !wanted.contains(sessionID) {
+            guard !Task.isCancelled, isOn, provider == target else { break }
             if record.start > latestNow {
                 do {
                     switch target {
@@ -305,14 +387,14 @@ final class CalendarSync {
     }
 
     private func loadRecords(_ provider: CalendarProvider) -> [String: CalendarRecord] {
-        guard let data = defaults.data(forKey: Self.recordsKey(provider)),
+        guard let data = defaults.data(forKey: recordsKey(provider)),
               let records = try? JSONDecoder().decode([String: CalendarRecord].self, from: data) else { return [:] }
         return records
     }
 
     private func saveRecords(_ records: [String: CalendarRecord], _ provider: CalendarProvider) {
-        if records.isEmpty { defaults.removeObject(forKey: Self.recordsKey(provider)); return }
-        if let data = try? JSONEncoder().encode(records) { defaults.set(data, forKey: Self.recordsKey(provider)) }
+        if records.isEmpty { defaults.removeObject(forKey: recordsKey(provider)); return }
+        if let data = try? JSONEncoder().encode(records) { defaults.set(data, forKey: recordsKey(provider)) }
     }
 }
 
@@ -321,11 +403,21 @@ final class CalendarSync {
 private enum CalendarSyncError: Error { case noCalendar }
 
 /// EventKit needs full access to find and update events it added earlier.
-private final class AppleCalendarWriter {
+@MainActor
+protocol AppleCalendarWriting: AnyObject {
+    var accessStatus: EKAuthorizationStatus { get }
+    var hasAccess: Bool { get }
+    func requestAccess() async -> Bool
+    func upsert(_ draft: CalendarSyncEvent, existingID: String?) throws -> String
+    func remove(eventID: String) throws
+}
+
+@MainActor
+private final class AppleCalendarWriter: AppleCalendarWriting {
     private let store = EKEventStore()
 
-    static var accessStatus: EKAuthorizationStatus { EKEventStore.authorizationStatus(for: .event) }
-    var hasAccess: Bool { Self.accessStatus == .fullAccess }
+    var accessStatus: EKAuthorizationStatus { EKEventStore.authorizationStatus(for: .event) }
+    var hasAccess: Bool { accessStatus == .fullAccess }
 
     func requestAccess() async -> Bool {
         (try? await store.requestFullAccessToEvents()) ?? false
@@ -365,15 +457,31 @@ private enum GoogleCalendarError: Error {
 
 /// Google Calendar API with OAuth 2.0 for installed apps (PKCE, no client secret).
 /// Scope is limited to events; the refresh token lives in the Keychain.
-private final class GoogleCalendarWriter {
+@MainActor
+protocol GoogleCalendarWriting: AnyObject {
+    var clientID: String? { get }
+    var isConnected: Bool { get }
+    func connect(_ authenticate: (URL, String) async throws -> URL) async throws
+    func disconnect() async
+    func upsert(_ draft: CalendarSyncEvent) async throws -> String
+    func remove(eventID: String) async throws
+}
+
+@MainActor
+final class GoogleCalendarWriter: GoogleCalendarWriting {
     let clientID: String?
     private var accessToken: String?
     private var expiry = Date.distantPast
-    private let keychain = KeychainItem(service: "com.matmonkey.calendarSync.google", account: "refreshToken")
+    private let keychain: KeychainItem
+    private let session: URLSession
     private static let scope = "https://www.googleapis.com/auth/calendar.events"
     private static let api = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
 
-    init(clientID: String?) { self.clientID = clientID }
+    init(clientID: String?, accountID: String?, session: URLSession = .shared) {
+        self.clientID = clientID
+        self.session = session
+        keychain = KeychainItem(service: "com.matmonkey.calendarSync.google", account: accountID ?? "preview")
+    }
 
     var isConnected: Bool { keychain.read() != nil }
 
@@ -386,7 +494,8 @@ private final class GoogleCalendarWriter {
 
     func connect(_ authenticate: (URL, String) async throws -> URL) async throws {
         guard let clientID, let redirect else { throw GoogleCalendarError.notConfigured }
-        let verifier = Self.randomVerifier()
+        let verifier = try Self.randomVerifier()
+        let state = try Self.randomVerifier()
         let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
         var auth = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
         auth.queryItems = [
@@ -394,19 +503,26 @@ private final class GoogleCalendarWriter {
             .init(name: "redirect_uri", value: redirect.uri),
             .init(name: "response_type", value: "code"),
             .init(name: "scope", value: Self.scope),
+            .init(name: "state", value: state),
             .init(name: "code_challenge", value: challenge),
             .init(name: "code_challenge_method", value: "S256"),
             .init(name: "prompt", value: "consent"),
         ]
         let callback = try await authenticate(auth.url!, redirect.scheme)
-        guard let code = URLComponents(url: callback, resolvingAgainstBaseURL: false)?
-            .queryItems?.first(where: { $0.name == "code" })?.value else { throw GoogleCalendarError.badResponse(0) }
+        try Task.checkCancellation()
+        let returned = URLComponents(url: callback, resolvingAgainstBaseURL: false)
+        guard callback.scheme == redirect.scheme, callback.path == "/oauthredirect",
+              returned?.queryItems?.first(where: { $0.name == "state" })?.value == state,
+              let code = returned?.queryItems?.first(where: { $0.name == "code" })?.value else {
+            throw GoogleCalendarError.badResponse(0)
+        }
         let tokens = try await tokenRequest([
             "client_id": clientID, "code": code, "code_verifier": verifier,
             "grant_type": "authorization_code", "redirect_uri": redirect.uri,
         ])
         guard let refresh = tokens["refresh_token"] as? String else { throw GoogleCalendarError.badResponse(0) }
-        keychain.write(refresh)
+        try Task.checkCancellation()
+        try keychain.write(refresh)
         store(tokens)
     }
 
@@ -415,8 +531,9 @@ private final class GoogleCalendarWriter {
            var revoke = URLComponents(string: "https://oauth2.googleapis.com/revoke") {
             revoke.queryItems = [.init(name: "token", value: token)]
             var request = URLRequest(url: revoke.url!)
+            request.timeoutInterval = 15
             request.httpMethod = "POST"
-            _ = try? await URLSession.shared.data(for: request)
+            _ = try? await session.data(for: request)
         }
         keychain.delete()
         accessToken = nil
@@ -464,13 +581,14 @@ private final class GoogleCalendarWriter {
     private func send(_ method: String, _ url: String, body: Data?, retried: Bool = false) async throws -> (Data, HTTPURLResponse) {
         let bearer = try await token()
         var request = URLRequest(url: URL(string: url)!)
+        request.timeoutInterval = 15
         request.httpMethod = method
         request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
         if let body {
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw GoogleCalendarError.badResponse(0) }
         if http.statusCode == 401, !retried {
             accessToken = nil
@@ -503,6 +621,7 @@ private final class GoogleCalendarWriter {
 
     private func tokenRequest(_ form: [String: String]) async throws -> [String: Any] {
         var request = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
+        request.timeoutInterval = 15
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         var allowed = CharacterSet.alphanumerics
@@ -511,7 +630,7 @@ private final class GoogleCalendarWriter {
             .map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: allowed) ?? $0.value)" }
             .joined(separator: "&")
             .data(using: .utf8)
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code),
               let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -520,9 +639,10 @@ private final class GoogleCalendarWriter {
         return json
     }
 
-    private static func randomVerifier() -> String {
+    private static func randomVerifier() throws -> String {
         var bytes = [UInt8](repeating: 0, count: 48)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        guard status == errSecSuccess else { throw GoogleCalendarError.badResponse(Int(status)) }
         return Data(bytes).base64URL
     }
 }
@@ -557,12 +677,13 @@ private struct KeychainItem {
         return String(data: data, encoding: .utf8)
     }
 
-    func write(_ value: String) {
+    func write(_ value: String) throws {
         delete()
         var q = query
         q[kSecValueData as String] = Data(value.utf8)
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(q as CFDictionary, nil)
+        let status = SecItemAdd(q as CFDictionary, nil)
+        guard status == errSecSuccess else { throw GoogleCalendarError.badResponse(Int(status)) }
     }
 
     func delete() {
@@ -604,7 +725,7 @@ extension AppModel {
 
     /// Called after each live refresh. Demo sessions never reach a real calendar.
     func syncCalendar(now: Date = Date()) {
-        guard isLive else { return }
+        guard isLive, calendarSnapshotReady else { return }
         calendarSync.update(calendarSyncEvents(now: now), now: now)
     }
 

@@ -1,20 +1,24 @@
 import SwiftUI
+import AuthenticationServices
 
-/// Shared welcome screen. The installed app uses live Google authentication;
+/// Shared welcome screen. The installed app uses live Google and Apple authentication;
 /// the prototype and UI review use the sample-data adapter.
 ///
 /// Layout (design "S2 · Tape confetti"): calm paper ground, strips of athletic
 /// tape in the friend hues drifting down behind a clear zone around the brand,
-/// a small settled pile above the single primary action.
+/// a small settled pile above the sign-in actions.
 struct WelcomeScreen: View {
     @Environment(AppModel.self) private var mm
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var showSettings = false
     @State private var showExport = false
-    @State private var isContinuing = false
+    @State private var continuingProvider: String?
     @State private var signInTask: Task<Void, Never>?
     @State private var appeared = false
+
+    private var isContinuing: Bool { continuingProvider != nil }
+    private var signInDisabled: Bool { isContinuing || mm.runtime?.busy == true }
 
     var body: some View {
         GeometryReader { geometry in
@@ -29,6 +33,7 @@ struct WelcomeScreen: View {
                         .padding(.horizontal, -MMSpace.s4)
                     VStack(spacing: MMSpace.s3) {
                         googleButton
+                        appleButton
 #if DEBUG
                         if let previewAction = mm.previewAction {
                             Button(action: previewAction) {
@@ -67,6 +72,10 @@ struct WelcomeScreen: View {
         }
         .mmSheet(isPresented: $showSettings, title: "Settings") {
             VStack(alignment: .leading, spacing: 16) {
+                Toggle("Share usage data", isOn: Binding(get: { mm.analyticsEnabled }, set: { mm.setAnalyticsEnabled($0) }))
+                    .tint(MMColor.accent)
+                Text("Help improve Mat Monkey. No emails or training notes. Usage events are retained for 180 days. Turning this off deletes your collected history.")
+                    .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
                 Text("Export").mmFont(.display, 18)
                 MMButton("Export local sessions", variant: .secondary, iconLeft: "download") { showExport = true }
             }
@@ -79,7 +88,7 @@ struct WelcomeScreen: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active && !mm.isLive {
                 signInTask?.cancel()
-                isContinuing = false
+                continuingProvider = nil
             }
         }
     }
@@ -118,9 +127,9 @@ struct WelcomeScreen: View {
     }
 
     private var googleButton: some View {
-        Button(action: continueWithGoogle) {
+        Button { continueWithProvider("google") } label: {
             HStack(spacing: MMSpace.s5) {
-                if isContinuing {
+                if continuingProvider == "google" {
                     ProgressView().tint(MMColor.textOnAccent)
                         .frame(width: 28, height: 28)
                 } else {
@@ -134,25 +143,40 @@ struct WelcomeScreen: View {
                         .background(Circle().fill(Color.white))
                         .accessibilityHidden(true)
                 }
-                Text(isContinuing ? "Getting ready…" : "Continue with Google")
+                Text(continuingProvider == "google" ? "Getting ready…" : "Continue with Google")
             }
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(MMButtonStyle(variant: .primary, size: .lg, fullWidth: true))
-        .disabled(isContinuing)
+        .disabled(signInDisabled)
         .accessibilityHint(mm.isLive ? "Sign up or log in with your Google account" : "Opens the prototype with sample data")
         .accessibilityIdentifier("welcome-google-continue")
     }
 
-    private func continueWithGoogle() {
-        guard !isContinuing else { return }
-        if let runtime = mm.runtime {
-            isContinuing = true
-            signInTask = Task { await runtime.authenticate(); isContinuing = false }
-            return
-        }
-        isContinuing = true
+    private var appleButton: some View {
+        NativeAppleContinueButton { continueWithProvider("apple") }
+            .frame(height: MMButtonSize.lg.height)
+            .frame(maxWidth: .infinity)
+            .disabled(signInDisabled)
+            .opacity(signInDisabled ? 0.6 : 1)
+            .accessibilityHint(mm.isLive ? "Sign up or log in with your Apple account" : "Opens the prototype with sample data")
+            .accessibilityValue(continuingProvider == "apple" ? "Signing in" : "")
+            .accessibilityIdentifier("welcome-apple-continue")
+    }
+
+    private func continueWithProvider(_ provider: String) {
+        guard !signInDisabled, mm.runtime != nil || !mm.isLive else { return }
+        continuingProvider = provider
         signInTask = Task { @MainActor in
+            defer { continuingProvider = nil }
+            if let runtime = mm.runtime {
+                if provider == "apple" {
+                    _ = await runtime.perform("sign_in_apple", [:])
+                } else {
+                    await runtime.authenticate()
+                }
+                return
+            }
             do {
                 try await Task.sleep(for: .milliseconds(650))
             } catch {
@@ -163,6 +187,37 @@ struct WelcomeScreen: View {
                 mm.enterDemo()
             }
         }
+    }
+}
+
+/// Apple's own localized logo and title, with the welcome screen's pill shape.
+/// The existing native coordinator presents the sheet and exchanges its token.
+private struct NativeAppleContinueButton: UIViewRepresentable {
+    @Environment(\.isEnabled) private var isEnabled
+    var action: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(action: action) }
+
+    func makeUIView(context: Context) -> ASAuthorizationAppleIDButton {
+        let button = ASAuthorizationAppleIDButton(type: .continue, style: .black)
+        button.cornerRadius = MMButtonSize.lg.height / 2
+        button.addTarget(context.coordinator, action: #selector(Coordinator.continueWithApple), for: .touchUpInside)
+        return button
+    }
+
+    func updateUIView(_ button: ASAuthorizationAppleIDButton, context: Context) {
+        context.coordinator.action = action
+        button.isEnabled = isEnabled
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: ASAuthorizationAppleIDButton, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? uiView.intrinsicContentSize.width, height: MMButtonSize.lg.height)
+    }
+
+    final class Coordinator: NSObject {
+        var action: () -> Void
+        init(action: @escaping () -> Void) { self.action = action }
+        @objc func continueWithApple() { action() }
     }
 }
 

@@ -33,6 +33,19 @@ struct CalendarSyncSection: View {
                 choices(sync)
                     .padding(.top, 4)
                     .transition(.opacity)
+            } else if sync.cleanupPending {
+                Text("Some sessions still need to be removed from your calendar. Open Mat Monkey while online to retry.")
+                    .mmFont(.body, 13, lineHeight: 1.4)
+                    .foregroundStyle(MMColor.textSecondary)
+                if sync.googleCleanupNeedsConnection {
+                    MMButton("Reconnect Google Calendar", variant: .secondary) {
+                        sync.connectGoogle { url, scheme in
+                            try await webAuthenticationSession.authenticate(
+                                using: url, callbackURLScheme: scheme, preferredBrowserSession: .ephemeral)
+                        }
+                    }
+                    .disabled(sync.connectingGoogle)
+                }
             }
         }
         .animation(MMMotion.easeOut(), value: sync.isOn)
@@ -93,7 +106,20 @@ struct CalendarSyncSection: View {
         case .googleUnavailable:
             note("circle-alert", color: MMColor.textTertiary, text: "Google Calendar isn't available in this version yet.")
         case .failed(let message):
-            note("circle-alert", color: MMColor.coral700, text: message)
+            VStack(alignment: .leading, spacing: 14) {
+                note("circle-alert", color: MMColor.coral700, text: message)
+                MMButton("Try again", variant: .secondary) {
+                    if sync.provider == .google, !sync.googleConnected {
+                        sync.connectGoogle { url, scheme in
+                            try await webAuthenticationSession.authenticate(
+                                using: url, callbackURLScheme: scheme, preferredBrowserSession: .ephemeral)
+                        }
+                    } else {
+                        sync.refreshAccess()
+                    }
+                }
+                .disabled(sync.connectingGoogle)
+            }
         }
     }
 
