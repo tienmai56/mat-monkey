@@ -281,8 +281,6 @@ struct SessionPostAudienceControl: View {
                 }
             }
             Text(audience.detail).mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
-            Text("Until the host publishes, photos and comments stay with the session participants.")
-                .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
             if let error { Text(error).mmFont(.body, 13).foregroundStyle(MMColor.danger500) }
         }
     }

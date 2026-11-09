@@ -17,8 +17,9 @@ and link audiences are preserved. Authenticated capability and audience-command
 verification passed in a rolled-back transaction; content counts were unchanged,
 the bucket stayed private, and security advisory findings matched the baseline.
 
-- The host chooses **Friends** (the default) or **Everyone** from session details,
-  the share composer, or a published memory's options. Friends retains the
+- The host chooses **Friends** (the default) or **Everyone** from the share
+  composer or a published memory's options. Session details keep the focus and
+  photos together without a separate audience section. Friends retains the
   existing published audience: tagged participants and their friends. Everyone
   includes all signed-in Mat Monkey members. This is separate from who can join.
 - Before the host publishes, accepted participants can see saved photos and

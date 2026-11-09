@@ -534,10 +534,6 @@ struct SessionDetailScreen: View {
                     }
                 }
                 if mine != .invited {
-                    if mm.photoCommentsAvailable || !mm.isLive {
-                        SessionPostAudienceControl(sessionID: s.id, audience: s.postAudience, isHost: isOrganizer)
-                            .padding(.top, MMLayout.sectionGap)
-                    }
                     sessionPhotos(s)
                         .padding(.top, MMLayout.sectionGap)
                 }
