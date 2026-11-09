@@ -4745,6 +4745,60 @@ final class TechniqueTrendTests: XCTestCase {
         XCTAssertEqual(trend.lastWeekTotal, 11)
     }
 
+    func testMonthlyBucketsUseCalendarDaysAndKeepUnequalMonthLengths() throws {
+        let logs = [log("old", "2026-09-30"), log("a", "2026-10-01"), log("b", "2026-10-31"),
+                    log("c", "2026-11-01"), log("d", "2026-11-01"), log("today", "2026-11-05"),
+                    log("future", "2026-11-06")]
+        let counts = ["old": 99, "a": 2, "b": 4, "c": 3, "d": 5, "today": 1, "future": 99]
+        let hits = counts.mapValues { [QuickLogHit(id: "armbar", name: "Armbar", count: $0)] }
+        let history = TechniqueTrendHistory(logs: logs + [logs[3]], hitsByID: hits,
+                                            now: date("2026-11-05"), calendar: calendar)
+        let trend = try XCTUnwrap(history.trends.first)
+        XCTAssertEqual(history.currentMonthDayIndex, 4)
+        XCTAssertEqual(trend.thisMonth.count, 30)
+        XCTAssertEqual(trend.lastMonth.count, 31)
+        XCTAssertEqual(trend.thisMonth[0], 8)
+        XCTAssertEqual(trend.thisMonth[4], 1)
+        XCTAssertEqual(trend.thisMonthTotal, 9)
+        XCTAssertEqual(trend.lastMonth[0], 2)
+        XCTAssertEqual(trend.lastMonth[30], 4)
+        XCTAssertEqual(trend.lastMonthTotal, 6)
+    }
+
+    func testMonthlyRolloverHandlesLeapFebruaryAndMarchDST() throws {
+        let logs = [log("jan", "2024-01-31"), log("feb", "2024-02-29"), log("mar", "2024-03-10")]
+        let hits = ["jan": 2, "feb": 3, "mar": 4].mapValues {
+            [QuickLogHit(id: "armbar", name: "Armbar", count: $0)]
+        }
+        let february = TechniqueTrendHistory(logs: logs, hitsByID: hits,
+                                             now: date("2024-02-29"), calendar: calendar)
+        XCTAssertEqual(february.trends.first?.thisMonth.count, 29)
+        XCTAssertEqual(february.trends.first?.thisMonth[28], 3)
+        XCTAssertEqual(february.trends.first?.lastMonth[30], 2)
+        let march = TechniqueTrendHistory(logs: logs, hitsByID: hits,
+                                          now: date("2024-03-10"), calendar: calendar)
+        XCTAssertEqual(march.currentMonthDayIndex, 9)
+        XCTAssertEqual(march.trends.first?.lastMonth.count, 29)
+        XCTAssertEqual(march.trends.first?.lastMonthTotal, 3)
+        XCTAssertEqual(march.trends.first?.thisMonth[9], 4)
+        XCTAssertEqual(march.trends.first?.thisMonthTotal, 4)
+    }
+
+    func testMonthlyRolloverMovesDecemberIntoPreviousMonthOnJanuaryFirst() throws {
+        let logs = [log("dec", "2025-12-31"), log("jan", "2026-01-01")]
+        let hits = ["dec": 5, "jan": 2].mapValues {
+            [QuickLogHit(id: "armbar", name: "Armbar", count: $0)]
+        }
+        let history = TechniqueTrendHistory(logs: logs, hitsByID: hits,
+                                            now: date("2026-01-01"), calendar: calendar)
+        let trend = try XCTUnwrap(history.trends.first)
+        XCTAssertEqual(history.currentMonthDayIndex, 0)
+        XCTAssertEqual(trend.thisMonth[0], 2)
+        XCTAssertEqual(trend.thisMonthTotal, 2)
+        XCTAssertEqual(trend.lastMonth[30], 5)
+        XCTAssertEqual(trend.lastMonthTotal, 5)
+    }
+
     func testDeletedLogsAndUnloggedPresetsDoNotCreateCharts() {
         let orphaned = ["removed": [QuickLogHit(id: "heel-hook", name: "Heel hook", count: 4)]]
         let history = TechniqueTrendHistory(logs: [log("date-only", "2026-11-05")], hitsByID: orphaned,
@@ -6243,7 +6297,8 @@ final class RollCallTests: XCTestCase {
         let asset = AVURLAsset(url: url)
         let duration = try await asset.load(.duration).seconds
         XCTAssertEqual(duration, StoryMove.ossBow.duration * 3, accuracy: 0.1)
-        let track = try XCTUnwrap(try await asset.loadTracks(withMediaType: .video).first)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first)
         let size = try await track.load(.naturalSize)
         XCTAssertEqual(size.width, 1080)
         XCTAssertEqual(size.height, 1920)
