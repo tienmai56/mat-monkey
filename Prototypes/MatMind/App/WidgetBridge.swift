@@ -88,6 +88,7 @@ extension AppModel {
                 openWidget(.rhythm)
             }
         case .rhythm:
+            profileActivityRequest = nil
             setTab(.profile)
             widgetProfileSectionRequest = UUID()
         case .session(let id):

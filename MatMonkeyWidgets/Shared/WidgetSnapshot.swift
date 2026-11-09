@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the app hands its home-screen widgets. The app writes it into the shared
+/// What the app hands its Home and Lock Screen widgets. The app writes it into the shared
 /// App Group after every sync, save, Undo and sign-out; widgets only read it.
 /// Compiled into the app and the widget extension.
 struct WidgetSnapshot: Codable, Equatable {

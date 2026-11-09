@@ -63,7 +63,19 @@ jobs:
       - name: Build shared prototype UI
         run: xcodebuild -scheme MatMindPrototype -derivedDataPath "$RUNNER_TEMP/MatMind" -destination "platform=iOS Simulator,id=$SIMULATOR_ID" CODE_SIGNING_ALLOWED=NO build
       - name: Build and test
-        run: xcodebuild -scheme IntentionalTrainingNotes -derivedDataPath "$RUNNER_TEMP/MatMind" -destination "platform=iOS Simulator,id=$SIMULATOR_ID" CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO test
+        run: xcodebuild -scheme IntentionalTrainingNotes -derivedDataPath "$RUNNER_TEMP/MatMind" -resultBundlePath "$RUNNER_TEMP/MatMindTests.xcresult" -destination "platform=iOS Simulator,id=$SIMULATOR_ID" CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO test
+      - name: Export native test attachments
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/MatMindTests.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/MatMindTests.xcresult" --output-path "$RUNNER_TEMP/native-test-attachments"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-test-attachments
+          path: ${{ runner.temp }}/native-test-attachments
+          if-no-files-found: ignore
       - name: Capture native checklist review states
         timeout-minutes: 5
         run: |
@@ -134,7 +146,11 @@ jobs:
       - name: Validate migrations and authorization
         env:
           PGPASSWORD: local-test-password
-        run: cat supabase/tests/bootstrap.sql supabase/migrations/*.sql supabase/tests/social.sql supabase/tests/qr.sql supabase/tests/persistent_friend_codes.sql supabase/tests/profile.sql supabase/tests/notifications.sql supabase/tests/comment_threads.sql supabase/tests/mentions.sql supabase/tests/usernames.sql supabase/tests/goal_sharing.sql supabase/tests/goal_updates.sql supabase/tests/goal_notes.sql supabase/tests/session_edit.sql supabase/tests/follows.sql supabase/tests/invitation_previews.sql supabase/tests/pending_invitation_details.sql supabase/tests/session_link_rsvp.sql supabase/tests/upcoming_activity.sql supabase/tests/monkey.sql supabase/tests/session_photos.sql supabase/tests/training_log.sql supabase/tests/participant_photos.sql supabase/tests/session_media.sql supabase/tests/monkey_extras.sql supabase/tests/contact_roll_call.sql supabase/tests/push_providers.sql supabase/tests/unblock_people.sql supabase/tests/open_mat_waitlist.sql supabase/tests/session_day_reminders.sql | psql -h localhost -U postgres -v ON_ERROR_STOP=1
+        run: cat supabase/tests/bootstrap.sql supabase/migrations/*.sql supabase/tests/social.sql supabase/tests/qr.sql supabase/tests/persistent_friend_codes.sql supabase/tests/profile.sql supabase/tests/notifications.sql supabase/tests/comment_threads.sql supabase/tests/mentions.sql supabase/tests/usernames.sql supabase/tests/goal_sharing.sql supabase/tests/goal_updates.sql supabase/tests/goal_notes.sql supabase/tests/session_edit.sql supabase/tests/follows.sql supabase/tests/invitation_previews.sql supabase/tests/pending_invitation_details.sql supabase/tests/session_link_rsvp.sql supabase/tests/upcoming_activity.sql supabase/tests/monkey.sql supabase/tests/session_photos.sql supabase/tests/training_log.sql supabase/tests/participant_photos.sql supabase/tests/session_media.sql supabase/tests/monkey_extras.sql supabase/tests/contact_roll_call.sql supabase/tests/push_providers.sql supabase/tests/unblock_people.sql supabase/tests/open_mat_waitlist.sql supabase/tests/session_day_reminders.sql supabase/tests/gym_mates.sql | psql -h localhost -U postgres -v ON_ERROR_STOP=1
+      - name: Validate session photo discussion and audience
+        env:
+          PGPASSWORD: local-test-password
+        run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f supabase/tests/session_photo_comments.sql
       - name: Validate username search and following
         env:
           PGPASSWORD: local-test-password

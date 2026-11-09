@@ -253,65 +253,56 @@ struct QuickLogSheet: View {
     }
 }
 
-// MARK: - What's new: Activity calendar stamps
+// MARK: - What's new: Stats → Activity monkey stamps
 
-/// An interactive illustration only. Trying a stamp never touches the account's logs.
+/// The real monthly stamp calendar, backed by isolated example history.
 struct CalendarStampPromptSheet: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var onboarding = false
     var onShowCalendar: () -> Void
     var onLater: () -> Void
-    @State private var sampleCounts: [String: Int] = [:]
+    @State private var previewDate = Date()
 
     var body: some View {
         ScrollView {
-            VStack(spacing: MMSpace.s8) {
+            VStack(spacing: MMSpace.s7) {
                 VStack(spacing: MMSpace.s4) {
-                    Text("What's new")
+                    Text(onboarding ? "Your training story" : "What's new")
                         .mmFont(.body, 12, .bold)
                         .foregroundStyle(MMColor.textAccent)
-                    Text("A stamp for every roll.")
+                    Text("Your monkey. Every mat memory.")
                         .mmFont(.display, 28, tracking: -0.03, lineHeight: 1.05)
                         .foregroundStyle(MMColor.textPrimary)
                         .accessibilityAddTraits(.isHeader)
-                    Text("Your training calendar is at the top of Activity. Tap a day you trained to stamp it. No photo or planned session needed.")
+                    Text("Your training memories now wear your monkey. Browse each month in Stats → Activity, and tap a stamp to revisit that day's sessions.")
                         .mmFont(.body, 17, lineHeight: 1.45)
                         .foregroundStyle(MMColor.textSecondary)
                 }
                 .multilineTextAlignment(.center)
 
-                VStack(spacing: MMSpace.s5) {
-                    calendarPreview
-                    Text(sampleCounts.isEmpty
-                         ? "Try tapping a day. This preview won't save a log."
-                         : "That's it. On Activity, each tap logs a session.")
-                        .mmFont(.body, 13, lineHeight: 1.4)
-                        .foregroundStyle(MMColor.textTertiary)
-                        .multilineTextAlignment(.center)
-                        .accessibilityIdentifier("calendar-stamp-preview-caption")
-                }
-
-                HStack(alignment: .top, spacing: MMSpace.s4) {
-                    MMIcon("lock", size: 16, color: MMColor.textTertiary)
-                        .accessibilityHidden(true)
-                    Text("Stamps stay private. Undo a tap, or add the techniques you hit after logging.")
-                        .mmFont(.body, 13, lineHeight: 1.4)
-                        .foregroundStyle(MMColor.textSecondary)
-                }
-                .accessibilityElement(children: .combine)
-
-                VStack(spacing: MMSpace.s3) {
-                    MMButton("Show my calendar", size: .lg, fullWidth: true, action: onShowCalendar)
-                        .accessibilityIdentifier("calendar-stamp-show-calendar")
-                    MMButton("Maybe later", variant: .ghost, fullWidth: true, action: onLater)
-                        .accessibilityIdentifier("calendar-stamp-maybe-later")
-                }
+                TrainingStampCalendar(history: exampleHistory, previewOnly: true)
+                    .accessibilityIdentifier("profile-monkey-stamp-preview")
+                Text("An example month with your monkey. Tap a stamp to try it.")
+                    .mmFont(.body, 13, lineHeight: 1.4)
+                    .foregroundStyle(MMColor.textTertiary)
+                    .multilineTextAlignment(.center)
             }
             .padding(.horizontal, MMLayout.gutter)
-            .padding(.top, MMSpace.s9)
+            .padding(.top, MMSpace.s8)
             .padding(.bottom, MMSpace.s6)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .presentationDetents([.height(620), .large])
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: MMSpace.s3) {
+                MMButton("See my stamps", size: .lg, fullWidth: true, action: onShowCalendar)
+                    .accessibilityIdentifier("calendar-stamp-show-calendar")
+                MMButton("Maybe later", variant: .ghost, fullWidth: true, action: onLater)
+                    .accessibilityIdentifier("calendar-stamp-maybe-later")
+            }
+            .padding(.horizontal, MMLayout.gutter)
+            .padding(.vertical, MMSpace.s5)
+            .background(MMColor.bgApp)
+        }
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(MMRadius.xl)
         .presentationBackground(MMColor.bgApp)
@@ -319,64 +310,18 @@ struct CalendarStampPromptSheet: View {
         .accessibilityIdentifier("calendar-stamp-introduction")
     }
 
-    private var calendarPreview: some View {
-        VStack(alignment: .leading, spacing: MMSpace.s5) {
-            Text("This week")
-                .mmFont(.display, 18)
-                .foregroundStyle(MMColor.paper)
-            Text(sampleCounts.isEmpty ? "Tap a day you trained." : "Training logged")
-                .mmFont(.body, 13)
-                .foregroundStyle(MMColor.ink200)
-            HStack(spacing: 0) {
-                ForEach(TrainingCalendar.week(Date()), id: \.self) { day in
-                    previewDay(day)
-                }
-            }
+    /// These records exist only in the illustration and never enter the account's posts.
+    private var exampleHistory: ProfileHistory {
+        let calendar = TrainingCalendar.calendar
+        let start = calendar.dateInterval(of: .month, for: previewDate)!.start
+        let today = calendar.component(.day, from: previewDate)
+        let days = Set([today - 5, today - 4, today - 3, today - 1].map { max(1, $0) }).sorted()
+        let posts = days.map { day in
+            Post(id: "stamp-preview-\(day)", organizer: "me", title: "Training memory", gym: "",
+                 date: "", ago: "", participants: ["me"], caption: "", likes: [], extraLikes: 0, comments: [],
+                 occurredAt: calendar.date(byAdding: .day, value: day - 1, to: start))
         }
-        .padding(MMSpace.s6)
-        .mmCardSurface(radius: MMRadius.lg, fill: MMColor.ink900, shadow: false)
-    }
-
-    private func previewDay(_ day: Date) -> some View {
-        let count = sampleCounts[TrainingCalendar.key(day), default: 0]
-        let today = TrainingCalendar.calendar.isDateInToday(day)
-        let future = TrainingCalendar.calendar.startOfDay(for: day) > TrainingCalendar.calendar.startOfDay(for: Date())
-        return Button {
-            withAnimation(reduceMotion ? nil : MMMotion.easeOut()) {
-                sampleCounts[TrainingCalendar.key(day), default: 0] += 1
-            }
-        } label: {
-            VStack(spacing: MMSpace.s4) {
-                Text(day.formatted(.dateTime.weekday(.narrow)))
-                    .mmFont(.body, 11, .semibold, lineHeight: 1)
-                    .foregroundStyle(today ? MMColor.coral300 : MMColor.ink300)
-                Text(day.formatted(.dateTime.day()))
-                    .mmFont(.display, 16, lineHeight: 1)
-                    .foregroundStyle(count > 0 ? MMColor.white : future ? MMColor.ink400 : MMColor.paper)
-                    .frame(width: 36, height: 36)
-                    .background(count > 0 ? MMColor.accent : MMColor.paper.opacity(future ? 0 : 0.10), in: Circle())
-                    .overlay {
-                        Circle().strokeBorder(today ? MMColor.accent : future ? MMColor.paper.opacity(0.14) : .clear, lineWidth: today ? 2 : 1)
-                    }
-                    .overlay(alignment: .topTrailing) {
-                        if count > 0 {
-                            Text("×\(count)")
-                                .mmFont(.body, 9, .bold, lineHeight: 1)
-                                .foregroundStyle(MMColor.ink900)
-                                .padding(3)
-                                .background(MMColor.paper, in: Capsule())
-                                .offset(x: 4, y: -4)
-                        }
-                    }
-            }
-            .frame(maxWidth: .infinity, minHeight: 66)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(future)
-        .accessibilityLabel("\(day.formatted(.dateTime.weekday(.wide).month(.wide).day())), \(count) sample stamps")
-        .accessibilityHint(future ? "Future day" : "Try a stamp. This preview does not save training.")
-        .accessibilityIdentifier(today ? "calendar-stamp-preview-today" : "calendar-stamp-preview-\(TrainingCalendar.key(day))")
+        return ProfileHistory(posts: posts, now: previewDate)
     }
 }
 
@@ -392,11 +337,11 @@ struct WidgetPromptSheet: View {
 
     var body: some View {
         Group {
-            if showingSteps { steps } else { intro }
+            if showingSteps { ScrollView { steps } } else { intro }
         }
         .padding(.horizontal, MMLayout.gutter)
         .padding(.bottom, 12)
-        .presentationDetents([.height(showingSteps ? 480 : 530)])
+        .presentationDetents([.height(showingSteps ? 620 : 530), .large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(MMRadius.xl)
         .presentationBackground(MMColor.bgApp)
@@ -453,6 +398,10 @@ struct WidgetPromptSheet: View {
             Text("Next session works the same way: when and where you're training next.")
                 .mmFont(.body, 13, lineHeight: 1.4)
                 .foregroundStyle(MMColor.textTertiary)
+                .multilineTextAlignment(.center)
+            Text("For your Lock Screen: touch and hold it, choose Customize → Lock Screen, tap a widget area, then pick Mat Monkey. Choose Your rhythm or Next session, then tap Done to save.")
+                .mmFont(.body, 13, lineHeight: 1.4)
+                .foregroundStyle(MMColor.textSecondary)
                 .multilineTextAlignment(.center)
             MMButton("Got it", size: .lg, fullWidth: true, action: onDone)
                 .padding(.top, 4)

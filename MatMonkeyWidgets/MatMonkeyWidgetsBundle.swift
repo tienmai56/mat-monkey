@@ -1,7 +1,7 @@
 import SwiftUI
 import WidgetKit
 
-/// Two independent widget kinds, each in small and medium. No settings: the gallery shows
+/// Two independent widget kinds, each in small/medium and three Lock Screen sizes. The gallery shows
 /// both with a preview and one line each, and people can add either, both, or several.
 @main
 struct MatMonkeyWidgetsBundle: WidgetBundle {

@@ -59,7 +59,7 @@ select object_key as replacement_key from public.media_assets where id=:'replace
 insert into storage.objects(bucket_id,name) select 'session-photos',object_key from public.media_assets where id=:'replacement';
 select pg_temp.assert_photo((select session_photo from public.media_assets where id=:'guest_media'),'old photo stays visible until post');
 select pg_temp.assert_photo(pg_temp.photo_refused('post_participant_photo',jsonb_build_object('session_id','10000000-0000-0000-0000-000000000901','media_id',:'replacement')),'a second unqualified post cannot overwrite the current slot');
-select public.command('post_participant_photo',jsonb_build_object('session_id','10000000-0000-0000-0000-000000000901','media_id',:'replacement','expected_media_id',:'guest_media'),gen_random_uuid());
+select public.command('post_participant_photo',jsonb_build_object('session_id','10000000-0000-0000-0000-000000000901','media_id',:'replacement','expected_media_id',:'guest_media','comment',' Great rounds! '),gen_random_uuid());
 select pg_temp.assert_photo((select not session_photo from public.media_assets where id=:'guest_media'),'replacement detaches old session photo');
 select pg_temp.assert_photo(pg_temp.photo_notifications()=2,'new replacement queues one more organizer notification and push');
 select pg_temp.assert_photo((select count(*)=1 from public.media_assets where owner=auth.uid() and session_photo),'one photo per person after replace');
@@ -89,8 +89,48 @@ select pg_temp.assert_photo((select media_id=:'host_media'::uuid from public.pos
 
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000906',true);
 select pg_temp.assert_photo(exists(select 1 from public.media_assets where id=:'host_media'),'existing host Activity audience retains its image');
-select pg_temp.assert_photo(not exists(select 1 from public.media_assets where id=:'replacement'),'Activity audience does not gain guest photo metadata');
-select pg_temp.assert_photo(not exists(select 1 from storage.objects o where o.name=:'replacement_key'),'Activity audience cannot read guest photo bytes');
+select pg_temp.assert_photo(exists(select 1 from public.media_assets where id=:'replacement'),'Activity audience shares guest photo metadata');
+select pg_temp.assert_photo(exists(select 1 from storage.objects o where o.name=:'replacement_key'),'Activity audience shares guest photo bytes');
+
+-- The comment is saved atomically with the slot and hydrated with the photo.
+select pg_temp.assert_photo((select comment='Great rounds!' from public.media_assets where id=:'replacement'),'comment persisted and trimmed');
+select id as parent_post from public.posts where session_id='10000000-0000-0000-0000-000000000901' \gset
+select pg_temp.assert_photo(exists(select 1 from jsonb_array_elements(public.post_details(:'parent_post')->'media') m where m->>'id'=:'replacement' and m->>'comment'='Great rounds!'),'post details include attributed photo and comment');
+select pg_temp.assert_photo((public.snapshot()->>'participant_photo_comments_available')::boolean,'comment capability advertised');
+
+-- An outsider cannot fetch either part of a friends-only contribution.
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000907',true);
+select pg_temp.assert_photo(not public.can_post(:'parent_post'),'friends post unavailable to outsider');
+select pg_temp.assert_photo(not exists(select 1 from public.media_assets where id=:'replacement'),'friends comment and metadata denied');
+select pg_temp.assert_photo(not exists(select 1 from storage.objects where name=:'replacement_key'),'friends image denied');
+-- Link mode exposes the post, image and text to the same signed-in audience.
+reset role;
+update public.sessions set join_mode='link',post_audience='everyone' where id='10000000-0000-0000-0000-000000000901';
+update public.posts set audience='everyone' where session_id='10000000-0000-0000-0000-000000000901';
+set local role authenticated;
+select pg_temp.assert_photo(public.can_post(:'parent_post'),'link post available to outsider');
+select pg_temp.assert_photo((select comment='Great rounds!' from public.media_assets where id=:'replacement'),'link comment available');
+select pg_temp.assert_photo(exists(select 1 from storage.objects where name=:'replacement_key'),'link image available');
+select pg_temp.assert_photo(pg_temp.photo_refused('prepare_participant_photo','{"session_id":"10000000-0000-0000-0000-000000000901"}'),'link readership does not grant upload');
+reset role;
+insert into public.blocks(actor,target) values ('00000000-0000-0000-0000-000000000902','00000000-0000-0000-0000-000000000907');
+set local role authenticated;
+select pg_temp.assert_photo(not exists(select 1 from public.media_assets where id=:'replacement'),'blocked contribution text hidden');
+select pg_temp.assert_photo(not exists(select 1 from storage.objects where name=:'replacement_key'),'blocked contribution image hidden');
+reset role;
+delete from public.blocks where actor='00000000-0000-0000-0000-000000000902' and target='00000000-0000-0000-0000-000000000907';
+update public.sessions set join_mode='friends',post_audience='friends' where id='10000000-0000-0000-0000-000000000901';
+update public.posts set audience='friends' where session_id='10000000-0000-0000-0000-000000000901';
+set local role authenticated;
+select pg_temp.assert_photo(not exists(select 1 from public.media_assets where id=:'replacement'),'privacy change revokes comment access');
+select pg_temp.assert_photo(not exists(select 1 from storage.objects where name=:'replacement_key'),'privacy change revokes image access');
+
+-- Validation failure rolls back both text and slot changes.
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000902',true);
+select public.command('prepare_participant_photo','{"session_id":"10000000-0000-0000-0000-000000000901"}',gen_random_uuid())->>'id' as invalid_media \gset
+insert into storage.objects(bucket_id,name) select 'session-photos',object_key from public.media_assets where id=:'invalid_media';
+select pg_temp.assert_photo(pg_temp.photo_refused('post_participant_photo',jsonb_build_object('session_id','10000000-0000-0000-0000-000000000901','media_id',:'invalid_media','expected_media_id',:'replacement','comment',repeat('x',2001))),'overlong comment rejected');
+select pg_temp.assert_photo((select session_photo and comment='Great rounds!' from public.media_assets where id=:'replacement'),'invalid replacement retains prior photo and comment');
 
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000902',true);
 select public.command('remove_participant_photo',jsonb_build_object('session_id','10000000-0000-0000-0000-000000000901','expected_media_id',:'replacement'),gen_random_uuid());

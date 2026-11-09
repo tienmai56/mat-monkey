@@ -519,6 +519,9 @@ final class LiveMatMindRuntime: AppRuntime {
         ui.quickTrainingLogBackendAvailable = model.snapshot.quick_logs != nil && model.snapshot.training_days != nil
             && model.snapshot.log_matches != nil && model.snapshot.shared_session_ids != nil
         ui.participantPhotosAvailable = model.snapshot.participant_photos_available == true
+        ui.photoCommentsAvailable = model.snapshot.session_photo_comments_available == true
+        ui.participantPhotoCommentsAvailable = model.snapshot.participant_photo_comments_available == true
+        ui.fullyLoadedPhotoComments = model.fullyLoadedPhotoComments
         ui.isSignedIn = true
         if ui.quickTrainingLogEnabled, ui.trainingUndo == nil,
            let match = model.snapshot.log_matches?.first(where: { !presentedLogMatches.contains($0.id) }) {
@@ -576,7 +579,8 @@ final class LiveMatMindRuntime: AppRuntime {
                            people: model.attendees(row.id).map { Attendee(id: localID($0.text("user_id")), status: RSVP(rawValue: $0.text("rsvp")) ?? .invited, attended: $0.flag("attended")) },
                            note: content.note.isEmpty ? nil : content.note, focusItems: content.focus, startsAt: date,
                            photos: media.sources,
-                           photoContributions: media.contributions, mediaLoading: media.loading, usesMediaGallery: media.usesGallery)
+                           photoContributions: media.contributions, mediaLoading: media.loading, usesMediaGallery: media.usesGallery,
+                           postAudience: PostAudience(rawValue: row.text("post_audience")) ?? .friends)
 
         }
         let plannedIDs = Set((model.snapshot.sessions + historical).filter { $0.text("status") == "planned" }.map(\.id))
@@ -606,7 +610,14 @@ final class LiveMatMindRuntime: AppRuntime {
                         caption: row.text("caption"), likes: model.snapshot.likes.filter { $0.text("post_id") == row.id }.map { localID($0.text("user_id")) }, extraLikes: 0,
                         comments: model.snapshot.comments.filter { $0.text("post_id") == row.id && !deletingComments.contains($0.id) }.map { Comment(who: localID($0.text("author")), text: $0.text("body"), cloudID: $0.id, createdAt: $0.date("created_at")) },
                         focusItems: model.session(row.text("session_id")).map { SessionNoteCodec.decode($0.text("note")).focus } ?? [],
-                        occurredAt: date, media: (row.values["media_ids"]?.strings ?? []).compactMap { photos[$0] })
+                        occurredAt: date, media: (row.values["media_ids"]?.strings ?? []).compactMap { photos[$0] },
+                        sessionID: row.text("session_id"), audience: PostAudience(rawValue: row.text("audience")) ?? .friends,
+                        photoContributions: model.snapshot.media.filter {
+                            $0.text("session_id") == row.text("session_id") && $0.flag("session_photo")
+                                && $0.text("state") == "ready" && $0.text("owner") != row.text("author")
+                        }.sorted { $0.id < $1.id }.map {
+                            sessionPhoto($0)
+                        })
         }
         ui.toComplete = ui.upcoming.filter { session in
             session.organizer == "me" && (session.startsAt ?? .distantFuture) <= now
@@ -681,11 +692,23 @@ final class LiveMatMindRuntime: AppRuntime {
             .sorted {
                 let a = $0.text("owner") == row.text("organizer"), b = $1.text("owner") == row.text("organizer")
                 return a != b ? a : $0.id < $1.id
-            }.map { SessionPhoto(id: $0.id, author: localID($0.text("owner")), source: photos[$0.id]) }
+            }.map { sessionPhoto($0) }
         if let galleryIDs {
-            contributions.insert(contentsOf: galleryIDs.map { SessionPhoto(id: $0, author: localID(row.text("organizer")), source: photos[$0]) }, at: 0)
+            contributions.insert(contentsOf: galleryIDs.map {
+                SessionPhoto(id: $0, author: localID(row.text("organizer")), source: photos[$0], comments: photoComments($0))
+            }, at: 0)
         }
         return (sources, contributions, loading, galleryIDs != nil)
+    }
+
+    private func photoComments(_ mediaID: String) -> [Comment] {
+        (model.snapshot.photo_comments ?? []).filter { $0.text("media_id") == mediaID }
+            .sorted { ($0.text("created_at"), $0.id) < ($1.text("created_at"), $1.id) }
+            .map { Comment(who: localID($0.text("author")), text: $0.text("body"), cloudID: $0.id, createdAt: $0.date("created_at")) }
+    }
+
+    private func sessionPhoto(_ row: SocialRow) -> SessionPhoto {
+        SessionPhoto(id: row.id, author: localID(row.text("owner")), source: photos[row.id], comment: row.text("comment"), comments: photoComments(row.id))
     }
 
     func loadPhotos() async {
@@ -803,6 +826,12 @@ final class LiveMatMindRuntime: AppRuntime {
         if operation == "load_more_feed" { await model.loadMoreFeed(); await loadPhotos(); return true }
         if operation == "hydrate_post", let id = payload["post_id"] as? String { await model.hydratePost(id); await loadPhotos(); return true }
         if operation == "load_more_comments", let id = payload["post_id"] as? String { await model.loadMoreComments(id); sync(); return true }
+        if operation == "load_photo_comments", let id = payload["media_id"] as? String,
+           let time = payload["before_time"] as? String, let beforeID = payload["before_id"] as? String {
+            let count = await model.loadPhotoComments(media: id, beforeTime: time, beforeID: beforeID)
+            sync()
+            return count != nil
+        }
         var body = payload
         if let id = body["user_id"] as? String { body["user_id"] = cloudID(id) }
         if ["edit_post", "delete_post"].contains(operation), let id = body["post_id"] as? String {
@@ -918,12 +947,17 @@ final class LiveMatMindRuntime: AppRuntime {
         } catch { if model.userID == owner { model.error = error.localizedDescription }; return false }
     }
 
-    func postParticipantPhoto(_ sessionID: String, photo: String, replacing photoID: String?) async -> Bool {
+    func postParticipantPhoto(_ sessionID: String, photo: String, comment: String = "", replacing photoID: String?) async -> Bool {
+        guard comment.unicodeScalars.count <= 2000 else { return false }
+        guard comment.isEmpty || model.snapshot.participant_photo_comments_available == true || model.snapshot.session_photo_comments_available == true else {
+            model.error = "Photo comments aren’t available yet. Please try again after updating."
+            return false
+        }
         let owner = model.userID
         do {
             let id = try await uploadSessionPhoto(sessionID, photo: photo, participant: true)
             guard model.userID == owner else { return false }
-            let payload: [String: Any] = ["session_id": sessionID, "media_id": id,
+            let payload: [String: Any] = ["session_id": sessionID, "media_id": id, "comment": comment,
                                           "expected_media_id": photoID.map { $0 as Any } ?? NSNull()]
             guard await model.perform("post_participant_photo", payload, key: UUID(uuidString: id) ?? UUID()) != nil,
                   model.userID == owner else { return false }
@@ -1177,6 +1211,11 @@ final class LiveMatMindRuntime: AppRuntime {
         let rows = try await model.backend.searchUsernames(query)
         try Task.checkCancellation()
         guard model.userID == owner else { throw CancellationError() }
+        return rows.map(person)
+    }
+    func gymMates() async -> [Person]? {
+        // nil on failure (or before the migration ships): the card just leaves gym mates out.
+        guard let owner = model.userID, let rows = try? await model.backend.gymMates(), model.userID == owner else { return nil }
         return rows.map(person)
     }
     func matchContacts(_ phones: [String]) async throws -> [ContactPhoneMatch] {

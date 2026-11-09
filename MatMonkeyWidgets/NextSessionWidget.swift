@@ -43,7 +43,7 @@ struct NextSessionWidget: Widget {
         }
         .configurationDisplayName("Next session")
         .description("When and where you’re training next, and who’s coming.")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryInline, .accessoryCircular, .accessoryRectangular])
         .contentMarginsDisabled()
     }
 }
@@ -56,7 +56,45 @@ struct NextSessionWidgetView: View {
     private var small: Bool { family == .systemSmall }
     private var large: Bool { typeSize >= .accessibility1 }
 
+    @ViewBuilder
     var body: some View {
+        switch family {
+        case .accessoryInline, .accessoryCircular, .accessoryRectangular:
+            accessory
+                .redacted(reason: entry.placeholder ? .placeholder : [])
+                .privacySensitive(entry.snapshot?.signedIn == true)
+                .containerBackground(for: .widget) { Color.clear }
+                .widgetURL(Self.state(entry).destination.url)
+        default:
+            homeScreen
+        }
+    }
+
+    @ViewBuilder
+    private var accessory: some View {
+        switch Self.state(entry) {
+        case .signedOut:
+            AccessoryWidgetContent(
+                title: "Sign in to see what’s next", detail: "Open Mat Monkey", icon: "user",
+                circularValue: "Sign in", circularCaption: "Mat Monkey",
+                spokenLabel: "Sign in to see your next session. Opens Mat Monkey.")
+        case .empty:
+            AccessoryWidgetContent(
+                title: "Nothing planned yet", detail: "Plan a training", icon: "calendar-plus-bold",
+                circularValue: "Plan", circularCaption: "a training",
+                spokenLabel: "Nothing planned yet. Opens Mat Monkey to plan a training.")
+        case .session(let session, let following, let stale):
+            let ticket = TicketModel(session: session, following: following, stale: stale, now: entry.date)
+            AccessoryWidgetContent(
+                title: ticket.whenMedium, detail: stale ?? session.title,
+                icon: stale != nil ? "cloud-off" : session.cancelled ? "circle-x" : "calendar",
+                circularValue: ticket.timeSmall,
+                circularCaption: session.cancelled ? "Cancelled" : stale != nil ? "Cached" : ticket.live ? "Now · ends" : TicketModel.shortDay(session.start, now: entry.date),
+                spokenLabel: "\(ticket.accessibilityLabel) \(stale ?? "")")
+        }
+    }
+
+    private var homeScreen: some View {
         PaletteReader(ground: MMColor.white) { palette in
             let state = Self.state(entry)
             Group {

@@ -63,6 +63,9 @@ struct SocialRow: Codable, Identifiable, Equatable {
 struct SocialSnapshot: Codable, Equatable {
     var session_media_available: Bool? = nil
     var participant_photos_available: Bool? = nil
+    var participant_photo_comments_available: Bool? = nil
+    var session_photo_comments_available: Bool? = nil
+    var photo_comments: [SocialRow]? = nil
     var quick_logs: [SocialRow]? = nil
     var log_matches: [SocialRow]? = nil
     var training_days: [SocialRow]? = nil
@@ -251,6 +254,11 @@ actor BackendClient {
         try JSONDecoder().decode([SocialRow].self, from: await request(path:"rest/v1/rpc/search_usernames", body:["query":query]))
     }
 
+    /// People who list the caller's home gym (Activity suggestions). Public profile card fields only.
+    func gymMates() async throws -> [SocialRow] {
+        try JSONDecoder().decode([SocialRow].self, from: await request(path:"rest/v1/rpc/gym_mates", body:[:]))
+    }
+
     /// Roll call: members whose confirmed number is among these E.164 numbers and who let
     /// people with their number find them. Nothing sent here is stored.
     func matchContacts(_ phones: [String]) async throws -> [SocialRow] {
@@ -282,6 +290,11 @@ actor BackendClient {
     func postDetails(_ id: String) async throws -> [String:[SocialRow]] {
         try JSONDecoder().decode([String:[SocialRow]].self,from:await request(path:"rest/v1/rpc/post_details",body:["post_id":id]))
     }
+    func photoComments(media: String, beforeTime: String, beforeID: String) async throws -> [SocialRow] {
+        try JSONDecoder().decode([SocialRow].self, from: await request(path: "rest/v1/rpc/session_photo_comment_page",
+            body: ["target_media": media, "before_time": beforeTime, "before_id": beforeID]))
+    }
+
     func comments(post: String, before: SocialRow) async throws -> [SocialRow] {
         try JSONDecoder().decode([SocialRow].self,from:await request(path:"rest/v1/rpc/comment_page",body:["target_post":post,"before_time":before.text("created_at"),"before_id":before.id]))
     }

@@ -12,6 +12,8 @@ protocol AppRuntime: AnyObject {
     /// Someone's training partners, or nil when you can't see their list.
     func partners(of personID: String) async -> [Person]?
     func searchUsernames(_ query: String) async throws -> [Person]
+    /// People who list the same home gym, for Activity's suggestions. nil when unavailable.
+    func gymMates() async -> [Person]?
     /// Roll call: members whose confirmed number is among these E.164 numbers and who let
     /// people with their number find them. Up to 1000 numbers per call.
     func matchContacts(_ phones: [String]) async throws -> [ContactPhoneMatch]
@@ -29,7 +31,7 @@ protocol AppRuntime: AnyObject {
     func saveSessionMedia(_ sessionID: String, media: [String]) async -> Bool
     func publish(_ sessionID: String, media: [String], caption: String, people: [String]) async -> PublishResult?
     func saveSessionPhoto(_ sessionID: String, photo: String) async -> Bool
-    func postParticipantPhoto(_ sessionID: String, photo: String, replacing: String?) async -> Bool
+    func postParticipantPhoto(_ sessionID: String, photo: String, comment: String, replacing: String?) async -> Bool
     func removeParticipantPhoto(_ sessionID: String, photoID: String) async -> Bool
     func publish(_ sessionID: String, photo: String?, caption: String, people: [String]) async -> PublishResult?
     /// Uploads a square JPEG (from `AppModel.avatarJPEG`) and makes it the signed-in member's profile photo.
@@ -52,6 +54,7 @@ protocol AppRuntime: AnyObject {
 }
 
 extension AppRuntime {
+    func gymMates() async -> [Person]? { nil }
     func matchContacts(_ phones: [String]) async throws -> [ContactPhoneMatch] { [] }
     func contactDiscovery() async -> ContactDiscovery? { nil }
     func setContactDiscovery(_ enabled: Bool) async -> ContactDiscovery? { nil }
@@ -72,6 +75,9 @@ extension AppRuntime {
 final class AppModel {
     /// Live clients wait for the migration's snapshot capability before offering writes.
     var participantPhotosAvailable = false
+    var photoCommentsAvailable = false
+    var participantPhotoCommentsAvailable = false
+    var fullyLoadedPhotoComments: Set<String> = []
     var sessionMediaAvailable = false
     var runtime: (any AppRuntime)?
 #if DEBUG
@@ -201,6 +207,9 @@ final class AppModel {
 
     func clearLiveData() {
         participantPhotosAvailable = false
+        photoCommentsAvailable = false
+        participantPhotoCommentsAvailable = false
+        fullyLoadedPhotoComments = []
         resetTrainingActions()
         quickLogs = []; sharedSessionIDs = []
 
@@ -209,12 +218,13 @@ final class AppModel {
         resetSessionCreation()
         me = Person(id: "me", name: "", belt: .white, stripes: 0, gym: "", hue: .coral)
         gyms = []; cameraRoll = []
+        gymMates = []; contactSuggestions = []; dismissedSuggestionIDs = nil; gymMatesLoaded = nil
         people = [:]; friends = []; circle = []; following = []; trainingInvitations = []; partnerLists = [:]; listedPeople = [:]; posts = []; upcoming = []; discoverableSessions = []; completedSessions = []; toComplete = nil
         notifications = []; drafts = []; path = []; toast = nil; highlight = nil; fresh = nil
         editingMonkey = false; monkeyPromptVisible = false; monkeyPromptAnswered = true; monkeyAccount = nil
         extrasPromptVisible = false; extrasPromptAnswered = true; monkeyEditorStartsOnExtras = false
         widgetPromptVisible = false; widgetPromptAnswered = true; hasRhythmWidget = nil; announcedThisLaunch = false
-        calendarStampPromptVisible = false; calendarStampPromptAnswered = true; calendarStampFocusRequest = nil
+        calendarStampPromptVisible = false; calendarStampPromptAnswered = true; profileActivityRequest = nil
         openMatsWaitlisted = false; savingOpenMatsWaitlist = false; openMatsConfirmationVisible = false
         goals = []; sessionGoals = [:]; goalAccount = nil
         sharedGoals = []; sharedGoalIDs = [:]; goalRecipients = [:]; goalPublishes = [:]
@@ -233,6 +243,13 @@ final class AppModel {
     var friends: [Friendship] = []
     /// People who train with your training partners, with the partners you share.
     var circle: [CirclePerson] = []
+    /// Activity's "Train with people you know": people at your home gym (from the server) and
+    /// members Roll call found in your contacts (kept on this device only).
+    var gymMates: [Person] = []
+    var contactSuggestions: [Person] = []
+    /// Who was suggested when you dismissed the card. nil until you dismiss it; a new face brings it back.
+    private(set) var dismissedSuggestionIDs: Set<String>?
+    @ObservationIgnored var gymMatesLoaded: (gym: String, at: Date)?
     /// Follow and QR scanning create mutual training partnerships for activity, invitations and note sharing.
     var following: Set<String> = []
     var trainingInvitations: [TrainingInvitation] = []
@@ -272,28 +289,84 @@ final class AppModel {
 
     func resetPeopleLookup() {
         usernamePeople = [:]; pendingFollows = []; followGeneration = UUID()
+        gymMates = []; gymMatesLoaded = nil
         contactDiscovery = nil; onboardingRollCall = false; onboardingPhone = nil
+        onboardingIntroductionVisible = false; onboardingIntroduction = .widgets; onboardingIntroductionAccount = nil
+        onboardingIntroductionsStarted = false
     }
 
     /// Roll call matches are an explicit lookup too: you have their number, so Follow uses their
     /// username exactly like a username search would.
     func rememberContactMatches(_ found: [Person]) {
         for p in found where p.id != "me" && !p.username.isEmpty { usernamePeople[p.id] = p }
+        // Activity keeps suggesting the ones you haven't followed yet.
+        contactSuggestions = found.filter { $0.id != "me" && !$0.username.isEmpty }
+        saveContactSuggestions()
     }
 
     /// "Let people with my number find me". nil until loaded.
     var contactDiscovery: ContactDiscovery?
     /// New members meet Roll call right after "Complete my profile": find your crew, then
-    /// let teammates find you, then meet the widgets. Shown full screen, once, over the app.
+    /// let teammates find you, then meet widgets and monkey stamps. Shown full screen over the app.
     var onboardingRollCall = false
     /// The optional number from profile setup, prefilled when confirming it in onboarding.
     var onboardingPhone: String?
 
-    /// The final widget step was dismissed. Its answer is shared with the what's-new sheet.
-    func finishProfileOnboarding() {
+    enum OnboardingIntroduction: Equatable { case widgets, stamps }
+    private(set) var onboardingIntroduction: OnboardingIntroduction = .widgets
+    var onboardingIntroductionVisible = false
+    @ObservationIgnored private var onboardingIntroductionAccount: String?
+    @ObservationIgnored private var onboardingIntroductionsStarted = false
+
+    private var isCurrentOnboardingIntroduction: Bool {
+        isSignedIn && onboardingRollCall && onboardingIntroductionsStarted && onboardingIntroductionAccount == quickLogAccount
+    }
+
+    func beginOnboardingIntroductions() {
+        guard isSignedIn, onboardingRollCall, !onboardingIntroductionsStarted else { return }
+        onboardingIntroductionsStarted = true
+        onboardingIntroductionAccount = quickLogAccount
+        onboardingIntroduction = .widgets
+        onboardingIntroductionVisible = true
+        noteAnnouncementShown()
+    }
+
+    func continueOnboardingAfterWidgets() {
+        guard isCurrentOnboardingIntroduction, onboardingIntroduction == .widgets else { return }
         answerWidgetPrompt()
+        onboardingIntroduction = .stamps
+    }
+
+    /// A swipe on widgets still leads to stamps after the current sheet closes.
+    /// The return value tells the view to re-present the next step after dismissal.
+    func dismissOnboardingIntroduction(showStamps: Bool = false) -> Bool {
+        guard isCurrentOnboardingIntroduction else { return false }
+        if onboardingIntroduction == .widgets {
+            continueOnboardingAfterWidgets()
+            return true
+        }
+        finishProfileOnboarding(showStamps: showStamps)
+        return false
+    }
+
+    func resumeOnboardingIntroduction(account: String?) {
+        guard isCurrentOnboardingIntroduction, onboardingIntroductionAccount == account,
+              onboardingIntroduction == .stamps else { return }
+        onboardingIntroductionVisible = true
+    }
+
+    /// The final stamp step was dismissed. Both answers are shared with what's-new prompts.
+    func finishProfileOnboarding(showStamps: Bool = false) {
+        guard onboardingRollCall else { return }
+        answerWidgetPrompt()
+        answerCalendarStampPrompt()
+        noteAnnouncementShown()
+        onboardingIntroductionVisible = false
+        onboardingIntroductionAccount = nil
+        onboardingIntroductionsStarted = false
         onboardingPhone = nil
         onboardingRollCall = false
+        if showStamps { showActivityCalendar() }
     }
     var posts: [Post] = []
     var upcoming: [Session] = []
@@ -415,7 +488,8 @@ final class AppModel {
 
     /// Username lookup lets you follow someone just as you would by scanning their code.
     func canFollow(_ id: String) -> Bool {
-        id != "me" && (usernamePeople[id] != nil || isFollowing(id) || friendship(id) != nil || circle.contains { $0.id == id } || partnerLists.values.contains { $0.contains(id) })
+        id != "me" && (usernamePeople[id] != nil || isFollowing(id) || friendship(id) != nil || circle.contains { $0.id == id } || partnerLists.values.contains { $0.contains(id) }
+            || contactSuggestions.contains { $0.id == id } || gymMates.contains { $0.id == id })
     }
 
     static func usernameQuery(_ query: String) -> String {
@@ -758,14 +832,14 @@ final class AppModel {
 
     var calendarStampPromptVisible = false
     private(set) var calendarStampPromptAnswered = true
-    /// Scroll to the real calendar after the introduction closes. Never logs training.
-    var calendarStampFocusRequest: UUID?
+    /// Open Stats → Activity after the introduction closes. Never changes training history.
+    var profileActivityRequest: UUID?
 
     private var calendarStampAnnouncementPending: Bool {
-        !calendarStampPromptAnswered && quickTrainingLogEnabled
+        !calendarStampPromptAnswered
     }
 
-    /// Introduce the Activity calendar before older announcements, once per account.
+    /// Introduce Stats → Activity monkey stamps before older announcements, once per account.
     var shouldAnnounceCalendarStamp: Bool {
         isSignedIn && !me.name.isEmpty && calendarStampAnnouncementPending && !announcedThisLaunch
             && path.isEmpty && tab == .activity && !busy && !onboardingRollCall && !showDemoPanel
@@ -781,8 +855,9 @@ final class AppModel {
     }
 
     func showActivityCalendar() {
-        setTab(.activity)
-        calendarStampFocusRequest = UUID()
+        widgetProfileSectionRequest = nil
+        setTab(.profile)
+        profileActivityRequest = UUID()
     }
 
     /// The one-time "Log training in one tap" sheet for members without Your rhythm.
@@ -832,7 +907,7 @@ final class AppModel {
     // Give eligible members one invitation again, then persist their answer here.
     private static func extrasPromptKey(_ account: String) -> String { "matmonkeys.extrasPrompt.v2.\(account)" }
     private static func widgetPromptKey(_ account: String) -> String { "matmonkeys.widgetPrompt.\(account)" }
-    private static func calendarStampPromptKey(_ account: String) -> String { "matmonkeys.calendarStampPrompt.v1.\(account)" }
+    private static func calendarStampPromptKey(_ account: String) -> String { "matmonkeys.profileStampPrompt.v1.\(account)" }
     private static func openMatsWaitlistKey(_ account: String) -> String { "matmonkeys.openMatsWaitlist.\(account)" }
 
     /// Installed app: reads whether the signed-in account already answered the invitations.
@@ -846,6 +921,7 @@ final class AppModel {
         widgetPromptAnswered = UserDefaults.standard.bool(forKey: Self.widgetPromptKey(account))
         calendarStampPromptAnswered = UserDefaults.standard.bool(forKey: Self.calendarStampPromptKey(account))
         openMatsWaitlisted = UserDefaults.standard.bool(forKey: Self.openMatsWaitlistKey(account))
+        loadFollowSuggestionState(account: account)
         // Someone setting up meets extras in the builder and widgets after Roll call.
         // Suppress what's-new sheets while that onboarding flow is in progress.
         if settingUp { answerExtrasPrompt(); announcedThisLaunch = true }
@@ -941,6 +1017,11 @@ final class AppModel {
         if var session = toComplete, session.id == id {
             change(&session)
             toComplete = session
+        }
+        if !isLive, let session = findSession(id) {
+            for i in posts.indices where posts[i].sessionID == id {
+                posts[i].photoContributions = session.sessionPhotos.filter { $0.author != session.organizer }
+            }
         }
     }
 
@@ -1235,20 +1316,69 @@ final class AppModel {
     }
 
     @discardableResult
-    func postParticipantPhoto(_ sessionID: String, photo: String, replacing photoID: String?) async -> Bool {
+    func postParticipantPhoto(_ sessionID: String, photo: String, comment: String = "", replacing photoID: String?) async -> Bool {
+        let body = comment.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard body.unicodeScalars.count <= 2000, body.isEmpty || !isLive || photoCommentsAvailable || participantPhotoCommentsAvailable else { return false }
         guard let session = findSession(sessionID), canPostParticipantPhoto(session),
               session.sessionPhotos.first(where: { $0.author == "me" })?.id == photoID else { return false }
         if let runtime {
-            return await runtime.postParticipantPhoto(sessionID, photo: photo, replacing: photoID)
+            return await runtime.postParticipantPhoto(sessionID, photo: photo, comment: body, replacing: photoID)
         }
         guard !isLive else { return false }
         updateSession(sessionID) { session in
             var contributions = session.sessionPhotos.filter { $0.author != "me" }
-            contributions.append(SessionPhoto(id: UUID().uuidString, author: "me", source: photo))
+            contributions.append(SessionPhoto(id: UUID().uuidString, author: "me", source: photo, comment: body,
+                comments: body.isEmpty ? [] : [Comment(who: "me", text: body, cloudID: UUID().uuidString, createdAt: Date())]))
             session.photoContributions = contributions
             if session.organizer == "me" { session.photos = [photo] }
         }
         showToast("Your photo is in the session", .success)
+        return true
+    }
+
+    func setPostAudience(_ sessionID: String, audience: PostAudience, expected: PostAudience) async -> Bool {
+        guard !isLive || photoCommentsAvailable else { return false }
+        if let runtime {
+            return await runtime.perform("set_session_post_audience", ["session_id": sessionID,
+                "audience": audience.rawValue, "expected_audience": expected.rawValue])
+        }
+        guard let session = findSession(sessionID), session.organizer == "me", session.postAudience == expected else { return false }
+        updateSession(sessionID) { $0.postAudience = audience }
+        for i in posts.indices where posts[i].sessionID == sessionID { posts[i].audience = audience }
+        return true
+    }
+
+    func addPhotoComment(_ photoID: String, text: String, actionID: UUID) async -> Bool {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty, body.unicodeScalars.count <= 2000, !isLive || photoCommentsAvailable else { return false }
+        if let runtime {
+            return await runtime.perform("add_session_photo_comment", ["media_id": photoID, "body": body,
+                "action_id": actionID.uuidString])
+        }
+        let sessions = upcoming + completedSessions + drafts
+        guard let session = sessions.first(where: { $0.sessionPhotos.contains { $0.id == photoID } }) else { return false }
+        if session.sessionPhotos.contains(where: { photo in photo.id == photoID && photo.comments.contains { $0.cloudID == actionID.uuidString } }) { return true }
+        updateSession(session.id) { session in
+            var photos = session.sessionPhotos
+            if let i = photos.firstIndex(where: { $0.id == photoID }) {
+                photos[i].comments.append(Comment(who: "me", text: body, cloudID: actionID.uuidString, createdAt: Date()))
+            }
+            session.photoContributions = photos
+        }
+        return true
+    }
+
+    func deletePhotoComment(_ photoID: String, comment: Comment) async -> Bool {
+        guard let id = comment.cloudID else { return false }
+        if let runtime { return await runtime.perform("delete_session_photo_comment", ["comment_id": id]) }
+        for session in upcoming + completedSessions + drafts where session.sessionPhotos.contains(where: { $0.id == photoID }) {
+            guard comment.who == "me" || session.organizer == "me" else { return false }
+            updateSession(session.id) { session in
+                var photos = session.sessionPhotos
+                if let i = photos.firstIndex(where: { $0.id == photoID }) { photos[i].comments.removeAll { $0.id == comment.id } }
+                session.photoContributions = photos
+            }
+        }
         return true
     }
 
@@ -1312,7 +1442,8 @@ final class AppModel {
         let post = Post(id: "p\(Int(Date().timeIntervalSince1970 * 1000))", organizer: "me", title: s.title, gym: s.gym,
                         date: "\(s.day), \(s.month) \(s.date)", ago: "now", photo: photo, participants: people,
                         caption: caption, likes: [], extraLikes: 0, comments: [], focusItems: s.focusItems,
-                        occurredAt: s.startsAt ?? Date(), time: s.time)
+                        occurredAt: s.startsAt ?? Date(), time: s.time, sessionID: s.id, audience: s.postAudience,
+                        photoContributions: s.sessionPhotos.filter { $0.author != s.organizer })
         let streaks = friends
             .filter { people.contains($0.id) && $0.thisWeek != .done }
             .map { StreakTick(id: $0.id, from: $0.streak, to: $0.streak + 1, friendship: $0) }
@@ -1854,6 +1985,8 @@ final class AppModel {
         people = SeedData.people
         friends = SeedData.friends
         circle = SeedData.circle
+        contactSuggestions = SeedData.contactSuggestions
+        gymMates = []; gymMatesLoaded = nil; dismissedSuggestionIDs = nil
         following = Set(SeedData.friends.map(\.id))
         for id in SeedData.following { addFriend(id) }
         partnerLists = [:]
@@ -1893,7 +2026,7 @@ final class AppModel {
         announcedThisLaunch = false
         calendarStampPromptVisible = false
         calendarStampPromptAnswered = true
-        calendarStampFocusRequest = nil
+        profileActivityRequest = nil
     }
 
     /// Deep links from the web prototype's review panel (`index.html#…`).
@@ -1932,6 +2065,7 @@ final class AppModel {
         case .onboardingRollCall:
             // A new member who just tapped Complete my profile, with a number from setup.
             setTab(.activity)
+            noteAnnouncementShown()
             onboardingPhone = "+15550142233"
             // Wait for the review panel to finish closing before covering the screen.
             Task { @MainActor in
@@ -1955,6 +2089,7 @@ final class AppModel {
             setTab(.activity)
         case .calendarStampAnnouncement:
             monkeyPromptAnswered = true
+            me.monkey = MMMonkeyLook(mood: .happy, head: .earguards, eyes: .specs)
             calendarStampPromptAnswered = false
             setTab(.activity)
         case .empty:
@@ -2364,5 +2499,147 @@ extension AppModel {
         // Preview posts have no backing server session rows. Live history never depends on feed pagination.
         let previewDates = isLive ? [] : ProfileHistory(posts: posts.filter { $0.organizer == "me" || $0.participants.contains("me") }, now: now).items.map(\.day)
         return ProfileRhythmHistory(dates: dates + previewDates, now: now, calendar: calendar)
+    }
+}
+
+/// One person on Activity's "Train with people you know" card, with the single reason they're there.
+struct FollowSuggestion: Identifiable, Hashable {
+    enum Reason: Hashable {
+        /// Roll call found them in your contacts.
+        case contact
+        /// They train with these training partners of yours.
+        case partners([String])
+        /// They list the same home gym.
+        case gym(String)
+    }
+
+    let person: Person
+    let reason: Reason
+    var id: String { person.id }
+}
+
+/// Device-only copy of a Roll call match, so Activity can still suggest it after a relaunch.
+private struct StoredSuggestion: Codable {
+    var id, name, username, belt, gym: String
+    var stripes: Int
+    var monkey: String?
+    var extras: String?
+
+    init(_ p: Person) {
+        id = p.id; name = p.name; username = p.username; belt = p.belt.rawValue; gym = p.gym
+        stripes = p.stripes; monkey = p.monkey?.code; extras = p.monkey?.extrasCode
+    }
+
+    var person: Person {
+        Person(id: id, name: name, belt: BeltRank(rawValue: belt) ?? .white, stripes: stripes, gym: gym, hue: .mint,
+               username: username, monkey: monkey.flatMap { MMMonkeyLook(code: $0, extras: extras ?? "") })
+    }
+}
+
+extension AppModel {
+    /// The card shows up to this many people, then See all.
+    static let followSuggestionLimit = 8
+    /// Gym mates refresh at most this often while the gym stays the same.
+    static let gymMatesRefresh: TimeInterval = 10 * 60
+
+    private static func dismissedSuggestionsKey(_ account: String) -> String { "matmonkeys.followSuggestions.dismissed.\(account)" }
+    private static func contactSuggestionsKey(_ account: String) -> String { "matmonkeys.followSuggestions.contacts.\(account)" }
+
+    /// Everyone you could follow from Activity, one reason each, strongest first: people in
+    /// your contacts, then people who train with your partners (most shared partners first),
+    /// then people at your gym. `keeping` holds people you just followed from the card, so
+    /// their tile can say Following before it leaves.
+    func followSuggestions(keeping: Set<String> = []) -> [FollowSuggestion] {
+        var seen: Set<String> = ["me"]
+        func open(_ id: String) -> Bool {
+            (keeping.contains(id) || (!isFollowing(id) && friendship(id) == nil)) && seen.insert(id).inserted
+        }
+        var list: [FollowSuggestion] = []
+        for p in contactSuggestions.sorted(by: { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) where open(p.id) {
+            list.append(FollowSuggestion(person: people[p.id] ?? p, reason: .contact))
+        }
+        let partners = circle.filter { !$0.mutual.isEmpty && people[$0.id] != nil }
+            .sorted { $0.mutual.count != $1.mutual.count ? $0.mutual.count > $1.mutual.count : person($0.id).name < person($1.id).name }
+        for c in partners where open(c.id) {
+            list.append(FollowSuggestion(person: person(c.id), reason: .partners(c.mutual)))
+        }
+        let home = me.gym.trimmingCharacters(in: .whitespacesAndNewlines)
+        for p in gymMates where !home.isEmpty && open(p.id) {
+            list.append(FollowSuggestion(person: p, reason: .gym(home)))
+        }
+        return list
+    }
+
+    /// The card appears whenever someone qualifies, unless you dismissed it and nobody new has
+    /// qualified since.
+    func showsFollowSuggestions(keeping: Set<String> = []) -> Bool {
+        let ids = Set(followSuggestions(keeping: keeping).map(\.id))
+        guard !ids.isEmpty else { return false }
+        guard let dismissedSuggestionIDs else { return true }
+        return !ids.isSubset(of: dismissedSuggestionIDs)
+    }
+
+    /// Hides the card. Returns what Undo puts back.
+    @discardableResult
+    func dismissFollowSuggestions() -> Set<String>? {
+        let previous = dismissedSuggestionIDs
+        dismissedSuggestionIDs = (previous ?? []).union(followSuggestions().map(\.id))
+        saveDismissedSuggestions()
+        return previous
+    }
+
+    func undoDismissFollowSuggestions(_ previous: Set<String>?) {
+        dismissedSuggestionIDs = previous
+        saveDismissedSuggestions()
+    }
+
+    /// Loads people at your gym. Live, it asks the server at most every 10 minutes unless your
+    /// gym changed; the preview uses sample teammates.
+    func loadFollowSuggestions(now: Date = Date()) async {
+        let gym = me.gym.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !gym.isEmpty else { gymMates = []; gymMatesLoaded = nil; return }
+        if let loaded = gymMatesLoaded, loaded.gym == gym, now.timeIntervalSince(loaded.at) < Self.gymMatesRefresh { return }
+        if let runtime {
+            guard let found = await runtime.gymMates() else { return }
+            // The gym changed while loading: the next pass asks again.
+            guard me.gym.trimmingCharacters(in: .whitespacesAndNewlines) == gym else { return }
+            setGymMates(found, gym: gym, at: now)
+        } else {
+            guard !isLive else { return }
+#if DEBUG || MAT_MIND_PROTOTYPE
+            setGymMates(SeedData.gymMates(for: gym), gym: gym, at: now)
+#endif
+        }
+    }
+
+    private func setGymMates(_ found: [Person], gym: String, at now: Date) {
+        let mates = found.filter { $0.id != "me" && !$0.username.isEmpty }
+        // Follow uses their username, exactly like a username search or Roll call match.
+        for p in mates where usernamePeople[p.id] == nil { usernamePeople[p.id] = p }
+        gymMates = mates
+        gymMatesLoaded = (gym, now)
+    }
+
+    func loadFollowSuggestionState(account: String, defaults: UserDefaults = .standard) {
+        dismissedSuggestionIDs = (defaults.array(forKey: Self.dismissedSuggestionsKey(account)) as? [String]).map(Set.init)
+        let stored = defaults.data(forKey: Self.contactSuggestionsKey(account))
+            .flatMap { try? JSONDecoder().decode([StoredSuggestion].self, from: $0) } ?? []
+        contactSuggestions = stored.map(\.person)
+        for p in contactSuggestions where usernamePeople[p.id] == nil { usernamePeople[p.id] = p }
+    }
+
+    private func saveDismissedSuggestions() {
+        guard isLive, let account = monkeyAccount else { return }
+        if let dismissedSuggestionIDs {
+            UserDefaults.standard.set(dismissedSuggestionIDs.sorted(), forKey: Self.dismissedSuggestionsKey(account))
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.dismissedSuggestionsKey(account))
+        }
+    }
+
+    private func saveContactSuggestions() {
+        guard isLive, let account = monkeyAccount,
+              let data = try? JSONEncoder().encode(contactSuggestions.map(StoredSuggestion.init)) else { return }
+        UserDefaults.standard.set(data, forKey: Self.contactSuggestionsKey(account))
     }
 }

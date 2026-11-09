@@ -78,6 +78,9 @@ struct Post: Identifiable, Hashable {
 
     /// Ordered photos and videos. Older posts keep using `photo`.
     var media: [String] = []
+    var sessionID: String? = nil
+    var audience: PostAudience = .friends
+    var photoContributions: [SessionPhoto] = []
     var gallery: [String] { media.isEmpty ? photo.map { [$0] } ?? [] : media }
 
     var timeText: String? {
@@ -104,6 +107,16 @@ enum Privacy: String {
     case friends, link
 }
 
+/// The host's shared post audience, independent of who can join the session.
+enum PostAudience: String, CaseIterable {
+    case friends, everyone
+    var label: String { self == .everyone ? "Everyone" : "Friends" }
+    var detail: String {
+        self == .everyone ? "Everyone on Mat Monkey can see the photos and comments."
+            : "Session participants and their friends can see the published photos and comments."
+    }
+}
+
 struct Attendee: Hashable {
     var id: String
     var status: RSVP
@@ -119,6 +132,8 @@ struct SessionPhoto: Identifiable, Hashable {
     let author: String
     /// Nil while the private image is downloading; keep the author and slot visible.
     var source: String?
+    var comment: String = ""
+    var comments: [Comment] = []
 }
 
 /// Present the sheet and its expected photo version as one immutable value.
@@ -150,6 +165,7 @@ struct Session: Identifiable, Hashable {
     var photoContributions: [SessionPhoto]? = nil
     var mediaLoading = false
     var usesMediaGallery = false
+    var postAudience: PostAudience = .friends
 
     var sessionPhotos: [SessionPhoto] {
         photoContributions ?? photos.map { SessionPhoto(id: $0, author: organizer, source: $0) }

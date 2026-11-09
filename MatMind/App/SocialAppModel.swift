@@ -5,6 +5,7 @@ import SwiftData
     let backend: BackendClient
     let archive = LocalArchiveModel()
     var snapshot = SocialSnapshot()
+    private(set) var fullyLoadedPhotoComments: Set<String> = []
     var userID: String?
     /// The account `snapshot` was read for, from the cache or the server. Nil while
     /// `snapshot` is still the empty placeholder, so a missing profile row there
@@ -71,6 +72,7 @@ import SwiftData
             guard generation == epoch, refreshRequest?.id == request.id else { return }
             accountEmail = email
             reconcileLikes(in: &latest, readRevision: request.likeRevision)
+            fullyLoadedPhotoComments = []
             snapshot = latest; snapshotOwner = userID; moreFeed = latest.posts.count == 30; persistCache()
         } catch {
             guard generation == epoch, refreshRequest?.id == request.id else { return }
@@ -86,11 +88,40 @@ import SwiftData
         do {
             let rows = try await backend.postDetails(id)
             guard generation == epoch else { return }
+            if (rows["posts"] ?? []).isEmpty {
+                // A host may narrow the audience while this memory is open.
+                let sessionIDs = Set(snapshot.posts.filter { $0.id == id }.map { $0.text("session_id") })
+                snapshot.posts.removeAll { $0.id == id }
+                snapshot.comments.removeAll { $0.text("post_id") == id }
+                snapshot.likes.removeAll { $0.text("post_id") == id }
+                snapshot.tags.removeAll { $0.text("post_id") == id }
+                let privateSessions = Set(snapshot.sessions.map(\.id))
+                let hiddenMedia = Set(snapshot.media.filter {
+                    sessionIDs.contains($0.text("session_id")) && !privateSessions.contains($0.text("session_id")) && $0.text("owner") != userID
+                }.map(\.id))
+                snapshot.media.removeAll { hiddenMedia.contains($0.id) }
+                snapshot.photo_comments?.removeAll { hiddenMedia.contains($0.text("media_id")) }
+                persistCache()
+                return
+            }
             func merged(_ old: [SocialRow], _ new: [SocialRow]) -> [SocialRow] { old.filter { item in !new.contains(where:{$0.id==item.id}) } + new }
             snapshot.posts = merged(snapshot.posts,rows["posts"] ?? [])
             snapshot.profiles = merged(snapshot.profiles,rows["profiles"] ?? [])
+            // Detail media is authoritative for current guest slots. Do not keep a
+            // replaced/removed contribution alive by merging its old cached row.
+            if let post = rows["posts"]?.first, !post.text("session_id").isEmpty {
+                snapshot.media.removeAll {
+                    $0.text("session_id") == post.text("session_id") && $0.flag("session_photo")
+                        && $0.text("owner") != post.text("author")
+                }
+            }
             snapshot.media = merged(snapshot.media,rows["media"] ?? [])
             snapshot.comments = merged(snapshot.comments,rows["comments"] ?? [])
+            if let comments = rows["photo_comments"] {
+                let mediaIDs = Set((rows["media"] ?? []).map(\.id))
+                fullyLoadedPhotoComments.subtract(mediaIDs)
+                snapshot.photo_comments = (snapshot.photo_comments ?? []).filter { !mediaIDs.contains($0.text("media_id")) } + comments
+            }
             // Details are authoritative for this post, including an empty likes list.
             var latest = snapshot
             latest.likes = snapshot.likes.filter { $0.text("post_id") != id } + (rows["likes"] ?? [])
@@ -100,6 +131,18 @@ import SwiftData
             persistCache()
         } catch { if generation == epoch { fail(error) } }
     }
+    func loadPhotoComments(media: String, beforeTime: String, beforeID: String) async -> Int? {
+        let generation = epoch
+        do {
+            let rows = try await backend.photoComments(media: media, beforeTime: beforeTime, beforeID: beforeID)
+            guard generation == epoch else { return nil }
+            let ids = Set((snapshot.photo_comments ?? []).map(\.id))
+            snapshot.photo_comments = (snapshot.photo_comments ?? []) + rows.filter { !ids.contains($0.id) }
+            if rows.count < 50 { fullyLoadedPhotoComments.insert(media) }
+            return rows.count
+        } catch { if generation == epoch { fail(error) }; return nil }
+    }
+
     func loadMoreFeed() async {
         guard !busy,let last = snapshot.posts.sorted(by:{$0.text("published_at") > $1.text("published_at")}).last else { return }
         busy=true; defer {busy=false}

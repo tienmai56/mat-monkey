@@ -534,6 +534,10 @@ struct SessionDetailScreen: View {
                     }
                 }
                 if mine != .invited {
+                    if mm.photoCommentsAvailable || !mm.isLive {
+                        SessionPostAudienceControl(sessionID: s.id, audience: s.postAudience, isHost: isOrganizer)
+                            .padding(.top, MMLayout.sectionGap)
+                    }
                     sessionPhotos(s)
                         .padding(.top, MMLayout.sectionGap)
                 }
@@ -753,6 +757,12 @@ struct SessionDetailScreen: View {
                                 }
                             }
                             .frame(minHeight: MMLayout.tapTarget)
+                            if mm.photoCommentsAvailable || !mm.isLive {
+                                SessionPhotoComments(photo: photo, host: session.organizer)
+                            } else if !photo.comment.isEmpty {
+                                Text(photo.comment).mmFont(.body, 15).foregroundStyle(MMColor.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                             Group {
                                 if let source = photo.source { MMSessionMediaTile(source: source, height: 240, radius: MMRadius.md) }
                                 else { MMPhotoTile(photo: nil, height: 240, radius: MMRadius.md) }

@@ -3,20 +3,9 @@ import SwiftUI
 /// Tab 1: open upcoming plans and completed memories from your crew.
 struct ActivityScreen: View {
     @Environment(AppModel.self) private var mm
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
-        ScrollViewReader { proxy in
-            TimelineView(.periodic(from: .now, by: 30)) { context in
-                feed(at: context.date)
-            }
-            .onChange(of: mm.calendarStampFocusRequest, initial: true) { _, request in
-                guard request != nil else { return }
-                withAnimation(reduceMotion ? nil : MMMotion.easeOut()) {
-                    proxy.scrollTo("activity-training-calendar", anchor: .top)
-                }
-                mm.calendarStampFocusRequest = nil
-            }
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            feed(at: context.date)
         }
     }
 
@@ -36,7 +25,6 @@ struct ActivityScreen: View {
         } content: {
             if mm.quickTrainingLogEnabled {
                 TrainingWeekCard(anchor: now, isActivity: true)
-                    .id("activity-training-calendar")
                     .accessibilityIdentifier("activity-training-calendar")
                     .padding(.horizontal, MMSpace.s6)
                     .padding(.top, MMSpace.s2)
@@ -53,6 +41,7 @@ struct ActivityScreen: View {
                     .padding(.top, mm.quickTrainingLogEnabled ? MMSpace.s0 : MMSpace.s5)
                     .padding(.bottom, MMSpace.s5)
             }
+            FollowSuggestionsSection()
             MMEyebrow("Free open mats", topPadding: MMSpace.s4)
             FreeOpenMatsCard()
                 .padding(.horizontal, MMSpace.s6)
@@ -94,6 +83,225 @@ struct ActivityScreen: View {
         }
         .onChange(of: prompt?.id, initial: true) { _, id in
             if mm.quickTrainingLogEnabled { mm.activityQuickLogPromptID = id }
+        }
+        .task(id: mm.me.gym) { await mm.loadFollowSuggestions() }
+    }
+}
+
+/// "Train with people you know": people at your gym, in your contacts (from Roll call) and
+/// who train with your training partners. It shows whenever someone qualifies. The x hides it
+/// at once, with Undo for five seconds; it comes back only when someone new qualifies.
+private struct FollowSuggestionsSection: View {
+    @Environment(AppModel.self) private var mm
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// People just followed from the card: their tile says Following, then leaves.
+    @State private var kept: Set<String> = []
+    @State private var undo: Undo?
+
+    private struct Undo: Equatable {
+        let id = UUID()
+        let previous: Set<String>?
+    }
+
+    var body: some View {
+        Group {
+            if let undo {
+                undoRow(undo)
+                    .transition(.opacity)
+            } else if mm.showsFollowSuggestions(keeping: kept) {
+                card(mm.followSuggestions(keeping: kept))
+                    .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+            }
+        }
+        .padding(.horizontal, MMSpace.s6)
+        .animation(MMMotion.easeOut(), value: undo)
+    }
+
+    private func card(_ suggestions: [FollowSuggestion]) -> some View {
+        let shown = Array(suggestions.prefix(AppModel.followSuggestionLimit))
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: MMSpace.s4) {
+                VStack(alignment: .leading, spacing: MMSpace.s2) {
+                    Text("Train with people you know")
+                        .mmFont(.display, 18, tracking: -0.015, lineHeight: 1.2)
+                        .foregroundStyle(MMColor.textPrimary)
+                    Text(subtitle(suggestions))
+                        .mmFont(.body, 13, lineHeight: 1.4)
+                        .foregroundStyle(MMColor.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 2)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                MMIconButton("x", label: "Dismiss suggestions") { dismiss() }
+                    .padding(.top, -10)
+            }
+            .padding(.leading, MMSpace.s6)
+            .padding(.trailing, MMSpace.s3)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(shown) { tile($0) }
+                    if suggestions.count > shown.count { seeAll }
+                }
+                .padding(.horizontal, MMSpace.s6)
+                .padding(.vertical, 2)
+            }
+        }
+        .padding(.vertical, MMSpace.s6)
+        .mmCardSurface(radius: MMRadius.lg)
+        .padding(.bottom, MMSpace.s6)
+    }
+
+    private func tile(_ s: FollowSuggestion) -> some View {
+        let p = s.person
+        let following = mm.isFollowing(p.id)
+        return VStack(spacing: MMSpace.s4) {
+            Button { mm.openPerson(p.id) } label: {
+                VStack(spacing: MMSpace.s4) {
+                    MMAvatar(name: p.name, photo: p.photo, size: 60, belt: p.belt)
+                        .padding(.top, MMSpace.s2)
+                    Text(p.name)
+                        .mmFont(.display, 16, tracking: -0.015, lineHeight: 1.25)
+                        .foregroundStyle(MMColor.textPrimary)
+                        .lineLimit(1)
+                    reasonChip(s.reason)
+                    Text("\(p.belt.title) belt")
+                        .mmFont(.body, 12, .medium)
+                        .foregroundStyle(MMColor.textTertiary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(MMPressStyle(scale: 0.98))
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(p.name), \(reasonText(s.reason)), \(p.belt.title) belt")
+            .accessibilityHint("Opens \(p.firstName)'s profile")
+            Group {
+                if following {
+                    MMButton("Following", variant: .secondary, size: .sm, iconLeft: "check", fullWidth: true) { mm.setFollowing(p.id, false) }
+                        .accessibilityLabel("Following \(p.name)")
+                        .accessibilityHint("Unfollows")
+                } else {
+                    MMButton("Follow", variant: .inverse, size: .sm, iconLeft: "user-plus", fullWidth: true) { follow(p.id) }
+                        .accessibilityLabel("Follow \(p.name)")
+                }
+            }
+            .disabled(mm.pendingFollows.contains(p.id))
+        }
+        .padding(.horizontal, MMSpace.s5)
+        .padding(.top, MMSpace.s6)
+        .padding(.bottom, MMSpace.s5)
+        .frame(width: 148)
+        .background(RoundedRectangle(cornerRadius: MMRadius.lg, style: .continuous).fill(MMColor.bgApp))
+        .animation(MMMotion.bounce(MMMotion.base), value: following)
+        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+    }
+
+    private func reasonChip(_ reason: FollowSuggestion.Reason) -> some View {
+        let (icon, fill, ink): (String, Color, Color) = switch reason {
+        case .contact: ("user-check", MMColor.plum100, MMColor.plum700)
+        case .partners: ("users", MMColor.mint100, MMColor.mint700)
+        case .gym: ("map-pin", MMColor.sky100, MMColor.sky700)
+        }
+        return HStack(spacing: MMSpace.s2) {
+            MMIcon(icon, size: 13, weight: .bold, color: ink)
+            Text(reasonText(reason))
+                .mmFont(.body, 12, .semibold, lineHeight: 1)
+                .foregroundStyle(ink)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, MMSpace.s4)
+        .frame(height: 24)
+        .background(Capsule().fill(fill))
+    }
+
+    private func reasonText(_ reason: FollowSuggestion.Reason) -> String {
+        switch reason {
+        case .contact: "In your contacts"
+        case .partners(let ids):
+            ids.count == 1 ? "Trains with \(mm.person(ids[0]).firstName)" : "\(ids.count) shared partners"
+        case .gym(let gym): "At \(gym)"
+        }
+    }
+
+    /// Names the one source when there's only one, so the card says why it's here.
+    private func subtitle(_ suggestions: [FollowSuggestion]) -> String {
+        var contacts = false, partners = false, gym: String?
+        for s in suggestions {
+            switch s.reason {
+            case .contact: contacts = true
+            case .partners: partners = true
+            case .gym(let name): gym = name
+            }
+        }
+        switch (contacts, partners, gym) {
+        case (true, false, nil): return "Teammates from your contacts you don't follow yet."
+        case (false, true, nil): return "People who train with your training partners."
+        case (false, false, let gym?): return "Teammates at \(gym) you don't follow yet."
+        default: return "From your gym, your contacts and your partners' partners."
+        }
+    }
+
+    private var seeAll: some View {
+        Button { mm.go(.people) } label: {
+            VStack(spacing: MMSpace.s4) {
+                MMIcon("search", size: 20, color: MMColor.textPrimary)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(MMColor.white))
+                Text("See all")
+                    .mmFont(.display, 14, tracking: -0.01, lineHeight: 1)
+                    .foregroundStyle(MMColor.textPrimary)
+            }
+            .frame(width: 112)
+            .frame(maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: MMRadius.lg, style: .continuous).fill(MMColor.surfaceSunken))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(MMPressStyle(scale: 0.97))
+        .accessibilityLabel("See all suggestions")
+        .accessibilityHint("Opens people search")
+    }
+
+    private func undoRow(_ undo: Undo) -> some View {
+        HStack(spacing: 10) {
+            Text("Hidden. New faces will bring it back, or find people in Search.")
+                .mmFont(.body, 13, lineHeight: 1.4)
+                .foregroundStyle(MMColor.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            MMButton("Undo", variant: .secondary, size: .sm) {
+                mm.undoDismissFollowSuggestions(undo.previous)
+                self.undo = nil
+            }
+        }
+        .padding(.leading, MMSpace.s6)
+        .padding(.trailing, MMSpace.s3)
+        .padding(.vertical, MMSpace.s3)
+        .background(RoundedRectangle(cornerRadius: MMRadius.md, style: .continuous).fill(MMColor.surfaceSunken))
+        .padding(.bottom, MMSpace.s6)
+        .accessibilityElement(children: .contain)
+        .task(id: undo.id) {
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled, self.undo == undo else { return }
+            self.undo = nil
+        }
+    }
+
+    private func dismiss() {
+        let previous = mm.dismissFollowSuggestions()
+        kept = []
+        undo = Undo(previous: previous)
+        AccessibilityNotification.Announcement("Suggestions hidden").post()
+    }
+
+    /// Follow flips to Following right away; a moment later the tile slides out.
+    private func follow(_ id: String) {
+        kept.insert(id)
+        mm.setFollowing(id, true)
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            withAnimation(reduceMotion ? nil : MMMotion.easeOut()) { _ = kept.remove(id) }
         }
     }
 }
@@ -850,10 +1058,12 @@ struct PostDetailScreen: View {
 
     @State private var text = ""
     @State private var showMenu = false
+    @State private var checkedAccess = false
 
     var body: some View {
         if let post = mm.post(id) {
             content(post)
+                .task(id: id) { await refreshAccess() }
                 .onAppear {
                     if openMenu { showMenu = true }
                 }
@@ -861,10 +1071,15 @@ struct PostDetailScreen: View {
             MMScreen {
                 MMHeader(title: "Memory", leading: { MMIconButton("chevron-left", label: "Back") { mm.back() } })
             } content: {
-                Text("Loading memory…").mmFont(.body, 15).padding(24)
+                Text(checkedAccess ? "This memory is no longer available." : "Loading memory…").mmFont(.body, 15).padding(24)
             }
-            .task { if mm.isLive { _ = await mm.runtime?.perform("hydrate_post", ["post_id": id]) } }
+            .task { if !checkedAccess { await refreshAccess() } }
         }
+    }
+
+    private func refreshAccess() async {
+        if mm.isLive { _ = await mm.runtime?.perform("hydrate_post", ["post_id": id]) }
+        checkedAccess = true
     }
 
     private func content(_ post: Post) -> some View {
@@ -893,6 +1108,26 @@ struct PostDetailScreen: View {
                     if !TrainingFocusTree.optionalOutline(post.focusItems).isEmpty {
                         Text("What we worked on").mmFont(.display, 16).padding(.top, MMSpace.s8)
                         TrainingFocusNames(items: post.focusItems, wraps: true).padding(.top, MMSpace.s5)
+                    }
+                    if !post.photoContributions.isEmpty && (mm.photoCommentsAvailable || !mm.isLive) {
+                        Text("Photos from the session").mmFont(.display, 18).padding(.top, MMLayout.sectionGap)
+                        Text(post.audience.detail).mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
+                            .padding(.top, MMSpace.s3)
+                    }
+                    ForEach(post.photoContributions) { contribution in
+                        VStack(alignment: .leading, spacing: MMSpace.s4) {
+                            PersonProfileButton(person: mm.person(contribution.author)) {
+                                Text(mm.person(contribution.author).name).mmFont(.body, 15, .bold)
+                            }
+                            if mm.photoCommentsAvailable || !mm.isLive {
+                                SessionPhotoComments(photo: contribution, host: post.organizer)
+                            } else if !contribution.comment.isEmpty {
+                                Text(contribution.comment).mmFont(.body, 15).foregroundStyle(MMColor.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            MMPhotoTile(photo: contribution.source, height: 240, radius: MMRadius.md)
+                        }
+                        .padding(.top, MMLayout.sectionGap)
                     }
                     Text("On the mat").mmFont(.display, 16).padding(.top, 18)
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -991,6 +1226,9 @@ private struct PostOptionsModifier: ViewModifier {
                     } else if post.organizer == "me" {
                         switch panel {
                         case .options:
+                            if let sessionID = post.sessionID, mm.photoCommentsAvailable || !mm.isLive {
+                                SessionPostAudienceControl(sessionID: sessionID, audience: post.audience, isHost: true)
+                            }
                             MMButton("Edit caption", variant: .secondary, iconLeft: "pencil", fullWidth: true) {
                                 caption = post.caption
                                 panel = .edit
@@ -999,7 +1237,7 @@ private struct PostOptionsModifier: ViewModifier {
                                 panel = .delete
                             }
                         case .edit:
-                            MMTextField(placeholder: "Caption · @tag a partner", text: $caption, multiline: true, rows: 3)
+                            MMTextField(placeholder: "Caption · @tag a partner", text: $caption, multiline: true, rows: 8)
                                 .disabled(saving)
                             MentionSuggestions(text: $caption, people: mm.mentionCandidates(for: post))
                                 .disabled(saving)
@@ -1782,7 +2020,6 @@ private struct QuickLogFollowUpRow: View {
 
 struct TrainingRhythm: View {
     @Environment(AppModel.self) private var mm
-    @State private var selectedWeek: Int?
     private var weeks: [[Date]] {
         let c = TrainingCalendar.calendar
         return (-16...0).map { TrainingCalendar.week(c.date(byAdding: .weekOfYear, value: $0, to: Date())!) }
@@ -1813,15 +2050,10 @@ struct TrainingRhythm: View {
                 RoundedRectangle(cornerRadius: 4).fill(MMColor.paper3).frame(width: 14, height: 14)
                 Text("No entry").mmFont(.body, 12)
             }
-            Text("Tap a week to open its days").mmFont(.body, 12).foregroundStyle(MMColor.textTertiary)
         }.padding(16).mmCardSurface()
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Your rhythm, last 17 weeks, \(weeks.reduce(0) { $0 + mm.trainedDays($1, planDays: planDays) }) trained days. Monday to Sunday, oldest week first.")
-        .sheet(isPresented: Binding(get: { selectedWeek != nil }, set: { if !$0 { selectedWeek = nil } })) {
-            if let i = selectedWeek {
-                TrainingWeekCard(anchor: weeks[i][0]).padding(16).presentationDetents([.medium, .large]).presentationDragIndicator(.visible).presentationBackground(MMColor.bgApp)
-            }
-        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isImage)
+        .accessibilityLabel("Your rhythm, last 17 weeks, \(weeks.reduce(0) { $0 + mm.trainedDays($1, planDays: planDays) }) trained days. Monday to Sunday, oldest week first. Coral means trained; paper means no entry; outlines are future days.")
     }
     private func weekColumn(_ i: Int, planDays: Set<Date>) -> some View {
         let week = weeks[i]
@@ -1829,15 +2061,13 @@ struct TrainingRhythm: View {
         return VStack(alignment: .leading, spacing: 4) {
             Text(month ? week[0].formatted(.dateTime.month(.abbreviated)) : "").mmFont(.body, 10)
                 .fixedSize().frame(width: 14, height: 16, alignment: .leading)
-            Button { selectedWeek = i } label: {
-                VStack(spacing: 4) {
-                    ForEach(week, id: \.self) { date in
-                        let future = TrainingCalendar.calendar.startOfDay(for: date) > TrainingCalendar.calendar.startOfDay(for: Date())
-                        RoundedRectangle(cornerRadius: 4).fill(future ? .clear : mm.isTrainedDay(date, planDays: planDays) ? MMColor.accent : MMColor.paper3)
-                            .frame(width: 14, height: 14).overlay { if future { RoundedRectangle(cornerRadius: 4).stroke(MMColor.borderDefault, lineWidth: 1) } }
-                    }
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel("Week of \(week[0].formatted(date: .abbreviated, time: .omitted)), \(mm.trainedDays(week, planDays: planDays)) trained days. Open days")
+            VStack(spacing: 4) {
+                ForEach(week, id: \.self) { date in
+                    let future = TrainingCalendar.calendar.startOfDay(for: date) > TrainingCalendar.calendar.startOfDay(for: Date())
+                    RoundedRectangle(cornerRadius: 4).fill(future ? .clear : mm.isTrainedDay(date, planDays: planDays) ? MMColor.accent : MMColor.paper3)
+                        .frame(width: 14, height: 14).overlay { if future { RoundedRectangle(cornerRadius: 4).stroke(MMColor.borderDefault, lineWidth: 1) } }
+                }
+            }
         }
     }
 }

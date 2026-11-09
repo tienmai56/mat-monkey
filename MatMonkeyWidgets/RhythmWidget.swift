@@ -48,7 +48,7 @@ struct RhythmWidget: Widget {
         }
         .configurationDisplayName("Your rhythm")
         .description("How much you’ve trained lately, and a one-tap way to log it.")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryInline, .accessoryCircular, .accessoryRectangular])
         .contentMarginsDisabled()
     }
 }
@@ -62,7 +62,40 @@ struct RhythmWidgetView: View {
     private var large: Bool { typeSize >= .accessibility1 }
     private var signedIn: Bool { entry.snapshot?.signedIn == true }
 
+    @ViewBuilder
     var body: some View {
+        switch family {
+        case .accessoryInline, .accessoryCircular, .accessoryRectangular:
+            accessory
+                .redacted(reason: entry.placeholder ? .placeholder : [])
+                .privacySensitive(signedIn)
+                .containerBackground(for: .widget) { Color.clear }
+                .widgetURL((signedIn ? WidgetDestination.rhythm : .home).url)
+        default:
+            homeScreen
+        }
+    }
+
+    @ViewBuilder
+    private var accessory: some View {
+        if signedIn, let snapshot = entry.snapshot {
+            let summary = RhythmSummary(entries: snapshot.rhythm?.entries ?? [:], now: entry.date)
+            let count = "\(summary.sessionsThisMonth)"
+            let title = "\(count) \(WidgetWording.sessions(summary.sessionsThisMonth)) this month"
+            let stale = WidgetStale.caption(updatedAt: snapshot.updatedAt, now: entry.date)
+            AccessoryWidgetContent(
+                title: title, detail: stale ?? "Your rhythm", icon: stale == nil ? "calendar" : "cloud-off",
+                circularValue: count, circularCaption: stale == nil ? "month" : "Cached",
+                spokenLabel: "Your rhythm. \(title). \(stale ?? "") Opens your training history.")
+        } else {
+            AccessoryWidgetContent(
+                title: "Sign in to see your rhythm", detail: "Open Mat Monkey", icon: "user",
+                circularValue: "Sign in", circularCaption: "Mat Monkey",
+                spokenLabel: "Sign in to see your rhythm. Opens Mat Monkey.")
+        }
+    }
+
+    private var homeScreen: some View {
         PaletteReader(ground: MMColor.paper) { palette in
             Group {
                 if signedIn, let snapshot = entry.snapshot {

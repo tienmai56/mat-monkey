@@ -5,6 +5,110 @@ import SwiftUI
 
 final class IntentionalTrainingNotesTests: XCTestCase {
     @MainActor
+    func testParticipantCanPostPhotoWithCommentAndReplyWithoutHostPublication() async throws {
+        let ui = AppModel(live: false)
+        ui.run(.participantPhotos)
+        let id = "participant-photos"
+        let saved = await ui.postParticipantPhoto(id, photo: "group-class", comment: " Great rounds! ", replacing: nil)
+        XCTAssertTrue(saved)
+        let first = try XCTUnwrap(ui.findSession(id)?.sessionPhotos.first { $0.author == "me" })
+        XCTAssertEqual(first.comments.map(\.text), ["Great rounds!"])
+        XCTAssertEqual(first.comments.first?.who, "me")
+        let action = UUID()
+        let replied = await ui.addPhotoComment(first.id, text: " Thanks for training ", actionID: action)
+        XCTAssertTrue(replied)
+        let retried = await ui.addPhotoComment(first.id, text: " Thanks for training ", actionID: action)
+        XCTAssertTrue(retried)
+        let updated = try XCTUnwrap(ui.findSession(id)?.sessionPhotos.first { $0.id == first.id })
+        XCTAssertEqual(updated.comments.map(\.text), ["Great rounds!", "Thanks for training"])
+        let blank = await ui.addPhotoComment(first.id, text: "   ", actionID: UUID())
+        XCTAssertFalse(blank)
+        let oversized = await ui.addPhotoComment(first.id, text: String(repeating: "a", count: 2001), actionID: UUID())
+        XCTAssertFalse(oversized)
+        let reply = try XCTUnwrap(updated.comments.last)
+        let deleted = await ui.deletePhotoComment(first.id, comment: reply)
+        XCTAssertTrue(deleted)
+        XCTAssertEqual(ui.findSession(id)?.sessionPhotos.first { $0.id == first.id }?.comments.count, 1)
+        let original = try XCTUnwrap(ui.findSession(id)?.sessionPhotos.first { $0.id == first.id })
+        let refused = await ui.postParticipantPhoto(id, photo: "coach-help", comment: String(repeating: "a", count: 2001),
+                                                    replacing: first.id)
+        XCTAssertFalse(refused)
+        XCTAssertEqual(ui.findSession(id)?.sessionPhotos.first { $0.id == first.id }, original)
+    }
+
+    @MainActor
+    func testSharedPostAudienceIsHostControlledAndSurvivesPublishing() async throws {
+        let ui = AppModel(live: false)
+        let session = try XCTUnwrap(ui.toComplete)
+        XCTAssertEqual(session.postAudience, .friends)
+        let changed = await ui.setPostAudience(session.id, audience: .everyone, expected: .friends)
+        XCTAssertTrue(changed)
+        let stale = await ui.setPostAudience(session.id, audience: .friends, expected: .friends)
+        XCTAssertFalse(stale)
+        XCTAssertEqual(ui.findSession(session.id)?.postAudience, .everyone)
+        let result = try XCTUnwrap(ui.publish(session.id, photo: nil, caption: "Good rounds", people: session.going))
+        XCTAssertEqual(result.post.sessionID, session.id)
+        XCTAssertEqual(result.post.audience, .everyone)
+        let narrowed = await ui.setPostAudience(session.id, audience: .friends, expected: .everyone)
+        XCTAssertTrue(narrowed)
+        XCTAssertEqual(ui.post(result.post.id)?.audience, .friends)
+        ui.run(.participantPhotos)
+        let guestChange = await ui.setPostAudience("participant-photos", audience: .everyone, expected: .friends)
+        XCTAssertFalse(guestChange)
+    }
+
+    @MainActor
+    func testLivePhotoCommentsHydrateForPostReadersWithoutPrivateSessionAccess() throws {
+        let model = SocialAppModel()
+        model.userID = "reader"
+        model.snapshot = try JSONDecoder().decode(SocialSnapshot.self, from: Data(#"""
+        {"participant_photos_available":true,"session_photo_comments_available":true,
+         "profiles":[{"id":"guest","name":"Guest"},{"id":"host","name":"Host"}],"friendships":[],
+         "sessions":[],"participants":[],"tags":[],"likes":[],"comments":[],"credits":[],"notifications":[],
+         "posts":[{"id":"post","session_id":"private-session","author":"host","audience":"everyone"}],
+         "media":[{"id":"guest-image","owner":"guest","session_id":"private-session","state":"ready","session_photo":true}],
+         "photo_comments":[{"id":"comment","media_id":"guest-image","author":"guest","body":"Great rounds","created_at":"2026-11-08T19:00:00Z"}]}
+        """#.utf8))
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
+        runtime.sync()
+        XCTAssertTrue(ui.photoCommentsAvailable)
+        XCTAssertNil(ui.findSession("private-session"), "Post access must not grant private session metadata")
+        let post = try XCTUnwrap(ui.post("post"))
+        XCTAssertEqual(post.audience, .everyone)
+        let photo = try XCTUnwrap(post.photoContributions.first)
+        XCTAssertNil(photo.source, "The photo and discussion remain visible while image bytes load")
+        XCTAssertEqual(photo.author, "guest")
+        XCTAssertEqual(photo.comments.first?.text, "Great rounds")
+        XCTAssertEqual(photo.comments.first?.cloudID, "comment")
+        model.snapshot.media = []
+        model.snapshot.photo_comments = []
+        runtime.sync()
+        XCTAssertTrue(try XCTUnwrap(ui.post("post")).photoContributions.isEmpty)
+        model.userID = nil
+        runtime.sync()
+        XCTAssertFalse(ui.photoCommentsAvailable)
+        XCTAssertTrue(ui.posts.isEmpty)
+    }
+
+    @MainActor
+    func testPhotoCommentCapabilityIsAbsentInLegacyCaches() async throws {
+        let legacy = try JSONDecoder().decode(SocialSnapshot.self, from: Data(#"{"profiles":[],"friendships":[],"sessions":[],"participants":[],"posts":[],"tags":[],"likes":[],"comments":[],"credits":[],"media":[],"notifications":[]}"#.utf8))
+        XCTAssertNil(legacy.session_photo_comments_available)
+        XCTAssertNil(legacy.photo_comments)
+        let ui = AppModel(live: true)
+        let runtime = TrainingRuntimeStub()
+        var sent = false
+        runtime.command = { _, _ in sent = true; return true }
+        ui.runtime = runtime
+        let reply = await ui.addPhotoComment("photo", text: "New feature", actionID: UUID())
+        let audience = await ui.setPostAudience("session", audience: .everyone, expected: .friends)
+        XCTAssertFalse(reply)
+        XCTAssertFalse(audience)
+        XCTAssertFalse(sent, "Old backends must not receive unsupported photo discussion commands")
+    }
+
+    @MainActor
     func testMixedSessionGalleryLimitOrderAndCaptionOnlyPublishing() async throws {
         let ui = AppModel(live: false)
         ui.toComplete?.startsAt = Date().addingTimeInterval(-3600)
@@ -99,6 +203,22 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         let photos = try XCTUnwrap(ui.findSession(add.sessionID)).sessionPhotos
         XCTAssertEqual(photos.filter { $0.author == "me" }.count, 1)
         XCTAssertEqual(photos.first { $0.author == "sarah" }?.source, "roll-gi")
+    }
+
+    @MainActor
+    func testParticipantPhotoCommentSurvivesReplacementAndValidation() async throws {
+        let ui = AppModel(live: false)
+        ui.run(.participantPhotos)
+        let saved = await ui.postParticipantPhoto("participant-photos", photo: "group-class", comment: " Great rounds! ", replacing: nil)
+        XCTAssertTrue(saved)
+        let first = try XCTUnwrap(ui.findSession("participant-photos")?.sessionPhotos.first { $0.author == "me" })
+        XCTAssertEqual(first.comment, "Great rounds!")
+        let refused = await ui.postParticipantPhoto("participant-photos", photo: "coach-help", comment: String(repeating: "a", count: 2001), replacing: first.id)
+        XCTAssertFalse(refused)
+        XCTAssertEqual(ui.findSession("participant-photos")?.sessionPhotos.first { $0.author == "me" }, first)
+        let replaced = await ui.postParticipantPhoto("participant-photos", photo: "coach-help", comment: "New memory", replacing: first.id)
+        XCTAssertTrue(replaced)
+        XCTAssertEqual(ui.findSession("participant-photos")?.sessionPhotos.first { $0.author == "me" }?.comment, "New memory")
     }
 
     @MainActor
@@ -232,9 +352,9 @@ final class IntentionalTrainingNotesTests: XCTestCase {
          "sessions":[{"id":"session","organizer":"host","status":"completed","starts_at":"2026-11-04T20:00:00Z"}],
          "participants":[{"session_id":"session","user_id":"host","rsvp":"going","attended":true},
                          {"session_id":"session","user_id":"guest","rsvp":"going","attended":true}],
-         "posts":[],"tags":[],"likes":[],"comments":[],"credits":[],"notifications":[],
+         "posts":[{"id":"memory","session_id":"session","author":"host"}],"tags":[],"likes":[],"comments":[],"credits":[],"notifications":[],
          "media":[{"id":"host-image","owner":"host","session_id":"session","state":"ready","session_photo":true,"object_key":"host/image.jpg"},
-                  {"id":"guest-image","owner":"guest","session_id":"session","state":"ready","session_photo":true,"object_key":"guest/image.jpg"},
+                  {"id":"guest-image","owner":"guest","session_id":"session","state":"ready","session_photo":true,"comment":"Great rounds!","object_key":"guest/image.jpg"},
                   {"id":"replaced","owner":"guest","session_id":"session","state":"ready","session_photo":false,"object_key":"guest/old.jpg"}]}
         """#.utf8))
         let ui = AppModel(live: true)
@@ -242,10 +362,14 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         runtime.sync()
         let loading = try XCTUnwrap(ui.findSession("session"))
         XCTAssertEqual(loading.sessionPhotos.map(\.author), ["host", "me"])
+        XCTAssertEqual(loading.sessionPhotos.first { $0.author == "me" }?.comment, "Great rounds!")
+        XCTAssertEqual(ui.post("memory")?.photoContributions.map(\.comment), ["Great rounds!"])
+        XCTAssertEqual(ui.post("memory")?.photoContributions.map(\.id), ["guest-image"])
         XCTAssertTrue(loading.sessionPhotos.allSatisfy { $0.source == nil }, "Loading never hides an existing slot or its author")
         await runtime.loadPhotos()
         let loaded = try XCTUnwrap(ui.findSession("session"))
         XCTAssertEqual(loaded.sessionPhotos.count, 2, "Detached images cannot reappear after refresh")
+        XCTAssertEqual(loaded.sessionPhotos.first { $0.author == "me" }?.comment, "Great rounds!")
         XCTAssertTrue(loaded.sessionPhotos.allSatisfy { $0.source != nil })
         XCTAssertEqual(loaded.photos.count, 1, "The host's composer must not preselect a guest photo")
         XCTAssertEqual(try String(contentsOfFile: XCTUnwrap(loaded.photos.first), encoding: .utf8), "host/image.jpg")
@@ -3207,6 +3331,24 @@ final class BackendSessionTests: XCTestCase {
         return draft.scheduled(on: dates, calendar: calendar).map { SessionCreationRequest(draft: $0) }
     }
 
+    @MainActor
+    func testNarrowedAudienceRemovesCachedPostPhotosAndCommentsDuringHydration() async throws {
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data())
+        let fresh = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
+        let (client, _) = try makeClient(credential: fresh, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        model.userID = "owner"
+        model.snapshot.posts = [SocialRow(values: ["id": .string("post"), "session_id": .string("session")])]
+        model.snapshot.media = [SocialRow(values: ["id": .string("photo"), "session_id": .string("session"), "owner": .string("guest")])]
+        model.snapshot.photo_comments = [SocialRow(values: ["id": .string("comment"), "media_id": .string("photo")])]
+        // No private session membership; an empty post response means audience access was removed.
+        await model.hydratePost("post")
+        XCTAssertTrue(model.snapshot.posts.isEmpty)
+        XCTAssertTrue(model.snapshot.media.isEmpty)
+        XCTAssertTrue(model.snapshot.photo_comments?.isEmpty == true)
+        XCTAssertNil(model.error)
+    }
+
     private func makeClient(credential: CloudCredential = CloudCredential(access_token: "old-token", refresh_token: "old-refresh", user: CloudUser(id: "owner")), fixture: BackendHTTPFixture) throws -> (BackendClient, BackendCredentialStore) {
         let host = UUID().uuidString.lowercased() + ".example.com"
         BackendURLProtocol.register(host: host, fixture: fixture)
@@ -3855,22 +3997,25 @@ final class MonkeyTests: XCTestCase {
 
     func testOnboardingWidgetAnswerSurvivesRelaunchAndStaysScopedToAccount() {
         withWhatsNewAccount { account in
-            let setup = liveWhatsNewModel(account: account, settingUp: true)
+            let setup = liveWhatsNewModel(account: account, settingUp: true, calendarStampAnswered: false)
             setup.onboardingRollCall = true
             setup.onboardingPhone = "+15550142233"
-            // Got it, Maybe later and swipe dismissal all use this completion action.
+            // Finishing the final stamp step also remembers the earlier widget step.
             setup.finishProfileOnboarding()
             XCTAssertFalse(setup.onboardingRollCall)
             XCTAssertNil(setup.onboardingPhone)
             XCTAssertTrue(setup.widgetPromptAnswered)
+            XCTAssertTrue(setup.calendarStampPromptAnswered)
 
-            let nextLaunch = liveWhatsNewModel(account: account)
+            let nextLaunch = liveWhatsNewModel(account: account, calendarStampAnswered: false)
             XCTAssertTrue(nextLaunch.widgetPromptAnswered)
             XCTAssertFalse(nextLaunch.shouldAnnounceWidget, "onboarding already introduced widgets")
+            XCTAssertFalse(nextLaunch.shouldAnnounceCalendarStamp, "onboarding already introduced stamps")
 
             withWhatsNewAccount { otherAccount in
-                let other = liveWhatsNewModel(account: otherAccount, settingUp: true)
+                let other = liveWhatsNewModel(account: otherAccount, settingUp: true, calendarStampAnswered: false)
                 XCTAssertFalse(other.widgetPromptAnswered, "another new member still gets an introduction")
+                XCTAssertFalse(other.calendarStampPromptAnswered)
             }
         }
     }
@@ -3882,6 +4027,90 @@ final class MonkeyTests: XCTestCase {
                 XCTAssertFalse(liveWhatsNewModel(account: first).shouldAnnounceExtras)
                 XCTAssertTrue(liveWhatsNewModel(account: second).shouldAnnounceExtras)
             }
+        }
+    }
+
+    func testCalendarStampIntroductionPresentsInUIKitHostWithInactiveSwiftUIScene() async throws {
+        let account = "calendar-stamp-host-test-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removeObject(forKey: "matmonkeys.profileStampPrompt.v1.\(account)") }
+        let ui = liveWhatsNewModel(account: account, calendarStampAnswered: false)
+        ui.me.monkey = MMMonkeyLook(mood: .happy, head: .earguards, eyes: .specs)
+        ui.posts = [Post(id: "stamp-route-example", organizer: "me", title: "Training memory", gym: "",
+                         date: "", ago: "", participants: ["me"], caption: "", likes: [], extraLikes: 0, comments: [],
+                         occurredAt: Date())]
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let host = UIHostingController(rootView: MMAppShell()
+            .environment(ui)
+            // UIKit hosting must not depend on SwiftUI's App/Scene lifecycle.
+            .environment(\.scenePhase, .inactive))
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            host.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+        host.view.layoutIfNeeded()
+        // Allow the hosted view to install its lifecycle subscriptions.
+        try await Task.sleep(for: .milliseconds(100))
+        NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+        try await Task.sleep(for: .seconds(1.4))
+        XCTAssertFalse(ui.calendarStampPromptVisible, "Do not present while UIKit is inactive")
+        XCTAssertFalse(ui.announcedThisLaunch, "A cancelled presentation must not use up the announcement")
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+
+        let deadline = Date().addingTimeInterval(5)
+        while (!ui.announcedThisLaunch || host.presentedViewController == nil || host.presentedViewController?.isBeingPresented == true), Date() < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertTrue(ui.calendarStampPromptVisible, "A signed-in UIKit launch presents the introduction")
+        XCTAssertTrue(ui.announcedThisLaunch, "Only actual sheet appearance counts as an announcement")
+        XCTAssertNotNil(host.presentedViewController, "Verify a real modal, rather than just model eligibility")
+        XCTAssertFalse(ui.calendarStampPromptAnswered, "Presentation alone must not persist a dismissal")
+        XCTAssertTrue(ui.quickLogs.isEmpty, "Showing the sample calendar never creates training")
+
+        let screenshot = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let attachment = XCTAttachment(image: screenshot)
+        attachment.name = "Calendar stamp introduction in the signed-in UIKit host"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        ui.calendarStampPromptVisible = false
+        let dismissalDeadline = Date().addingTimeInterval(3)
+        while host.presentedViewController != nil, Date() < dismissalDeadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        ui.showActivityCalendar()
+        let navigationDeadline = Date().addingTimeInterval(3)
+        while ui.profileActivityRequest != nil, Date() < navigationDeadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(ui.tab, .profile, "See my stamps opens Stats")
+        XCTAssertNil(ui.profileActivityRequest, "The profile consumes the request to select Activity")
+        XCTAssertEqual(ui.posts.map(\.id), ["stamp-route-example"], "Previewing and opening stamps preserve history")
+        host.view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(500))
+        let destination = XCTAttachment(image: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        })
+        destination.name = "See my stamps opens Stats Activity"
+        destination.lifetime = .keepAlways
+        add(destination)
+    }
+
+    func testProfileStampsAreIntroducedEvenAfterDismissingTheOldQuickLogPrompt() {
+        withWhatsNewAccount { account in
+            UserDefaults.standard.set(true, forKey: "matmonkeys.calendarStampPrompt.v1.\(account)")
+            let ui = liveWhatsNewModel(account: account, calendarStampAnswered: false)
+            XCTAssertFalse(ui.calendarStampPromptAnswered)
+            XCTAssertTrue(ui.shouldAnnounceCalendarStamp, "This introduction is for the monthly monkey stamps")
+            ui.answerCalendarStampPrompt()
+            XCTAssertFalse(liveWhatsNewModel(account: account, calendarStampAnswered: false).shouldAnnounceCalendarStamp)
         }
     }
 
@@ -3922,11 +4151,11 @@ final class MonkeyTests: XCTestCase {
         }
     }
 
-    func testCalendarStampIntroductionWaitsForActivityAndSupportedBackend() {
+    func testCalendarStampIntroductionWaitsForActivityAndProfile() {
         withWhatsNewAccount { account in
             let ui = liveWhatsNewModel(account: account, calendarStampAnswered: false)
             ui.quickTrainingLogBackendAvailable = false
-            XCTAssertFalse(ui.shouldAnnounceCalendarStamp)
+            XCTAssertTrue(ui.shouldAnnounceCalendarStamp, "Profile stamps do not depend on quick logging")
             ui.quickTrainingLogBackendAvailable = true
             ui.setTab(.goals)
             XCTAssertFalse(ui.shouldAnnounceCalendarStamp)
@@ -3955,13 +4184,156 @@ final class MonkeyTests: XCTestCase {
         }
     }
 
-    func testCalendarStampIntroductionWaitsUntilAfterProfileSetup() {
+    func testCalendarStampIntroductionDoesNotRepeatAfterOnboarding() {
         withWhatsNewAccount { account in
             let setup = liveWhatsNewModel(account: account, settingUp: true, calendarStampAnswered: false)
             XCTAssertFalse(setup.shouldAnnounceCalendarStamp)
+            setup.onboardingRollCall = true
             setup.finishProfileOnboarding()
-            XCTAssertFalse(setup.shouldAnnounceCalendarStamp, "Do not stack after onboarding's widget introduction")
-            XCTAssertTrue(liveWhatsNewModel(account: account, calendarStampAnswered: false).shouldAnnounceCalendarStamp)
+            XCTAssertFalse(setup.shouldAnnounceCalendarStamp, "Onboarding already introduced stamps")
+            XCTAssertTrue(setup.calendarStampPromptAnswered)
+            XCTAssertFalse(liveWhatsNewModel(account: account, calendarStampAnswered: false).shouldAnnounceCalendarStamp)
+        }
+    }
+
+    func testOnboardingMonkeyStampPreviewAndDestinationInUIKitHost() async throws {
+        let account = "onboarding-stamp-host-\(UUID().uuidString)"
+        defer {
+            for prefix in ["widgetPrompt", "profileStampPrompt.v1", "extrasPrompt.v2"] {
+                UserDefaults.standard.removeObject(forKey: "matmonkeys.\(prefix).\(account)")
+            }
+        }
+        let ui = liveWhatsNewModel(account: account, settingUp: true, calendarStampAnswered: false)
+        ui.me.monkey = MMMonkeyLook(mood: .happy, head: .earguards, eyes: .specs)
+        ui.onboardingRollCall = true
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let host = UIHostingController(rootView: MMAppShell().environment(ui).environment(\.scenePhase, .inactive))
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            host.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+        let coverDeadline = Date().addingTimeInterval(5)
+        while host.presentedViewController == nil || host.presentedViewController?.isBeingPresented == true,
+              Date() < coverDeadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try await Task.sleep(for: .milliseconds(500))
+        ui.beginOnboardingIntroductions()
+        let widgetDeadline = Date().addingTimeInterval(5)
+        while host.presentedViewController?.presentedViewController == nil, Date() < widgetDeadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertNotNil(host.presentedViewController?.presentedViewController, "Widget setup appears over Roll call")
+        try await Task.sleep(for: .milliseconds(500))
+        // A widget swipe must lead to the stamp step through the real sheet dismissal callback.
+        ui.onboardingIntroductionVisible = false
+        let stampDeadline = Date().addingTimeInterval(5)
+        while (ui.onboardingIntroduction != .stamps || !ui.onboardingIntroductionVisible
+               || host.presentedViewController?.presentedViewController == nil), Date() < stampDeadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(ui.onboardingIntroduction, .stamps)
+        XCTAssertTrue(ui.onboardingIntroductionVisible)
+        XCTAssertTrue(ui.onboardingRollCall)
+        XCTAssertTrue(ui.widgetPromptAnswered)
+        XCTAssertFalse(ui.calendarStampPromptAnswered)
+        try await Task.sleep(for: .seconds(1))
+        let preview = XCTAttachment(image: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        })
+        preview.name = "First-time onboarding monkey stamps"
+        preview.lifetime = .keepAlways
+        add(preview)
+
+        XCTAssertFalse(ui.dismissOnboardingIntroduction(showStamps: true))
+        let destinationDeadline = Date().addingTimeInterval(5)
+        while (host.presentedViewController != nil || ui.profileActivityRequest != nil), Date() < destinationDeadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertFalse(ui.onboardingRollCall)
+        XCTAssertTrue(ui.calendarStampPromptAnswered)
+        XCTAssertEqual(ui.tab, .profile)
+        XCTAssertNil(ui.profileActivityRequest)
+        XCTAssertTrue(ui.posts.isEmpty)
+        XCTAssertTrue(ui.quickLogs.isEmpty)
+        let destination = XCTAttachment(image: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        })
+        destination.name = "Onboarding See my stamps opens Stats Activity"
+        destination.lifetime = .keepAlways
+        add(destination)
+    }
+
+    func testOnboardingWidgetsContinueToStampsBeforeFinishingSetup() {
+        withWhatsNewAccount { account in
+            let ui = liveWhatsNewModel(account: account, settingUp: true, calendarStampAnswered: false)
+            ui.onboardingRollCall = true
+            ui.onboardingPhone = "+15550142233"
+            ui.beginOnboardingIntroductions()
+            XCTAssertEqual(ui.onboardingIntroduction, .widgets)
+            XCTAssertTrue(ui.onboardingIntroductionVisible)
+            ui.continueOnboardingAfterWidgets()
+            XCTAssertTrue(ui.widgetPromptAnswered)
+            XCTAssertEqual(ui.onboardingIntroduction, .stamps)
+            ui.beginOnboardingIntroductions()
+            XCTAssertEqual(ui.onboardingIntroduction, .stamps, "A late Roll call result cannot restart widget setup")
+            XCTAssertTrue(ui.onboardingRollCall, "The stamp preview is still part of onboarding")
+            XCTAssertFalse(ui.calendarStampPromptAnswered)
+            XCTAssertNotNil(ui.onboardingPhone, "Only the final step clears onboarding state")
+            XCTAssertFalse(ui.dismissOnboardingIntroduction(showStamps: true))
+            XCTAssertFalse(ui.onboardingRollCall)
+            XCTAssertFalse(ui.onboardingIntroductionVisible)
+            XCTAssertNil(ui.onboardingPhone)
+            XCTAssertTrue(ui.calendarStampPromptAnswered)
+            XCTAssertEqual(ui.tab, .profile)
+            XCTAssertNotNil(ui.profileActivityRequest)
+            XCTAssertTrue(ui.quickLogs.isEmpty)
+            let nextLaunch = liveWhatsNewModel(account: account, calendarStampAnswered: false)
+            XCTAssertFalse(nextLaunch.shouldAnnounceCalendarStamp)
+            XCTAssertFalse(nextLaunch.shouldAnnounceWidget)
+        }
+    }
+
+    func testSwipingWidgetSetupStillIntroducesStampsAndCanBeSkipped() {
+        withWhatsNewAccount { account in
+            let ui = liveWhatsNewModel(account: account, settingUp: true, calendarStampAnswered: false)
+            ui.onboardingRollCall = true
+            ui.beginOnboardingIntroductions()
+            ui.onboardingIntroductionVisible = false
+            XCTAssertTrue(ui.dismissOnboardingIntroduction(), "Re-present stamps after the widget swipe settles")
+            XCTAssertEqual(ui.onboardingIntroduction, .stamps)
+            XCTAssertTrue(ui.onboardingRollCall)
+            XCTAssertFalse(ui.calendarStampPromptAnswered)
+            ui.resumeOnboardingIntroduction(account: ui.quickLogAccount)
+            XCTAssertTrue(ui.onboardingIntroductionVisible)
+            ui.onboardingIntroductionVisible = false
+            XCTAssertFalse(ui.dismissOnboardingIntroduction())
+            XCTAssertFalse(ui.onboardingRollCall)
+            XCTAssertTrue(ui.calendarStampPromptAnswered)
+            XCTAssertEqual(ui.tab, .activity, "Maybe later or a swipe finishes on Activity")
+            XCTAssertNil(ui.profileActivityRequest)
+        }
+    }
+
+    func testInterruptedWidgetSetupKeepsTheStampAnnouncementAsFallback() {
+        withWhatsNewAccount { account in
+            let ui = liveWhatsNewModel(account: account, settingUp: true, calendarStampAnswered: false)
+            ui.onboardingRollCall = true
+            ui.beginOnboardingIntroductions()
+            ui.continueOnboardingAfterWidgets()
+            let nextLaunch = liveWhatsNewModel(account: account, calendarStampAnswered: false)
+            XCTAssertTrue(nextLaunch.widgetPromptAnswered)
+            XCTAssertFalse(nextLaunch.calendarStampPromptAnswered)
+            XCTAssertTrue(nextLaunch.shouldAnnounceCalendarStamp)
+            ui.clearLiveData()
+            ui.resumeOnboardingIntroduction(account: account)
+            XCTAssertFalse(ui.onboardingIntroductionVisible, "A delayed sheet never returns after sign-out")
         }
     }
 
@@ -3970,14 +4342,16 @@ final class MonkeyTests: XCTestCase {
             let ui = liveWhatsNewModel(account: account, calendarStampAnswered: false)
             ui.setTab(.profile)
             ui.go(.friends)
+            ui.widgetProfileSectionRequest = UUID()
             ui.showActivityCalendar()
-            XCTAssertEqual(ui.tab, .activity)
+            XCTAssertEqual(ui.tab, .profile)
+            XCTAssertNil(ui.widgetProfileSectionRequest, "The stamp introduction takes precedence over an older widget request")
             XCTAssertTrue(ui.path.isEmpty)
-            XCTAssertNotNil(ui.calendarStampFocusRequest)
+            XCTAssertNotNil(ui.profileActivityRequest)
             XCTAssertTrue(ui.quickLogs.isEmpty, "Opening the calendar never records training")
             XCTAssertFalse(ui.calendarStampPromptAnswered, "Only dismissing the introduction marks it answered")
             ui.clearLiveData()
-            XCTAssertNil(ui.calendarStampFocusRequest)
+            XCTAssertNil(ui.profileActivityRequest)
             XCTAssertFalse(ui.calendarStampPromptVisible)
             XCTAssertFalse(ui.shouldAnnounceCalendarStamp)
         }
@@ -3999,7 +4373,7 @@ final class MonkeyTests: XCTestCase {
     private func withWhatsNewAccount(_ body: (String) -> Void) {
         let account = "whats-new-test-\(UUID().uuidString)"
         defer {
-            for prefix in ["monkeyPrompt", "extrasPrompt", "extrasPrompt.v2", "widgetPrompt", "calendarStampPrompt.v1"] {
+            for prefix in ["monkeyPrompt", "extrasPrompt", "extrasPrompt.v2", "widgetPrompt", "calendarStampPrompt.v1", "profileStampPrompt.v1"] {
                 UserDefaults.standard.removeObject(forKey: "matmonkeys.\(prefix).\(account)")
             }
         }
@@ -4215,7 +4589,7 @@ private final class TrainingRuntimeStub: AppRuntime {
     func enableNotifications() async -> String? { nil }
     func create(_ draft: SessionDraft, key: UUID) async -> String? { nil }
     func saveSessionPhoto(_ sessionID: String, photo: String) async -> Bool { false }
-    func postParticipantPhoto(_ sessionID: String, photo: String, replacing: String?) async -> Bool { false }
+    func postParticipantPhoto(_ sessionID: String, photo: String, comment: String, replacing: String?) async -> Bool { false }
     func removeParticipantPhoto(_ sessionID: String, photoID: String) async -> Bool { false }
     func publish(_ sessionID: String, photo: String?, caption: String, people: [String]) async -> PublishResult? { nil }
     func saveAvatar(_ jpeg: Data) async -> Bool { false }
@@ -5499,6 +5873,102 @@ final class OptimisticFocusChecklistTests: XCTestCase {
         XCTAssertEqual(ui.displayedFocusItems(for: session), session.focusItems)
         XCTAssertNil(ui.toast)
         XCTAssertTrue(ui.focusCheckSaves.isEmpty)
+    }
+}
+
+final class FollowSuggestionTests: XCTestCase {
+    @MainActor
+    func testSuggestionsGiveOneReasonEachStrongestFirst() async {
+        let ui = AppModel(live: false)
+        await ui.loadFollowSuggestions()
+        let suggestions = ui.followSuggestions()
+        XCTAssertEqual(Set(suggestions.map(\.id)).count, suggestions.count, "Each person appears once")
+        XCTAssertFalse(suggestions.contains { $0.id == "me" || ui.isFollowing($0.id) || ui.friendship($0.id) != nil },
+                       "Never yourself or people you already train with")
+        func rank(_ reason: FollowSuggestion.Reason) -> Int {
+            switch reason {
+            case .contact: return 0
+            case .partners: return 1
+            case .gym: return 2
+            }
+        }
+        XCTAssertEqual(suggestions.map { rank($0.reason) }, suggestions.map { rank($0.reason) }.sorted(),
+                       "Contacts, then partners' partners, then gym mates")
+        XCTAssertEqual(Set(suggestions.map { rank($0.reason) }), [0, 1, 2], "The sample shows all three sources")
+        let partnerCounts = suggestions.compactMap { s -> Int? in if case .partners(let ids) = s.reason { ids.count } else { nil } }
+        XCTAssertEqual(partnerCounts, partnerCounts.sorted(by: >), "Most shared partners first")
+        XCTAssertTrue(suggestions.allSatisfy { s in
+            if case .gym(let gym) = s.reason { gym == ui.me.gym } else { true }
+        })
+        XCTAssertGreaterThan(suggestions.count, AppModel.followSuggestionLimit, "The sample overflows into See all")
+    }
+
+    @MainActor
+    func testContactsWinOverOtherReasons() {
+        let ui = AppModel(live: false)
+        guard let rafa = ui.circle.first(where: { !$0.mutual.isEmpty && !ui.isFollowing($0.id) }) else { return XCTFail("needs a circle member") }
+        ui.rememberContactMatches([ui.person(rafa.id)])
+        XCTAssertEqual(ui.followSuggestions().first { $0.id == rafa.id }?.reason, .contact)
+    }
+
+    @MainActor
+    func testDismissHidesUntilSomeoneNewQualifies() async {
+        let ui = AppModel(live: false)
+        await ui.loadFollowSuggestions()
+        XCTAssertTrue(ui.showsFollowSuggestions())
+        let previous = ui.dismissFollowSuggestions()
+        XCTAssertNil(previous)
+        XCTAssertFalse(ui.showsFollowSuggestions(), "The x hides the card at once")
+        ui.undoDismissFollowSuggestions(previous)
+        XCTAssertTrue(ui.showsFollowSuggestions(), "Undo brings it back")
+
+        ui.dismissFollowSuggestions()
+        let newcomer = Person(id: "newcomer", name: "Zoe Quinn", belt: .white, stripes: 0, gym: ui.me.gym, hue: .sky, username: "zoeq")
+        ui.gymMates.append(newcomer)
+        XCTAssertTrue(ui.showsFollowSuggestions(), "A new gym mate brings the card back")
+        ui.dismissFollowSuggestions()
+        XCTAssertFalse(ui.showsFollowSuggestions())
+        ui.gymMates.removeAll { $0.id == "newcomer" }
+        XCTAssertFalse(ui.showsFollowSuggestions(), "Someone leaving the list doesn't bring it back")
+    }
+
+    @MainActor
+    func testFollowingFromTheCardRemovesTheTile() async {
+        let ui = AppModel(live: false)
+        await ui.loadFollowSuggestions()
+        guard let gymMate = ui.followSuggestions().first(where: { if case .gym = $0.reason { true } else { false } }) else {
+            return XCTFail("needs a gym mate")
+        }
+        XCTAssertTrue(ui.canFollow(gymMate.id), "Gym mates can be followed like a username match")
+        ui.setFollowing(gymMate.id, true)
+        XCTAssertTrue(ui.isFollowing(gymMate.id))
+        XCTAssertFalse(ui.followSuggestions().contains { $0.id == gymMate.id })
+        XCTAssertTrue(ui.followSuggestions(keeping: [gymMate.id]).contains { $0.id == gymMate.id },
+                      "The tile stays briefly to say Following")
+    }
+
+    @MainActor
+    func testNoGymMeansNoGymMatesAndNothingLeftHidesTheCard() async {
+        let ui = AppModel(live: false)
+        ui.me.gym = "  "
+        await ui.loadFollowSuggestions()
+        XCTAssertTrue(ui.gymMates.isEmpty)
+        XCTAssertFalse(ui.followSuggestions().contains { if case .gym = $0.reason { true } else { false } })
+        ui.contactSuggestions = []
+        ui.circle = []
+        XCTAssertTrue(ui.followSuggestions().isEmpty)
+        XCTAssertFalse(ui.showsFollowSuggestions(), "Nobody eligible, no card")
+    }
+
+    @MainActor
+    func testDismissalIsReadPerAccount() {
+        let defaults = UserDefaults(suiteName: "follow-suggestions-\(UUID().uuidString)")!
+        defaults.set(["rafa", "tom"], forKey: "matmonkeys.followSuggestions.dismissed.account-a")
+        let ui = AppModel(live: false)
+        ui.loadFollowSuggestionState(account: "account-a", defaults: defaults)
+        XCTAssertEqual(ui.dismissedSuggestionIDs, ["rafa", "tom"])
+        ui.loadFollowSuggestionState(account: "account-b", defaults: defaults)
+        XCTAssertNil(ui.dismissedSuggestionIDs, "Another account starts with the card showing")
     }
 }
 
