@@ -23,9 +23,9 @@ struct TechniqueStatsSection: View {
                         .disabled(mm.busy)
                         .accessibilityIdentifier("technique-empty-state")
                     } else {
-                        legend
                         ForEach(history.trends) { trend in
-                            TechniqueTrendCard(trend: trend, currentDayIndex: history.currentDayIndex)
+                            TechniqueTrendCard(trend: trend, currentDayIndex: history.currentDayIndex,
+                                               currentMonthDayIndex: history.currentMonthDayIndex)
                         }
                     }
                 }
@@ -39,12 +39,31 @@ struct TechniqueStatsSection: View {
             }
         }
     }
+}
+
+private struct TechniqueTrendCard: View {
+    let trend: TechniqueTrend
+    let currentDayIndex: Int
+    let currentMonthDayIndex: Int
+    @State private var period = "Weekly"
+
+    private var isMonthly: Bool { period == "Monthly" }
+    private var current: [Int] { isMonthly ? trend.thisMonth : trend.thisWeek }
+    private var previous: [Int] { isMonthly ? trend.lastMonth : trend.lastWeek }
+    private var currentTotal: Int { isMonthly ? trend.thisMonthTotal : trend.thisWeekTotal }
+    private var previousTotal: Int { isMonthly ? trend.lastMonthTotal : trend.lastWeekTotal }
+    private var todayIndex: Int { isMonthly ? currentMonthDayIndex : currentDayIndex }
+    private var periodName: String { isMonthly ? "month" : "week" }
+    private var lastDayIndex: Int { max(current.count, previous.count) - 1 }
+    private var axisDays: [Int] {
+        isMonthly ? [0, 7, 14, 21, lastDayIndex] : Array(0...6)
+    }
 
     private var legend: some View {
         HStack(spacing: MMSpace.s6) {
             HStack(spacing: MMSpace.s3) {
                 Capsule().fill(MMColor.accent).frame(width: MMSpace.s6, height: MMSpace.s1)
-                Text("This week")
+                Text("This \(periodName)")
             }
             HStack(spacing: MMSpace.s3) {
                 HStack(spacing: MMSpace.s1) {
@@ -52,22 +71,17 @@ struct TechniqueStatsSection: View {
                         Capsule().fill(MMColor.ink400).frame(width: MMSpace.s2, height: MMSpace.s1)
                     }
                 }
-                Text("Last week")
+                Text("Last \(periodName)")
             }
         }
         .mmFont(.body, 12)
         .foregroundStyle(MMColor.textSecondary)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("This week is solid coral. Last week is dashed.")
+        .accessibilityLabel("This \(periodName) is solid coral. Last \(periodName) is dashed.")
     }
-}
-
-private struct TechniqueTrendCard: View {
-    let trend: TechniqueTrend
-    let currentDayIndex: Int
 
     private var yCeiling: Double {
-        let peak = max(trend.thisWeek.max() ?? 0, trend.lastWeek.max() ?? 0)
+        let peak = max(current.max() ?? 0, previous.max() ?? 0)
         return max(2, ceil(Double(peak) / 2) * 2)
     }
 
@@ -80,17 +94,20 @@ private struct TechniqueTrendCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .trailing, spacing: MMSpace.s2) {
-                    Text("\(trend.thisWeekTotal) \(trend.thisWeekTotal == 1 ? "hit" : "hits") this week")
+                    Text("\(currentTotal) \(currentTotal == 1 ? "hit" : "hits") this \(periodName)")
                         .mmFont(.body, 13, .semibold).foregroundStyle(MMColor.textPrimary)
-                    Text("\(trend.lastWeekTotal) last week")
+                    Text("\(previousTotal) last \(periodName)")
                         .mmFont(.body, 12).foregroundStyle(MMColor.textTertiary)
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
+            MMTabs(["Weekly", "Monthly"], selection: $period)
+                .accessibilityLabel("\(trend.name) chart period")
+            legend
             chart
                 .frame(height: MMLayout.tapTarget * 3)
-                .accessibilityLabel("\(trend.name), daily hits, Monday to Sunday")
-                .accessibilityValue("\(trend.thisWeekTotal) hits so far this week; \(trend.lastWeekTotal) last week. This week stops at today.")
+                .accessibilityLabel("\(trend.name), daily hits, \(isMonthly ? "by day of month" : "Monday to Sunday")")
+                .accessibilityValue("\(currentTotal) hits so far this \(periodName); \(previousTotal) last \(periodName). This \(periodName) stops at today.")
         }
         .padding(MMSpace.s6)
         .mmCardSurface()
@@ -99,30 +116,30 @@ private struct TechniqueTrendCard: View {
 
     private var chart: some View {
         Chart {
-            ForEach(0..<7, id: \.self) { day in
-                LineMark(x: .value("Day", day), y: .value("Hits", trend.lastWeek[day]), series: .value("Week", "Last week"))
+            ForEach(previous.indices, id: \.self) { day in
+                LineMark(x: .value("Day", day), y: .value("Hits", previous[day]), series: .value("Period", "Previous"))
                     .foregroundStyle(MMColor.ink400)
                     .lineStyle(StrokeStyle(lineWidth: 2, dash: [4, 4]))
                     .interpolationMethod(.linear)
             }
-            ForEach(0...currentDayIndex, id: \.self) { day in
-                LineMark(x: .value("Day", day), y: .value("Hits", trend.thisWeek[day]), series: .value("Week", "This week"))
+            ForEach(0...todayIndex, id: \.self) { day in
+                LineMark(x: .value("Day", day), y: .value("Hits", current[day]), series: .value("Period", "Current"))
                     .foregroundStyle(MMColor.accent)
                     .lineStyle(StrokeStyle(lineWidth: 2.5))
                     .interpolationMethod(.linear)
             }
-            PointMark(x: .value("Day", currentDayIndex), y: .value("Hits", trend.thisWeek[currentDayIndex]))
+            PointMark(x: .value("Day", todayIndex), y: .value("Hits", current[todayIndex]))
                 .foregroundStyle(MMColor.accent)
                 .symbolSize(MMSpace.s8)
         }
-        .chartXScale(domain: 0...6)
+        .chartXScale(domain: 0...lastDayIndex)
         .chartYScale(domain: 0...yCeiling)
         .chartLegend(.hidden)
         .chartXAxis {
-            AxisMarks(values: Array(0...6)) { value in
+            AxisMarks(values: axisDays) { value in
                 AxisValueLabel {
-                    if let day = value.as(Int.self), (0..<7).contains(day) {
-                        Text(["M", "T", "W", "T", "F", "S", "S"][day])
+                    if let day = value.as(Int.self), (0...lastDayIndex).contains(day) {
+                        Text(isMonthly ? String(day + 1) : ["M", "T", "W", "T", "F", "S", "S"][day])
                             .font(MMFont.body(11)).foregroundStyle(MMColor.textTertiary)
                     }
                 }
