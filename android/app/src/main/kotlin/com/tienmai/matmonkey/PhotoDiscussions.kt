@@ -85,6 +85,13 @@ import java.util.UUID
             publishedPost?.let { model.repository.hydratePost(it) }
         } }, enabled = !busy && draft.path != null && PhotoDiscussion.valid(draft.comment, optional = true))
         TextButton({ editing = false }) { Text("Keep draft for later") }
+        TextButton({ model.run {
+            model.repository.clearDraft(draftKey)
+            stored = null; editing = false
+            draft.path?.let { path -> withContext(Dispatchers.IO) { File(path).delete() } }
+            // Reopening uses the latest replacement guard after another device changed the photo.
+            model.repository.refresh()
+        } }, enabled = !busy) { Text("Discard draft") }
     }
     if (mine != null) TextButton({ model.run {
         model.command("remove_participant_photo", jsonObject("session_id" to session.id, "expected_media_id" to mine.id))
