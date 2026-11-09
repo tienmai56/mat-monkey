@@ -76,6 +76,7 @@ struct MatMindRoot: View {
                 await ProductTelemetry.shared.lifecycle(active: true, screen: model.userID == nil ? "welcome" : "activity")
                 Task { await model.backend.flushTelemetry() }
                 services.sync()
+                Task { await CalendarSync.retryPendingCleanup(excluding: model.userID) }
                 // Reveal a resolved signed-out state or this account's cached content.
                 // With no cache, keep the loading screen until the first read finishes.
                 if model.userID == nil || model.snapshotOwner == model.userID {
@@ -119,7 +120,15 @@ struct MatMindRoot: View {
                 if phase == .active, let destination = WidgetLaunchRequest.take() { openWidget(destination) }
                 // Local saves (quick logs, Undo) reach the widgets even before the next refresh.
                 if phase == .background { runtime?.publishWidgets() }
-                if phase == .active { Task { await model.refresh(); await runtime?.loadPhotos() } }
+                if phase == .active {
+                    Task {
+                        await model.refresh()
+                        runtime?.sync()
+                        ui.calendarSync.refreshAccess()
+                        await CalendarSync.retryPendingCleanup(excluding: model.userID)
+                        await runtime?.loadPhotos()
+                    }
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: Notification.Name("MatMindPushOpen"))) { _ in
                 Task { await model.refresh(); runtime?.sync(); openNotification() }
@@ -496,6 +505,7 @@ final class LiveMatMindRuntime: AppRuntime {
         self.model = model
         self.ui = ui
         self.imageLoader = imageLoader ?? { key, bucket in try await model.backend.image(key: key, bucket: bucket) }
+        model.beforeSignOut = { [weak ui] in await ui?.calendarSync.signOut() }
     }
     private func localID(_ id: String) -> String { id == model.userID ? "me" : id }
     private func cloudID(_ id: String) -> String { id == "me" ? model.userID ?? "" : id }
@@ -509,9 +519,25 @@ final class LiveMatMindRuntime: AppRuntime {
                monkey: MMMonkeyLook(code: row.text("monkey"), extras: row.text("monkey_extras")))
     }
     func sync(now: Date = Date()) {
+        ui.calendarSnapshotReady = false
+        if ui.calendarSync.accountID != model.userID {
+            let previous = ui.calendarSync
+            previous.prepareForSignOut()
+            ui.calendarSync = CalendarSync(accountID: model.userID)
+            Task { await previous.signOut() }
+        }
         ui.analyticsEnabled = UserDefaults.standard.bool(forKey: "matmonkey.analyticsConsent")
         // Every exit, signed in or out, refreshes what the home-screen widgets show.
-        defer { publishWidgets(now: now) }
+        defer {
+            publishWidgets(now: now)
+            // Only a real server snapshot (fresh or cached) may move calendar events,
+            // so an unloaded or failed refresh never reads as "every plan was cancelled".
+            if model.userID != nil, model.snapshotOwner == model.userID,
+               model.snapshot.server_time != nil {
+                ui.calendarSnapshotReady = true
+                ui.syncCalendar(now: now)
+            }
+        }
         if photoOwner != model.userID {
             ui.resetTrainingActions()
             ui.resetPeopleLookup()
@@ -848,7 +874,10 @@ final class LiveMatMindRuntime: AppRuntime {
     func perform(_ operation: String, _ payload: [String: Any]) async -> Bool {
         if operation == "sign_in_apple" { await authenticate(provider: "apple"); return model.userID != nil }
         if operation == "enable_notifications" { return await enableNotifications() == nil }
-        if operation == "delete_account" { await model.deleteAccount(); sync(); return model.userID == nil }
+        if operation == "delete_account" {
+            await model.deleteAccount()
+            sync(); return model.userID == nil
+        }
         if operation == "load_more_feed" { await model.loadMoreFeed(); await loadPhotos(); return true }
         if operation == "hydrate_post", let id = payload["post_id"] as? String { await model.hydratePost(id); await loadPhotos(); return true }
         if operation == "load_more_comments", let id = payload["post_id"] as? String { await model.loadMoreComments(id); sync(); return true }

@@ -599,6 +599,19 @@ Roll call finds training partners who are already in your phone. It is opt-in on
 
 Native: `RollCallScreen`, `FindMeByNumberSection` (also in the Account sheet), `App/ContactRollCall.swift` (`PhoneNumbers`, `ContactBook`, `AppModel.runRollCall`), `LiveMatMindRuntime.matchContacts`. Backend: `supabase/migrations/20261107213000_contact_roll_call.sql` (`match_contacts`, `contact_discovery`, `set_contact_discovery`). Setup: `docs/contact-roll-call.md`.
 
+### Calendar sync (Account)
+
+Profile › Settings gear › Account, right after **Find me by number** (live accounts only). Same row pattern: a 14pt bold display label **Add to my calendar** with the standard 52×32 `MMSwitch`, then a 13pt tertiary helper: "Sessions you plan or join go on your calendar, and move when plans change." Off by default.
+
+- **On:** a paper-2 card (radius 22, 16pt padding, 14pt spacing) holds two `MMRadio` rows, **Apple Calendar** ("On this iPhone") and **Google Calendar** ("Uses your Google account"), a 1pt `border-default` rule, then one status line in 13pt with a 14pt icon: mint-700 `circle-check` "3 upcoming sessions on Apple Calendar" (or "All set. New plans will show up on …" with none), and "Adding your sessions to …" while the first pass runs.
+- **What syncs:** sessions you host or said yes to that haven't started, the same set as the Next session widget. Each event reads "BJJ · {title}", the gym as its location, two hours long, a 1-hour reminder, and notes with partners' first names ("Training with Sarah & Alex"), the focus list, the session description and "Added by Mat Monkey". Partners are never added as guests and private goal notes never leave the app.
+- **Changes:** a new time, title, gym, crew or focus updates the event. Cancelled, declined or left sessions that are still ahead are removed; ones that already happened stay as history. An event the member deleted in their calendar isn't re-added until the session changes. Switching calendars moves upcoming sessions to the new one. Turning sync off or signing out removes upcoming Mat Monkey events and leaves past ones.
+- **Apple access off:** coral-700 `circle-alert` "Calendar access is off for Mat Monkey, so your sessions can't be added." and a ghost **Turn on in Settings** (`calendar`). Returning to the app re-checks access.
+- **Google not connected:** a 13pt secondary note ("Connect your Google account once. We only add and update Mat Monkey sessions, nothing else on your calendar.") and a full-width secondary **Connect Google Calendar** (system sign-in sheet; "Connecting…" while open). A revoked connection returns to this state. Builds without a Google client ID show "Google Calendar isn't available in this version yet."
+- **Errors:** coral-700 "Couldn't update your calendar. We'll try again soon." The next refresh retries.
+
+Native: `Features/Profile/CalendarSyncSection.swift`, `App/CalendarSync.swift` (`CalendarSync`, EventKit full access, Google Calendar API with PKCE and `calendar.events` scope), `AppModel.syncCalendar` called from `LiveMatMindRuntime.sync`. Settings, event references and Google tokens are isolated by Mat Monkey account. Failed offline removals persist for cleanup retries, including after sign-out; another account never inherits that connection. Setup, privacy disclosure, Google verification and device checks: `docs/google-calendar-setup.md`. Design canvas: Calendar Sync Directions (Claude design artifact), P1.
+
 ### Monkeys
 
 Every member can have a **monkey**: a minimal two-color face that sits **right after their name**, about the height of the text. It never replaces the avatar; photos, initials, belt rings and friend hues stay as they are. No monkey yet means just the name, with no placeholder. The one exception is the host tile on invitation cards (see Notifications: All and Invites), where a host without a monkey shows the Silverback.

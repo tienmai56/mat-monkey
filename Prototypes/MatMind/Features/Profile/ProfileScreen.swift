@@ -131,6 +131,8 @@ struct ProfileScreen: View {
                 FindMeByNumberSection()
                     .padding(.top, 4)
                 if mm.isLive {
+                    CalendarSyncSection()
+                        .padding(.top, 4)
                     MMSettingsAction("Export local sessions", icon: "download") { showExport = true }
                     notificationsRow
                     MMSettingsAction("Delete account", icon: "trash-2") { deleteAccount = true }

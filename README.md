@@ -144,6 +144,8 @@ Fonts from Google Fonts (OFL). Icons: Lucide v0.454.0 (ISC). Sample photos: Unsp
 
 ## Regression tests
 
+Calendar sync is configured for the existing production iOS Google client. Google Cloud consent/verification, device acceptance and distribution remain release steps; see [Google Calendar setup](docs/google-calendar-setup.md).
+
 Changes to Activity logging, Profile training rhythm, attendance, RSVP or publishing must follow the [quick training log regression guide](docs/quick-training-log-regression.md). It includes native checks, protected invariants and the current UI acceptance checklist. The SQL suite is included in `scripts/test-database.sh`.
 ## Profile training heatmap
 

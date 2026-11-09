@@ -7,6 +7,8 @@ import SwiftData
     var snapshot = SocialSnapshot()
     private(set) var fullyLoadedPhotoComments: Set<String> = []
     var userID: String?
+    /// Runs for explicit logout, account deletion and session-expiry logout alike.
+    @ObservationIgnored var beforeSignOut: (() async -> Void)?
     /// The account `snapshot` was read for, from the cache or the server. Nil while
     /// `snapshot` is still the empty placeholder, so a missing profile row there
     /// doesn't read as "no profile yet".
@@ -286,6 +288,7 @@ import SwiftData
     }
 
     func logout() async {
+        await beforeSignOut?()
         error = nil; message = nil
         epoch = UUID(); let old = userID; userID = nil; accountEmail = nil; SocialPushCoordinator.pending = nil; snapshot = SocialSnapshot(); snapshotOwner = nil; pendingLink = nil
         resetLikes()

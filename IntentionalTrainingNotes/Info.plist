@@ -119,6 +119,10 @@
 	<string>Roll call checks your contacts’ numbers once to find teammates who already train on Mat Monkey. Numbers aren’t stored, and nobody is contacted.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan a training partner’s QR code or take a session photo.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Mat Monkey adds the sessions you plan or join to your calendar, and updates or removes them when plans change. It never changes your other events.</string>
+	<key>GoogleCalendarClientID</key>
+	<string>523055768394-20kj4rgm70vmohh0bebegvu13hdqmv1a.apps.googleusercontent.com</string>
 	<key>AppStoreURL</key>
 	<string>https://apps.apple.com/app/id6767997652</string>
 	<key>AppStoreID</key>
