@@ -1,5 +1,4 @@
 import SwiftUI
-import Observation
 import PhotosUI
 import UIKit
 import AVFoundation
@@ -303,7 +302,6 @@ struct SessionPhotoComments: View {
     @Environment(AppModel.self) private var mm
     let photo: SessionPhoto
     let host: String
-    let onReply: () -> Void
     @State private var loading = false
     @State private var error: String?
     @State private var deleting: Comment?
@@ -314,11 +312,14 @@ struct SessionPhotoComments: View {
                 MMButton(loading ? "Loading…" : "Load earlier comments", variant: .ghost, size: .sm) { loadEarlier() }
                     .disabled(loading)
             }
-            ForEach(photo.comments) { comment in
+            ForEach(Array(photo.comments.enumerated()), id: \.element.id) { index, comment in
                 HStack(alignment: .top, spacing: MMSpace.s3) {
                     VStack(alignment: .leading, spacing: MMSpace.s2) {
-                        PersonProfileButton(person: mm.person(comment.who)) {
-                            Text(mm.person(comment.who).name).mmFont(.body, 13, .bold)
+                        // The photo header already names the owner above their opening comment.
+                        if index > 0 || comment.who != photo.author {
+                            PersonProfileButton(person: mm.person(comment.who)) {
+                                Text(mm.person(comment.who).name).mmFont(.body, 13, .bold)
+                            }
                         }
                         Text(comment.text).mmFont(.body, 15, lineHeight: 1.4)
                             .fixedSize(horizontal: false, vertical: true)
@@ -329,7 +330,6 @@ struct SessionPhotoComments: View {
                     }
                 }
             }
-            MMButton("Reply to photo", variant: .ghost, size: .sm, iconLeft: "send", action: onReply)
             if let error { Text(error).mmFont(.body, 13).foregroundStyle(MMColor.danger500) }
         }
         .confirmationDialog("Delete this comment?", isPresented: Binding(
@@ -357,82 +357,6 @@ struct SessionPhotoComments: View {
                 "before_id": id, "before_time": ISO8601DateFormatter().string(from: date)]) ?? false
             loading = false
             if !loaded { error = "Couldn't load earlier comments. Try again." }
-        }
-    }
-}
-
-/// Screen-owned drafts survive switching between post comments and photo replies.
-@MainActor
-@Observable
-final class SessionPhotoReplyState {
-    struct Draft {
-        var text = ""
-        var actionID = UUID()
-    }
-
-    var drafts: [String: Draft] = [:]
-    var sending: Set<String> = []
-    var errors: [String: String] = [:]
-}
-
-/// Photo replies use the screen's sticky footer, with a separate draft for each photo.
-struct SessionPhotoReplyComposer: View {
-    @Environment(AppModel.self) private var mm
-    let photo: SessionPhoto
-    let state: SessionPhotoReplyState
-    var focusRequest = 0
-
-    private var text: Binding<String> {
-        Binding(
-            get: { state.drafts[photo.id]?.text ?? "" },
-            set: { value in
-                guard state.drafts[photo.id]?.text != value else { return }
-                state.drafts[photo.id] = SessionPhotoReplyState.Draft(text: value)
-                state.errors[photo.id] = nil
-            }
-        )
-    }
-
-    private var canSend: Bool {
-        let value = text.wrappedValue
-        return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && value.unicodeScalars.count <= 2000 && !state.sending.contains(photo.id) && !mm.busy
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: MMSpace.s3) {
-            HStack(spacing: MMSpace.s4) {
-                MMAvatar(name: mm.me.name, photo: mm.me.photo, size: 34)
-                MMTextField(placeholder: "Say something nice…", text: text,
-                            autoFocus: focusRequest > 0, focusRequest: focusRequest, onSubmit: send)
-                    .submitLabel(.send)
-                    .accessibilityLabel("Reply to photo")
-                    .disabled(state.sending.contains(photo.id))
-                MMIconButton("send", variant: .accent, label: "Send comment", action: send)
-                    .disabled(!canSend)
-            }
-            if text.wrappedValue.unicodeScalars.count > 2000 {
-                Text("Keep it to 2,000 characters.").mmFont(.body, 13).foregroundStyle(MMColor.danger500)
-            }
-            if let error = state.errors[photo.id] {
-                Text(error).mmFont(.body, 13).foregroundStyle(MMColor.danger500)
-            }
-        }
-    }
-
-    private func send() {
-        guard canSend, let draft = state.drafts[photo.id] else { return }
-        let photoID = photo.id
-        state.sending.insert(photoID)
-        state.errors[photoID] = nil
-        Task {
-            let saved = await mm.addPhotoComment(photoID, text: draft.text, actionID: draft.actionID)
-            state.sending.remove(photoID)
-            if saved {
-                state.drafts[photoID] = nil
-            } else {
-                state.errors[photoID] = "Couldn't send your comment. Try again."
-            }
         }
     }
 }
