@@ -1,6 +1,7 @@
 import XCTest
 import UIKit
 import SwiftUI
+import AuthenticationServices
 @testable import IntentionalTrainingNotes
 
 final class IntentionalTrainingNotesTests: XCTestCase {
@@ -2616,6 +2617,76 @@ final class MultiDayScheduleTests: XCTestCase {
         let result = await ui.createSessions([request])
         XCTAssertTrue(result)
         XCTAssertEqual(ui.path.last, ui.drafts.last.map { .complete(id: $0.id) })
+    }
+}
+
+@MainActor
+final class AppleCloudSignInTests: XCTestCase {
+    func testAppleSignInRequiresAppleRatherThanGoogleToBeEnabled() throws {
+        let enabled = try JSONDecoder().decode(CloudAuthSettings.self, from: Data(#"{"external":{"google":false,"apple":true}}"#.utf8))
+        XCTAssertNoThrow(try enabled.requireApple())
+        for fixture in [#"{"external":{"google":true,"apple":false}}"#, #"{"external":{"google":true}}"#, #"{"external":{}}"#] {
+            let disabled = try JSONDecoder().decode(CloudAuthSettings.self, from: Data(fixture.utf8))
+            XCTAssertThrowsError(try disabled.requireApple()) { error in
+                XCTAssertEqual(error as? CloudSignInError, .appleUnavailable)
+            }
+        }
+    }
+
+    func testDismissingAppleSheetIsCancellation() {
+        let error = NSError(domain: ASAuthorizationError.errorDomain, code: ASAuthorizationError.Code.canceled.rawValue)
+        XCTAssertEqual(NativeCloudSignIn.appleSignInError(error) as? CloudSignInError, .cancelled)
+    }
+
+    func testAppleFailuresAndUnrelatedErrorCodesAreNotHiddenAsCancellation() {
+        let failures = [
+            NSError(domain: ASAuthorizationError.errorDomain, code: ASAuthorizationError.Code.failed.rawValue),
+            NSError(domain: NSURLErrorDomain, code: ASAuthorizationError.Code.canceled.rawValue)
+        ]
+        for failure in failures {
+            let normalized = NativeCloudSignIn.appleSignInError(failure)
+            XCTAssertNil(normalized as? CloudSignInError)
+            let result = normalized as NSError
+            XCTAssertEqual(result.domain, failure.domain)
+            XCTAssertEqual(result.code, failure.code)
+        }
+    }
+
+    func testWelcomeOffersNativeAppleButtonAndRoutesItsTapToApple() async throws {
+        let ui = AppModel(live: true)
+        let runtime = TrainingRuntimeStub()
+        ui.runtime = runtime
+        let requested = expectation(description: "Apple sign-in requested")
+        requested.assertForOverFulfill = true
+        runtime.command = { operation, payload in
+            XCTAssertEqual(operation, "sign_in_apple")
+            XCTAssertTrue(payload.isEmpty)
+            requested.fulfill()
+            return false
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let host = UIHostingController(rootView: WelcomeScreen().environment(ui).environment(\.accessibilityReduceMotion, true))
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+        host.view.layoutIfNeeded()
+        func appleButton(in view: UIView) -> ASAuthorizationAppleIDButton? {
+            if let button = view as? ASAuthorizationAppleIDButton { return button }
+            return view.subviews.lazy.compactMap { appleButton(in: $0) }.first
+        }
+        let button = try XCTUnwrap(appleButton(in: host.view))
+        XCTAssertTrue(button.isEnabled)
+        XCTAssertGreaterThanOrEqual(button.bounds.height, MMLayout.tapTarget)
+        button.sendActions(for: .touchUpInside)
+        button.sendActions(for: .touchUpInside)
+        await fulfillment(of: [requested], timeout: 2)
+        XCTAssertFalse(ui.isSignedIn, "A provider request alone must never count as a successful sign-in")
     }
 }
 

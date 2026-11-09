@@ -165,6 +165,7 @@ import SwiftData
         do {
             guard let config = BackendConfiguration.configured else { throw CloudError(message:"Cloud configuration missing.") }
             if provider == "apple" {
+                try await backend.requireAppleSignIn()
                 let (token,nonce) = try await signIn.apple()
                 _ = try await backend.signIn(provider:"apple",idToken:token,nonce:nonce)
             } else {

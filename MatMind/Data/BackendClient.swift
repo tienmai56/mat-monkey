@@ -116,11 +116,12 @@ struct CloudError: LocalizedError {
 }
 
 enum CloudSignInError: LocalizedError, Equatable {
-    case googleUnavailable, cancelled, invalidCallback, providerRejected
+    case googleUnavailable, appleUnavailable, cancelled, invalidCallback, providerRejected
 
     var errorDescription: String? {
         switch self {
         case .googleUnavailable: "Google sign-in is currently unavailable. Please try again later."
+        case .appleUnavailable: "Apple sign-in is currently unavailable. Please try again later."
         case .cancelled: "Sign-in was cancelled."
         case .invalidCallback: "Couldn’t finish Google sign-in. Please try again."
         case .providerRejected: "Google couldn’t complete sign-in. Please try again."
@@ -133,6 +134,10 @@ struct CloudAuthSettings: Decodable {
 
     func requireGoogle() throws {
         guard external["google"] == true else { throw CloudSignInError.googleUnavailable }
+    }
+
+    func requireApple() throws {
+        guard external["apple"] == true else { throw CloudSignInError.appleUnavailable }
     }
 }
 
@@ -177,6 +182,10 @@ actor BackendClient {
     func requireGoogleSignIn() async throws {
         let data = try await request(path: "auth/v1/settings", body: nil, authenticated: false)
         try JSONDecoder().decode(CloudAuthSettings.self, from: data).requireGoogle()
+    }
+    func requireAppleSignIn() async throws {
+        let data = try await request(path: "auth/v1/settings", body: nil, authenticated: false)
+        try JSONDecoder().decode(CloudAuthSettings.self, from: data).requireApple()
     }
     func signIn(provider: String, idToken: String, nonce: String) async throws -> String {
         let response = try await request(path: "auth/v1/token?grant_type=id_token", body: ["provider": provider, "id_token": idToken, "nonce": nonce], authenticated: false)
@@ -433,7 +442,16 @@ actor BackendClient {
         guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential, let token = credential.identityToken, let string = String(data:token,encoding:.utf8) else { continuation?.resume(throwing:CloudError(message:"Missing Apple identity token.")); continuation = nil; return }
         continuation?.resume(returning:(string,nonce)); continuation = nil
     }
-    func authorizationController(controller: ASAuthorizationController,didCompleteWithError error: Error) { continuation?.resume(throwing:error); continuation = nil }
+    func authorizationController(controller: ASAuthorizationController,didCompleteWithError error: Error) {
+        continuation?.resume(throwing: Self.appleSignInError(error)); continuation = nil
+    }
+    static func appleSignInError(_ error: Error) -> Error {
+        let failure = error as NSError
+        if failure.domain == ASAuthorizationError.errorDomain && failure.code == ASAuthorizationError.Code.canceled.rawValue {
+            return CloudSignInError.cancelled
+        }
+        return error
+    }
     func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor { anchor() }
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { anchor() }
     private func anchor() -> ASPresentationAnchor { UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow) ?? ASPresentationAnchor() }
