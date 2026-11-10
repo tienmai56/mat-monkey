@@ -111,4 +111,22 @@ reset role;
 select pg_temp.assert_true((select private.open_mat_next_on(m,'2026-11-14 18:00:00+00') from public.open_mats m where id=(select id from ids where name='sat'))='2026-11-14','Saturday 10 AM Pacific is today');
 select pg_temp.assert_true((select private.open_mat_next_on(m,'2026-11-14 22:00:00+00') from public.open_mats m where id=(select id from ids where name='sat'))='2026-11-21','after it ends, next week');
 select pg_temp.assert_true((select private.open_mat_next_on(m,'2026-11-10 18:00:00+00') from public.open_mats m where id=(select id from ids where name='sat'))='2026-11-14','Tuesday points to Saturday');
+
+-- One-offs: a single date, weekday from that date, parking allowed, gone once it ends.
+set local role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000051',true);
+select pg_temp.assert_true(pg_temp.fails($q$select public.command('submit_open_mat',jsonb_build_object('title','Holiday open mat','venue','Ralph Gracie SF','city','San Francisco','occurs_on',(current_date-2)::text,'starts_minute',600,'ends_minute',720,'timezone','UTC','style','both','amenities','[]'::jsonb),gen_random_uuid())$q$),'no dates in the past');
+select pg_temp.assert_true(pg_temp.fails($q$select public.command('submit_open_mat',jsonb_build_object('title','Holiday open mat','venue','Ralph Gracie SF','city','San Francisco','occurs_on',(current_date+400)::text,'starts_minute',600,'ends_minute',720,'timezone','UTC','style','both','amenities','[]'::jsonb),gen_random_uuid())$q$),'within a year');
+insert into ids select 'once',(public.command('submit_open_mat',jsonb_build_object('title','Holiday open mat','venue','Ralph Gracie SF','city','San Francisco','weekday',1,'occurs_on',(current_date+3)::text,'starts_minute',600,'ends_minute',720,'timezone','UTC','style','both','amenities','["parking","showers"]'::jsonb),gen_random_uuid())->>'id')::uuid;
+select pg_temp.assert_true((select (b->>'occurs_on')=(current_date+3)::text and (b->>'weekday')::int=extract(isodow from current_date+3)::int and b->'amenities' ? 'parking'
+ from jsonb_array_elements(public.open_mat_board('San Francisco')->'mine') b where (b->>'id')::uuid=(select id from ids where name='once')),'one-off saved with its own weekday and parking');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000052',true);
+select public.command('review_open_mat',jsonb_build_object('id',(select id from ids where name='once'),'decision','approve'),gen_random_uuid());
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000054',true);
+select pg_temp.assert_true((select (b->>'next_on')=(current_date+3)::text from jsonb_array_elements(public.open_mat_board('San Francisco')->'live') b
+ where (b->>'id')::uuid=(select id from ids where name='once')),'one-off is live on its date');
+select public.command('set_open_mat_attendance',jsonb_build_object('id',(select id from ids where name='once')),gen_random_uuid());
+reset role;
+select pg_temp.assert_true((select private.open_mat_next_on(m,(current_date+3)::timestamp at time zone 'UTC' + interval '11 hours') from public.open_mats m where id=(select id from ids where name='once'))=current_date+3,'still on during it');
+select pg_temp.assert_true((select private.open_mat_next_on(m,(current_date+3)::timestamp at time zone 'UTC' + interval '13 hours') from public.open_mats m where id=(select id from ids where name='once')) is null,'gone once it ends');
 rollback;

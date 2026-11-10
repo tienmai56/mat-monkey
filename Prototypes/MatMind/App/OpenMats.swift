@@ -35,6 +35,7 @@ enum OpenMatAmenity: String, CaseIterable, Identifiable {
     case sandals
     case nailClippers = "nail_clippers"
     case towels
+    case parking
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -44,6 +45,18 @@ enum OpenMatAmenity: String, CaseIterable, Identifiable {
         case .sandals: "In-house sandals"
         case .nailClippers: "Nail clippers"
         case .towels: "Towels"
+        case .parking: "Parking"
+        }
+    }
+    /// Lucide icons from assets/icons. Gi and no-gi loans share the shirt; their labels tell them apart.
+    var icon: String {
+        switch self {
+        case .showers: "shower-head"
+        case .giLoan, .nogiLoan: "shirt"
+        case .sandals: "footprints"
+        case .nailClippers: "scissors"
+        case .towels: "towel-rack"
+        case .parking: "square-parking"
         }
     }
 }
@@ -59,6 +72,8 @@ struct OpenMat: Identifiable, Hashable {
     var city: String
     /// ISO weekday: 1 is Monday, 7 is Sunday.
     var weekday: Int
+    /// A one-off's date as "yyyy-MM-dd"; nil for a weekly open mat.
+    var occursOn: String? = nil
     /// Minutes after local midnight.
     var startsMinute: Int
     var endsMinute: Int
@@ -80,7 +95,39 @@ struct OpenMat: Identifiable, Hashable {
 
     var weekdayName: String { Self.weekdayNames[max(0, min(6, weekday - 1))] }
     var hours: String { "\(Self.clock(startsMinute))–\(Self.clock(endsMinute))" }
-    var schedule: String { "Every \(weekdayName) · \(hours)" }
+    var isOneOff: Bool { occursOn != nil }
+    /// "Every Saturday · 11:00 AM–1:00 PM", or "Sat, Nov 14 · 11:00 AM–1:00 PM" for a one-off.
+    var schedule: String {
+        guard let occursOn, let date = Self.day(occursOn) else { return "Every \(weekdayName) · \(hours)" }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "EEE, MMM d"
+        return "\(formatter.string(from: date)) · \(hours)"
+    }
+
+    /// "yyyy-MM-dd" as the start of that day in `calendar`.
+    static func day(_ text: String, calendar: Calendar = .current) -> Date? {
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.calendar = calendar
+        parser.timeZone = calendar.timeZone
+        parser.dateFormat = "yyyy-MM-dd"
+        return parser.date(from: text)
+    }
+
+    static func dayText(_ date: Date, calendar: Calendar = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+
+    /// ISO weekday (Monday 1 … Sunday 7) of a date.
+    static func isoWeekday(_ date: Date, calendar: Calendar = .current) -> Int {
+        (calendar.component(.weekday, from: date) + 5) % 7 + 1
+    }
     /// Friends going are named; the rest are a count, never a face.
     var othersGoing: Int { max(0, goingCount - goingIDs.count) }
 
@@ -92,17 +139,9 @@ struct OpenMat: Identifiable, Hashable {
 
     /// The next date, from the server or worked out from the weekday on this device.
     func nextDate(calendar: Calendar = .current, now: Date = Date()) -> Date {
-        if let nextOn {
-            let parser = DateFormatter()
-            parser.locale = Locale(identifier: "en_US_POSIX")
-            parser.calendar = calendar
-            parser.timeZone = calendar.timeZone
-            parser.dateFormat = "yyyy-MM-dd"
-            if let date = parser.date(from: nextOn) { return date }
-        }
+        if let text = nextOn ?? occursOn, let date = Self.day(text, calendar: calendar) { return date }
         let today = calendar.startOfDay(for: now)
-        // Calendar weekdays start at Sunday = 1; ISO starts at Monday = 1.
-        let todayISO = (calendar.component(.weekday, from: today) + 5) % 7 + 1
+        let todayISO = Self.isoWeekday(today, calendar: calendar)
         var days = (weekday - todayISO + 7) % 7
         let minuteNow = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
         if days == 0 && minuteNow >= endsMinute { days = 7 }
@@ -143,6 +182,9 @@ struct OpenMatDraft: Equatable {
     var venue = ""
     var city = ""
     var weekday = 6
+    /// Weekly on `weekday`, or once on `date`.
+    var repeats = true
+    var date: Date = Calendar.current.startOfDay(for: Date())
     var starts = "11:00 AM"
     var ends = "1:00 PM"
     var style: OpenMatStyle = .both
@@ -158,6 +200,8 @@ struct OpenMatDraft: Equatable {
         venue = mat.venue
         city = mat.city
         weekday = mat.weekday
+        repeats = !mat.isOneOff
+        if let occursOn = mat.occursOn, let day = OpenMat.day(occursOn) { date = day }
         starts = OpenMat.clock(mat.startsMinute)
         ends = OpenMat.clock(mat.endsMinute)
         style = mat.style
@@ -189,24 +233,35 @@ struct OpenMatDraft: Equatable {
     /// What still needs fixing before it can be sent, in the order the form shows it.
     var problem: String? {
         if trimmed(venue).isEmpty { return "Add the gym." }
-        if trimmed(city).isEmpty { return "Add the city, so people nearby can find it." }
+        if trimmed(city).isEmpty { return "Pick your gym from the suggestions so we can put it on the map." }
         guard let start = Self.minutes(starts), let end = Self.minutes(ends) else { return "Pick a start and end time." }
         if end <= start { return "The open mat has to end after it starts." }
+        if !repeats {
+            let calendar = Calendar.current, today = calendar.startOfDay(for: Date())
+            if date < today { return "Pick a date that hasn't happened yet." }
+            let now = Date()
+            let minuteNow = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
+            if date == today && end <= minuteNow { return "That time has already passed today." }
+        }
         return nil
     }
 
     var payload: [String: Any] {
         var body: [String: Any] = [
-            "title": trimmed(title).isEmpty ? Self.suggestedTitle(weekday: weekday) : trimmed(title),
-            "venue": trimmed(venue), "city": trimmed(city), "weekday": weekday,
+            "title": trimmed(title).isEmpty ? Self.suggestedTitle(weekday: dayOfWeek) : trimmed(title),
+            "venue": trimmed(venue), "city": trimmed(city), "weekday": dayOfWeek,
             "starts_minute": Self.minutes(starts) ?? 0, "ends_minute": Self.minutes(ends) ?? 0,
             "timezone": timezone, "style": style.rawValue,
             "amenities": OpenMatAmenity.allCases.filter { amenities.contains($0) }.map(\.rawValue),
             "note": trimmed(note)
         ]
         if let id { body["id"] = id }
+        if !repeats { body["occurs_on"] = OpenMat.dayText(date) }
         return body
     }
+
+    /// The weekday it falls on: the picked day, or the one-off's date.
+    var dayOfWeek: Int { repeats ? weekday : OpenMat.isoWeekday(date) }
 }
 
 /// Apple Maps' city for a gym or address. Optional: the form's City field stays editable.
@@ -331,7 +386,8 @@ extension AppModel {
         let body = draft.payload
         var mat = OpenMat(id: draft.id ?? UUID().uuidString, createdBy: "me", creatorName: me.name, creatorUsername: me.username,
                           title: body["title"] as? String ?? "", venue: body["venue"] as? String ?? "",
-                          city: body["city"] as? String ?? "", weekday: draft.weekday,
+                          city: body["city"] as? String ?? "", weekday: draft.dayOfWeek,
+                          occursOn: body["occurs_on"] as? String,
                           startsMinute: body["starts_minute"] as? Int ?? 0, endsMinute: body["ends_minute"] as? Int ?? 0,
                           timezone: draft.timezone, style: draft.style,
                           amenities: OpenMatAmenity.allCases.filter { draft.amenities.contains($0) },

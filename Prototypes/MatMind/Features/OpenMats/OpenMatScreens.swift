@@ -2,17 +2,20 @@ import SwiftUI
 
 // MARK: - Add or fix an open mat
 
-/// Add your gym's weekly open mat, or fix one that was sent back. Built from the same
-/// pieces as Plan a training: the big title field, labelled form fields, time chips,
-/// gym search, segmented tabs, tags and a sticky primary button.
+/// Add your gym's open mat, weekly or one-off, or fix one that was sent back. Built from
+/// the same pieces as Plan a training: the big title field, labelled form fields, the
+/// month calendar, gym search, segmented tabs and a sticky primary button.
 struct OpenMatFormScreen: View {
     @Environment(AppModel.self) private var mm
     let id: String?
 
     @State private var draft = OpenMatDraft()
+    @State private var dateSelection = SessionDaySelection()
     @State private var loaded = false
-    /// The city Apple Maps filled in, so a city the member typed is never overwritten.
-    @State private var autoCity: String?
+    /// The gym the current city was found for, so an unchanged gym isn't looked up again.
+    @State private var cityVenue: String?
+    /// The suggestion picked in gym search: its address finds the right city.
+    @State private var pickedPlace: PlaceSuggestion?
     @State private var findingCity = false
 
     init(id: String? = nil) {
@@ -41,35 +44,33 @@ struct OpenMatFormScreen: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 18)
 
-                SessionFormField("Every", hint: "Weekly") {
-                    MMFlowLayout(spacing: 8, lineSpacing: 8) {
-                        ForEach(1...7, id: \.self) { day in
-                            MMTag(String(OpenMat.weekdayNames[day - 1].prefix(3)), selected: draft.weekday == day, size: .sm) {
-                                pick(day)
-                            }
-                            .accessibilityLabel(OpenMat.weekdayNames[day - 1])
+                SessionFormField("When", hint: whenHint) {
+                    MMTabs(items: [MMTabItem("weekly", "Weekly"), MMTabItem("once", "One-off")], selection: Binding(
+                        get: { draft.repeats ? "weekly" : "once" },
+                        set: { setRepeats($0 == "weekly") }
+                    ))
+                    Group {
+                        if draft.repeats {
+                            OpenMatWeekdays(weekday: Binding(get: { draft.weekday }, set: { pick($0) }))
+                        } else {
+                            SessionMonthCalendar(selection: $dateSelection, mode: .upcoming)
                         }
                     }
-                }
-
-                SessionFormField("Starts") {
-                    SessionTimeChoices(time: $draft.starts, calendar: .current)
-                }
-
-                SessionFormField("Ends") {
-                    SessionTimeChoices(time: $draft.ends, calendar: .current)
+                    .padding(.top, 14)
+                    OpenMatHours(starts: $draft.starts, ends: $draft.ends)
+                        .padding(.top, 12)
                 }
 
                 SessionFormField("Location") {
-                    MMPlaceSearchField(text: $draft.venue)
-                }
-
-                SessionFormField("City", hint: findingCity ? "Finding…" : nil) {
-                    MMTextField(placeholder: "San Francisco", text: $draft.city, iconLeft: "globe")
-                        .textInputAutocapitalization(.words)
-                    Text("Once it's live, members whose home gym is in this city can see it and join.")
-                        .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
+                    MMPlaceSearchField(text: $draft.venue, onPick: { pickedPlace = $0 })
+                    if let cityLine {
+                        HStack(alignment: .top, spacing: 6) {
+                            MMIcon("globe", size: 14, color: MMColor.textTertiary).padding(.top, 1)
+                            Text(cityLine).mmFont(.body, 13, lineHeight: 1.35).foregroundStyle(MMColor.textTertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         .padding(.top, 8)
+                    }
                 }
 
                 SessionFormField("Style") {
@@ -80,18 +81,11 @@ struct OpenMatFormScreen: View {
                 }
 
                 SessionFormField("What's available", hint: draft.amenities.isEmpty ? "Optional" : "\(draft.amenities.count) picked") {
-                    MMFlowLayout(spacing: 8, lineSpacing: 8) {
-                        ForEach(OpenMatAmenity.allCases) { amenity in
-                            MMTag(amenity.label, selected: draft.amenities.contains(amenity), size: .sm) {
-                                if draft.amenities.contains(amenity) { draft.amenities.remove(amenity) } else { draft.amenities.insert(amenity) }
-                            }
-                            .accessibilityAddTraits(draft.amenities.contains(amenity) ? .isSelected : [])
-                        }
-                    }
+                    OpenMatAmenityGrid(picked: $draft.amenities)
                 }
 
                 SessionFormField("Description", hint: "Optional") {
-                    MMTextField(placeholder: "Mat fee, parking, where to sign in", text: $draft.note, multiline: true, rows: 3)
+                    MMTextField(placeholder: "Mat fee, where to park, where to sign in", text: $draft.note, multiline: true, rows: 3)
                         .accessibilityLabel("Open mat description")
                 }
                 Color.clear.frame(height: 24)
@@ -103,14 +97,37 @@ struct OpenMatFormScreen: View {
                     .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 MMButton(buttonTitle, size: .lg, iconLeft: "send", fullWidth: true) { submit() }
-                    .disabled(draft.problem != nil || mm.savingOpenMat || locked)
+                    .disabled(draft.problem != nil || mm.savingOpenMat || locked || findingCity)
             }
         }
         .onAppear { load() }
         .onChange(of: mm.openMatBoard) { _, _ in load() }
+        .onChange(of: dateSelection.selectedDates) { _, picked in
+            guard let day = picked.sorted().first, day != draft.date else { return }
+            if !draft.repeats { retitle(to: OpenMat.isoWeekday(day)) }
+            draft.date = day
+        }
         // Opened from a notification before the board arrived.
         .task { if id != nil && existing == nil { await mm.loadOpenMats() } }
         .task(id: draft.venue) { await fillCity() }
+    }
+
+    private var whenHint: String {
+        if draft.repeats { return "Every \(OpenMat.weekdayNames[draft.weekday - 1])" }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "EEE, MMM d"
+        return formatter.string(from: draft.date)
+    }
+
+    /// Where the city comes from, now that it isn't typed: found from the gym you pick.
+    private var cityLine: String? {
+        let venue = draft.venue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !venue.isEmpty else { return nil }
+        if findingCity { return "Finding the gym on the map…" }
+        let city = draft.city.trimmingCharacters(in: .whitespacesAndNewlines)
+        if city.isEmpty { return "We couldn't place this gym. Pick it from the suggestions." }
+        return "In \(city). Once it's live, members whose home gym is in \(city) can see it and join."
     }
 
     private var buttonTitle: String {
@@ -120,6 +137,7 @@ struct OpenMatFormScreen: View {
 
     private var footerNote: String {
         if locked { return "This open mat is already on the map." }
+        if findingCity { return "Finding the gym on the map…" }
         return draft.problem ?? "We check every open mat before it goes on the map."
     }
 
@@ -128,50 +146,237 @@ struct OpenMatFormScreen: View {
         if let id {
             guard let mat = mm.openMat(id) else { return }
             draft = OpenMatDraft(mat)
-            autoCity = mat.city
+            cityVenue = mat.venue
         } else {
+            draft.date = Self.nextSaturday()
             draft.title = OpenMatDraft.suggestedTitle(weekday: draft.weekday)
             draft.venue = mm.me.gym
             if let city = mm.openMatCity, mm.openMatCityGym == mm.me.gym.trimmingCharacters(in: .whitespacesAndNewlines) {
                 draft.city = city
-                autoCity = city
+                cityVenue = draft.venue
             }
         }
+        dateSelection = SessionDaySelection(single: draft.date)
         loaded = true
     }
 
-    /// Picking another day renames "Saturday open mat", but never a title the member wrote.
-    private func pick(_ day: Int) {
-        let suggested = OpenMatDraft.suggestedTitle(weekday: draft.weekday)
+    private static func nextSaturday(calendar: Calendar = .current) -> Date {
+        let today = calendar.startOfDay(for: Date())
+        let days = (6 - OpenMat.isoWeekday(today, calendar: calendar) + 7) % 7
+        return calendar.date(byAdding: .day, value: days, to: today) ?? today
+    }
+
+    /// The day the title is named after: the weekly day, or the one-off's date.
+    private var titleWeekday: Int { draft.dayOfWeek }
+
+    /// "Saturday open mat" follows the day, but a title the member wrote is never changed.
+    private func retitle(to weekday: Int) {
+        let suggested = OpenMatDraft.suggestedTitle(weekday: titleWeekday)
         if draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.title == suggested {
-            draft.title = OpenMatDraft.suggestedTitle(weekday: day)
+            draft.title = OpenMatDraft.suggestedTitle(weekday: weekday)
         }
+    }
+
+    private func pick(_ day: Int) {
+        retitle(to: day)
         draft.weekday = day
     }
 
-    /// Fills the city from the gym once typing settles, unless the member typed their own.
+    private func setRepeats(_ repeats: Bool) {
+        guard repeats != draft.repeats else { return }
+        retitle(to: repeats ? draft.weekday : OpenMat.isoWeekday(draft.date))
+        draft.repeats = repeats
+    }
+
+    /// Finds the gym's city once typing settles. A picked suggestion's address is the
+    /// most precise; a typed name is looked up on its own.
     private func fillCity() async {
         let venue = draft.venue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard loaded, !locked, venue.count >= 2, draft.city.isEmpty || draft.city == autoCity else { return }
-        try? await Task.sleep(for: .milliseconds(700))
+        guard loaded, !locked, venue != cityVenue?.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+        guard venue.count >= 2 else { draft.city = ""; return }
+        try? await Task.sleep(for: .milliseconds(500))
         guard !Task.isCancelled else { return }
         findingCity = true
         defer { findingCity = false }
+        let query = pickedPlace.map { $0.title == venue && !$0.subtitle.isEmpty ? "\($0.title), \($0.subtitle)" : venue } ?? venue
         let city: String?
-        if mm.isLive { city = await PlaceCity.lookup(venue) } else { city = "San Francisco" }
-        guard !Task.isCancelled, let city, draft.city.isEmpty || draft.city == autoCity else { return }
-        draft.city = city
-        autoCity = city
+        if mm.isLive { city = await PlaceCity.lookup(query) } else { city = "San Francisco" }
+        guard !Task.isCancelled else { return }
+        draft.city = city ?? ""
+        cityVenue = venue
     }
 
     private func submit() {
-        guard !mm.savingOpenMat, draft.problem == nil else { return }
+        guard !mm.savingOpenMat, !findingCity, draft.problem == nil else { return }
         let resending = id != nil
         Task {
             guard await mm.submitOpenMat(draft) else { return }
             mm.back()
             mm.showToast(resending ? "Sent again. We'll let you know." : "Sent for review. We'll let you know.", .success)
         }
+    }
+}
+
+/// Mon–Sun in one row, picked like a calendar day: ink fill, paper text.
+private struct OpenMatWeekdays: View {
+    @Binding var weekday: Int
+    private static let letters = ["M", "T", "W", "T", "F", "S", "S"]
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(1...7, id: \.self) { day in
+                let on = weekday == day
+                Button {
+                    withAnimation(MMMotion.bounce(MMMotion.fast)) { weekday = day }
+                } label: {
+                    Text(Self.letters[day - 1])
+                        .mmFont(.body, 16, on ? .semibold : .regular, lineHeight: 1)
+                        .foregroundStyle(on ? MMColor.paper : MMColor.ink900)
+                        .frame(width: 40, height: 40)
+                        .background {
+                            if on {
+                                Circle().fill(MMColor.ink900)
+                            } else {
+                                Circle().strokeBorder(MMColor.borderDefault, lineWidth: 1.5)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: MMLayout.tapTarget)
+                }
+                .buttonStyle(MMPressStyle(scale: 0.9, bounce: true))
+                .accessibilityLabel("Every \(OpenMat.weekdayNames[day - 1])")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .sensoryFeedback(.selection, trigger: weekday)
+    }
+}
+
+/// From and To side by side, styled like inputs. Each opens the same time wheel as
+/// a session's Other time. Moving the start past the end pushes the end along.
+private struct OpenMatHours: View {
+    @Binding var starts: String
+    @Binding var ends: String
+
+    private enum Slot: Hashable { case from, to }
+    @State private var editing: Slot?
+    @State private var chosen = Date()
+
+    private static let formatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "h:mm a"
+        return formatter
+    }()
+
+    var body: some View {
+        HStack(spacing: 8) {
+            slot("From", starts, .from)
+            Text("–").mmFont(.display, 18, lineHeight: 1).foregroundStyle(MMColor.textTertiary)
+                .accessibilityHidden(true)
+            slot("To", ends, .to)
+        }
+        .mmSheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }),
+                 title: editing == .to ? "Ends at" : "Starts at") {
+            DatePicker("Time", selection: $chosen, displayedComponents: .hourAndMinute)
+                .datePickerStyle(.wheel)
+                .labelsHidden()
+        } actions: {
+            MMButton("Use this time", fullWidth: true) { apply() }
+        }
+    }
+
+    private func slot(_ label: String, _ value: String, _ which: Slot) -> some View {
+        Button {
+            chosen = todayAt(value)
+            editing = which
+        } label: {
+            HStack(spacing: 10) {
+                MMIcon("clock", size: 18, color: MMColor.textTertiary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(label).mmFont(.body, 12, .semibold, lineHeight: 1).foregroundStyle(MMColor.textTertiary)
+                    Text(value).mmFont(.body, 16, .semibold, lineHeight: 1.1).foregroundStyle(MMColor.textPrimary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background {
+                let shape = RoundedRectangle(cornerRadius: MMRadius.md, style: .continuous)
+                ZStack {
+                    shape.fill(MMColor.surfaceInput)
+                    shape.strokeBorder(editing == which ? MMColor.borderFocus : MMColor.borderDefault, lineWidth: 1.5)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(MMPressStyle())
+        .accessibilityLabel("\(label) \(value)")
+        .accessibilityHint("Changes the time")
+    }
+
+    private func todayAt(_ value: String) -> Date {
+        let calendar = Calendar.current
+        guard let minutes = OpenMatDraft.minutes(value),
+              let date = calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) else { return Date() }
+        return date
+    }
+
+    private func apply() {
+        let text = Self.formatter.string(from: chosen)
+        if editing == .to {
+            ends = text
+        } else {
+            starts = text
+            // Keep the same length (or two hours) when the start moves past the end.
+            if let start = OpenMatDraft.minutes(text), let end = OpenMatDraft.minutes(ends), end <= start {
+                ends = OpenMat.clock(min(start + 120, 23 * 60 + 59))
+            }
+        }
+        editing = nil
+    }
+}
+
+/// What a visitor can use, as icon tiles in a grid. Picked tiles fill ink like picked tags.
+struct OpenMatAmenityGrid: View {
+    @Binding var picked: Set<OpenMatAmenity>
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: MMSpace.s4), count: 4)
+
+    var body: some View {
+        LazyVGrid(columns: columns, spacing: MMSpace.s4) {
+            ForEach(OpenMatAmenity.allCases) { amenity in
+                let on = picked.contains(amenity)
+                Button {
+                    withAnimation(MMMotion.bounce(MMMotion.fast)) {
+                        if on { picked.remove(amenity) } else { picked.insert(amenity) }
+                    }
+                } label: {
+                    VStack(spacing: 8) {
+                        MMIcon(amenity.icon, size: 24, color: on ? MMColor.paper : MMColor.ink900)
+                        Text(amenity.label)
+                            .mmFont(.body, 12, .semibold, lineHeight: 1.15)
+                            .foregroundStyle(on ? MMColor.paper : MMColor.textPrimary)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.85)
+                    }
+                    .padding(.horizontal, 4)
+                    .frame(maxWidth: .infinity, minHeight: 84)
+                    .background {
+                        let shape = RoundedRectangle(cornerRadius: MMRadius.md, style: .continuous)
+                        if on {
+                            shape.fill(MMColor.ink900)
+                        } else {
+                            shape.fill(MMColor.white).overlay(shape.strokeBorder(MMColor.borderDefault, lineWidth: 1.5))
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(MMPressStyle(scale: 0.95, bounce: true))
+                .accessibilityLabel(amenity.label)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .sensoryFeedback(.selection, trigger: picked)
     }
 }
 
@@ -277,7 +482,7 @@ private struct OpenMatDetails: View {
             }
             if !mat.amenities.isEmpty {
                 MMFlowLayout(spacing: 6, lineSpacing: 6) {
-                    ForEach(mat.amenities) { amenity in MMBadge(amenity.label) }
+                    ForEach(mat.amenities) { amenity in MMBadge(amenity.label, icon: amenity.icon) }
                 }
             }
             if !mat.note.isEmpty {
@@ -446,7 +651,7 @@ private struct OpenMatReviewCard: View {
             }
             if !mat.amenities.isEmpty {
                 MMFlowLayout(spacing: 6, lineSpacing: 6) {
-                    ForEach(mat.amenities) { amenity in MMBadge(amenity.label) }
+                    ForEach(mat.amenities) { amenity in MMBadge(amenity.label, icon: amenity.icon) }
                 }
             }
             if !mat.note.isEmpty {
