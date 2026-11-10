@@ -10,9 +10,9 @@ struct ActivityScreen: View {
     }
 
     private func feed(at now: Date) -> some View {
-        let prompt = mm.quickTrainingLogEnabled
-            ? mm.quickLogActivityPrompt(keeping: mm.activityQuickLogPromptID, now: now)
-            : mm.activityPrompt(at: now)
+        // Quick logging uses the weekly calendar and Coming up tickets. A retained
+        // session prompt would reintroduce the old upcoming card after its start.
+        let prompt = mm.quickTrainingLogEnabled ? nil : mm.activityPrompt(at: now)
         let openSessions = mm.openCrewSessions(at: now)
         let plans = mm.activityPlans(at: now)
         return MMScreen(tabPadding: true) {
@@ -37,9 +37,10 @@ struct ActivityScreen: View {
                     .padding(.horizontal, MMSpace.s6)
                     .padding(.bottom, MMSpace.s6)
             }
-            if let session = prompt, !plans.contains(where: { $0.id == session.id }) {
-                ReadyToShare(session: session, now: now, keepsUpcomingStyle: mm.quickTrainingLogEnabled)
-                    .padding(.top, mm.quickTrainingLogEnabled ? MMSpace.s0 : MMSpace.s5)
+            if let session = prompt, mm.startDate(of: session) <= now,
+               !plans.contains(where: { $0.id == session.id }) {
+                ReadyToShare(session: session, now: now)
+                    .padding(.top, MMSpace.s5)
                     .padding(.bottom, MMSpace.s5)
             }
             FollowSuggestionsSection()
@@ -84,9 +85,6 @@ struct ActivityScreen: View {
                     .padding(.top, 10)
                     .padding(.bottom, 20)
             }
-        }
-        .onChange(of: prompt?.id, initial: true) { _, id in
-            if mm.quickTrainingLogEnabled { mm.activityQuickLogPromptID = id }
         }
         .task(id: mm.me.gym) { await mm.loadFollowSuggestions() }
     }
