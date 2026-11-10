@@ -14,8 +14,7 @@ struct ActivityScreen: View {
             ? mm.quickLogActivityPrompt(keeping: mm.activityQuickLogPromptID, now: now)
             : mm.activityPrompt(at: now)
         let openSessions = mm.openCrewSessions(at: now)
-        let crewIDs = Set(openSessions.map(\.id))
-        let plans = mm.activityPlans(at: now).filter { !crewIDs.contains($0.id) }
+        let plans = mm.activityPlans(at: now)
         return MMScreen(tabPadding: true) {
             MMHeader(title: "Activity", large: true, leading: {
                 MMHeaderMark()
