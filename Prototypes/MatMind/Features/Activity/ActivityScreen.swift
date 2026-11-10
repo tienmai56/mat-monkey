@@ -44,10 +44,7 @@ struct ActivityScreen: View {
                     .padding(.bottom, MMSpace.s5)
             }
             FollowSuggestionsSection()
-            MMEyebrow("Free open mats", topPadding: MMSpace.s4)
-            FreeOpenMatsCard()
-                .padding(.horizontal, MMSpace.s6)
-                .padding(.bottom, MMSpace.s6)
+            FreeOpenMatsSection()
             if mm.feedPosts.isEmpty && plans.isEmpty && openSessions.isEmpty {
                 EmptyActivity(prompt: prompt, now: now)
             } else {
@@ -436,29 +433,81 @@ private struct PeekingInviteTile: View {
     }
 }
 
-/// The open mats map above Coming up for every account and Activity state. The map opens
-/// Free open mats; the row under it adds your gym's open mat or shows where yours stands.
+/// Free open mats above Coming up. Open mats near you are listed as Coming up cards;
+/// with none yet, the Silverback's map shows instead. Either way, a row offers Add or
+/// shows where your own submission stands.
+private struct FreeOpenMatsSection: View {
+    @Environment(AppModel.self) private var mm
+    @State private var selectedID: String?
+
+    var body: some View {
+        let nearby = mm.openMatsNearby
+        VStack(alignment: .leading, spacing: 0) {
+            MMEyebrow(title: "Free open mats", topPadding: MMSpace.s4) {
+                if !nearby.isEmpty {
+                    Button { mm.go(.openMats) } label: {
+                        Text("See all").mmFont(.display, 14, .bold, lineHeight: 1).foregroundStyle(MMColor.textLink)
+                            .frame(minHeight: MMLayout.tapTarget)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("See all free open mats")
+                }
+            }
+            if nearby.isEmpty {
+                FreeOpenMatsCard()
+                    .padding(.horizontal, MMSpace.s6)
+                    .padding(.bottom, MMSpace.s6)
+            } else {
+                if nearby.count > 1 {
+                    SessionCarousel(plans: nearby.map { $0.ticket() }) { ticket in
+                        if let mat = nearby.first(where: { $0.id == ticket.id }) {
+                            OpenMatPlanCard(mat: mat) { selectedID = mat.id }
+                        }
+                    }
+                    .padding(.bottom, MMSpace.s5)
+                } else if let mat = nearby.first {
+                    OpenMatPlanCard(mat: mat) { selectedID = mat.id }
+                        .padding(.horizontal, MMSpace.s6)
+                        .padding(.bottom, MMSpace.s5)
+                }
+                FreeOpenMatsFooter()
+                    .padding(MMSpace.s5)
+                    .mmCardSurface(radius: MMRadius.lg)
+                    .padding(.horizontal, MMSpace.s6)
+                    .padding(.bottom, MMSpace.s6)
+            }
+        }
+        .openMatDetailsSheet(selectedID: $selectedID)
+        .accessibilityIdentifier("activity-free-open-mats")
+    }
+}
+
+/// No open mats near you yet: the Silverback's map, with Add (or your submission's status) under it.
 private struct FreeOpenMatsCard: View {
     @Environment(AppModel.self) private var mm
 
     var body: some View {
-        let nearby = mm.openMatsNearby.count
         VStack(alignment: .leading, spacing: MMSpace.s4) {
             Button { mm.go(.openMats) } label: {
-                OpenMatsMap(sign: nearby == 0 ? "Add the first one near you" : nearby == 1 ? "1 open mat near you" : "\(nearby) open mats near you")
+                OpenMatsMap(sign: "Add the first one near you")
             }
             .buttonStyle(MMPressStyle())
-            .accessibilityLabel(nearby == 0 ? "Free open mats. None near you yet." : "Free open mats. \(nearby) near you.")
+            .accessibilityLabel("Free open mats. None near you yet.")
             .accessibilityHint("Opens free open mats")
-            footer
+            FreeOpenMatsFooter()
                 .padding(.horizontal, MMSpace.s3)
                 .padding(.bottom, MMSpace.s2)
         }
         .padding(MMSpace.s4)
         .mmCardSurface(radius: MMRadius.lg)
     }
+}
 
-    @ViewBuilder private var footer: some View {
+/// "Your gym runs one?" with Add, or your own submission's status with View or Fix.
+private struct FreeOpenMatsFooter: View {
+    @Environment(AppModel.self) private var mm
+
+    var body: some View {
         if let mat = mm.pendingOpenMat {
             HStack(spacing: MMSpace.s4) {
                 VStack(alignment: .leading, spacing: 4) {

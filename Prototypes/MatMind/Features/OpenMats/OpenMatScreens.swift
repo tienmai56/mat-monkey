@@ -441,8 +441,28 @@ struct OpenMatsScreen: View {
             MMButton("Add an open mat", size: .lg, iconLeft: "plus", fullWidth: true) { mm.go(.openMat()) }
         }
         .task { await mm.loadOpenMats() }
-        .mmSheet(isPresented: Binding(get: { selectedID != nil }, set: { if !$0 { selectedID = nil } }),
-                 title: selected?.title) {
+        .openMatDetailsSheet(selectedID: $selectedID)
+    }
+
+    private var emptyNearby: String {
+        if mm.me.gym.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "Add your home gym in Account to see open mats near you."
+        }
+        if let city = mm.openMatCity { return "No open mats in \(city) yet. Does your gym run one? Add it." }
+        return "We couldn't find your home gym's city yet. Open mats show up here once we do."
+    }
+}
+
+/// Tapping an open mat's ticket (Activity or Free open mats): its details, with Join or Not going.
+private struct OpenMatDetailsSheet: ViewModifier {
+    @Environment(AppModel.self) private var mm
+    @Binding var selectedID: String?
+
+    private var selected: OpenMat? { selectedID.flatMap { id in mm.openMatsNearby.first { $0.id == id } } }
+
+    func body(content: Content) -> some View {
+        content.mmSheet(isPresented: Binding(get: { selectedID != nil }, set: { if !$0 { selectedID = nil } }),
+                        title: selected?.title) {
             if let mat = selected { OpenMatDetails(mat: mat) }
         } actions: {
             if let mat = selected {
@@ -454,15 +474,41 @@ struct OpenMatsScreen: View {
             }
         }
     }
+}
 
-    private var selected: OpenMat? { selectedID.flatMap { id in mm.openMatsNearby.first { $0.id == id } } }
+extension View {
+    func openMatDetailsSheet(selectedID: Binding<String?>) -> some View {
+        modifier(OpenMatDetailsSheet(selectedID: selectedID))
+    }
+}
 
-    private var emptyNearby: String {
-        if mm.me.gym.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "Add your home gym in Account to see open mats near you."
+/// An open mat near you on Activity, laid out like a Coming up card: what kind it is,
+/// the ticket, and Join until you're going.
+struct OpenMatPlanCard: View {
+    @Environment(AppModel.self) private var mm
+    let mat: OpenMat
+    let open: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: MMSpace.s4) {
+            HStack(spacing: MMSpace.s3) {
+                MMIcon(mat.isOneOff ? "calendar" : "repeat-2", size: 14, color: MMColor.textTertiary)
+                Text(mat.isOneOff ? "One-off · \(mat.style.label)" : "Every \(mat.weekdayName) · \(mat.style.label)")
+                    .mmFont(.body, 13, .medium).foregroundStyle(MMColor.textSecondary)
+                    .lineLimit(1)
+                Spacer()
+                if mat.meGoing {
+                    MMBadge("Going", variant: .success)
+                }
+            }
+            SessionTicket(session: mat.ticket(), onTap: open)
+            if !mat.meGoing {
+                MMButton("Join open mat", size: .sm, iconLeft: "check", fullWidth: true) {
+                    Task { await mm.setOpenMatGoing(mat.id, true) }
+                }
+                .disabled(mm.savingOpenMat)
+            }
         }
-        if let city = mm.openMatCity { return "No open mats in \(city) yet. Does your gym run one? Add it." }
-        return "We couldn't find your home gym's city yet. Open mats show up here once we do."
     }
 }
 
