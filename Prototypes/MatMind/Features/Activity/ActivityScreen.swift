@@ -1688,7 +1688,6 @@ struct TrainingWeekCard: View {
     private func header(planDays: Set<Date>) -> some View {
         if isActivity {
             let toast = mm.toast.flatMap { $0.inline ? $0 : nil }
-            let undoToast = toast.flatMap { mm.canUndoTrainingToast($0.id) ? $0 : nil }
             // The count confirms a successful log; keep removal and failure feedback visible.
             let confirmation = toast.flatMap { $0.message == "Training logged" ? nil : $0 }
             VStack(alignment: .leading, spacing: MMSpace.s2) {
@@ -1698,7 +1697,7 @@ struct TrainingWeekCard: View {
                         .foregroundStyle(MMColor.paper)
                     Spacer(minLength: MMSpace.s3)
                     // Reserve the same space before, during and after Undo so the calendar stays put.
-                    inlineUndo(undoToast)
+                    inlineUndo
                 }
                 ZStack(alignment: .leading) {
                     Text("Tap a day you trained. It counts right away.")
@@ -1721,10 +1720,9 @@ struct TrainingWeekCard: View {
         }
     }
 
-    private func inlineUndo(_ toast: MMToastData?) -> some View {
+    private var inlineUndo: some View {
         Button {
-            guard let toast else { return }
-            mm.undoTrainingToastNow(toast.id)
+            mm.undoActivityTrainingNow()
         } label: {
             HStack(spacing: MMSpace.s2) {
                 Image(systemName: "arrow.uturn.backward")
@@ -1741,10 +1739,11 @@ struct TrainingWeekCard: View {
         }
         .buttonStyle(MMPressStyle())
         .padding(.vertical, -8)
-        .opacity(toast == nil ? 0 : 1)
-        .disabled(toast == nil)
-        .accessibilityHidden(toast == nil)
+        .opacity(mm.canUndoActivityTraining ? 1 : 0)
+        .disabled(!mm.canUndoActivityTraining)
+        .accessibilityHidden(!mm.canUndoActivityTraining)
         .accessibilityLabel("Undo training log")
+        .accessibilityHint("Removes the most recently added training session")
     }
 
     private func inlineConfirmation(_ toast: MMToastData) -> some View {

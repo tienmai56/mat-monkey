@@ -6413,3 +6413,96 @@ final class ProductTelemetryTests: XCTestCase {
         XCTAssertNil(cleared)
     }
 }
+
+extension TrainingCalendarTests {
+    @MainActor func testActivityUndoStaysAvailableAndRemovesEachAdditionNewestFirst() async throws {
+        let ui = AppModel(live: false)
+        ui.quickLogs = []
+        let first = try XCTUnwrap(ui.logTrainingNow(Date()))
+        let second = try XCTUnwrap(ui.logTrainingNow(Date()))
+        let third = try XCTUnwrap(ui.logTrainingNow(Date()))
+        ui.setQuickLogHits(second.id, counts: ["heel-hook": 2])
+
+        // The former five-second window must no longer dismiss Activity Undo.
+        try await Task.sleep(for: .milliseconds(5200))
+        XCTAssertTrue(ui.canUndoActivityTraining)
+        XCTAssertTrue(ui.canUndoTrainingToast(try XCTUnwrap(ui.toast?.id)))
+        // Unrelated feedback must not take away the persistent button.
+        ui.showToast("Profile updated")
+        let undoThird = try XCTUnwrap(ui.undoActivityTrainingNow())
+        XCTAssertEqual(ui.quickLogs.map(\.id), [first.id, second.id])
+        XCTAssertTrue(ui.canUndoActivityTraining)
+        let undoSecond = try XCTUnwrap(ui.undoActivityTrainingNow())
+        XCTAssertEqual(ui.quickLogs.map(\.id), [first.id])
+        XCTAssertNil(ui.quickLogHitsByID[second.id])
+        let undoFirst = try XCTUnwrap(ui.undoActivityTrainingNow())
+        XCTAssertTrue(ui.quickLogs.isEmpty)
+        XCTAssertFalse(ui.canUndoActivityTraining)
+        XCTAssertNil(ui.undoActivityTrainingNow())
+        await undoThird.value
+        await undoSecond.value
+        await undoFirst.value
+        XCTAssertFalse(ui.quickLogs.contains { $0.id == third.id })
+    }
+
+    @MainActor func testActivityUndoCanRemoveMultipleLogsWhileCreatesArePending() async throws {
+        let (ui, runtime) = liveQuickLogModel()
+        var creates: [CheckedContinuation<Bool, Never>] = []
+        var deleted: [String] = []
+        let started = expectation(description: "Both creates started")
+        started.expectedFulfillmentCount = 2
+        runtime.command = { operation, values in
+            if operation == "create_quick_log" {
+                started.fulfill()
+                return await withCheckedContinuation { creates.append($0) }
+            }
+            if operation == "delete_quick_log", let id = values["id"] as? String { deleted.append(id) }
+            return true
+        }
+        let first = try XCTUnwrap(ui.logTrainingNow(Date()))
+        let second = try XCTUnwrap(ui.logTrainingNow(Date()))
+        await fulfillment(of: [started], timeout: 1)
+        let undoSecond = try XCTUnwrap(ui.undoActivityTrainingNow())
+        let undoFirst = try XCTUnwrap(ui.undoActivityTrainingNow())
+        XCTAssertTrue(ui.quickLogs.isEmpty)
+        XCTAssertFalse(ui.canUndoActivityTraining)
+        XCTAssertTrue(deleted.isEmpty)
+        creates.forEach { $0.resume(returning: true) }
+        await undoSecond.value
+        await undoFirst.value
+        XCTAssertEqual(Set(deleted), [first.id, second.id])
+        XCTAssertTrue(ui.quickLogs.isEmpty)
+    }
+
+    @MainActor func testFailedActivityUndoKeepsEarlierAndRestoredLogsAvailable() async throws {
+        let (ui, runtime) = liveQuickLogModel()
+        runtime.command = { _, _ in true }
+        let first = try XCTUnwrap(ui.logTrainingNow(Date()))
+        let second = try XCTUnwrap(ui.logTrainingNow(Date()))
+        _ = await ui.quickLogSaves[first.id]?.value
+        _ = await ui.quickLogSaves[second.id]?.value
+        runtime.command = { _, _ in false }
+        await ui.undoActivityTrainingNow()?.value
+        XCTAssertEqual(ui.activityUndoLogIDs, [first.id, second.id])
+        XCTAssertTrue(ui.canUndoActivityTraining)
+        runtime.command = { _, _ in true }
+        await ui.undoActivityTrainingNow()?.value
+        XCTAssertEqual(ui.quickLogs.map(\.id), [first.id])
+        await ui.undoActivityTrainingNow()?.value
+        XCTAssertTrue(ui.quickLogs.isEmpty)
+    }
+
+    @MainActor func testActivityUndoClearsOnAccountSwitchAndReset() throws {
+        let ui = AppModel(live: false)
+        ui.loadQuickLogTechniques(account: "undo-account-a")
+        _ = try XCTUnwrap(ui.logTrainingNow(Date()))
+        XCTAssertTrue(ui.canUndoActivityTraining)
+        ui.loadQuickLogTechniques(account: "undo-account-b")
+        XCTAssertFalse(ui.canUndoActivityTraining)
+        XCTAssertNil(ui.undoActivityTrainingNow())
+        _ = try XCTUnwrap(ui.logTrainingNow(Date()))
+        ui.resetTrainingActions()
+        XCTAssertFalse(ui.canUndoActivityTraining)
+        XCTAssertTrue(ui.activityUndoLogIDs.isEmpty)
+    }
+}

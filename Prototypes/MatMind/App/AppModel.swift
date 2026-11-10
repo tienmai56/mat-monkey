@@ -393,6 +393,13 @@ final class AppModel {
     private(set) var quickLogAccount: String?
     @ObservationIgnored private var quickLogDefaults = UserDefaults.standard
     var activityQuickLogPromptID: String?
+    /// Activity logs added in this account session, newest last. Independent of transient toasts.
+    private var activityLogHistory: [String] = []
+    var activityUndoLogIDs: [String] {
+        let existing = Set(quickLogs.map(\.id))
+        return activityLogHistory.filter { existing.contains($0) }
+    }
+    var canUndoActivityTraining: Bool { quickTrainingLogEnabled && !activityUndoLogIDs.isEmpty }
     var trainingUndo: (() async -> Bool)?
     var trainingUndoToastID: UUID?
     var trainingUndoSessionID: String?
@@ -419,6 +426,7 @@ final class AppModel {
         quickLogHitsByID = [:]
         quickLogAccount = nil
         activityQuickLogPromptID = nil
+        activityLogHistory = []
         quickTrainingLogBackendAvailable = false
         trainingGeneration = UUID()
         savingTraining = false
@@ -2217,10 +2225,12 @@ extension AppModel {
         quickTrainingLogEnabled && trainingUndoToastID == id && trainingUndo != nil
             && !savingTraining && !(trainingUndoSessionID.map { sharedSessionIDs.contains($0) } ?? false)
     }
-    func trainingToast(_ text: String, sessionID: String? = nil, inline: Bool = false, undo: @escaping () async -> Bool) {
-        trainingUndoQuickLogID = nil
+    func trainingToast(_ text: String, sessionID: String? = nil, inline: Bool = false, quickLogID: String? = nil, undo: @escaping () async -> Bool) {
+        trainingUndoQuickLogID = quickLogID
         let data = MMToastData(message: text, variant: .success, inline: inline)
         toast = data; trainingUndo = undo; trainingUndoToastID = data.id; trainingUndoSessionID = sessionID
+        // Inline quick-log Undo remains until the added logs have been removed.
+        guard !inline || quickLogID == nil else { return }
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(5))
             guard let self, self.trainingUndoToastID == data.id else { return }
@@ -2231,21 +2241,50 @@ extension AppModel {
     /// Button actions apply quick-log Undo synchronously; only persistence is scheduled.
     @discardableResult
     func undoTrainingToastNow(_ id: UUID) -> Task<Void, Never>? {
-        guard canUndoTrainingToast(id), let undo = trainingUndo else { return nil }
+        guard canUndoTrainingToast(id) else { return nil }
         guard let logID = trainingUndoQuickLogID else {
             return Task { await undoTrainingToast(id) }
         }
+        return undoQuickLogNow(logID)
+    }
+
+    /// Each press removes one log immediately, so rapid Undo taps walk backwards
+    /// through additions even while their saves/deletes are still in flight.
+    @discardableResult
+    func undoActivityTrainingNow() -> Task<Void, Never>? {
+        guard canUndoActivityTraining, let id = activityUndoLogIDs.last else { return nil }
+        return undoQuickLogNow(id)
+    }
+
+    private func restoreActivityUndo(message: String = "Training logged") {
+        guard let id = activityUndoLogIDs.last else { return }
+        trainingToast(message, inline: true, quickLogID: id) { [weak self] in
+            await self?.deleteQuickLog(id) ?? false
+        }
+    }
+
+    private func undoQuickLogNow(_ logID: String) -> Task<Void, Never> {
         let generation = trainingGeneration
-        let inline = toast?.inline ?? false
-        if toast?.id == id { toast = nil }
-        trainingUndo = nil; trainingUndoToastID = nil; trainingUndoSessionID = nil; trainingUndoQuickLogID = nil
+        let inline = activityUndoLogIDs.contains(logID) || toast?.inline == true
+        if trainingUndoQuickLogID == logID {
+            if toast?.id == trainingUndoToastID { toast = nil }
+            trainingUndo = nil; trainingUndoToastID = nil; trainingUndoSessionID = nil; trainingUndoQuickLogID = nil
+        }
         let deletion = beginDeletingQuickLog(logID)
+        restoreActivityUndo()
         return Task { [weak self] in
             let saved = await deletion.value
             guard let self, generation == self.trainingGeneration else { return }
-            if !saved, self.toast == nil, self.trainingUndo == nil {
-                self.trainingToast("Couldn't undo. Try again.", inline: inline, undo: undo)
-                self.trainingUndoQuickLogID = logID
+            if !saved {
+                if self.trainingUndo == nil || self.trainingUndoQuickLogID != nil {
+                    if !self.activityUndoLogIDs.isEmpty {
+                        self.restoreActivityUndo(message: "Couldn't undo. Try again.")
+                    } else {
+                        self.trainingToast("Couldn't undo. Try again.", inline: inline, quickLogID: logID) { [weak self] in
+                            await self?.deleteQuickLog(logID) ?? false
+                        }
+                    }
+                }
             }
         }
     }
@@ -2280,6 +2319,8 @@ extension AppModel {
     func loadQuickLogTechniques(account: String, defaults: UserDefaults = .standard) {
         guard quickLogAccount != account else { return }
         if quickLogAccount != nil {
+            activityLogHistory = []
+            trainingUndoQuickLogID = nil
             trainingGeneration = UUID()
             savingTraining = false
             trainingUndo = nil; trainingUndoToastID = nil; trainingUndoSessionID = nil
@@ -2360,8 +2401,8 @@ extension AppModel {
             quickLogHitsByID[log.id] = hits
             persistQuickLogTechniques()
         }
-        trainingToast("Training logged", inline: inline) { [weak self] in await self?.deleteQuickLog(log.id) ?? false }
-        trainingUndoQuickLogID = log.id
+        if inline { activityLogHistory.append(log.id) }
+        trainingToast("Training logged", inline: inline, quickLogID: log.id) { [weak self] in await self?.deleteQuickLog(log.id) ?? false }
         return log
     }
     /// Activity's one-tap log. The day, Undo and the follow-up appear in the same frame as the tap;
@@ -2382,16 +2423,18 @@ extension AppModel {
                 return saved
             }
         }
-        trainingToast("Training logged", inline: true) { [weak self] in await self?.deleteQuickLog(log.id) ?? false }
-        trainingUndoQuickLogID = log.id
+        activityLogHistory.append(log.id)
+        restoreActivityUndo()
         return log
     }
     private func rollBackQuickLog(_ id: String) {
+        activityLogHistory.removeAll { $0 == id }
         localQuickLogs[id] = nil
         quickLogs.removeAll { $0.id == id }
         if quickLogHitsByID.removeValue(forKey: id) != nil { persistQuickLogTechniques() }
         if trainingUndoQuickLogID == id {
             trainingUndo = nil; trainingUndoToastID = nil; trainingUndoSessionID = nil; trainingUndoQuickLogID = nil
+            restoreActivityUndo()
         }
         if !deletedQuickLogIDs.contains(id) { showToast("Couldn't save training. Try again.", .danger, inline: true) }
     }
