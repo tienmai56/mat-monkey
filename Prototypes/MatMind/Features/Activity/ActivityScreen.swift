@@ -1092,6 +1092,7 @@ private struct PostCaptionHeightKey: PreferenceKey {
 
 struct PostDetailScreen: View {
     @Environment(AppModel.self) private var mm
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let id: String
     var openMenu = false
     var focusComment = false
@@ -1099,6 +1100,8 @@ struct PostDetailScreen: View {
     @State private var text = ""
     @State private var showMenu = false
     @State private var checkedAccess = false
+    @State private var sending = false
+    @State private var postedCommentID: UUID?
 
     var body: some View {
         if let post = mm.post(id) {
@@ -1125,118 +1128,135 @@ struct PostDetailScreen: View {
     private func content(_ post: Post) -> some View {
         let isOrganizer = post.organizer == "me"
         let organizer = mm.person(post.organizer)
-        return MMScreen {
-            MMHeader(title: post.title, leading: {
-                MMIconButton("chevron-left", label: "Back") { mm.back() }
-            }, trailing: {
-                // Always available: anyone who can see a post can report it.
-                MMIconButton("ellipsis", label: "Options") { showMenu = true }
-            })
-        } content: {
-            VStack(alignment: .leading, spacing: 0) {
-                MMSessionGallery(sources: post.gallery, height: 340, gym: post.gym)
+        return ScrollViewReader { proxy in
+            MMScreen {
+                MMHeader(title: post.title, leading: {
+                    MMIconButton("chevron-left", label: "Back") { mm.back() }
+                }, trailing: {
+                    // Always available: anyone who can see a post can report it.
+                    MMIconButton("ellipsis", label: "Options") { showMenu = true }
+                })
+            } content: {
                 VStack(alignment: .leading, spacing: 0) {
-                    PersonText([
-                        .body("\(post.date)\(post.timeText.map { " · \($0)" } ?? "") · organized by ", 13, .semibold, color: MMColor.textTertiary),
-                        .body(isOrganizer ? "you" : organizer.name, 13, .semibold, color: MMColor.textTertiary,
-                              link: PersonProfileLink.url(for: post.organizer)),
-                    ])
-                    .mmFont(.body, 13, .semibold, lineHeight: 1.4)
-                    MentionText(text: post.caption).mmFont(.body, 16, lineHeight: 1.5).foregroundStyle(MMColor.ink800)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 8)
-                    if !TrainingFocusTree.optionalOutline(post.focusItems).isEmpty {
-                        Text("What we worked on").mmFont(.display, 16).padding(.top, MMSpace.s8)
-                        TrainingFocusNames(items: post.focusItems, wraps: true).padding(.top, MMSpace.s5)
-                    }
-                    if !post.photoContributions.isEmpty && (mm.photoCommentsAvailable || !mm.isLive) {
-                        Text("Photos from the session").mmFont(.display, 18).padding(.top, MMLayout.sectionGap)
-                        Text(post.audience.detail).mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
-                            .padding(.top, MMSpace.s3)
-                    }
-                    ForEach(post.photoContributions) { contribution in
-                        VStack(alignment: .leading, spacing: MMSpace.s4) {
-                            PersonProfileButton(person: mm.person(contribution.author)) {
-                                Text(mm.person(contribution.author).name).mmFont(.body, 15, .bold)
-                            }
-                            if mm.photoCommentsAvailable || !mm.isLive {
-                                SessionPhotoComments(photo: contribution, host: post.organizer)
-                            } else if !contribution.comment.isEmpty {
-                                Text(contribution.comment).mmFont(.body, 15).foregroundStyle(MMColor.textSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            MMPhotoTile(photo: contribution.source, height: 240, radius: MMRadius.md)
+                    MMSessionGallery(sources: post.gallery, height: 340, gym: post.gym)
+                    VStack(alignment: .leading, spacing: 0) {
+                        PersonText([
+                            .body("\(post.date)\(post.timeText.map { " · \($0)" } ?? "") · organized by ", 13, .semibold, color: MMColor.textTertiary),
+                            .body(isOrganizer ? "you" : organizer.name, 13, .semibold, color: MMColor.textTertiary,
+                                  link: PersonProfileLink.url(for: post.organizer)),
+                        ])
+                        .mmFont(.body, 13, .semibold, lineHeight: 1.4)
+                        MentionText(text: post.caption).mmFont(.body, 16, lineHeight: 1.5).foregroundStyle(MMColor.ink800)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 8)
+                        if !TrainingFocusTree.optionalOutline(post.focusItems).isEmpty {
+                            Text("What we worked on").mmFont(.display, 16).padding(.top, MMSpace.s8)
+                            TrainingFocusNames(items: post.focusItems, wraps: true).padding(.top, MMSpace.s5)
                         }
-                        .padding(.top, MMLayout.sectionGap)
-                    }
-                    Text("On the mat").mmFont(.display, 16).padding(.top, 18)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: 14) {
-                            ForEach(post.participants, id: \.self) { pid in
-                                let p = mm.person(pid)
-                                PersonProfileButton(person: p) {
-                                    VStack(spacing: 6) {
-                                        MMAvatar(name: p.name, photo: p.photo, size: 52, belt: p.belt)
-                                        Text(pid == "me" ? "You" : p.firstName).mmFont(.body, 12, .semibold, lineHeight: 1).foregroundStyle(MMColor.textPrimary)
-                                        if pid == post.organizer {
-                                            MMBadge("Host", variant: .soft, height: 18, fontSize: 10, paddingX: 6)
+                        if !post.photoContributions.isEmpty && (mm.photoCommentsAvailable || !mm.isLive) {
+                            Text("Photos from the session").mmFont(.display, 18).padding(.top, MMLayout.sectionGap)
+                            Text(post.audience.detail).mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
+                                .padding(.top, MMSpace.s3)
+                        }
+                        ForEach(post.photoContributions) { contribution in
+                            VStack(alignment: .leading, spacing: MMSpace.s4) {
+                                PersonProfileButton(person: mm.person(contribution.author)) {
+                                    Text(mm.person(contribution.author).name).mmFont(.body, 15, .bold)
+                                }
+                                if mm.photoCommentsAvailable || !mm.isLive {
+                                    SessionPhotoComments(photo: contribution, host: post.organizer)
+                                } else if !contribution.comment.isEmpty {
+                                    Text(contribution.comment).mmFont(.body, 15).foregroundStyle(MMColor.textSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                MMPhotoTile(photo: contribution.source, height: 240, radius: MMRadius.md)
+                            }
+                            .padding(.top, MMLayout.sectionGap)
+                        }
+                        Text("On the mat").mmFont(.display, 16).padding(.top, 18)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(alignment: .top, spacing: 14) {
+                                ForEach(post.participants, id: \.self) { pid in
+                                    let p = mm.person(pid)
+                                    PersonProfileButton(person: p) {
+                                        VStack(spacing: 6) {
+                                            MMAvatar(name: p.name, photo: p.photo, size: 52, belt: p.belt)
+                                            Text(pid == "me" ? "You" : p.firstName).mmFont(.body, 12, .semibold, lineHeight: 1).foregroundStyle(MMColor.textPrimary)
+                                            if pid == post.organizer {
+                                                MMBadge("Host", variant: .soft, height: 18, fontSize: 10, paddingX: 6)
+                                            }
                                         }
+                                        .frame(width: 60)
                                     }
-                                    .frame(width: 60)
                                 }
                             }
+                            .padding(.top, 12)
+                            .padding(.bottom, 4)
                         }
-                        .padding(.top, 12)
-                        .padding(.bottom, 4)
-                    }
-                    HStack(spacing: 4) {
-                        MMIconButton("heart", active: post.likes.contains("me"), filledWhenActive: true, label: "Like") { mm.like(post.id) }
-                        if post.likes.isEmpty && post.extraLikes == 0 {
-                            Text("Be the first to like this").mmFont(.body, 14).foregroundStyle(MMColor.textSecondary)
-                        } else {
-                        PersonText([
-                            .body("Liked by ", 14, .semibold, color: MMColor.textSecondary),
-                        ] + PersonText.names(post.likes.map { mm.person($0) }, size: 14, weight: .bold, color: MMColor.ink900) + [
-                            .body(post.extraLikes > 0 ? " and \(post.extraLikes) others" : "", 14, .semibold, color: MMColor.textSecondary),
-                        ])
-                        }
-                    }
-                    .padding(.top, 14)
-                    .padding(.leading, -6)
-                    VStack(alignment: .leading, spacing: 14) {
-                        ForEach(post.comments) { c in
-                            CommentRow(comment: c, postID: post.id)
-                        }
-                        if mm.isLive && !post.comments.isEmpty {
-                            MMButton("Load older comments", variant: .ghost, size: .sm) {
-                                Task { _ = await mm.runtime?.perform("load_more_comments", ["post_id": post.id]) }
+                        HStack(spacing: 4) {
+                            MMIconButton("heart", active: post.likes.contains("me"), filledWhenActive: true, label: "Like") { mm.like(post.id) }
+                            if post.likes.isEmpty && post.extraLikes == 0 {
+                                Text("Be the first to like this").mmFont(.body, 14).foregroundStyle(MMColor.textSecondary)
+                            } else {
+                            PersonText([
+                                .body("Liked by ", 14, .semibold, color: MMColor.textSecondary),
+                            ] + PersonText.names(post.likes.map { mm.person($0) }, size: 14, weight: .bold, color: MMColor.ink900) + [
+                                .body(post.extraLikes > 0 ? " and \(post.extraLikes) others" : "", 14, .semibold, color: MMColor.textSecondary),
+                            ])
                             }
                         }
-                        if post.comments.isEmpty {
-                            Text("No comments yet. Be the first.").mmFont(.body, 14).foregroundStyle(MMColor.textTertiary)
+                        .padding(.top, 14)
+                        .padding(.leading, -6)
+                        VStack(alignment: .leading, spacing: 14) {
+                            ForEach(post.comments) { c in
+                                CommentRow(comment: c, postID: post.id)
+                                    .id(c.id)
+                            }
+                            if mm.isLive && !post.comments.isEmpty {
+                                MMButton("Load older comments", variant: .ghost, size: .sm) {
+                                    Task { _ = await mm.runtime?.perform("load_more_comments", ["post_id": post.id]) }
+                                }
+                            }
+                            if post.comments.isEmpty {
+                                Text("No comments yet. Be the first.").mmFont(.body, 14).foregroundStyle(MMColor.textTertiary)
+                            }
                         }
+                        .padding(.top, 8)
+                        .padding(.bottom, 16)
                     }
-                    .padding(.top, 8)
-                    .padding(.bottom, 16)
+                    .padding(.horizontal, 6)
+                    .padding(.top, 16)
                 }
-                .padding(.horizontal, 6)
-                .padding(.top, 16)
+                .padding(.horizontal, 12)
+            } footer: {
+                CommentComposer(post: post, text: $text, autoFocus: focusComment, sending: sending) { send(post) }
             }
-            .padding(.horizontal, 12)
-        } footer: {
-            CommentComposer(post: post, text: $text, autoFocus: focusComment) { send(post) }
+            .modifier(PostOptionsModifier(postID: post.id, isPresented: $showMenu))
+            .onChange(of: postedCommentID) { _, commentID in
+                guard let commentID else { return }
+                withAnimation(reduceMotion ? nil : MMMotion.easeOut()) {
+                    proxy.scrollTo(commentID, anchor: .bottom)
+                }
+            }
         }
-        .modifier(PostOptionsModifier(postID: post.id, isPresented: $showMenu))
     }
 
     private func send(_ post: Post) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        if let runtime = mm.runtime {
-            Task { if await runtime.perform("add_comment", ["post_id": post.id, "body": trimmed]) { text = "" } }
-        } else {
-            withAnimation(MMMotion.easeOut(MMMotion.slow)) { mm.comment(post.id, trimmed) }
-            text = ""
+        guard !trimmed.isEmpty, !sending else { return }
+        sending = true
+        Task { @MainActor in
+            defer { sending = false }
+            if let runtime = mm.runtime {
+                guard await runtime.perform("add_comment", ["post_id": post.id, "body": trimmed]) else { return }
+            } else {
+                mm.comment(post.id, trimmed)
+            }
+            // The runtime has synced the saved comment before returning success.
+            // Target the row itself so it sits above the composer and keyboard.
+            postedCommentID = mm.post(post.id)?.comments.last(where: { $0.who == "me" && $0.text == trimmed })?.id
+            if text.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed { text = "" }
+            mm.showToast("Comment posted", .success)
         }
     }
 }
@@ -1380,6 +1400,7 @@ private struct CommentComposer: View {
     let post: Post
     @Binding var text: String
     var autoFocus = false
+    var sending = false
     var onSend: () -> Void
 
     var body: some View {
@@ -1393,7 +1414,7 @@ private struct CommentComposer: View {
                     .accessibilityLabel("Add a comment")
                     .accessibilityHint("Use @ to tag a partner.")
                 MMIconButton("send", variant: .accent, label: "Send comment", action: onSend)
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(sending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
