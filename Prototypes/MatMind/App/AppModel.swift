@@ -1100,7 +1100,10 @@ final class AppModel {
     }
 
     func editCaption(_ id: String, _ caption: String) {
-        if isLive { send("edit_post", ["post_id": id, "caption": caption]); return }
+        if isLive {
+            send("edit_post", ["post_id": id, "caption": caption], success: { self.showToast("Caption updated", .success) })
+            return
+        }
         updatePost(id) { $0.caption = caption }
         showToast("Caption updated", .success)
     }
