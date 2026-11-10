@@ -1348,7 +1348,10 @@ private struct PostOptionsModifier: ViewModifier {
             Task {
                 let saved = await runtime.perform("edit_post", ["post_id": postID, "caption": caption])
                 saving = false
-                if saved { isPresented = false }
+                if saved {
+                    isPresented = false
+                    mm.showToast("Caption updated", .success)
+                }
             }
         } else {
             mm.editCaption(postID, caption)
