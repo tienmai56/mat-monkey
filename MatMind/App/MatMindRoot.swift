@@ -922,7 +922,7 @@ final class LiveMatMindRuntime: AppRuntime {
         // nothing in the snapshot changes, so it neither locks the app nor reloads.
         let waitlist = operation == "set_open_mat_waitlist"
             // Open mats live outside the snapshot: the board reloads itself after each write.
-            || ["submit_open_mat", "review_open_mat", "set_open_mat_attendance"].contains(operation)
+            || ["submit_open_mat", "review_open_mat", "set_open_mat_attendance", "unpublish_open_mat"].contains(operation)
         if operation == "create_quick_log" {
             await ProductTelemetry.shared.record("quick_log_tapped", screen: "quick_log", properties: ["creation_attempt_id": receiptKey.uuidString.lowercased()], eventID: receiptKey)
             Task { await model.backend.flushTelemetry() }

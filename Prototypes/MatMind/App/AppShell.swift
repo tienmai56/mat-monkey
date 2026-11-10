@@ -57,6 +57,7 @@ struct MMAppShell: View {
         case .openMats: OpenMatsScreen()
         case let .openMat(id): OpenMatFormScreen(id: id)
         case .openMatReview: OpenMatReviewScreen()
+        case let .openMatDetail(id): OpenMatDetailScreen(id: id)
         }
     }
 }
