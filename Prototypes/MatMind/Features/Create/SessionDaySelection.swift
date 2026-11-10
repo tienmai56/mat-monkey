@@ -205,6 +205,18 @@ struct SessionDaySelection {
         upcoming.reveal(day, calendar: calendar)
     }
 
+    /// One upcoming day (a one-off open mat): tapping moves the pick instead of adding days,
+    /// and only today onward can be picked.
+    init(single date: Date, now: Date = Date(), calendar: Calendar = .current) {
+        self.init(now: now, calendar: calendar)
+        isEditing = true
+        let day = calendar.startOfDay(for: date)
+        if upcoming.contains(day) {
+            selectedDates = [day]
+            upcoming.reveal(day, calendar: calendar)
+        }
+    }
+
     // MARK: Picking
 
     var lastPlannableDay: Date { upcoming.lastDay }

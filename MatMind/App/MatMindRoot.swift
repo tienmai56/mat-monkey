@@ -1302,7 +1302,8 @@ final class LiveMatMindRuntime: AppRuntime {
         let going: [String] = row.values["going_ids"]?.strings.map(localID) ?? []
         return OpenMat(id: row.id, createdBy: localID(row.text("created_by")), creatorName: row.text("creator_name"),
                        creatorUsername: row.text("creator_username"), title: row.text("title"), venue: row.text("venue"),
-                       city: row.text("city"), weekday: row.number("weekday"), startsMinute: row.number("starts_minute"),
+                       city: row.text("city"), weekday: row.number("weekday"),
+                       occursOn: row.text("occurs_on").isEmpty ? nil : row.text("occurs_on"), startsMinute: row.number("starts_minute"),
                        endsMinute: row.number("ends_minute"), timezone: row.text("timezone"),
                        style: OpenMatStyle(rawValue: row.text("style")) ?? .both, amenities: amenities, note: row.text("note"),
                        status: OpenMatStatus(rawValue: row.text("status")) ?? .inReview, reviewNote: row.text("review_note"),

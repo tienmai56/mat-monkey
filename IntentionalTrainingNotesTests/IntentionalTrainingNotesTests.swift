@@ -6502,7 +6502,7 @@ final class OpenMatTests: XCTestCase {
         var draft = OpenMatDraft()
         XCTAssertEqual(draft.problem, "Add the gym.")
         draft.venue = "  Ralph Gracie SF "
-        XCTAssertEqual(draft.problem, "Add the city, so people nearby can find it.")
+        XCTAssertEqual(draft.problem, "Pick your gym from the suggestions so we can put it on the map.")
         draft.city = "San Francisco"
         draft.starts = "1:00 PM"
         draft.ends = "11:00 AM"
@@ -6522,6 +6522,35 @@ final class OpenMatTests: XCTestCase {
         XCTAssertEqual(payload["style"] as? String, "nogi")
         XCTAssertEqual(payload["amenities"] as? [String], ["showers", "nail_clippers", "towels"], "Amenities keep the form's order")
         XCTAssertNil(payload["id"], "A new open mat has no id")
+        XCTAssertNil(payload["occurs_on"], "Weekly open mats have no single date")
+    }
+
+    func testOneOffPayloadUsesItsDateAndParking() throws {
+        var draft = OpenMatDraft()
+        draft.venue = "Ralph Gracie SF"
+        draft.city = "San Francisco"
+        draft.repeats = false
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        draft.date = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: today))
+        XCTAssertEqual(draft.problem, "Pick a date that hasn't happened yet.")
+
+        draft.date = try XCTUnwrap(calendar.date(byAdding: .day, value: 10, to: today))
+        draft.amenities = [.parking, .showers]
+        XCTAssertNil(draft.problem)
+        let payload = draft.payload
+        XCTAssertEqual(payload["occurs_on"] as? String, OpenMat.dayText(draft.date))
+        XCTAssertEqual(payload["weekday"] as? Int, OpenMat.isoWeekday(draft.date), "The weekday follows the date")
+        XCTAssertEqual(payload["amenities"] as? [String], ["showers", "parking"])
+        XCTAssertEqual(OpenMatAmenity.parking.icon, "square-parking")
+
+        var mat = OpenMat(id: "once", createdBy: "me", creatorName: "Dani", title: "Holiday open mat", venue: "Gym",
+                          city: "San Francisco", weekday: 6, occursOn: "2026-11-14", startsMinute: 600, endsMinute: 720,
+                          style: .both, amenities: [], status: .live)
+        XCTAssertEqual(mat.schedule, "Sat, Nov 14 · 10:00 AM–12:00 PM")
+        XCTAssertEqual(OpenMatDraft(mat).repeats, false)
+        mat.occursOn = nil
+        XCTAssertEqual(mat.schedule, "Every Saturday · 10:00 AM–12:00 PM")
     }
 
     func testClockAndNextDate() throws {
