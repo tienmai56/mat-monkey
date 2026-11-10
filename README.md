@@ -14,7 +14,7 @@ Activity shows **Train with people you know** whenever someone qualifies: people
 
 The calendar introduction follows UIKit activation events in the installed app, so it can appear even when the hosted SwiftUI scene phase stays inactive. An announcement is counted only when its sheet actually appears. The native hosting regression test includes a screenshot attachment. This fix requires a new iOS build.
 
-Activity’s **Free open mats** card always shows the animated **Loading... coming soon...** map for new and returning accounts. The notify CTA and waitlist confirmation are removed. This client change requires a new iOS build.
+**Free open mats:** members add their gym's weekly open mat from Activity's map card (**Add**): day, hours, gym, city, gi/no-gi and what's available (showers, gi loan, no-gi loan, sandals, nail clippers, towels). The form follows Plan a training. Mat Monkey admins review submissions under Profile › Account › **Open mat review** and approve them or send them back with a note; the creator gets a notification and can **Fix and resend**. Live open mats show to members whose home gym is in the same city, who can join the next date. Apply `20261110120000_open_mat_submissions.sql` before shipping the client (this PR does not deploy it), then add reviewers with `insert into private.app_admins(user_id) values ('<profile id>');` in the SQL editor. This client change requires a new iOS build.
 
 Reopening the app shows a neutral loading screen while the saved account is restored, then opens cached content before refreshing in the background. Welcome and profile setup wait until the account and profile state are known. This client fix requires a new iOS build.
 

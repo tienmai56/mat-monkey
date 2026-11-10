@@ -16,6 +16,8 @@ protocol AppRuntime: AnyObject {
     func searchUsernames(_ query: String) async throws -> [Person]
     /// People who list the same home gym, for Activity's suggestions. nil when unavailable.
     func gymMates() async -> [Person]?
+    /// Free open mats for a city, plus your own submissions and, for admins, the review list.
+    func openMatBoard(city: String) async -> OpenMatBoard?
     /// Roll call: members whose confirmed number is among these E.164 numbers and who let
     /// people with their number find them. Up to 1000 numbers per call.
     func matchContacts(_ phones: [String]) async throws -> [ContactPhoneMatch]
@@ -57,6 +59,7 @@ protocol AppRuntime: AnyObject {
 
 extension AppRuntime {
     func gymMates() async -> [Person]? { nil }
+    func openMatBoard(city: String) async -> OpenMatBoard? { nil }
     func matchContacts(_ phones: [String]) async throws -> [ContactPhoneMatch] { [] }
     func contactDiscovery() async -> ContactDiscovery? { nil }
     func setContactDiscovery(_ enabled: Bool) async -> ContactDiscovery? { nil }
@@ -236,6 +239,7 @@ final class AppModel {
         widgetPromptVisible = false; widgetPromptAnswered = true; hasRhythmWidget = nil; announcedThisLaunch = false
         calendarStampPromptVisible = false; calendarStampPromptAnswered = true; profileActivityRequest = nil
         openMatsWaitlisted = false; savingOpenMatsWaitlist = false; openMatsConfirmationVisible = false
+        openMatBoard = OpenMatBoard(); openMatCity = nil; openMatCityGym = nil; savingOpenMat = false; openMatPreviewSeeded = false
         goals = []; sessionGoals = [:]; goalAccount = nil
         sharedGoals = []; sharedGoalIDs = [:]; goalRecipients = [:]; goalPublishes = [:]
         widgetQuickLogRequest = nil; widgetProfileSectionRequest = nil
@@ -870,6 +874,19 @@ final class AppModel {
     /// The full "You're on the list" confirmation shows only in the visit where you joined.
     /// Once the app goes to the background, the card shrinks to just its map.
     private(set) var openMatsConfirmationVisible = false
+
+    // MARK: Free open mats
+
+    /// Live open mats near you, your submissions and (for admins) the review list. See OpenMats.swift.
+    var openMatBoard = OpenMatBoard()
+    /// Your city, from Apple Maps' answer for your home gym. Nil until known.
+    var openMatCity: String?
+    /// The home gym `openMatCity` was looked up for.
+    var openMatCityGym: String?
+    /// A submit, review or join is on its way.
+    var savingOpenMat = false
+    /// The preview's local board is set up once per sign-in.
+    var openMatPreviewSeeded = false
 
     // MARK: What's new
 
@@ -2080,6 +2097,7 @@ final class AppModel {
         calendarStampPromptVisible = false
         calendarStampPromptAnswered = true
         profileActivityRequest = nil
+        openMatBoard = OpenMatBoard(); openMatCity = nil; openMatCityGym = nil; savingOpenMat = false; openMatPreviewSeeded = false
     }
 
     /// Deep links from the web prototype's review panel (`index.html#…`).

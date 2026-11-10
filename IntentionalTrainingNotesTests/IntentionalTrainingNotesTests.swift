@@ -6496,3 +6496,145 @@ extension TrainingCalendarTests {
         XCTAssertTrue(ui.activityUndoLogIDs.isEmpty)
     }
 }
+
+final class OpenMatTests: XCTestCase {
+    func testDraftPayloadUsesServerValuesAndCatchesProblems() throws {
+        var draft = OpenMatDraft()
+        XCTAssertEqual(draft.problem, "Add the gym.")
+        draft.venue = "  Ralph Gracie SF "
+        XCTAssertEqual(draft.problem, "Add the city, so people nearby can find it.")
+        draft.city = "San Francisco"
+        draft.starts = "1:00 PM"
+        draft.ends = "11:00 AM"
+        XCTAssertEqual(draft.problem, "The open mat has to end after it starts.")
+        draft.starts = "11:00 AM"
+        draft.ends = "1:00 PM"
+        draft.amenities = [.towels, .showers, .nailClippers]
+        draft.style = .nogi
+        XCTAssertNil(draft.problem)
+
+        let payload = draft.payload
+        XCTAssertEqual(payload["title"] as? String, "Saturday open mat", "An empty title uses the day's name")
+        XCTAssertEqual(payload["venue"] as? String, "Ralph Gracie SF")
+        XCTAssertEqual(payload["weekday"] as? Int, 6)
+        XCTAssertEqual(payload["starts_minute"] as? Int, 660)
+        XCTAssertEqual(payload["ends_minute"] as? Int, 780)
+        XCTAssertEqual(payload["style"] as? String, "nogi")
+        XCTAssertEqual(payload["amenities"] as? [String], ["showers", "nail_clippers", "towels"], "Amenities keep the form's order")
+        XCTAssertNil(payload["id"], "A new open mat has no id")
+    }
+
+    func testClockAndNextDate() throws {
+        XCTAssertEqual(OpenMat.clock(0), "12:00 AM")
+        XCTAssertEqual(OpenMat.clock(780), "1:00 PM")
+        XCTAssertEqual(OpenMatDraft.minutes("6:30 AM"), 390)
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let saturday = OpenMat(id: "m", createdBy: "me", creatorName: "Dani", title: "Saturday open mat", venue: "Gym",
+                               city: "San Francisco", weekday: 6, startsMinute: 660, endsMinute: 780, style: .both,
+                               amenities: [], status: .live)
+        func at(_ text: String) -> Date {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = calendar.timeZone
+            formatter.dateFormat = "yyyy-MM-dd HH:mm"
+            return formatter.date(from: text)!
+        }
+        func day(_ date: Date) -> Int { calendar.component(.day, from: date) }
+        XCTAssertEqual(day(saturday.nextDate(calendar: calendar, now: at("2026-11-10 09:00"))), 14, "Tuesday points to Saturday")
+        XCTAssertEqual(day(saturday.nextDate(calendar: calendar, now: at("2026-11-14 12:00"))), 14, "Today until it ends")
+        XCTAssertEqual(day(saturday.nextDate(calendar: calendar, now: at("2026-11-14 13:30"))), 21, "Next week once it ends")
+
+        var fromServer = saturday
+        fromServer.nextOn = "2026-11-21"
+        let ticket = fromServer.ticket(calendar: calendar)
+        XCTAssertEqual(ticket.day, "Sat")
+        XCTAssertEqual(ticket.date, 21)
+        XCTAssertEqual(ticket.month, "Nov")
+        XCTAssertEqual(ticket.time, "11:00 AM–1:00 PM")
+        XCTAssertEqual(ticket.gym, "Gym")
+    }
+
+    func testNotificationsOpenTheOpenMatScreens() {
+        XCTAssertEqual(AppNotification.Kind(rawValue: "open_mat_live"), .openMatLive)
+        XCTAssertEqual(AppNotification.destination(kind: .openMatLive, entityID: "m"), .openMats)
+        XCTAssertEqual(AppNotification.destination(kind: .openMatSentBack, entityID: "m"), .openMat(id: "m"))
+        XCTAssertEqual(AppNotification.destination(kind: .openMatReview, entityID: "m"), .openMatReview)
+        XCTAssertNil(AppNotification.destination(kind: .openMatSentBack, entityID: nil))
+    }
+
+    @MainActor
+    func testPreviewJourneyFromSubmissionToJoining() async throws {
+        let ui = AppModel(live: false)
+        ui.reset()
+        await ui.loadOpenMats()
+        XCTAssertEqual(ui.openMatCity, "San Francisco")
+        XCTAssertTrue(ui.openMatBoard.admin, "The preview reviews its own submissions")
+        let nearby = ui.openMatsNearby.count
+
+        var draft = OpenMatDraft()
+        draft.venue = "Tidewater BJJ"
+        draft.city = "San Francisco"
+        draft.amenities = [.showers]
+        let sent = await ui.submitOpenMat(draft)
+        XCTAssertTrue(sent)
+        let mine = try XCTUnwrap(ui.pendingOpenMat)
+        XCTAssertEqual(mine.status, .inReview)
+        XCTAssertTrue(ui.openMatBoard.review.contains { $0.id == mine.id })
+
+        let withoutNote = await ui.reviewOpenMat(mine.id, approve: false, note: "  ")
+        XCTAssertFalse(withoutNote, "Sending back needs a note")
+        let sentBack = await ui.reviewOpenMat(mine.id, approve: false, note: "Saturdays are no-gi only.")
+        XCTAssertTrue(sentBack)
+        XCTAssertEqual(ui.openMat(mine.id)?.status, .sentBack)
+        let note = try XCTUnwrap(ui.notifications.first)
+        XCTAssertEqual(note.kind, .openMatSentBack)
+        XCTAssertEqual(note.quote, "Saturdays are no-gi only.")
+        XCTAssertEqual(note.destination, .openMat(id: mine.id))
+
+        var fix = OpenMatDraft(try XCTUnwrap(ui.openMat(mine.id)))
+        fix.style = .nogi
+        let resent = await ui.submitOpenMat(fix)
+        XCTAssertTrue(resent)
+        XCTAssertEqual(ui.openMat(mine.id)?.status, .inReview)
+        XCTAssertEqual(ui.openMat(mine.id)?.style, .nogi)
+
+        let approved = await ui.reviewOpenMat(mine.id, approve: true, note: "")
+        XCTAssertTrue(approved)
+        XCTAssertEqual(ui.openMatsNearby.count, nearby + 1, "Live for the city")
+        XCTAssertEqual(ui.notifications.first?.kind, .openMatLive)
+
+        await ui.setOpenMatGoing(mine.id, true)
+        let going = try XCTUnwrap(ui.openMatsNearby.first { $0.id == mine.id })
+        XCTAssertTrue(going.meGoing)
+        XCTAssertEqual(going.goingCount, 1)
+    }
+
+    @MainActor
+    func testLiveSubmitSendsTheCommand() async {
+        let ui = AppModel(live: true), runtime = TrainingRuntimeStub()
+        var sent: [(String, [String: Any])] = []
+        runtime.command = { operation, payload in
+            sent.append((operation, payload))
+            return true
+        }
+        ui.runtime = runtime
+        var draft = OpenMatDraft()
+        draft.id = "existing"
+        draft.title = "Sunday no-gi"
+        draft.venue = "10th Planet SF"
+        draft.city = "San Francisco"
+        draft.weekday = 7
+        let saved = await ui.submitOpenMat(draft)
+        XCTAssertTrue(saved)
+        XCTAssertEqual(sent.map(\.0), ["submit_open_mat"])
+        XCTAssertEqual(sent.first?.1["id"] as? String, "existing", "Fixing resends the same open mat")
+        XCTAssertEqual(sent.first?.1["title"] as? String, "Sunday no-gi")
+        XCTAssertFalse(ui.savingOpenMat)
+
+        let review = await ui.reviewOpenMat("existing", approve: false, note: "")
+        XCTAssertFalse(review, "No command without a note")
+        XCTAssertEqual(sent.count, 1)
+    }
+}

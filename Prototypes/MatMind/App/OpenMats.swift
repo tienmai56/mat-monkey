@@ -1,0 +1,380 @@
+import Foundation
+import MapKit
+
+// MARK: - Free open mats
+
+/// Where a submitted open mat is: waiting for a Mat Monkey admin, sent back with a note,
+/// or live for everyone whose home gym is in the same city.
+enum OpenMatStatus: String {
+    case inReview = "in_review"
+    case sentBack = "sent_back"
+    case live
+    case archived
+}
+
+enum OpenMatStyle: String, CaseIterable, Identifiable {
+    case gi, nogi, both
+    var id: String { rawValue }
+    /// Segmented control label in the form.
+    var tabLabel: String {
+        switch self {
+        case .gi: "Gi"
+        case .nogi: "No-gi"
+        case .both: "Both"
+        }
+    }
+    /// Running text on tickets and details.
+    var label: String { self == .both ? "Gi and no-gi" : tabLabel }
+}
+
+/// What a visitor can use on site. The raw values are the server's.
+enum OpenMatAmenity: String, CaseIterable, Identifiable {
+    case showers
+    case giLoan = "gi_loan"
+    case nogiLoan = "nogi_loan"
+    case sandals
+    case nailClippers = "nail_clippers"
+    case towels
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .showers: "Showers"
+        case .giLoan: "Gi loan"
+        case .nogiLoan: "No-gi loan"
+        case .sandals: "In-house sandals"
+        case .nailClippers: "Nail clippers"
+        case .towels: "Towels"
+        }
+    }
+}
+
+/// One weekly open mat. `createdBy` is a local person ID ("me" for your own).
+struct OpenMat: Identifiable, Hashable {
+    let id: String
+    var createdBy: String
+    var creatorName: String
+    var creatorUsername: String = ""
+    var title: String
+    var venue: String
+    var city: String
+    /// ISO weekday: 1 is Monday, 7 is Sunday.
+    var weekday: Int
+    /// Minutes after local midnight.
+    var startsMinute: Int
+    var endsMinute: Int
+    var timezone: String = TimeZone.current.identifier
+    var style: OpenMatStyle
+    var amenities: [OpenMatAmenity]
+    var note: String = ""
+    var status: OpenMatStatus
+    /// The admin's note. Only the creator and admins receive it.
+    var reviewNote: String = ""
+    /// The next date it happens, as "yyyy-MM-dd". Computed locally when the server didn't send one.
+    var nextOn: String? = nil
+    var goingCount: Int = 0
+    /// Going people you're connected to. Everyone else is only counted.
+    var goingIDs: [String] = []
+    var meGoing = false
+
+    static let weekdayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+    var weekdayName: String { Self.weekdayNames[max(0, min(6, weekday - 1))] }
+    var hours: String { "\(Self.clock(startsMinute))–\(Self.clock(endsMinute))" }
+    var schedule: String { "Every \(weekdayName) · \(hours)" }
+    /// Friends going are named; the rest are a count, never a face.
+    var othersGoing: Int { max(0, goingCount - goingIDs.count) }
+
+    static func clock(_ minute: Int) -> String {
+        let hour24 = (minute / 60) % 24, minutes = minute % 60
+        let hour = hour24 % 12 == 0 ? 12 : hour24 % 12
+        return String(format: "%d:%02d %@", hour, minutes, hour24 < 12 ? "AM" : "PM")
+    }
+
+    /// The next date, from the server or worked out from the weekday on this device.
+    func nextDate(calendar: Calendar = .current, now: Date = Date()) -> Date {
+        if let nextOn {
+            let parser = DateFormatter()
+            parser.locale = Locale(identifier: "en_US_POSIX")
+            parser.calendar = calendar
+            parser.timeZone = calendar.timeZone
+            parser.dateFormat = "yyyy-MM-dd"
+            if let date = parser.date(from: nextOn) { return date }
+        }
+        let today = calendar.startOfDay(for: now)
+        // Calendar weekdays start at Sunday = 1; ISO starts at Monday = 1.
+        let todayISO = (calendar.component(.weekday, from: today) + 5) % 7 + 1
+        var days = (weekday - todayISO + 7) % 7
+        let minuteNow = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
+        if days == 0 && minuteNow >= endsMinute { days = 7 }
+        return calendar.date(byAdding: .day, value: days, to: today) ?? today
+    }
+
+    /// The same ticket every other session uses: stub with the next date, gym and hours.
+    func ticket(calendar: Calendar = .current) -> Session {
+        let date = nextDate(calendar: calendar)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "EEE"
+        let day = formatter.string(from: date)
+        formatter.dateFormat = "MMM"
+        return Session(id: id, title: title, day: day, date: calendar.component(.day, from: date),
+                       month: formatter.string(from: date), time: hours, gym: venue, organizer: createdBy,
+                       people: goingIDs.map { Attendee(id: $0, status: .going) })
+    }
+}
+
+struct OpenMatBoard: Equatable {
+    /// Whether this account reviews submissions (Profile › Account › Open mat review).
+    var admin = false
+    /// Your own open mats, newest first.
+    var mine: [OpenMat] = []
+    /// Live open mats in your city, soonest first.
+    var live: [OpenMat] = []
+    /// Every submission an admin can act on.
+    var review: [OpenMat] = []
+}
+
+/// The open mat form, shared by Add and Fix and resend.
+struct OpenMatDraft: Equatable {
+    var id: String?
+    var title = ""
+    var venue = ""
+    var city = ""
+    var weekday = 6
+    var starts = "11:00 AM"
+    var ends = "1:00 PM"
+    var style: OpenMatStyle = .both
+    var amenities: Set<OpenMatAmenity> = []
+    var note = ""
+    var timezone = TimeZone.current.identifier
+
+    init() {}
+
+    init(_ mat: OpenMat) {
+        id = mat.id
+        title = mat.title
+        venue = mat.venue
+        city = mat.city
+        weekday = mat.weekday
+        starts = OpenMat.clock(mat.startsMinute)
+        ends = OpenMat.clock(mat.endsMinute)
+        style = mat.style
+        amenities = Set(mat.amenities)
+        note = mat.note
+        timezone = mat.timezone
+    }
+
+    /// "Saturday open mat" until the member names it something else.
+    static func suggestedTitle(weekday: Int) -> String {
+        "\(OpenMat.weekdayNames[max(0, min(6, weekday - 1))]) open mat"
+    }
+
+    /// Minutes after midnight for "h:mm a".
+    static func minutes(_ clock: String) -> Int? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "h:mm a"
+        guard let date = formatter.date(from: clock) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+    }
+
+    private func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// What still needs fixing before it can be sent, in the order the form shows it.
+    var problem: String? {
+        if trimmed(venue).isEmpty { return "Add the gym." }
+        if trimmed(city).isEmpty { return "Add the city, so people nearby can find it." }
+        guard let start = Self.minutes(starts), let end = Self.minutes(ends) else { return "Pick a start and end time." }
+        if end <= start { return "The open mat has to end after it starts." }
+        return nil
+    }
+
+    var payload: [String: Any] {
+        var body: [String: Any] = [
+            "title": trimmed(title).isEmpty ? Self.suggestedTitle(weekday: weekday) : trimmed(title),
+            "venue": trimmed(venue), "city": trimmed(city), "weekday": weekday,
+            "starts_minute": Self.minutes(starts) ?? 0, "ends_minute": Self.minutes(ends) ?? 0,
+            "timezone": timezone, "style": style.rawValue,
+            "amenities": OpenMatAmenity.allCases.filter { amenities.contains($0) }.map(\.rawValue),
+            "note": trimmed(note)
+        ]
+        if let id { body["id"] = id }
+        return body
+    }
+}
+
+/// Apple Maps' city for a gym or address. Optional: the form's City field stays editable.
+enum PlaceCity {
+    @MainActor
+    static func lookup(_ query: String) async -> String? {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.count >= 2 else { return nil }
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = text
+        guard let response = try? await MKLocalSearch(request: request).start() else { return nil }
+        return response.mapItems.lazy.compactMap { $0.placemark.locality }.first
+    }
+}
+
+extension AppModel {
+    var openMatsNearby: [OpenMat] { openMatBoard.live }
+    var myOpenMats: [OpenMat] { openMatBoard.mine }
+    /// Your newest submission that isn't live yet: shown on the Activity card.
+    var pendingOpenMat: OpenMat? {
+        openMatBoard.mine.first { $0.status == .inReview || $0.status == .sentBack }
+    }
+    var openMatsWaitingForReview: Int { openMatBoard.review.filter { $0.status == .inReview }.count }
+
+    func openMat(_ id: String) -> OpenMat? {
+        openMatBoard.mine.first { $0.id == id } ?? openMatBoard.live.first { $0.id == id }
+            ?? openMatBoard.review.first { $0.id == id }
+    }
+
+    /// Finds your city from your home gym, then loads the board. Live, from open_mat_board;
+    /// the preview keeps a local board.
+    func loadOpenMats() async {
+        let gym = me.gym.trimmingCharacters(in: .whitespacesAndNewlines)
+        if gym != openMatCityGym {
+            openMatCityGym = gym
+            if gym.isEmpty {
+                openMatCity = nil
+            } else if isLive {
+                let city = await PlaceCity.lookup(gym)
+                // The home gym may have changed while Maps answered.
+                guard openMatCityGym == gym else { return }
+                openMatCity = city
+            } else {
+                openMatCity = "San Francisco"
+            }
+        }
+        if isLive {
+            guard let runtime, let board = await runtime.openMatBoard(city: openMatCity ?? "") else { return }
+            remember(board)
+            openMatBoard = board
+        } else if !openMatPreviewSeeded {
+            openMatPreviewSeeded = true
+            openMatBoard = Self.previewOpenMats()
+        }
+    }
+
+    /// Creators outside your circle still get a name on their tickets.
+    private func remember(_ board: OpenMatBoard) {
+        for mat in board.mine + board.live + board.review where mat.createdBy != "me" && people[mat.createdBy] == nil {
+            listedPeople[mat.createdBy] = Person(id: mat.createdBy, name: mat.creatorName, belt: .white, stripes: 0,
+                                                 gym: "", hue: .coral, username: mat.creatorUsername)
+        }
+    }
+
+    /// Send a new open mat, or a fixed one, for review.
+    func submitOpenMat(_ draft: OpenMatDraft) async -> Bool {
+        guard !savingOpenMat, draft.problem == nil else { return false }
+        savingOpenMat = true
+        defer { savingOpenMat = false }
+        if isLive {
+            guard let runtime, await runtime.perform("submit_open_mat", draft.payload) else { return false }
+            await loadOpenMats()
+        } else {
+            submitPreviewOpenMat(draft)
+        }
+        return true
+    }
+
+    /// Admins only: approve (note optional) or send back (note required).
+    func reviewOpenMat(_ id: String, approve: Bool, note: String) async -> Bool {
+        let remark = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !savingOpenMat, approve || !remark.isEmpty else { return false }
+        savingOpenMat = true
+        defer { savingOpenMat = false }
+        if isLive {
+            let payload: [String: Any] = ["id": id, "decision": approve ? "approve" : "send_back", "note": remark]
+            guard let runtime, await runtime.perform("review_open_mat", payload) else { return false }
+            await loadOpenMats()
+        } else {
+            reviewPreviewOpenMat(id, approve: approve, note: remark)
+        }
+        return true
+    }
+
+    /// Going (or not) to the next date of a live open mat.
+    func setOpenMatGoing(_ id: String, _ going: Bool) async {
+        guard !savingOpenMat, let mat = openMatBoard.live.first(where: { $0.id == id }), mat.meGoing != going else { return }
+        savingOpenMat = true
+        defer { savingOpenMat = false }
+        if isLive {
+            guard let runtime, await runtime.perform("set_open_mat_attendance", ["id": id, "going": going]) else { return }
+            await loadOpenMats()
+        } else {
+            updatePreviewOpenMat(id) { mat in
+                mat.meGoing = going
+                mat.goingCount += going ? 1 : -1
+                if going { mat.goingIDs.insert("me", at: 0) } else { mat.goingIDs.removeAll { $0 == "me" } }
+            }
+        }
+        if going { showToast("You're going. See you on the mat.", .success) }
+    }
+
+    // MARK: Preview
+
+    private func updatePreviewOpenMat(_ id: String, _ change: (inout OpenMat) -> Void) {
+        for i in openMatBoard.mine.indices where openMatBoard.mine[i].id == id { change(&openMatBoard.mine[i]) }
+        for i in openMatBoard.live.indices where openMatBoard.live[i].id == id { change(&openMatBoard.live[i]) }
+        for i in openMatBoard.review.indices where openMatBoard.review[i].id == id { change(&openMatBoard.review[i]) }
+    }
+
+    private func submitPreviewOpenMat(_ draft: OpenMatDraft) {
+        let body = draft.payload
+        var mat = OpenMat(id: draft.id ?? UUID().uuidString, createdBy: "me", creatorName: me.name, creatorUsername: me.username,
+                          title: body["title"] as? String ?? "", venue: body["venue"] as? String ?? "",
+                          city: body["city"] as? String ?? "", weekday: draft.weekday,
+                          startsMinute: body["starts_minute"] as? Int ?? 0, endsMinute: body["ends_minute"] as? Int ?? 0,
+                          timezone: draft.timezone, style: draft.style,
+                          amenities: OpenMatAmenity.allCases.filter { draft.amenities.contains($0) },
+                          note: body["note"] as? String ?? "", status: .inReview)
+        if let previous = draft.id.flatMap({ openMat($0) }) { mat.reviewNote = previous.reviewNote }
+        openMatBoard.mine.removeAll { $0.id == mat.id }
+        openMatBoard.mine.insert(mat, at: 0)
+        openMatBoard.review.removeAll { $0.id == mat.id }
+        openMatBoard.review.append(mat)
+    }
+
+    private func reviewPreviewOpenMat(_ id: String, approve: Bool, note: String) {
+        updatePreviewOpenMat(id) { mat in
+            mat.status = approve ? .live : .sentBack
+            mat.reviewNote = note
+        }
+        guard let mat = openMat(id) else { return }
+        openMatBoard.live.removeAll { $0.id == id }
+        if approve, mat.city.caseInsensitiveCompare(openMatCity ?? "") == .orderedSame { openMatBoard.live.append(mat) }
+        // The preview's own submissions get the creator's notification, so the whole journey can be tried.
+        if mat.createdBy == "me" {
+            notifications.insert(AppNotification(
+                id: UUID().uuidString, kind: approve ? .openMatLive : .openMatSentBack, who: "", session: id,
+                text: approve ? "Your \(mat.title) is live" : "Your \(mat.title) needs a tweak",
+                quote: note.isEmpty ? (approve ? "Anyone in \(mat.city) can join it now." : nil) : note,
+                time: "now", unread: true), at: 0)
+        }
+    }
+
+    static func previewOpenMats() -> OpenMatBoard {
+        let harbor = OpenMat(id: "open-mat-harbor", createdBy: "marco", creatorName: "Marco Silva", creatorUsername: "marco",
+                             title: "Saturday open mat", venue: "Harbor Jiu-Jitsu", city: "San Francisco", weekday: 6,
+                             startsMinute: 660, endsMinute: 780, style: .both,
+                             amenities: [.showers, .giLoan, .nailClippers], note: "Free for visitors. Sign in at the front desk.",
+                             status: .live, goingCount: 5, goingIDs: ["sarah", "kenji"])
+        let tidewater = OpenMat(id: "open-mat-tidewater", createdBy: "sarah", creatorName: "Sarah Lee", creatorUsername: "sarah",
+                                title: "Sunday no-gi", venue: "Tidewater BJJ", city: "San Francisco", weekday: 7,
+                                startsMinute: 600, endsMinute: 720, style: .nogi,
+                                amenities: [.showers, .nogiLoan, .towels], status: .live, goingCount: 2, goingIDs: ["lena"])
+        let northShore = OpenMat(id: "open-mat-north-shore", createdBy: "jamie", creatorName: "Jamie Cole", creatorUsername: "jamie",
+                                 title: "Friday open mat", venue: "North Shore Grappling", city: "San Francisco", weekday: 5,
+                                 startsMinute: 1110, endsMinute: 1230, style: .gi,
+                                 amenities: [.showers, .sandals], note: "Bring a clean gi.", status: .inReview)
+        return OpenMatBoard(admin: true, mine: [], live: [harbor, tidewater], review: [northShore, harbor, tidewater])
+    }
+}

@@ -716,8 +716,12 @@ final class LiveMatMindRuntime: AppRuntime {
         }
         // Session-day reminders are push-only (the server hides them too).
         ui.notifications = model.snapshot.notifications.filter { $0.text("kind") != "session_today" }.map { row in
-            AppNotification(id: row.id, kind: AppNotification.Kind(rawValue: row.text("kind")) ?? .published,
-                            who: localID(row.text("actor")), session: row.text("entity_id"), text: row.text("message"),
+            let kind = AppNotification.Kind(rawValue: row.text("kind")) ?? .published
+            // Open mat reviews carry a headline (title) and the admin's note (message).
+            return AppNotification(id: row.id, kind: kind,
+                            who: localID(row.text("actor")), session: row.text("entity_id"),
+                            text: kind.isOpenMat ? row.text("title") : row.text("message"),
+                            quote: kind.isOpenMat && !row.text("message").isEmpty ? row.text("message") : nil,
                             time: RelativeDateTimeFormatter().localizedString(for: row.date("created_at") ?? Date(), relativeTo: Date()), unread: row.text("read_at").isEmpty)
         }
     }
@@ -917,6 +921,8 @@ final class LiveMatMindRuntime: AppRuntime {
         // The open mats waitlist is bookkeeping too: the card shows its own state and
         // nothing in the snapshot changes, so it neither locks the app nor reloads.
         let waitlist = operation == "set_open_mat_waitlist"
+            // Open mats live outside the snapshot: the board reloads itself after each write.
+            || ["submit_open_mat", "review_open_mat", "set_open_mat_attendance"].contains(operation)
         if operation == "create_quick_log" {
             await ProductTelemetry.shared.record("quick_log_tapped", screen: "quick_log", properties: ["creation_attempt_id": receiptKey.uuidString.lowercased()], eventID: receiptKey)
             Task { await model.backend.flushTelemetry() }
@@ -1285,6 +1291,23 @@ final class LiveMatMindRuntime: AppRuntime {
         // nil on failure (or before the migration ships): the card just leaves gym mates out.
         guard let owner = model.userID, let rows = try? await model.backend.gymMates(), model.userID == owner else { return nil }
         return rows.map(person)
+    }
+    func openMatBoard(city: String) async -> OpenMatBoard? {
+        // nil on failure (or before the migration ships): Activity keeps its last board.
+        guard let owner = model.userID, let rows = try? await model.backend.openMatBoard(city: city), model.userID == owner else { return nil }
+        return OpenMatBoard(admin: rows.admin, mine: rows.mine.map(openMat), live: rows.live.map(openMat), review: rows.review.map(openMat))
+    }
+    private func openMat(_ row: SocialRow) -> OpenMat {
+        let amenities: [OpenMatAmenity] = row.values["amenities"]?.strings.compactMap(OpenMatAmenity.init(rawValue:)) ?? []
+        let going: [String] = row.values["going_ids"]?.strings.map(localID) ?? []
+        return OpenMat(id: row.id, createdBy: localID(row.text("created_by")), creatorName: row.text("creator_name"),
+                       creatorUsername: row.text("creator_username"), title: row.text("title"), venue: row.text("venue"),
+                       city: row.text("city"), weekday: row.number("weekday"), startsMinute: row.number("starts_minute"),
+                       endsMinute: row.number("ends_minute"), timezone: row.text("timezone"),
+                       style: OpenMatStyle(rawValue: row.text("style")) ?? .both, amenities: amenities, note: row.text("note"),
+                       status: OpenMatStatus(rawValue: row.text("status")) ?? .inReview, reviewNote: row.text("review_note"),
+                       nextOn: row.text("next_on").isEmpty ? nil : row.text("next_on"), goingCount: row.number("going_count"),
+                       goingIDs: going, meGoing: row.flag("me_going"))
     }
     func matchContacts(_ phones: [String]) async throws -> [ContactPhoneMatch] {
         guard let owner = model.userID else { throw CancellationError() }

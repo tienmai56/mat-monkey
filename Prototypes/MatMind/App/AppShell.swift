@@ -54,6 +54,9 @@ struct MMAppShell: View {
         case let .person(id): PersonProfileScreen(id: id)
         case let .partners(id): PartnersListScreen(id: id)
         case .rollCall: RollCallScreen()
+        case .openMats: OpenMatsScreen()
+        case let .openMat(id): OpenMatFormScreen(id: id)
+        case .openMatReview: OpenMatReviewScreen()
         }
     }
 }
