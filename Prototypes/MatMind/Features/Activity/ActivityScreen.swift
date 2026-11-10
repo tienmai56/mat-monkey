@@ -876,12 +876,13 @@ struct PostCard: View {
                 .accessibilityValue(commentsExpanded ? "Expanded" : "Collapsed")
                 .accessibilityIdentifier("comments-toggle-\(post.id)")
                 Text("\(post.comments.count)").mmFont(.body, 14, .bold, lineHeight: 1).foregroundStyle(MMColor.textPrimary)
-                Spacer(minLength: 0)
+                    .padding(.trailing, MMSpace.s4)
                 // Only people who trained can put the memory on their story.
                 if post.participants.contains("me") {
                     MMIconButton("share-2", size: 44, label: "Share to your story") { showStoryShare = true }
                         .accessibilityIdentifier("story-share-\(post.id)")
                 }
+                Spacer(minLength: 0)
             }
             .padding(.top, 8)
             .padding(.leading, -4)
