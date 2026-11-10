@@ -218,8 +218,8 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
     }
 }
 
-/// Top toasts, on the app and over full-screen covers (which sit above the app's own overlay).
-private struct ShellToast: ViewModifier {
+/// Top toasts on each presentation surface: app, sheets and full-screen covers.
+struct ShellToast: ViewModifier {
     @Environment(AppModel.self) private var mm
 
     func body(content: Content) -> some View {
