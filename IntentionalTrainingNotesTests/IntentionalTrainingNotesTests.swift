@@ -6161,26 +6161,18 @@ final class FollowSuggestionTests: XCTestCase {
 
 final class RollCallTests: XCTestCase {
     @MainActor
-    func testSearchFindsSavedNamesUsernamesAndFormattedNumbers() {
+    func testSearchFindsSavedNamesAndUsernames() {
         let dani = Person(id: "dani", name: "Daniela Ruiz", belt: .blue, stripes: 0, gym: "Northside", hue: .mint, username: "dani_rolls")
-        let match = RollCallMatch(person: dani, contactName: "Coach Tuesday")
-        let quynh = RollCallContact(id: "quynh", name: "A Quỳnh/Lộc", phone: "+15551234567")
-        let nina = RollCallContact(id: "nina", name: "Nina Larsen", phone: "+15559876543")
-        let result = RollCallResult(matches: [match], invites: [quynh, nina])
+        let match = RollCallMatch(person: dani, contactName: "Coach Quỳnh/Lộc")
+        let result = RollCallResult(matches: [match])
 
         XCTAssertEqual(result.searching(for: "  \n "), result, "Clearing search restores the full list in its original order")
-        XCTAssertEqual(result.searching(for: "  QUYNH  ").invites, [quynh])
-        XCTAssertEqual(result.searching(for: "loc").invites, [quynh])
-        XCTAssertEqual(result.searching(for: "LARSEN").invites, [nina])
-        XCTAssertEqual(result.searching(for: "+1 (555) 123-4567").invites, [quynh])
-        XCTAssertEqual(result.searching(for: "987-6543").invites, [nina])
-        XCTAssertTrue(result.searching(for: "---").invites.isEmpty, "Separators alone must not match every number")
-        XCTAssertTrue(result.searching(for: "Nina 123").invites.isEmpty, "Digits in a name query must not match unrelated numbers")
+        XCTAssertEqual(result.searching(for: "  QUYNH  ").matches, [match])
+        XCTAssertEqual(result.searching(for: "loc").matches, [match])
         XCTAssertEqual(result.searching(for: "coach").matches, [match])
         XCTAssertEqual(result.searching(for: "daniela").matches, [match])
         XCTAssertEqual(result.searching(for: "@DANI").matches, [match])
-        XCTAssertEqual(result.searching(for: "nobody here"), RollCallResult(matches: [], invites: []))
-        XCTAssertEqual(result.invites, [quynh, nina], "Searching must not mutate contacts or their invite identities")
+        XCTAssertEqual(result.searching(for: "nobody here"), RollCallResult(matches: []))
     }
 
     func testPhoneNumbersNormalizeToE164() {
@@ -6203,17 +6195,17 @@ final class RollCallTests: XCTestCase {
     }
 
     @MainActor
-    func testRollCallResultKeepsOneCardPerMemberAndInvitesTheRest() {
+    func testRollCallResultKeepsOneCardPerMatchedMember() {
         let dani = Person(id: "dani", name: "Dani Ruiz", belt: .blue, stripes: 0, gym: "Northside", hue: .mint, username: "dani")
         let marcus = Person(id: "marcus", name: "Marcus Okafor", belt: .brown, stripes: 1, gym: "Atlas", hue: .sky, username: "marcus")
         let me = Person(id: "me", name: "Me", belt: .blue, stripes: 0, gym: "Atlas", hue: .sun, username: "myself")
         let entries = [
-            ContactBook.Entry(id: "c1", name: "Dani nogi Tues", phones: ["+15550000001"]),
-            ContactBook.Entry(id: "c2", name: "Dani work", phones: ["+15550000002", "+15550000001"]),
-            ContactBook.Entry(id: "c3", name: "Marcus", phones: ["+15550000003"]),
-            ContactBook.Entry(id: "c4", name: "Nina Larsen", phones: ["+15550000004", "+15550000005"]),
-            ContactBook.Entry(id: "c5", name: "My number", phones: ["+15550000006"]),
-            ContactBook.Entry(id: "c6", name: "Marcus work", phones: ["+15550000003"])
+            ContactBook.Entry(name: "Dani nogi Tues", phones: ["+15550000001"]),
+            ContactBook.Entry(name: "Dani work", phones: ["+15550000002", "+15550000001"]),
+            ContactBook.Entry(name: "Marcus", phones: ["+15550000003"]),
+            ContactBook.Entry(name: "Nina Larsen", phones: ["+15550000004", "+15550000005"]),
+            ContactBook.Entry(name: "My number", phones: ["+15550000006"]),
+            ContactBook.Entry(name: "Marcus work", phones: ["+15550000003"])
         ]
         let result = AppModel.rollCallResult(entries: entries,
                                              matched: ["+15550000001": dani, "+15550000003": marcus, "+15550000006": me])
@@ -6226,7 +6218,6 @@ final class RollCallTests: XCTestCase {
         XCTAssertTrue(result.newPartners(following: ["dani", "marcus"]).isEmpty)
         XCTAssertEqual(result.trainingPartners(following: ["dani", "marcus"]), result.matches)
         XCTAssertEqual(result.newPartners(following: []), result.matches, "Unfollowing makes a contact available to follow again")
-        XCTAssertEqual(result.invites, [RollCallContact(id: "c4", name: "Nina Larsen", phone: "+15550000004")])
     }
 
     @MainActor
@@ -6234,7 +6225,6 @@ final class RollCallTests: XCTestCase {
         let ui = AppModel(live: false)
         let result = try await ui.runRollCall()
         XCTAssertFalse(result.matches.isEmpty)
-        XCTAssertFalse(result.invites.isEmpty)
         let newPartners = result.newPartners(following: ui.following)
         XCTAssertFalse(newPartners.isEmpty)
         XCTAssertTrue(newPartners.allSatisfy { !ui.isFollowing($0.id) && ui.canFollow($0.id) })

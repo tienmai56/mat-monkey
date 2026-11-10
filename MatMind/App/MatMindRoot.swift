@@ -1318,11 +1318,6 @@ final class LiveMatMindRuntime: AppRuntime {
         default: return cloud.message
         }
     }
-    func friendInviteURL() async -> URL? {
-        guard let result = await model.perform("friend_token", [:], blocking: false, refresh: false),
-              let token = result["token"]?.string else { return nil }
-        return model.link(kind: "friend", token: token)
-    }
     func scannerView(found: @escaping (String) -> Void) -> AnyView { AnyView(LiveScannerView(found: found)) }
     func exportView() -> AnyView {
         AnyView(NavigationStack { PreviousTrainingDataScreen(model: model.archive, exportOnly: true) })

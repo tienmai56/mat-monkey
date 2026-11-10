@@ -1,12 +1,11 @@
-import MessageUI
 import SwiftUI
 import UIKit
 
 /// Roll call: who in your contacts already trains on Mat Monkey. New partners start picked;
-/// tap to leave someone out, follow the rest in one go, then invite the contacts who aren't here yet.
+/// tap to leave someone out and follow the rest in one go.
 ///
 /// In onboarding (right after Complete my profile) it runs intro → picks → "Let teammates find
-/// you", then widgets and monkey stamps. Every step is skippable. Invites wait for Friends.
+/// you", then widgets and monkey stamps. Every step is skippable.
 struct RollCallScreen: View {
     @Environment(AppModel.self) private var mm
     @Environment(\.openURL) private var openURL
@@ -14,17 +13,13 @@ struct RollCallScreen: View {
 
     init(onboarding: Bool = false) { self.onboarding = onboarding }
 
-    private enum Stage: Equatable { case intro, checking, picks, invite, findMe, denied, failed(String) }
+    private enum Stage: Equatable { case intro, checking, picks, results, findMe, denied, failed(String) }
 
     @State private var stage: Stage = .intro
-    @State private var result = RollCallResult(matches: [], invites: [])
+    @State private var result = RollCallResult(matches: [])
     /// New partners start picked; existing training partners never enter the bulk-follow picks.
     @State private var leftOut: Set<String> = []
     @State private var followed: [Person] = []
-    @State private var invited: [String: Date] = RollCallInvites.load()
-    @State private var inviteURL: URL?
-    @State private var composing: RollCallInviteDraft?
-    @State private var sharing: RollCallInviteDraft?
     @State private var query = ""
     @State private var showStampsAfterIntroduction = false
 
@@ -54,7 +49,7 @@ struct RollCallScreen: View {
             case .intro: intro
             case .checking: checking
             case .picks: pickGrid
-            case .invite: inviteList
+            case .results: matchResults
             case .findMe: findMe
             case .denied: denied
             case .failed(let message): failed(message)
@@ -67,14 +62,6 @@ struct RollCallScreen: View {
             // shows the intro first, so a new member knows what's being checked.
             if !onboarding, mm.isLive, ContactBook.isAuthorized, stage == .intro { await check() }
             if onboarding { await mm.loadContactDiscovery() }
-        }
-        .sheet(item: $composing) { draft in
-            RollCallMessageComposer(draft: draft) { sent in finishInvite(draft, sent: sent) }
-                .ignoresSafeArea()
-        }
-        .sheet(item: $sharing) { draft in
-            RollCallShareSheet(text: draft.body) { shared in finishInvite(draft, sent: shared) }
-                .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $mm.onboardingIntroductionVisible, onDismiss: {
             let showStamps = showStampsAfterIntroduction
@@ -116,31 +103,8 @@ struct RollCallScreen: View {
                     .mmFont(.body, 17, lineHeight: 1.45).foregroundStyle(MMColor.textSecondary)
             }
             .padding(.top, 28)
-            RollCallPrivacyNote(text: "Numbers are checked once and never stored. Nobody's told you looked, and nothing happens until you tap Follow.")
-                .padding(.top, 20)
-            if onboarding { pasteInvite.padding(.top, 16) }
         }
         .padding(.horizontal, MMLayout.gutter)
-    }
-
-    /// Someone texted you their link before you had the app: paste it here instead of going
-    /// back to the message. Friend links connect you straight away, like scanning a code.
-    private var pasteInvite: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Got an invite link?").mmFont(.display, 16, tracking: -0.015, lineHeight: 1.2).foregroundStyle(MMColor.ink900)
-                Text("Copy it from the message, then paste it here.").mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            PasteButton(payloadType: String.self) { texts in
-                Task { @MainActor in await redeemPasted(texts.first) }
-            }
-            .buttonBorderShape(.capsule)
-            .labelStyle(.titleAndIcon)
-            .tint(MMColor.ink900)
-        }
-        .padding(14)
-        .mmCardSurface()
     }
 
     /// Confirm the number from setup so teammates can find you, then introduce widgets.
@@ -157,11 +121,6 @@ struct RollCallScreen: View {
         PhoneConfirmFlow(initialPhone: mm.onboardingPhone, showsIntro: false, cancelTitle: "Skip for now") { continueToWidget() }
             .padding(.horizontal, MMLayout.gutter)
             .padding(.top, MMLayout.sectionGap)
-        Text("Invite contacts who aren't here yet anytime from Friends › Find your crew in your contacts.")
-            .mmFont(.body, 13, lineHeight: 1.4).foregroundStyle(MMColor.textTertiary)
-            .padding(.horizontal, MMLayout.gutter)
-            .padding(.top, 16)
-            .padding(.bottom, 12)
     }
 
     private var checking: some View {
@@ -232,29 +191,22 @@ struct RollCallScreen: View {
     }
 
     @ViewBuilder
-    private var inviteList: some View {
-        let contacts = searchResult.invites
+    private var matchResults: some View {
         VStack(alignment: .leading, spacing: 12) {
             if followed.isEmpty {
-                Text(result.matches.isEmpty ? "No teammates here yet" : "Bring the rest of your crew")
+                Text(result.matches.isEmpty ? "No matches in your contacts" : "Your crew is on the mat")
                     .mmFont(.display, 28, tracking: -0.03, lineHeight: 1.05).foregroundStyle(MMColor.ink900)
             } else {
                 MMAvatarStack(people: followed.map(\.avatar), size: 44, max: 5, ring: MMColor.bgApp)
                 Text("You're on the mat with \(Self.names(followed.map(\.firstName)))")
                     .mmFont(.display, 28, tracking: -0.03, lineHeight: 1.05).foregroundStyle(MMColor.ink900)
             }
-            Text("When they join with your link, you're training partners straight away.")
-                .mmFont(.body, 15, lineHeight: 1.45).foregroundStyle(MMColor.textSecondary)
         }
         .padding(.horizontal, MMLayout.gutter)
         .padding(.top, 8)
 
-        inviteLinkCard
-            .padding(.horizontal, MMLayout.gutter)
-            .padding(.top, MMLayout.sectionGap)
-
-        if !result.matches.isEmpty || !result.invites.isEmpty {
-            contactSearch(placeholder: "Search name, username or phone")
+        if !result.matches.isEmpty {
+            contactSearch(placeholder: "Search name or username")
                 .padding(.top, MMLayout.sectionGap)
         }
         trainingPartnersSection
@@ -265,23 +217,7 @@ struct RollCallScreen: View {
                 ForEach(others) { match in PersonSearchRow(person: mm.person(match.id), query: query) }
             }
         }
-        if isSearching && searchResult.matches.isEmpty && contacts.isEmpty { noSearchResults }
-
-        if result.invites.isEmpty && !isSearching {
-            Text("Everyone in your contacts with a number is already here.")
-                .mmFont(.body, 15, lineHeight: 1.45).foregroundStyle(MMColor.textSecondary)
-                .padding(.horizontal, MMLayout.gutter)
-                .padding(.top, MMLayout.sectionGap)
-        } else if !result.invites.isEmpty {
-            MMEyebrow(title: "Not on Mat Monkey yet") {
-                MMMeta(isSearching ? "\(contacts.count) of \(result.invites.count)" : "\(result.invites.count)")
-            }
-            LazyVStack(spacing: 0) {
-                ForEach(contacts) { contact in
-                    RollCallInviteRow(contact: contact, invitedAt: invited[contact.id]) { invite(contact) }
-                }
-            }
-        }
+        if isSearching && searchResult.matches.isEmpty { noSearchResults }
 
         if mm.contactDiscovery?.discoverable != true {
             FindMeByNumberSection(compact: true)
@@ -343,29 +279,6 @@ struct RollCallScreen: View {
         .padding(.top, 24)
     }
 
-    private var inviteLinkCard: some View {
-        HStack(spacing: 12) {
-            MMIcon("link", size: 18, color: MMColor.ink900)
-                .frame(width: 40, height: 40)
-                .background(Circle().fill(MMColor.paper2))
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Your invite link").mmFont(.display, 16, tracking: -0.015, lineHeight: 1.2).foregroundStyle(MMColor.ink900)
-                Text(inviteURL.map(Self.displayLink) ?? "Getting your link…")
-                    .mmFont(.mono, 13, .medium).foregroundStyle(MMColor.textAccent)
-                    .lineLimit(1).truncationMode(.middle)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            MMButton("Copy", variant: .secondary, size: .sm, iconLeft: "copy") {
-                guard let inviteURL else { return }
-                UIPasteboard.general.url = inviteURL
-                mm.showToast("Link copied", .success)
-            }
-            .disabled(inviteURL == nil)
-        }
-        .padding(14)
-        .mmCardSurface()
-    }
-
     // MARK: Footer
 
     @ViewBuilder
@@ -385,7 +298,7 @@ struct RollCallScreen: View {
         case .picks:
             MMButton(newPartners.isEmpty ? "Continue" : followLabel, size: .lg, fullWidth: true) { followPicks() }
                 .disabled(!newPartners.isEmpty && picks.isEmpty)
-        case .invite:
+        case .results:
             MMButton("Done", size: .lg, fullWidth: true) { mm.back() }
         case .denied:
             VStack(spacing: 6) {
@@ -428,7 +341,12 @@ struct RollCallScreen: View {
             result = try await mm.runRollCall()
             leftOut = []
             if result.matches.isEmpty {
-                if onboarding { afterPicks() } else { stage = .invite; await prepareInvites() }
+                if onboarding {
+                    afterPicks()
+                } else {
+                    stage = .results
+                    await mm.loadContactDiscovery()
+                }
             } else {
                 stage = .picks
             }
@@ -447,8 +365,8 @@ struct RollCallScreen: View {
             mm.showToast(chosen.count == 1 ? "Following \(chosen[0].firstName)" : "Following \(chosen.count) new partners", .friend)
         }
         if onboarding { afterPicks(); return }
-        stage = .invite
-        Task { await prepareInvites() }
+        stage = .results
+        Task { await mm.loadContactDiscovery() }
     }
 
     /// Onboarding: ask for the number unless they're already findable, then introduce widgets.
@@ -460,54 +378,6 @@ struct RollCallScreen: View {
         mm.beginOnboardingIntroductions()
     }
 
-    private func redeemPasted(_ text: String?) async {
-        guard let text, let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
-              url.scheme != nil else {
-            mm.showToast("That isn't an invite link. Copy the whole link from the message.", .danger)
-            return
-        }
-        guard let runtime = mm.runtime else {
-            mm.showToast("Invite links connect in the live app.", .neutral)
-            return
-        }
-        guard let friendID = await runtime.connect(url.absoluteString) else { return }
-        let person = mm.person(friendID)
-        if !followed.contains(where: { $0.id == friendID }) { followed.append(person) }
-        mm.showToast("You & \(person.firstName) are training partners", .friend)
-    }
-
-    private func prepareInvites() async {
-        await mm.loadContactDiscovery()
-        if inviteURL == nil { inviteURL = await mm.friendInviteURL() }
-    }
-
-    private func invite(_ contact: RollCallContact) {
-        guard let inviteURL else {
-            mm.showToast("Your link isn't ready yet. Try again in a moment.", .danger)
-            Task { self.inviteURL = await mm.friendInviteURL() }
-            return
-        }
-        let draft = RollCallInviteDraft(contact: contact,
-            body: "Come roll with me on Mat Monkey. Tap this and we're training partners: \(inviteURL.absoluteString)")
-        if !mm.isLive {
-            // The demo never opens Messages.
-            finishInvite(draft, sent: true)
-        } else if MFMessageComposeViewController.canSendText() {
-            composing = draft
-        } else {
-            sharing = draft
-        }
-    }
-
-    private func finishInvite(_ draft: RollCallInviteDraft, sent: Bool) {
-        composing = nil
-        sharing = nil
-        guard sent else { return }
-        invited[draft.contact.id] = Date()
-        RollCallInvites.save(invited)
-        mm.showToast("Invite sent to \(draft.contact.name.split(separator: " ").first.map(String.init) ?? draft.contact.name)", .success)
-    }
-
     static func names(_ firstNames: [String]) -> String {
         switch firstNames.count {
         case 0: ""
@@ -515,11 +385,6 @@ struct RollCallScreen: View {
         case 2...3: firstNames.dropLast().joined(separator: ", ") + " & " + firstNames.last!
         default: firstNames.prefix(2).joined(separator: ", ") + " & \(firstNames.count - 2) more"
         }
-    }
-
-    static func displayLink(_ url: URL) -> String {
-        let text = (url.host ?? "") + url.path
-        return text.count > 28 ? String(text.prefix(26)) + "…" : text
     }
 }
 
@@ -563,22 +428,6 @@ private struct RollCallArt: View {
             .frame(width: size, height: size)
             .background(Circle().fill(fill))
             .background(Circle().fill(MMColor.paper2).padding(-4))
-    }
-}
-
-struct RollCallPrivacyNote: View {
-    var icon = "lock"
-    let text: String
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            MMIcon(icon, size: 20, color: MMColor.ink900)
-            Text(text).mmFont(.body, 13, lineHeight: 1.4).foregroundStyle(MMColor.textSecondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: MMRadius.lg, style: .continuous).fill(MMColor.paper2))
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -628,66 +477,6 @@ private struct RollCallPickCard: View {
         .accessibilityLabel("\(p.name), \(p.gym). In your phone as \(match.contactName)")
         .accessibilityValue(picked ? "Will follow" : "Left out")
         .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
-    }
-}
-
-private struct RollCallInviteRow: View {
-    let contact: RollCallContact
-    let invitedAt: Date?
-    let invite: () -> Void
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Text(initials)
-                .mmFont(.display, 15, lineHeight: 1).foregroundStyle(MMColor.ink700)
-                .frame(width: 44, height: 44)
-                .background(Circle().fill(MMColor.paper3))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(contact.name).mmFont(.display, 16, tracking: -0.015, lineHeight: 1.2).foregroundStyle(MMColor.ink900).lineLimit(1)
-                if let invitedAt {
-                    HStack(spacing: 4) {
-                        MMIcon("check", size: 13, weight: .bold, color: recent(invitedAt) ? MMColor.mint700 : MMColor.textTertiary)
-                        Text(Self.invitedLabel(invitedAt))
-                    }
-                    .mmFont(.body, 12, recent(invitedAt) ? .semibold : nil)
-                    .foregroundStyle(recent(invitedAt) ? MMColor.mint700 : MMColor.textTertiary)
-                } else {
-                    Text("From your contacts").mmFont(.body, 12).foregroundStyle(MMColor.textTertiary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if invitedAt == nil {
-                MMButton("Invite", variant: .secondary, size: .sm, iconLeft: "send", action: invite)
-                    .accessibilityLabel("Invite \(contact.name)")
-            } else {
-                Button("Invite again", action: invite)
-                    .buttonStyle(.plain)
-                    .mmFont(.display, 14, tracking: -0.02)
-                    .foregroundStyle(MMColor.textSecondary)
-                    .padding(.horizontal, 14)
-                    .frame(height: 36)
-                    .background(Capsule().fill(MMColor.paper2))
-                    .frame(minHeight: MMLayout.tapTarget)
-                    .accessibilityLabel("Invite \(contact.name) again")
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .overlay(alignment: .bottom) { Rectangle().fill(MMColor.borderSubtle).frame(height: 1) }
-    }
-
-    private var initials: String {
-        contact.name.split(separator: " ").prefix(2).compactMap { $0.first.map(String.init) }.joined().uppercased()
-    }
-
-    private func recent(_ date: Date) -> Bool { Date().timeIntervalSince(date) < 60 * 60 }
-
-    static func invitedLabel(_ date: Date, now: Date = Date()) -> String {
-        if now.timeIntervalSince(date) < 60 { return "Invited just now" }
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .full
-        return "Invited " + formatter.localizedString(for: date, relativeTo: now)
     }
 }
 
@@ -865,53 +654,4 @@ private struct PhoneConfirmFlow: View {
             }
         }
     }
-}
-
-// MARK: - Sending invites
-
-struct RollCallInviteDraft: Identifiable {
-    let contact: RollCallContact
-    let body: String
-    var id: String { contact.id }
-}
-
-/// Messages, addressed to the contact, with the invite prefilled. Mat Monkey never sends it.
-private struct RollCallMessageComposer: UIViewControllerRepresentable {
-    let draft: RollCallInviteDraft
-    let finished: (Bool) -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(finished: finished) }
-
-    func makeUIViewController(context: Context) -> MFMessageComposeViewController {
-        let controller = MFMessageComposeViewController()
-        controller.recipients = [draft.contact.phone]
-        controller.body = draft.body
-        controller.messageComposeDelegate = context.coordinator
-        return controller
-    }
-
-    func updateUIViewController(_ controller: MFMessageComposeViewController, context: Context) {}
-
-    final class Coordinator: NSObject, MFMessageComposeViewControllerDelegate {
-        let finished: (Bool) -> Void
-        init(finished: @escaping (Bool) -> Void) { self.finished = finished }
-
-        func messageComposeViewController(_ controller: MFMessageComposeViewController, didFinishWith result: MessageComposeResult) {
-            finished(result == .sent)
-        }
-    }
-}
-
-/// Devices that can't text (iPad, simulator) share the same message instead.
-private struct RollCallShareSheet: UIViewControllerRepresentable {
-    let text: String
-    let finished: (Bool) -> Void
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        let controller = UIActivityViewController(activityItems: [text], applicationActivities: nil)
-        controller.completionWithItemsHandler = { _, completed, _, _ in finished(completed) }
-        return controller
-    }
-
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
