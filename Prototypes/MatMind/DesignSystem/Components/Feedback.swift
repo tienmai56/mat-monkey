@@ -145,9 +145,6 @@ private struct MMSheetModifier<SheetContent: View, Actions: View>: ViewModifier 
                     GeometryReader { g in Color.clear.preference(key: MMSheetHeightKey.self, value: g.size.height) }
                 }
             }
-            // The app root supplies pull-to-refresh for its feeds. Forms must
-            // not inherit it: at the top, a downward drag should move the sheet.
-            .environment(\.refresh, nil)
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
             // System sheets cover the app shell's overlay. Host feedback on the
