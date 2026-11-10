@@ -1,0 +1,114 @@
+\set ON_ERROR_STOP on
+begin;
+create function pg_temp.assert_true(value boolean,message text) returns void language plpgsql as $$ begin if value is distinct from true then raise exception 'Assertion failed: %',message; end if; end $$;
+create function pg_temp.fails(statement text) returns boolean language plpgsql as $$ begin execute statement; return false; exception when others then return true; end $$;
+-- 51 creator, 52 admin, 53 a training partner of 51 in the same city, 54 a stranger in the same city, 55 elsewhere.
+insert into auth.users values('00000000-0000-0000-0000-000000000051'),('00000000-0000-0000-0000-000000000052'),
+ ('00000000-0000-0000-0000-000000000053'),('00000000-0000-0000-0000-000000000054'),('00000000-0000-0000-0000-000000000055');
+set local role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000051',true);
+select public.command('save_profile','{"name":"Natalie","gym":"Ralph Gracie SF","belt":"blue","timezone":"UTC"}',gen_random_uuid());
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000052',true);
+select public.command('save_profile','{"name":"Tien","gym":"Atos SF","belt":"purple","timezone":"UTC"}',gen_random_uuid());
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000053',true);
+select public.command('save_profile','{"name":"Jamie","gym":"Atos SF","belt":"white","timezone":"UTC"}',gen_random_uuid());
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000054',true);
+select public.command('save_profile','{"name":"Stranger","gym":"10th Planet SF","belt":"white","timezone":"UTC"}',gen_random_uuid());
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000055',true);
+select public.command('save_profile','{"name":"Far","gym":"Gracie Barra Austin","belt":"white","timezone":"UTC"}',gen_random_uuid());
+reset role;
+insert into private.app_admins(user_id) values('00000000-0000-0000-0000-000000000052');
+-- 51 and 53 are training partners.
+insert into public.friendships(a,b,timezone) values('00000000-0000-0000-0000-000000000051','00000000-0000-0000-0000-000000000053','UTC');
+set local role authenticated;
+
+-- Nobody reads the tables directly.
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000051',true);
+select pg_temp.assert_true(pg_temp.fails($q$select count(*) from public.open_mats$q$),'open mats are not readable directly');
+select pg_temp.assert_true(pg_temp.fails($q$select count(*) from private.app_admins$q$),'admins are not readable');
+
+-- Validation.
+select pg_temp.assert_true(pg_temp.fails($q$select public.command('submit_open_mat','{"title":"Sat open mat","venue":"Ralph Gracie SF","city":"San Francisco","weekday":6,"starts_minute":660,"ends_minute":600,"timezone":"UTC","style":"both","amenities":[]}',gen_random_uuid())$q$),'ends after it starts');
+select pg_temp.assert_true(pg_temp.fails($q$select public.command('submit_open_mat','{"title":"Sat open mat","venue":"Ralph Gracie SF","city":"San Francisco","weekday":6,"starts_minute":660,"ends_minute":780,"timezone":"UTC","style":"both","amenities":["sauna"]}',gen_random_uuid())$q$),'unknown amenity');
+select pg_temp.assert_true(pg_temp.fails($q$select public.command('submit_open_mat','{"title":"Sat open mat","venue":"Ralph Gracie SF","city":"San Francisco","weekday":8,"starts_minute":660,"ends_minute":780,"timezone":"UTC","style":"both","amenities":[]}',gen_random_uuid())$q$),'weekday in range');
+select pg_temp.assert_true(pg_temp.fails($q$select public.command('submit_open_mat','{"title":"Sat open mat","venue":"Ralph Gracie SF","city":"","weekday":6,"starts_minute":660,"ends_minute":780,"timezone":"UTC","style":"both","amenities":[]}',gen_random_uuid())$q$),'city required');
+
+-- Submit.
+create temp table ids(name text primary key, id uuid);
+grant all on ids to authenticated;
+insert into ids select 'sat',(public.command('submit_open_mat','{"title":"Saturday open mat","venue":"Ralph Gracie SF","city":"San Francisco","weekday":6,"starts_minute":660,"ends_minute":780,"timezone":"America/Los_Angeles","style":"both","amenities":["showers","nogi_loan","nail_clippers","showers"]}',gen_random_uuid())->>'id')::uuid;
+select pg_temp.assert_true((select (public.open_mat_board('San Francisco')->'mine'->0->>'status')='in_review'),'creator sees it in review');
+select pg_temp.assert_true((select jsonb_array_length(public.open_mat_board('San Francisco')->'live')=0),'not live yet');
+select pg_temp.assert_true((select jsonb_array_length(public.open_mat_board('San Francisco')->'mine'->0->'amenities')=3),'amenities are de-duplicated');
+select pg_temp.assert_true((select not (public.open_mat_board('San Francisco')->>'admin')::boolean),'creator is not an admin');
+
+-- Admins hear about it; the creator can't review.
+reset role;
+select pg_temp.assert_true((select count(*)=1 from public.notifications where recipient='00000000-0000-0000-0000-000000000052' and kind='open_mat_review'),'admin notified');
+set local role authenticated;
+select pg_temp.assert_true(pg_temp.fails($q$select public.command('review_open_mat',jsonb_build_object('id',(select id from ids where name='sat'),'decision','approve'),gen_random_uuid())$q$),'only admins review');
+
+-- Others in the city don't see submissions waiting for review.
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000054',true);
+select pg_temp.assert_true((select jsonb_array_length(public.open_mat_board('San Francisco')->'review')=0),'non-admins get no review list');
+select pg_temp.assert_true((select jsonb_array_length(public.open_mat_board('san  francisco')->'live')=0),'still not live');
+
+-- The admin sends it back; a note is required.
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000052',true);
+select pg_temp.assert_true((select (public.open_mat_board('Austin')->>'admin')::boolean),'admin flag');
+select pg_temp.assert_true((select jsonb_array_length(public.open_mat_board('Austin')->'review')=1),'admin sees every submission');
+select pg_temp.assert_true(pg_temp.fails($q$select public.command('review_open_mat',jsonb_build_object('id',(select id from ids where name='sat'),'decision','send_back','note','  '),gen_random_uuid())$q$),'note required to send back');
+select public.command('review_open_mat',jsonb_build_object('id',(select id from ids where name='sat'),'decision','send_back','note','Saturdays are no-gi only. Can you switch it?'),gen_random_uuid());
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000051',true);
+select pg_temp.assert_true((select (public.open_mat_board('San Francisco')->'mine'->0->>'status')='sent_back'),'sent back');
+select pg_temp.assert_true((select (public.open_mat_board('San Francisco')->'mine'->0->>'review_note')='Saturdays are no-gi only. Can you switch it?'),'creator reads the note');
+reset role;
+select pg_temp.assert_true((select count(*)=1 from public.notifications where recipient='00000000-0000-0000-0000-000000000051' and kind='open_mat_sent_back' and actor is null and title='Your Saturday open mat needs a tweak'),'creator notified with the note');
+set local role authenticated;
+
+-- Someone else can't change it; the creator fixes and resends.
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000054',true);
+select pg_temp.assert_true(pg_temp.fails($q$select public.command('submit_open_mat',jsonb_build_object('id',(select id from ids where name='sat'),'title','Mine now','venue','X','city','San Francisco','weekday',6,'starts_minute',660,'ends_minute',780,'timezone','UTC','style','nogi','amenities','[]'::jsonb),gen_random_uuid())$q$),'only the creator edits');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000051',true);
+select public.command('submit_open_mat',jsonb_build_object('id',(select id from ids where name='sat'),'title','Saturday open mat','venue','Ralph Gracie SF','city','San Francisco','weekday',6,'starts_minute',660,'ends_minute',780,'timezone','America/Los_Angeles','style','nogi','amenities','["showers"]'::jsonb),gen_random_uuid());
+select pg_temp.assert_true((select (public.open_mat_board('San Francisco')->'mine'->0->>'status')='in_review'),'back in review');
+select pg_temp.assert_true((select (public.open_mat_board('San Francisco')->'mine'->0->>'style')='nogi'),'fix saved');
+
+-- Approve with a note: live for the city, not elsewhere.
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000052',true);
+select public.command('review_open_mat',jsonb_build_object('id',(select id from ids where name='sat'),'decision','approve','note','Thanks for adding it!'),gen_random_uuid());
+reset role;
+select pg_temp.assert_true((select count(*)=1 from public.notifications where recipient='00000000-0000-0000-0000-000000000051' and kind='open_mat_live' and message='Thanks for adding it!'),'approval note reaches the creator');
+set local role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000054',true);
+select pg_temp.assert_true((select jsonb_array_length(public.open_mat_board(' San  Francisco ')->'live')=1),'live in the same city');
+select pg_temp.assert_true((select (public.open_mat_board('San Francisco')->'live'->0->>'review_note')=''),'review notes stay private');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000055',true);
+select pg_temp.assert_true((select jsonb_array_length(public.open_mat_board('Austin')->'live')=0),'not in another city');
+select pg_temp.assert_true((select jsonb_array_length(public.open_mat_board('')->'live')=0),'no city, no list');
+
+-- Joining: strangers count, partners are named.
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000054',true);
+select public.command('set_open_mat_attendance',jsonb_build_object('id',(select id from ids where name='sat')),gen_random_uuid());
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000053',true);
+select public.command('set_open_mat_attendance',jsonb_build_object('id',(select id from ids where name='sat'),'going',true),gen_random_uuid());
+select pg_temp.assert_true((select (public.open_mat_board('San Francisco')->'live'->0->>'me_going')::boolean),'going');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000051',true);
+select pg_temp.assert_true((select (public.open_mat_board('San Francisco')->'live'->0->>'going_count')::int=2),'two going');
+select pg_temp.assert_true((select public.open_mat_board('San Francisco')->'live'->0->'going_ids'='["00000000-0000-0000-0000-000000000053"]'::jsonb),'only partners are named');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000053',true);
+select public.command('set_open_mat_attendance',jsonb_build_object('id',(select id from ids where name='sat'),'going',false),gen_random_uuid());
+select pg_temp.assert_true((select not (public.open_mat_board('San Francisco')->'live'->0->>'me_going')::boolean),'left');
+select pg_temp.assert_true(pg_temp.fails($q$select public.command('set_open_mat_attendance',jsonb_build_object('id',(select id from ids where name='sat'),'going','yes'),gen_random_uuid())$q$),'boolean choice');
+
+-- A live open mat can't be edited by its creator.
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000051',true);
+select pg_temp.assert_true(pg_temp.fails($q$select public.command('submit_open_mat',jsonb_build_object('id',(select id from ids where name='sat'),'title','Saturday open mat','venue','Ralph Gracie SF','city','San Francisco','weekday',6,'starts_minute',660,'ends_minute',780,'timezone','UTC','style','both','amenities','[]'::jsonb),gen_random_uuid())$q$),'live ones are locked');
+
+-- Next date: later today until it ends, then next week.
+reset role;
+select pg_temp.assert_true((select private.open_mat_next_on(m,'2026-11-14 18:00:00+00') from public.open_mats m where id=(select id from ids where name='sat'))='2026-11-14','Saturday 10 AM Pacific is today');
+select pg_temp.assert_true((select private.open_mat_next_on(m,'2026-11-14 22:00:00+00') from public.open_mats m where id=(select id from ids where name='sat'))='2026-11-21','after it ends, next week');
+select pg_temp.assert_true((select private.open_mat_next_on(m,'2026-11-10 18:00:00+00') from public.open_mats m where id=(select id from ids where name='sat'))='2026-11-14','Tuesday points to Saturday');
+rollback;

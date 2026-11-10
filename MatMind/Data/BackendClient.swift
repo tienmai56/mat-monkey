@@ -60,6 +60,12 @@ struct SocialRow: Codable, Identifiable, Equatable {
         return f.date(from: text(key)) ?? ISO8601DateFormatter().date(from: text(key))
     }
 }
+struct OpenMatBoardRows: Decodable {
+    var admin: Bool
+    var mine: [SocialRow]
+    var live: [SocialRow]
+    var review: [SocialRow]
+}
 struct SocialSnapshot: Codable, Equatable {
     var session_media_available: Bool? = nil
     var participant_photos_available: Bool? = nil
@@ -321,6 +327,10 @@ actor BackendClient {
     }
 
     /// People who list the caller's home gym (Activity suggestions). Public profile card fields only.
+    /// Free open mats for `city`, your own submissions and (admins) the review list.
+    func openMatBoard(city: String) async throws -> OpenMatBoardRows {
+        try JSONDecoder().decode(OpenMatBoardRows.self, from: await request(path:"rest/v1/rpc/open_mat_board", body:["city":city]))
+    }
     func gymMates() async throws -> [SocialRow] {
         try JSONDecoder().decode([SocialRow].self, from: await request(path:"rest/v1/rpc/gym_mates", body:[:]))
     }

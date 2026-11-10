@@ -206,6 +206,14 @@ struct AppNotification: Identifiable, Hashable {
         /// Push-only, at 12:01 AM on the day of a session you're going to; `session` holds its id.
         /// The server keeps these out of the in-app list.
         case sessionToday = "session_today"
+        /// From the Mat Monkey team (no actor). `session` holds the open mat's id;
+        /// `text` is the headline and `quote` the admin's note.
+        case openMatLive = "open_mat_live"
+        case openMatSentBack = "open_mat_sent_back"
+        /// To admins: a submission is waiting. `session` holds the open mat's id.
+        case openMatReview = "open_mat_review"
+
+        var isOpenMat: Bool { [.openMatLive, .openMatSentBack, .openMatReview].contains(self) }
     }
 
     let id: String
@@ -231,6 +239,9 @@ struct AppNotification: Identifiable, Hashable {
         case .comment, .published, .like, .mention: return .post(id: id)
         case .friend: return .friend(id: id)
         case .goalShare, .goalUpdate: return .sharedGoal(id: id)
+        case .openMatLive: return .openMats
+        case .openMatSentBack: return .openMat(id: id)
+        case .openMatReview: return .openMatReview
         }
     }
 }
@@ -268,6 +279,12 @@ enum Route: Hashable {
     case partners(of: String)
     /// Roll call: find training partners in your contacts, follow them, invite the rest.
     case rollCall
+    /// Free open mats: live ones near you and your own submissions.
+    case openMats
+    /// Add an open mat, or fix one that was sent back (`id`).
+    case openMat(id: String? = nil)
+    /// Admins: submitted open mats waiting for a decision.
+    case openMatReview
 }
 
 struct SessionDraft: Equatable {

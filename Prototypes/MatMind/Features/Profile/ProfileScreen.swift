@@ -79,6 +79,8 @@ struct ProfileScreen: View {
             }
         }
         .onAppear { openRequestedSection() }
+        // Admins see Open mat review in Account.
+        .task(id: mm.me.gym) { await mm.loadOpenMats() }
         .onChange(of: mm.widgetProfileSectionRequest) { _, _ in openRequestedSection() }
         .onChange(of: mm.profileActivityRequest) { _, _ in openRequestedSection() }
         .mmSheet(isPresented: $showSettings, title: "Account") {
@@ -130,6 +132,17 @@ struct ProfileScreen: View {
                 }
                 FindMeByNumberSection()
                     .padding(.top, 4)
+                if mm.openMatBoard.admin {
+                    let waiting = mm.openMatsWaitingForReview
+                    MMSettingsAction(waiting > 0 ? "Open mat review (\(waiting) waiting)" : "Open mat review", icon: "shield") {
+                        showSettings = false
+                        Task {
+                            // Let the sheet finish closing before pushing the review screen.
+                            try? await Task.sleep(for: .seconds(0.35))
+                            mm.go(.openMatReview)
+                        }
+                    }
+                }
                 if mm.isLive {
                     CalendarSyncSection()
                         .padding(.top, 4)
@@ -976,6 +989,9 @@ private struct NotificationRow: View {
         case .like: ("heart", MMColor.coral500)
         case .friend: ("user-plus", MMColor.sun600)
         case .goalShare, .goalUpdate: ("notebook-pen", MMColor.sky500)
+        case .openMatLive: ("map-pin", MMColor.mint500)
+        case .openMatSentBack: ("pencil", MMColor.sun600)
+        case .openMatReview: ("shield", MMColor.accent)
         }
     }
 
@@ -984,7 +1000,14 @@ private struct NotificationRow: View {
         let session = note.session.flatMap { sid in mm.upcoming.first { $0.id == sid } }
         HStack(alignment: .top, spacing: 12) {
             // Names and avatars belong to the row's notification tap target.
-            MMAvatar(name: p.name, photo: p.photo, size: 46)
+            // Open mat reviews come from the Mat Monkey team, shown as the Silverback.
+            Group {
+                if note.kind.isOpenMat {
+                    InviteMonkeyTile(person: Self.team, size: 46)
+                } else {
+                    MMAvatar(name: p.name, photo: p.photo, size: 46)
+                }
+            }
                 .overlay(alignment: .bottomTrailing) {
                     MMIcon(kindIcon.name, size: 12, weight: .bold, color: .white)
                         .frame(width: 22, height: 22)
@@ -993,7 +1016,9 @@ private struct NotificationRow: View {
                         .offset(x: 3, y: 3)
                 }
             VStack(alignment: .leading, spacing: 0) {
-                if note.kind == .invite, let invitation = mm.pendingTrainingInvitations.first(where: { $0.id == note.session }) {
+                if note.kind.isOpenMat {
+                    openMatMessage
+                } else if note.kind == .invite, let invitation = mm.pendingTrainingInvitations.first(where: { $0.id == note.session }) {
                     if let title = invitation.title {
                         message(from: p, runs: [.body("invited you to ", 15), .body(title, 15, .bold)])
                     } else {
@@ -1036,6 +1061,22 @@ private struct NotificationRow: View {
         .background(note.unread ? MMColor.coral500.opacity(0.06) : Color.clear)
         .contentShape(Rectangle())
         .onTapGesture { openNotification() }
+    }
+
+    private static let team = Person(id: "mat-monkey", name: "Mat Monkey", belt: .white, stripes: 0, gym: "", hue: .coral)
+
+    /// "Mat Monkey  Your Saturday open mat needs a tweak", the admin's note, and the next step.
+    @ViewBuilder private var openMatMessage: some View {
+        (mmRich([.body("Mat Monkey", 15, .bold), .body("\u{2002}", 15)]) + mmRich([.body(note.text, 15)]))
+            .mmFont(.body, 15, lineHeight: 1)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minHeight: MMLayout.tapTarget, alignment: .leading)
+        if let quote = note.quote, !quote.isEmpty {
+            Text("“\(quote)”").mmFont(.body, 14).foregroundStyle(MMColor.textSecondary).padding(.top, 4)
+        }
+        if note.kind == .openMatSentBack, let id = note.session, mm.openMat(id)?.status == .sentBack {
+            MMButton("Fix and resend", variant: .ghost, size: .sm) { mm.go(.openMat(id: id)) }
+        }
     }
 
     private func message(from person: Person, runs: [MMRun]) -> some View {

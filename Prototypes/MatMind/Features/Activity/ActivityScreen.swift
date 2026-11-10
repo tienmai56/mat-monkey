@@ -87,6 +87,7 @@ struct ActivityScreen: View {
             }
         }
         .task(id: mm.me.gym) { await mm.loadFollowSuggestions() }
+        .task(id: mm.me.gym) { await mm.loadOpenMats() }
     }
 }
 
@@ -435,21 +436,65 @@ private struct PeekingInviteTile: View {
     }
 }
 
-/// A coming-soon map above Coming up for every account and Activity state.
+/// The open mats map above Coming up for every account and Activity state. The map opens
+/// Free open mats; the row under it adds your gym's open mat or shows where yours stands.
 private struct FreeOpenMatsCard: View {
+    @Environment(AppModel.self) private var mm
+
     var body: some View {
-        OpenMatsMap()
-            .padding(MMSpace.s4)
-            .mmCardSurface(radius: MMRadius.lg)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Free open mats. Loading, coming soon.")
+        let nearby = mm.openMatsNearby.count
+        VStack(alignment: .leading, spacing: MMSpace.s4) {
+            Button { mm.go(.openMats) } label: {
+                OpenMatsMap(sign: nearby == 0 ? "Add the first one near you" : nearby == 1 ? "1 open mat near you" : "\(nearby) open mats near you")
+            }
+            .buttonStyle(MMPressStyle())
+            .accessibilityLabel(nearby == 0 ? "Free open mats. None near you yet." : "Free open mats. \(nearby) near you.")
+            .accessibilityHint("Opens free open mats")
+            footer
+                .padding(.horizontal, MMSpace.s3)
+                .padding(.bottom, MMSpace.s2)
+        }
+        .padding(MMSpace.s4)
+        .mmCardSurface(radius: MMRadius.lg)
+    }
+
+    @ViewBuilder private var footer: some View {
+        if let mat = mm.pendingOpenMat {
+            HStack(spacing: MMSpace.s4) {
+                VStack(alignment: .leading, spacing: 4) {
+                    OpenMatStatusBadge(status: mat.status)
+                    Text("\(mat.title) · \(mat.venue)")
+                        .mmFont(.body, 13, .semibold, lineHeight: 1.3).foregroundStyle(MMColor.textSecondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if mat.status == .sentBack {
+                    MMButton("Fix", variant: .secondary, size: .sm, iconLeft: "pencil") { mm.go(.openMat(id: mat.id)) }
+                } else {
+                    MMButton("View", variant: .ghost, size: .sm) { mm.go(.openMats) }
+                }
+            }
+        } else {
+            HStack(spacing: MMSpace.s4) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Your gym runs one?").mmFont(.display, 15, tracking: -0.015, lineHeight: 1.2).foregroundStyle(MMColor.textPrimary)
+                    Text("Add it. We'll check it and put it on the map.")
+                        .mmFont(.body, 13, lineHeight: 1.3).foregroundStyle(MMColor.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                MMButton("Add", size: .sm, iconLeft: "plus") { mm.go(.openMat()) }
+                    .accessibilityLabel("Add your gym's open mat")
+            }
+        }
     }
 }
 
-/// The Silverback tilts behind a loading sign on the teaser map for everyone.
+/// The Silverback tilts behind a sign on the open mats map.
 /// Reduce Motion keeps the same illustration without movement.
 private struct OpenMatsMap: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var sign = "Add the first one near you"
 
     /// Pin positions as fractions of the map; the crew bubbles sit by the second and fourth.
     private static let pins: [CGPoint] = [
@@ -526,7 +571,7 @@ private struct OpenMatsMap: View {
         VStack(spacing: -12) {
             mark
                 .frame(width: 46, height: 52)
-            Text("Loading... coming soon...")
+            Text(sign)
                 .mmFont(.display, 14, tracking: -0.02, lineHeight: 1.15)
                 .foregroundStyle(MMColor.textSecondary)
                 .lineLimit(1)
