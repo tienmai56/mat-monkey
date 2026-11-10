@@ -669,13 +669,12 @@ final class AppModel {
             }
     }
 
-    /// Crew plans remain visible after joining, with their confirmed RSVP.
-    /// Activity renders these once, separately from the other personal plans.
+    /// Unanswered crew plans are discoverable here; joined plans belong in Coming up.
     func openCrewSessions(at now: Date = Date()) -> [Session] {
         var seen: Set<String> = []
         return (calendarSessions + discoverableSessions)
             .filter { seen.insert($0.id).inserted }
-            .filter { $0.organizer != "me" && $0.privacy == .link && ($0.status(of: "me") == nil || $0.status(of: "me") == .going) && startDate(of: $0) > now && trainingCompletionStatus($0) == nil }
+            .filter { $0.organizer != "me" && $0.privacy == .link && $0.status(of: "me") == nil && startDate(of: $0) > now && trainingCompletionStatus($0) == nil }
             .sorted {
                 let first = startDate(of: $0), second = startDate(of: $1)
                 return first == second ? $0.id < $1.id : first < second
