@@ -49,7 +49,7 @@ struct ActivityScreen: View {
                 EmptyActivity(prompt: prompt, now: now)
             } else {
                 if !plans.isEmpty {
-                    MMEyebrow("Coming up", topPadding: MMSpace.s4)
+                    MMEyebrow("Coming up", topPadding: MMSpace.s4, icon: "calendar")
                     if plans.count > 1 {
                         SessionCarousel(plans: plans) { ActivityPlanCard(session: $0) }
                             .padding(.bottom, MMSpace.s6)
@@ -63,7 +63,7 @@ struct ActivityScreen: View {
                     OpenFromCrewSection(sessions: openSessions)
                 }
                 if !mm.feedPosts.isEmpty {
-                    MMEyebrow("Activity", topPadding: MMSpace.s4)
+                    MMEyebrow("Activity", topPadding: MMSpace.s4, icon: "house")
                 }
                 ForEach(mm.feedPosts) { post in
                     PostCard(post: post, highlight: post.id == mm.highlight)
@@ -447,7 +447,7 @@ private struct FreeOpenMatsSection: View {
         let nearby = mm.openMatsNearby.sorted { $0.nextDate() < $1.nextDate() }
         let shown = Array(nearby.prefix(Self.listLimit))
         VStack(alignment: .leading, spacing: 0) {
-            MMEyebrow(title: "Free open mats", topPadding: MMSpace.s4, icon: "puzzle") {
+            MMEyebrow(title: "Open mats in town", topPadding: MMSpace.s4, icon: "map-pin") {
                 if !nearby.isEmpty {
                     Button { mm.go(.openMats) } label: {
                         Text(nearby.count > Self.listLimit ? "See all \(nearby.count)" : "See all")
@@ -455,7 +455,7 @@ private struct FreeOpenMatsSection: View {
                             .frame(minHeight: MMLayout.tapTarget)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("See all \(nearby.count) free open mats")
+                    .accessibilityLabel("See all \(nearby.count) open mats in town")
                 }
             }
             if nearby.isEmpty {
@@ -572,8 +572,8 @@ private struct FreeOpenMatsCard: View {
                 OpenMatsMap(sign: "Add the first one near you")
             }
             .buttonStyle(MMPressStyle())
-            .accessibilityLabel("Free open mats. None near you yet.")
-            .accessibilityHint("Opens free open mats")
+            .accessibilityLabel("Open mats in town. None near you yet.")
+            .accessibilityHint("Opens open mats in town")
             FreeOpenMatsFooter()
                 .padding(.horizontal, MMSpace.s3)
                 .padding(.bottom, MMSpace.s2)

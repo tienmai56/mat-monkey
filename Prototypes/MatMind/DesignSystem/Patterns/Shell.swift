@@ -136,10 +136,13 @@ struct MMEyebrow<Trailing: View>: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            if let icon {
-                MMIcon(icon, size: 20, color: MMColor.ink900)
+            HStack(spacing: MMSpace.s3) {
+                if let icon {
+                    MMIcon(icon, size: 20)
+                }
+                Text(title).mmFont(.display, 18, tracking: -0.02, lineHeight: 1.2)
             }
-            Text(title).mmFont(.display, 18, tracking: -0.02, lineHeight: 1.2).foregroundStyle(MMColor.ink900)
+            .foregroundStyle(MMColor.ink900)
             Spacer(minLength: 8)
             trailing
         }
@@ -150,8 +153,8 @@ struct MMEyebrow<Trailing: View>: View {
 }
 
 extension MMEyebrow where Trailing == EmptyView {
-    init(_ title: String, topPadding: CGFloat = MMLayout.sectionGap) {
-        self.init(title: title, topPadding: topPadding, trailing: { EmptyView() })
+    init(_ title: String, topPadding: CGFloat = MMLayout.sectionGap, icon: String? = nil) {
+        self.init(title: title, topPadding: topPadding, icon: icon, trailing: { EmptyView() })
     }
 }
 
