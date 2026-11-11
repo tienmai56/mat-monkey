@@ -1724,13 +1724,18 @@ struct TrainingWeekCard: View {
         default: return "Earlier week"
         }
     }
+    /// Compact range for older weeks ("Nov 2 – 8", "Oct 26 – Nov 1"); the year only appears outside this year.
     private var weekRange: String {
         let calendar = TrainingCalendar.calendar
-        let crossesYear = calendar.component(.year, from: days[0]) != calendar.component(.year, from: days[6])
-        let startStyle = crossesYear
-            ? Date.FormatStyle.dateTime.month(.abbreviated).day().year()
-            : Date.FormatStyle.dateTime.month(.abbreviated).day()
-        return "\(days[0].formatted(startStyle)) – \(days[6].formatted(.dateTime.month(.abbreviated).day().year()))"
+        let start = days[0], end = days[6]
+        let showYear = calendar.component(.year, from: start) != calendar.component(.year, from: end)
+            || calendar.component(.year, from: end) != calendar.component(.year, from: Date())
+        let sameMonth = calendar.component(.month, from: start) == calendar.component(.month, from: end) && !showYear
+        let startText = start.formatted(showYear ? .dateTime.month(.abbreviated).day().year() : .dateTime.month(.abbreviated).day())
+        let endText = sameMonth
+            ? end.formatted(.dateTime.day())
+            : end.formatted(showYear ? .dateTime.month(.abbreviated).day().year() : .dateTime.month(.abbreviated).day())
+        return "\(startText) – \(endText)"
     }
 
     private func pageWeek(by step: Int) {
@@ -1749,6 +1754,8 @@ struct TrainingWeekCard: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // The 44pt hit area bleeds into the card padding so the title row keeps its original height.
+        .padding(.vertical, -10)
         .disabled(!enabled)
         .accessibilityLabel(label)
     }
@@ -1768,20 +1775,19 @@ struct TrainingWeekCard: View {
                     guard abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
                     pageWeek(by: value.translation.width > 0 ? -1 : 1)
                 })
-                let hasPlans = days.contains(where: { !mm.openPlans($0).isEmpty })
-                HStack(spacing: MMSpace.s2) {
-                    MMIcon("calendar", size: 12, color: MMColor.ink300)
-                    Text("=")
-                    Text("You have a planned session")
-                        .fixedSize(horizontal: false, vertical: true)
+                if days.contains(where: { !mm.openPlans($0).isEmpty }) {
+                    HStack(spacing: MMSpace.s2) {
+                        MMIcon("calendar", size: 12, color: MMColor.ink300)
+                        Text("=")
+                        Text("You have a planned session")
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .mmFont(.body, 12)
+                    .foregroundStyle(MMColor.ink300)
+                    .padding(.horizontal, MMSpace.s2)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("The calendar icon means you have a planned session")
                 }
-                .mmFont(.body, 12)
-                .foregroundStyle(MMColor.ink300)
-                .padding(.horizontal, MMSpace.s2)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("The calendar icon means you have a planned session")
-                .opacity(hasPlans ? 1 : 0)
-                .accessibilityHidden(!hasPlans)
                 if let followUp, mm.quickLogs.contains(where: { $0.id == followUp.logID }) {
                     QuickLogFollowUpRow(followUp: followUp) {
                         withAnimation(reduceMotion ? nil : MMMotion.easeOut()) { self.followUp = nil }
@@ -1844,34 +1850,25 @@ struct TrainingWeekCard: View {
             // The count confirms a successful log; keep removal and failure feedback visible.
             let confirmation = toast.flatMap { $0.message == "Training logged" ? nil : $0 }
             VStack(alignment: .leading, spacing: MMSpace.s2) {
-                HStack(spacing: MMSpace.s3) {
+                // Original single title row: Undo (this week) or Today (older weeks) sits beside the chevrons.
+                HStack(spacing: MMSpace.s2) {
                     Text(weekTitle)
                         .mmFont(.display, 18)
                         .foregroundStyle(MMColor.paper)
-                    Spacer(minLength: MMSpace.s3)
+                    Spacer(minLength: MMSpace.s2)
                     if browsingHistory {
-                        Button("Today") { pageWeek(by: -weekOffset) }
-                            .mmFont(.body, 12, .semibold)
-                            .foregroundStyle(MMColor.paper)
-                            .frame(minWidth: MMLayout.tapTarget, minHeight: MMLayout.tapTarget)
-                            .accessibilityLabel("Return to this week")
+                        todayButton
+                    } else {
+                        // Keep space reserved so Undo never moves the date grid.
+                        inlineUndo
                     }
                     HStack(spacing: 0) {
                         weekButton("chevron-left", label: "Previous week") { pageWeek(by: -1) }
                         weekButton("chevron-right", label: "Next week", enabled: browsingHistory) { pageWeek(by: 1) }
                     }
                 }
-                HStack(spacing: MMSpace.s2) {
-                    Text(weekRange)
-                        .mmFont(.body, 12)
-                        .foregroundStyle(MMColor.ink300)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    // Keep space reserved so Undo never moves the date grid.
-                    inlineUndo
-                }
                 ZStack(alignment: .leading) {
-                    Text(browsingHistory ? "Tap a day to see or add training." : "Tap a day you trained. It counts right away.")
+                    instruction
                         .mmFont(.body, 13)
                         .foregroundStyle(MMColor.ink200)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1882,7 +1879,6 @@ struct TrainingWeekCard: View {
                             .transition(.opacity)
                     }
                 }
-                .frame(minHeight: MMSpace.s9, alignment: .topLeading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, MMSpace.s2)
@@ -1890,6 +1886,30 @@ struct TrainingWeekCard: View {
         } else {
             headerContent(planDays: planDays)
         }
+    }
+
+    /// Older weeks carry their date range in the instruction line instead of a separate row.
+    private var instruction: Text {
+        guard browsingHistory else { return Text("Tap a day you trained. It counts right away.") }
+        return Text(weekRange).fontWeight(.semibold).foregroundColor(MMColor.paper)
+            + Text(" · Tap a day to see or add training.")
+    }
+
+    private var todayButton: some View {
+        Button { pageWeek(by: -weekOffset) } label: {
+            Text("Today")
+                .mmFont(.display, 13, .bold, lineHeight: 1)
+                .foregroundStyle(MMColor.paper)
+                .padding(.horizontal, MMSpace.s5)
+                .frame(height: 28)
+                .background(MMColor.paper.opacity(0.14), in: Capsule())
+                .frame(minHeight: MMLayout.tapTarget)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(MMPressStyle())
+        .padding(.vertical, -8)
+        .accessibilityLabel("Return to this week")
+        .accessibilityValue(weekRange)
     }
 
     private var inlineUndo: some View {
