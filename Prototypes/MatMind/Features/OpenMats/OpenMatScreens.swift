@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - Add or fix an open mat
 
 /// Add your gym's open mat, weekly or one-off, or fix one that was sent back. Built from
-/// the same pieces as Plan a training: the big title field, labelled form fields, the
+/// the same pieces as Plan a training: labelled form fields, the
 /// month calendar, gym search, segmented tabs and a sticky primary button.
 struct OpenMatFormScreen: View {
     @Environment(AppModel.self) private var mm
@@ -38,11 +38,19 @@ struct OpenMatFormScreen: View {
             })
         } content: {
             Group {
-                SessionTitleField(title: $draft.title)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 18)
+                SessionFormField("Location") {
+                    MMPlaceSearchField(text: $draft.venue, onPick: { pickedPlace = $0 })
+                    if let cityLine {
+                        HStack(alignment: .top, spacing: 6) {
+                            MMIcon("globe", size: 14, color: MMColor.textTertiary).padding(.top, 1)
+                            Text(cityLine).mmFont(.body, 13, lineHeight: 1.35).foregroundStyle(MMColor.textTertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.top, 8)
+                    }
+                }
 
-                SessionFormField("When", hint: whenHint) {
+                SessionFormField("When") {
                     MMTabs(items: [MMTabItem("weekly", "Weekly"), MMTabItem("once", "One-off")], selection: Binding(
                         get: { draft.repeats ? "weekly" : "once" },
                         set: { setRepeats($0 == "weekly") }
@@ -58,18 +66,6 @@ struct OpenMatFormScreen: View {
                     // Start times like a session's.
                     SessionTimeChoices(time: $draft.starts, calendar: .current, presets: Self.startTimes)
                         .padding(.top, 12)
-                }
-
-                SessionFormField("Location") {
-                    MMPlaceSearchField(text: $draft.venue, onPick: { pickedPlace = $0 })
-                    if let cityLine {
-                        HStack(alignment: .top, spacing: 6) {
-                            MMIcon("globe", size: 14, color: MMColor.textTertiary).padding(.top, 1)
-                            Text(cityLine).mmFont(.body, 13, lineHeight: 1.35).foregroundStyle(MMColor.textTertiary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .padding(.top, 8)
-                    }
                 }
 
                 SessionFormField("Style") {
@@ -118,7 +114,6 @@ struct OpenMatFormScreen: View {
         .onChange(of: mm.openMatBoard) { _, _ in load() }
         .onChange(of: dateSelection.selectedDates) { _, picked in
             guard let day = picked.sorted().first, day != draft.date else { return }
-            if !draft.repeats { retitle(to: OpenMat.isoWeekday(day)) }
             draft.date = day
         }
         // Opened from a notification before the board arrived.
@@ -136,14 +131,6 @@ struct OpenMatFormScreen: View {
     }
 
     static let startTimes = ["10:00 AM", "11:00 AM", "2:00 PM", "5:00 PM"]
-
-    private var whenHint: String {
-        if draft.repeats { return "Every \(OpenMat.weekdayNames[draft.weekday - 1])" }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "EEE, MMM d"
-        return formatter.string(from: draft.date)
-    }
 
     /// Where the city comes from, now that it isn't typed: found from the gym you pick.
     private var cityLine: String? {
@@ -174,7 +161,6 @@ struct OpenMatFormScreen: View {
             cityVenue = mat.venue
         } else {
             draft.date = Self.nextSaturday()
-            draft.title = OpenMatDraft.suggestedTitle(weekday: draft.weekday)
             draft.venue = mm.me.gym
             if let city = mm.openMatCity, mm.openMatCityGym == mm.me.gym.trimmingCharacters(in: .whitespacesAndNewlines) {
                 draft.city = city
@@ -191,25 +177,12 @@ struct OpenMatFormScreen: View {
         return calendar.date(byAdding: .day, value: days, to: today) ?? today
     }
 
-    /// The day the title is named after: the weekly day, or the one-off's date.
-    private var titleWeekday: Int { draft.dayOfWeek }
-
-    /// "Saturday open mat" follows the day, but a title the member wrote is never changed.
-    private func retitle(to weekday: Int) {
-        let suggested = OpenMatDraft.suggestedTitle(weekday: titleWeekday)
-        if draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.title == suggested {
-            draft.title = OpenMatDraft.suggestedTitle(weekday: weekday)
-        }
-    }
-
     private func pick(_ day: Int) {
-        retitle(to: day)
         draft.weekday = day
     }
 
     private func setRepeats(_ repeats: Bool) {
         guard repeats != draft.repeats else { return }
-        retitle(to: repeats ? draft.weekday : OpenMat.isoWeekday(draft.date))
         draft.repeats = repeats
     }
 
@@ -365,7 +338,7 @@ struct OpenMatFeedbackScreen: View {
                         if mat.status == .sentBack {
                             MMBadge("Changes requested", variant: .warning, icon: "message-circle")
                             Text("A few changes, then back on the mat.")
-                                .mmFont(.display, 28, .black, tracking: -0.03, lineHeight: 1.05)
+                                .mmFont(.display, 28, .extraBold, tracking: -0.03, lineHeight: 1.05)
                                 .foregroundStyle(MMColor.textPrimary)
                             Text("Take a look at the feedback, update your open mat, and send it back for review.")
                                 .mmFont(.body, 15, lineHeight: 1.45)
@@ -440,19 +413,16 @@ struct OpenMatsScreen: View {
 
     var body: some View {
         let nearby = mm.openMatsNearby.filter { $0.createdBy != "me" }
+            .sorted { $0.nextDate() < $1.nextDate() }
         MMScreen {
             MMHeader(title: "Open mats in town", leading: {
                 MMIconButton("chevron-left", label: "Back") { mm.back() }
             })
         } content: {
-            MMEyebrow(title: "Near you", topPadding: MMSpace.s4) {
-                if let city = mm.openMatCity { MMMeta(city) }
-            }
-            if nearby.isEmpty {
-                Text(emptyNearby)
-                    .mmFont(.body, 15, lineHeight: 1.45).foregroundStyle(MMColor.textSecondary)
-                    .padding(.horizontal, 20)
-            } else {
+            if !nearby.isEmpty {
+                MMEyebrow(title: "Near you", topPadding: MMSpace.s4) {
+                    if let city = mm.openMatCity { MMMeta(city) }
+                }
                 VStack(spacing: MMLayout.sectionGap) {
                     ForEach(nearby) { mat in OpenMatPlanCard(mat: mat) }
                 }
@@ -470,14 +440,6 @@ struct OpenMatsScreen: View {
             MMButton("Add an open mat", size: .lg, iconLeft: "plus", fullWidth: true) { mm.go(.openMat()) }
         }
         .task { await mm.loadOpenMats() }
-    }
-
-    private var emptyNearby: String {
-        if mm.me.gym.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "Add your home gym in Account to see open mats near you."
-        }
-        if let city = mm.openMatCity { return "No other open mats in \(city) yet. Does your gym run one? Add it." }
-        return "We couldn't find your home gym's city yet. Open mats show up here once we do."
     }
 }
 
@@ -573,7 +535,7 @@ struct OpenMatDetailScreen: View {
                             .frame(width: MMLayout.tapTarget, height: MMLayout.tapTarget)
                             .contentShape(Rectangle())
                     }
-                    .accessibilityLabel("Options for \(mat.title)")
+                    .accessibilityLabel("Options for \(mat.displayTitle)")
                 }
             })
         } content: {
@@ -640,7 +602,7 @@ struct OpenMatDetailScreen: View {
         } footer: {
             footer(mat, isOrganizer: isOrganizer)
         }
-        .confirmationDialog("Unpublish \(mat.title)?", isPresented: $confirmUnpublish, titleVisibility: .visible) {
+        .confirmationDialog("Unpublish \(mat.displayTitle)?", isPresented: $confirmUnpublish, titleVisibility: .visible) {
             Button("Unpublish", role: .destructive) { unpublish(mat) }
             Button("Keep it", role: .cancel) {}
         } message: {
@@ -815,7 +777,7 @@ private struct OpenMatReviewCard: View {
                 OpenMatStatusBadge(status: mat.status)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text(mat.title).mmFont(.display, 18, tracking: -0.015, lineHeight: 1.15).foregroundStyle(MMColor.textPrimary)
+                Text(mat.displayTitle).mmFont(.display, 18, tracking: -0.015, lineHeight: 1.15).foregroundStyle(MMColor.textPrimary)
                 Text("\(mat.schedule) · \(mat.style.label)")
                     .mmFont(.body, 13, lineHeight: 1.3).foregroundStyle(MMColor.textSecondary)
                 Text("\(mat.venue) · \(mat.city)")

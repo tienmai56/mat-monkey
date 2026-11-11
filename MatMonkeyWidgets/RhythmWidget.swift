@@ -137,7 +137,7 @@ struct RhythmWidgetView: View {
         } else {
             HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 0) {
-                    mediumCount(summary, fresh: fresh, stale: stale, entries: rhythm.entries, palette: palette)
+                    mediumCount(summary, fresh: fresh, stale: stale, palette: palette)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(label)
                     Spacer(minLength: 6)
@@ -182,7 +182,7 @@ struct RhythmWidgetView: View {
         }
     }
 
-    private func mediumCount(_ s: RhythmSummary, fresh: Bool, stale: String?, entries: [String: Int], palette: WidgetPalette) -> some View {
+    private func mediumCount(_ s: RhythmSummary, fresh: Bool, stale: String?, palette: WidgetPalette) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             if fresh {
                 Text("Your rhythm starts with one log.")
@@ -202,28 +202,14 @@ struct RhythmWidgetView: View {
                 Text("this month")
                     .font(WidgetFont.body(large ? 15 : 12, .semibold))
                     .foregroundStyle(palette.ink2)
-                if !large, let line = Self.daysLine(s, stale: stale, hasHistory: !entries.isEmpty) {
+                if !large, let stale {
                     HStack(spacing: 4) {
-                        if s.today > 0 && stale == nil { WidgetIcon(name: "check-bold", size: 12, color: palette.check).widgetAccentable() }
-                        if stale != nil { WidgetIcon(name: "cloud-off", size: 12, color: palette.ink3) }
-                        Text(line).font(WidgetFont.body(12)).foregroundStyle(palette.ink3).lineLimit(1).minimumScaleFactor(0.85)
+                        WidgetIcon(name: "cloud-off", size: 12, color: palette.ink3)
+                        Text(stale.replacingOccurrences(of: "As of", with: "as of")).font(WidgetFont.body(12)).foregroundStyle(palette.ink3).lineLimit(1).minimumScaleFactor(0.85)
                     }
                     .padding(.top, 1)
                 }
             }
-        }
-    }
-
-    /// Sessions vs days, in words: "on 4 days", "5 days, today included", "5 days · twice today".
-    static func daysLine(_ s: RhythmSummary, stale: String?, hasHistory: Bool) -> String? {
-        if s.sessionsThisMonth == 0 { return hasHistory ? "Rest is part of training." : nil }
-        let days = "\(s.daysThisMonth) \(WidgetWording.days(s.daysThisMonth))"
-        if let stale { return "\(days) · \(stale.replacingOccurrences(of: "As of", with: "as of"))" }
-        switch s.today {
-        case 0: return "on \(days)"
-        case 1: return "\(days), today included"
-        case 2: return "\(days) · twice today"
-        default: return "\(days) · \(s.today) times today"
         }
     }
 

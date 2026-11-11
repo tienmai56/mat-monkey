@@ -6687,7 +6687,7 @@ final class OpenMatTests: XCTestCase {
         XCTAssertNil(draft.problem)
 
         let payload = draft.payload
-        XCTAssertEqual(payload["title"] as? String, "Saturday open mat", "An empty title uses the day's name")
+        XCTAssertEqual(payload["title"] as? String, "Ralph Gracie SF", "The gym name is the title")
         XCTAssertEqual(payload["venue"] as? String, "Ralph Gracie SF")
         XCTAssertEqual(payload["weekday"] as? Int, 6)
         XCTAssertEqual(payload["starts_minute"] as? Int, 660)
@@ -6723,6 +6723,9 @@ final class OpenMatTests: XCTestCase {
                           style: .both, amenities: [], status: .live)
         XCTAssertEqual(mat.schedule, "Sat, Nov 14 · 10:00 AM")
         XCTAssertEqual(OpenMatDraft(mat).repeats, false)
+        var edited = OpenMatDraft(mat)
+        edited.venue = "  New Gym  "
+        XCTAssertEqual(edited.payload["title"] as? String, "New Gym", "Fixing a listing uses the updated gym")
         mat.occursOn = nil
         XCTAssertEqual(mat.schedule, "Every Saturday · 10:00 AM")
     }
@@ -6757,6 +6760,7 @@ final class OpenMatTests: XCTestCase {
         XCTAssertEqual(ticket.month, "Nov")
         XCTAssertEqual(ticket.time, "11:00 AM")
         XCTAssertEqual(ticket.gym, "Gym")
+        XCTAssertEqual(ticket.title, "Gym", "Older custom titles display the gym name")
     }
 
     func testNotificationsOpenTheOpenMatScreens() {
@@ -6835,7 +6839,6 @@ final class OpenMatTests: XCTestCase {
         ui.runtime = runtime
         var draft = OpenMatDraft()
         draft.id = "existing"
-        draft.title = "Sunday no-gi"
         draft.venue = "10th Planet SF"
         draft.city = "San Francisco"
         draft.weekday = 7
@@ -6843,7 +6846,7 @@ final class OpenMatTests: XCTestCase {
         XCTAssertTrue(saved)
         XCTAssertEqual(sent.map(\.0), ["submit_open_mat"])
         XCTAssertEqual(sent.first?.1["id"] as? String, "existing", "Fixing resends the same open mat")
-        XCTAssertEqual(sent.first?.1["title"] as? String, "Sunday no-gi")
+        XCTAssertEqual(sent.first?.1["title"] as? String, "10th Planet SF")
         XCTAssertFalse(ui.savingOpenMat)
 
         let review = await ui.reviewOpenMat("existing", approve: false, note: "")
