@@ -624,7 +624,7 @@ struct StoryShareModifier: ViewModifier {
         } actions: {
             VStack(spacing: MMSpace.s3) {
                 MMButton(working == .instagram ? "Making your story…" : "Share to Instagram story",
-                         iconLeft: "send", fullWidth: true) { run(.instagram, story: story) }
+                         iconLeft: "share-2", fullWidth: true) { run(.instagram, story: story) }
                     .accessibilityIdentifier("story-share-instagram")
                 MMButton(working == .save ? "Saving…" : "Save video", variant: .ghost, fullWidth: true) {
                     run(.save, story: story)

@@ -5,6 +5,7 @@ import SwiftUI
 /// Lucide v0.454.0 (ISC), from `assets/icons/`. Each glyph ships as a template
 /// SVG at a 2px stroke, a `-bold` 2.5px variant (active tab, buttons, checks)
 /// and, for flame / heart / star / bookmark, a `-filled` variant.
+/// `share-2` is the custom outlined curved share arrow used throughout the app.
 struct MMIcon: View {
     enum Weight { case regular, bold }
 

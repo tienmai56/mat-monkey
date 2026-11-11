@@ -525,7 +525,7 @@ Native: `Features/Goals/GoalsScreen.swift`, `Features/Goals/GoalSharing.swift`, 
 
 ### Share to your story
 
-People who trained in a published memory see a plain ink **share-2** icon button (44pt, same weight as Comment, aria "Share to your story") at the right end of the post's Like · Comment row. It is deliberately quiet: no tint, label or pulse, so Like stays the only coral on the card. "On N profiles" sits in the post's date line.
+People who trained in a published memory see a plain ink **outlined curved share arrow** (`share-2`) icon button (44pt, same weight as Comment, aria "Share to your story") beside the comment count in the post's Like · Comment row. It is deliberately quiet: no tint, label or pulse, so Like stays the only coral on the card. "On N profiles" sits in the post's date line.
 
 The button opens a sheet, **Share to your story** ("The Silverback hops on your photo. Pick its move."): a half-size live preview of the 9:16 story, a **Monkey move** picker (3-column chips), a **Show who trained** switch ("First names and gym only", on by default), the primary **Share to Instagram story** and a ghost **Save video**. The story is a paper canvas with the first photo (or a video's first frame, or the caption for note-only posts) in a tilted polaroid, the gym on a tape label, the session title and first names, and the `MMWordmark` lockup; Instagram's top and bottom overlays stay clear.
 
@@ -694,3 +694,7 @@ Two independent widget kinds, each small (5 weeks) and medium (12 weeks), with n
 4. Copy icons from `assets/icons/` and fonts from `assets/fonts/`; don't hand-draw SVGs or use emoji.
 5. When adding a token, update the CSS first, then regenerate the spec JSON / Tailwind preset and this file.
 6. Native iOS (SwiftUI): mirror the semantic aliases as `Color` assets with the same names (`bgApp`, `surfaceCard`, `textPrimary`, `accent` …) and the type scale as `Font` extensions.
+
+### Share icon
+
+All share actions use the outlined curved right arrow (`share-2`), following the Facebook-style reference. This custom glyph is an exception to the Lucide-only rule. Use the same template asset in posts, session menus, goals, reflection feedback, and sharing buttons; preserve each action's existing label, size, tint and behavior. Regular and bold assets share the same path; the web icon map and SVG source match them. Publishing and sharing buttons use this arrow; invitation sends keep `send`.
