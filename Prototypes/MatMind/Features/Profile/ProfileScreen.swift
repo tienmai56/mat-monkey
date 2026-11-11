@@ -997,7 +997,7 @@ private struct NotificationRow: View {
         case .openMatLive: ("map-pin", MMColor.mint500)
         case .openMatSentBack: ("pencil", MMColor.sun600)
         case .openMatReview: ("shield", MMColor.accent)
-        case .openMatCancelled: ("circle-x", MMColor.ink500)
+        case .openMatCancelled, .sessionCancelled: ("circle-x", MMColor.ink500)
         case .openMatNearby: ("map-pin", MMColor.accent)
         }
     }

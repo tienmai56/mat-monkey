@@ -166,6 +166,8 @@ struct Session: Identifiable, Hashable {
     var mediaLoading = false
     var usesMediaGallery = false
     var postAudience: PostAudience = .friends
+    /// Shared by occurrences of a recurring training; absent on one-off sessions.
+    var seriesID: String? = nil
 
     var sessionPhotos: [SessionPhoto] {
         photoContributions ?? photos.map { SessionPhoto(id: $0, author: organizer, source: $0) }
@@ -206,6 +208,7 @@ struct AppNotification: Identifiable, Hashable {
         /// Push-only, at 12:01 AM on the day of a session you're going to; `session` holds its id.
         /// The server keeps these out of the in-app list.
         case sessionToday = "session_today"
+        case sessionCancelled = "session_cancelled"
         /// From the Mat Monkey team (no actor). `session` holds the open mat's id;
         /// `text` is the headline and `quote` the admin's note.
         case openMatLive = "open_mat_live"
@@ -239,7 +242,7 @@ struct AppNotification: Identifiable, Hashable {
     static func destination(kind: Kind, entityID: String?) -> Route? {
         guard let id = entityID, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         switch kind {
-        case .invite, .joined, .sessionPhoto, .sessionToday: return .session(id: id)
+        case .invite, .joined, .sessionPhoto, .sessionToday, .sessionCancelled: return .session(id: id)
         case .comment, .published, .like, .mention: return .post(id: id)
         case .friend: return .friend(id: id)
         case .goalShare, .goalUpdate: return .sharedGoal(id: id)
@@ -294,6 +297,51 @@ enum Route: Hashable {
     case openMatDetail(id: String)
 }
 
+struct SessionRecurrence: Equatable {
+    enum Frequency: Int, CaseIterable {
+        case weekly = 1, fortnightly = 2
+
+        var title: String { self == .weekly ? "Every week" : "Every 2 weeks" }
+    }
+
+    var frequency: Frequency = .weekly
+    /// Inclusive local calendar date. Nil keeps the schedule running.
+    var endsOn: Date? = nil
+
+    func endDateKey(calendar: Calendar) -> String? {
+        guard let endsOn else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: endsOn)
+    }
+
+    /// Preview the same rolling four-week window the server maintains. Calendar
+    /// arithmetic preserves the chosen local time across daylight saving changes.
+    func dates(starting start: Date, calendar: Calendar) -> [Date] {
+        let firstDay = calendar.startOfDay(for: start)
+        let last = calendar.date(byAdding: .day, value: 28, to: firstDay) ?? firstDay
+        let clock = calendar.dateComponents([.hour, .minute, .second], from: start)
+        var dates: [Date] = []
+        var day = firstDay
+        while day <= last {
+            if let endsOn, day > calendar.startOfDay(for: endsOn) { break }
+            // Resolve each date from the original clock, so a missing spring hour
+            // shifts only that occurrence. Standard time wins on a repeated hour,
+            // matching PostgreSQL's timezone conversion for later occurrences.
+            let next = day == firstDay ? start : calendar.nextDate(
+                after: day.addingTimeInterval(-1), matching: clock,
+                matchingPolicy: .nextTimePreservingSmallerComponents, repeatedTimePolicy: .last)
+            if let next { dates.append(next) }
+            guard let following = calendar.date(byAdding: .day, value: frequency.rawValue * 7, to: day) else { break }
+            day = following
+        }
+        return dates
+    }
+}
+
 struct SessionDraft: Equatable {
     static let defaultTitle = "Jiu-Jitsu training"
 
@@ -310,6 +358,7 @@ struct SessionDraft: Equatable {
     var focusItems: [TrainingFocus] = []
     var startsAt: Date? = nil
     var timezone: String = TimeZone.current.identifier
+    var recurrence: SessionRecurrence? = nil
 
     static func suggestedTitle(weekday: String, time: String) -> String {
         if weekday == "Sat" { return "Saturday open mat" }

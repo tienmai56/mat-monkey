@@ -621,7 +621,8 @@ final class LiveMatMindRuntime: AppRuntime {
                            note: content.note.isEmpty ? nil : content.note, focusItems: content.focus, startsAt: date,
                            photos: media.sources,
                            photoContributions: media.contributions, mediaLoading: media.loading, usesMediaGallery: media.usesGallery,
-                           postAudience: PostAudience(rawValue: row.text("post_audience")) ?? .friends)
+                           postAudience: PostAudience(rawValue: row.text("post_audience")) ?? .friends,
+                           seriesID: row.text("series_id").isEmpty ? nil : row.text("series_id"))
         }
         let sessions = (model.snapshot.sessions + historical)
             .filter { seenSessions.insert($0.id).inserted }.filter { row in
@@ -1042,9 +1043,16 @@ final class LiveMatMindRuntime: AppRuntime {
         }
         // A past session's partners are added below as attended, without an invitation
         // to something that already happened.
-        let result = await model.perform("create_session", ["title": draft.title, "starts_at": ISO8601DateFormatter().string(from: date), "timezone": draft.timezone,
+        var payload: [String: Any] = ["title": draft.title, "starts_at": ISO8601DateFormatter().string(from: date), "timezone": draft.timezone,
                                                           "venue": draft.gym, "note": SessionNoteCodec.encode(note: draft.note, focus: draft.focusItems),
-                                                          "invited": draft.past ? [] : draft.invited.map(cloudID), "join_mode": draft.privacy.rawValue], key: key)
+                                                          "invited": draft.past ? [] : draft.invited.map(cloudID), "join_mode": draft.privacy.rawValue]
+        if let recurrence = draft.recurrence, !draft.past {
+            payload["interval_weeks"] = recurrence.frequency.rawValue
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: draft.timezone) ?? .current
+            if let end = recurrence.endDateKey(calendar: calendar) { payload["ends_on"] = end }
+        }
+        let result = await model.perform(draft.recurrence != nil && !draft.past ? "create_recurring_session" : "create_session", payload, key: key)
         // Past sessions require the organizer to confirm attendance before publishing.
         if draft.past, let id = result?["id"]?.string {
             for person in draft.invited { _ = await model.perform("manage_participant", ["session_id": id, "user_id": cloudID(person), "remove": false]) }

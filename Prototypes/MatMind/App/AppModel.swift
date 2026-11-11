@@ -1214,7 +1214,7 @@ final class AppModel {
             showToast("Name each focus, or remove the blank one.")
             return
         }
-        let id = createPreviewSession(d)
+        let id = createPreviewTraining(d)
         if !d.past, let goal = pendingPlanGoal { setGoal(goal, forSession: id) }
         pendingPlanGoal = nil
         replace(d.past ? .complete(id: id) : .session(id: id))
@@ -1251,7 +1251,7 @@ final class AppModel {
             if createdSessions[request.id] != nil { continue }
             let id: String?
             if let runtime { id = await runtime.create(request.draft, key: request.id) }
-            else { id = createPreviewSession(request.draft) }
+            else { id = createPreviewTraining(request.draft) }
             guard generation == creationGeneration, let id else { return false }
             createdSessions[request.id] = id
             if let goalToAttach { setGoal(goalToAttach, forSession: id) }
@@ -1260,7 +1260,11 @@ final class AppModel {
         pendingPlanGoal = nil
         if requests.count == 1, let request = requests.first, let id = createdSessions[request.id] {
             replace(request.draft.past ? .complete(id: id) : .session(id: id))
-            showToast(request.draft.invited.isEmpty ? "Session created" : "Invites sent to \(request.draft.invited.count)", .success)
+            if request.draft.recurrence != nil && !request.draft.past {
+                showToast(request.draft.invited.isEmpty ? "Recurring training created" : "Recurring invites sent", .success)
+            } else {
+                showToast(request.draft.invited.isEmpty ? "Session created" : "Invites sent to \(request.draft.invited.count)", .success)
+            }
         } else {
             setTab(.training)
             showToast("\(requests.count) sessions created", .success)
@@ -1268,13 +1272,23 @@ final class AppModel {
         return true
     }
 
-    private func createPreviewSession(_ d: SessionDraft) -> String {
+    private func createPreviewTraining(_ d: SessionDraft) -> String {
+        guard !d.past, let recurrence = d.recurrence, let start = d.startsAt else { return createPreviewSession(d) }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: d.timezone) ?? .current
+        let seriesID = UUID().uuidString
+        let occurrences = d.scheduled(at: recurrence.dates(starting: start, calendar: calendar), calendar: calendar)
+        let ids = occurrences.map { createPreviewSession($0, seriesID: seriesID) }
+        return ids.first ?? createPreviewSession(d, seriesID: seriesID)
+    }
+
+    private func createPreviewSession(_ d: SessionDraft, seriesID: String? = nil) -> String {
         let id = "n\(UUID().uuidString)"
         var people = [Attendee(id: "me", status: .going)]
         people += d.invited.map { Attendee(id: $0, status: d.past ? .going : .invited) }
         let session = Session(id: id, title: d.title, day: d.day, date: d.date, month: d.month, time: d.time, gym: d.gym,
                               organizer: "me", privacy: d.privacy, people: people, note: d.note.isEmpty ? nil : d.note,
-                              focusItems: TrainingFocusTree.normalized(d.focusItems), startsAt: d.startsAt)
+                              focusItems: TrainingFocusTree.normalized(d.focusItems), startsAt: d.startsAt, seriesID: seriesID)
         if d.past { drafts.append(session); return id }
         upcoming.append(session)
         // The first two invitees accept live, so the plan-together journey feels real.
@@ -1654,7 +1668,22 @@ final class AppModel {
         return true
     }
 
-    /// Host only: calls a planned session off. It leaves everyone's schedule.
+    /// Host only: stops the saved repeat rule and cancels its future sessions.
+    func stopRepeating(_ id: String) {
+        guard let session = findSession(id), session.organizer == "me", let seriesID = session.seriesID else { return }
+        if isLive {
+            send("stop_recurring_session", ["series_id": seriesID], success: {
+                self.showToast("Future repeats stopped", .success)
+            })
+            return
+        }
+        let removed = upcoming.filter { $0.seriesID == seriesID && startDate(of: $0) > Date() }.map(\.id)
+        upcoming.removeAll { removed.contains($0.id) }
+        removed.forEach { forgetGoal(forSession: $0) }
+        showToast("Future repeats stopped", .success)
+    }
+
+    /// Host only: calls one planned session off. Other repeats remain scheduled.
     func deleteSession(_ id: String) {
         guard findSession(id)?.organizer == "me" else { return }
         if isLive {

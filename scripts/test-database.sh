@@ -21,3 +21,4 @@ docker exec -i "$container" psql -U postgres -d matmind_test -v ON_ERROR_STOP=1 
 docker exec -i "$container" psql -U postgres -d matmind_test -v ON_ERROR_STOP=1 < supabase/tests/open_mat_submissions.sql
 
 docker exec -i "$container" psql -U postgres -d matmind_test -v ON_ERROR_STOP=1 < supabase/tests/telemetry.sql
+docker exec -i "$container" psql -U postgres -d matmind_test -v ON_ERROR_STOP=1 < supabase/tests/recurring_training.sql

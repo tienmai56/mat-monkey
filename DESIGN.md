@@ -382,6 +382,20 @@ Streak rule: a week counts when two friends both participate in ≥1 **completed
 
 **Already happened** uses the same card, picking one day up to 12 months back. It opens on the last two weeks (last week and this week), with yesterday picked and the visible date range as its title. The **When** hint names the pick ("Yesterday" or "Mon, Nov 2"). Today and later are disabled; you plan those under Upcoming. Paging works the same way, and collapsing an earlier month shows its last two weeks. A pick the card isn't showing reads "Picked Mon, Nov 2" under the grid. Switching to Already happened resets it to yesterday.
 
+### Recurring training
+
+Upcoming adds one **unboxed Repeat row** directly below the existing time chips,
+on the paper background: repeat-2 icon, **Repeat**, current frequency and chevron.
+When enabled, show a muted weekday/time/end summary beneath it. Keep the original
+calendar card, outlined time chips, Location and Description input boxes. The row
+opens a content-sized **Repeat training** sheet with **Doesn't repeat**, **Every
+week**, **Every 2 weeks**, and an optional inclusive end date (default no end date).
+Repeating uses one starting date; one-off plans retain multi-select. Hide Repeat
+under Already happened. The primary action says **Create recurring training** or
+**Send recurring invites to N**. Each date has its own RSVP and edits. Training's
+delete confirmation offers **Delete session** and, for a series, **Stop all future
+repeats**; stopping preserves past sessions. See `docs/recurring-training.md`.
+
 ### Session focus outline
 
 Session planning keeps its existing title, date picker, time pills, gym search, privacy controls, and footer actions. Upcoming omits the instructional sentence about choosing days with the same time and details. **Description** is an always-visible optional three-line `MMTextField`, replacing Add a note. **What are we working on?** shows one white checklist card using `MMCheckbox` (24pt, radius 8, coral checked state), body typography, and card/spacing tokens. The empty state starts with an unchecked row, a borderless **Focus title** field and a smaller **Add a description** field. Both fields are edited directly in the row. **Compact card (option A):** the white surface hugs the checklist rows with 12pt padding and 12pt row spacing, without separators or an internal footer. Title and description editing fields use 24pt minimum line heights. A small, left-aligned coral **+ Add focus** action sits outside the card, with a 44pt touch target and no button background. It appends a row in place and focuses its title; an existing untouched blank row is reused. No additional editor sheet opens while planning or logging. Checked focus titles show a strikethrough in the form, inline editor, session details, and share composer; unchecking removes it. Descriptions and private goal references remain readable. The existing session-detail edit sheet uses the same inline checklist and commits changes only on Save.
