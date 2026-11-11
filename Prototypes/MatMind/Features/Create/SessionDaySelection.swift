@@ -184,6 +184,7 @@ struct SessionDaySelection {
     private(set) var past: CalendarWindow
     /// Editing replaces one selected day; it must never toggle off the saved date.
     private(set) var isEditing = false
+    private(set) var repeats = false
 
     init(now: Date = Date(), calendar: Calendar = .current) {
         self.calendar = calendar
@@ -226,6 +227,12 @@ struct SessionDaySelection {
     var pastDateIsToday: Bool { pastDate == today }
     var sortedSelectedDates: [Date] { selectedDates.sorted() }
 
+    /// A repeating training has one starting date. One-off plans retain multi-select.
+    mutating func setRepeating(_ value: Bool) {
+        repeats = value
+        if value { selectedDates = Set(sortedSelectedDates.prefix(1)) }
+    }
+
     func window(_ mode: Mode) -> CalendarWindow { mode == .upcoming ? upcoming : past }
 
     func isPickable(_ day: Date, mode: Mode) -> Bool { window(mode).contains(calendar.startOfDay(for: day)) }
@@ -242,7 +249,7 @@ struct SessionDaySelection {
         guard isPickable(day, mode: mode) else { return }
         switch mode {
         case .upcoming:
-            if isEditing { selectedDates = [day] }
+            if isEditing || repeats { selectedDates = [day] }
             else if selectedDates.contains(day) { selectedDates.remove(day) } else { selectedDates.insert(day) }
         case .past:
             pastDate = day

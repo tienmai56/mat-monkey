@@ -2605,6 +2605,57 @@ final class SessionDaySelectionTests: XCTestCase {
 }
 
 final class MultiDayScheduleTests: XCTestCase {
+    @MainActor
+    func testRecurringPreviewCreatesOneSeriesAndRetryDoesNotDuplicateDates() async throws {
+        let ui = AppModel(live: false)
+        let start = calendar.date(byAdding: .day, value: 1, to: Date())!
+        var recurring = draft(title: "Partner drills")
+        recurring.recurrence = SessionRecurrence()
+        let request = SessionCreationRequest(draft: recurring.scheduled(on: [start], calendar: calendar)[0])
+        let saved = await ui.createSessions([request], presentingResult: false)
+        XCTAssertTrue(saved)
+        let created = ui.upcoming.filter { $0.seriesID != nil }
+        XCTAssertEqual(created.count, 5)
+        XCTAssertEqual(Set(created.compactMap(\.seriesID)).count, 1)
+        let retried = await ui.createSessions([request], presentingResult: false)
+        XCTAssertTrue(retried)
+        XCTAssertEqual(ui.upcoming.filter { $0.seriesID != nil }.count, 5)
+        ui.stopRepeating(try XCTUnwrap(created.first).id)
+        XCTAssertTrue(ui.upcoming.allSatisfy { $0.seriesID == nil })
+    }
+
+    func testRepeatingScheduleKeepsLocalTimeAcrossDSTAndHonorsInclusiveEnd() {
+        let start = date("2027-03-07T18:00:00Z")
+        let weekly = SessionRecurrence()
+        let dates = weekly.dates(starting: start, calendar: calendar)
+        XCTAssertEqual(dates.count, 5)
+        XCTAssertEqual(dates[1], date("2027-03-14T17:00:00Z"))
+        XCTAssertTrue(dates.allSatisfy { calendar.component(.hour, from: $0) == 10 })
+        let bounded = SessionRecurrence(frequency: .fortnightly, endsOn: date("2027-03-21T07:00:00Z"))
+        XCTAssertEqual(bounded.dates(starting: start, calendar: calendar), [start, date("2027-03-21T17:00:00Z")])
+        XCTAssertEqual(bounded.endDateKey(calendar: calendar), "2027-03-21")
+        let gap = weekly.dates(starting: date("2027-03-07T10:30:00Z"), calendar: calendar)
+        XCTAssertEqual(gap[1], date("2027-03-14T10:30:00Z"), "A missing 2:30 AM shifts to 3:30 AM once")
+        XCTAssertEqual(gap[2], date("2027-03-21T09:30:00Z"), "The next week returns to 2:30 AM")
+        let fold = weekly.dates(starting: date("2027-10-31T08:30:00Z"), calendar: calendar)
+        XCTAssertEqual(fold[1], date("2027-11-07T09:30:00Z"), "A repeated hour uses standard time, like PostgreSQL")
+    }
+
+    func testRepeatingDateSelectionUsesOneStartAndRestoresMultiSelect() {
+        var selection = SessionDaySelection(now: date("2026-11-10T20:00:00Z"), calendar: calendar)
+        let first = date("2026-11-14T08:00:00Z"), second = date("2026-11-21T08:00:00Z")
+        selection.pick(first, mode: .upcoming)
+        selection.pick(second, mode: .upcoming)
+        selection.setRepeating(true)
+        XCTAssertEqual(selection.sortedSelectedDates, [first])
+        selection.pick(second, mode: .upcoming)
+        selection.pick(second, mode: .upcoming)
+        XCTAssertEqual(selection.sortedSelectedDates, [second])
+        selection.setRepeating(false)
+        selection.pick(first, mode: .upcoming)
+        XCTAssertEqual(selection.sortedSelectedDates, [first, second])
+    }
+
     private var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
