@@ -1378,7 +1378,7 @@ final class LiveMatMindRuntime: AppRuntime {
         }
         guard model.userID == owner else { return nil }
         return OpenMatBoard(admin: rows.admin, mine: rows.mine.map(openMat), live: rows.live.map(openMat), review: rows.review.map(openMat),
-                            homeCity: rows.home_city, alerts: rows.alerts ?? true)
+                            cancelled: (rows.cancelled ?? []).map(openMat), homeCity: rows.home_city, alerts: rows.alerts ?? true)
     }
     private func openMatPeople(_ row: SocialRow) -> [SocialRow] {
         guard case .array(let values) = row.values["going_people"] else { return [] }

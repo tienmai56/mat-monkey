@@ -61,6 +61,7 @@ struct SocialRow: Codable, Identifiable, Equatable {
     }
 }
 struct OpenMatBoardRows: Decodable {
+    var cancelled: [SocialRow]? = nil
     var admin: Bool
     var mine: [SocialRow]
     var live: [SocialRow]

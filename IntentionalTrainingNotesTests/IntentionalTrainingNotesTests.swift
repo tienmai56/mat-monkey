@@ -6763,6 +6763,37 @@ final class OpenMatTests: XCTestCase {
         XCTAssertEqual(ticket.title, "Gym", "Older custom titles display the gym name")
     }
 
+    func testCancelledOpenMatBoardDecodingAndCompatibility() throws {
+        let legacy = Data(#"{"admin":false,"mine":[],"live":[],"review":[]}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(OpenMatBoardRows.self, from: legacy).cancelled)
+        let cancelled = Data(#"{"admin":false,"mine":[],"live":[],"review":[],"cancelled":[{"id":"m","status":"archived","next_on":"2026-11-14"}]}"#.utf8)
+        let rows = try JSONDecoder().decode(OpenMatBoardRows.self, from: cancelled)
+        XCTAssertEqual(rows.cancelled?.first?.id, "m")
+        XCTAssertEqual(rows.cancelled?.first?.text("status"), "archived")
+        XCTAssertTrue(rows.live.isEmpty)
+    }
+
+    @MainActor
+    func testCancelledOpenMatsStayOutsideDiscoveryAndDetails() async throws {
+        let ui = AppModel(live: false)
+        ui.reset()
+        await ui.loadOpenMats()
+        var cancelled = try XCTUnwrap(ui.openMatsNearby.first)
+        cancelled.status = .archived
+        cancelled.nextOn = "2026-11-14"
+        ui.openMatBoard.live.removeAll { $0.id == cancelled.id }
+        ui.openMatBoard.review.removeAll { $0.id == cancelled.id }
+        ui.openMatBoard.cancelled = [cancelled]
+        XCTAssertFalse(ui.openMatsNearby.contains { $0.id == cancelled.id })
+        XCTAssertNil(ui.openMat(cancelled.id), "Cancelled cards never resolve to details")
+        await ui.setOpenMatGoing(cancelled.id, true)
+        XCTAssertEqual(ui.openMatBoard.cancelled, [cancelled], "Joining cannot mutate a cancelled card")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let future = try XCTUnwrap(OpenMat.day("2027-01-01", calendar: calendar))
+        XCTAssertEqual(OpenMat.dayText(cancelled.nextDate(calendar: calendar, now: future), calendar: calendar), "2026-11-14")
+    }
+
     func testNotificationsOpenTheOpenMatScreens() {
         XCTAssertEqual(AppNotification.Kind(rawValue: "open_mat_live"), .openMatLive)
         XCTAssertEqual(AppNotification.destination(kind: .openMatLive, entityID: "m"), .openMatDetail(id: "m"), "Approval opens the open mat")
