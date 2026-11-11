@@ -1850,13 +1850,14 @@ struct TrainingWeekCard: View {
             // The count confirms a successful log; keep removal and failure feedback visible.
             let confirmation = toast.flatMap { $0.message == "Training logged" ? nil : $0 }
             VStack(alignment: .leading, spacing: MMSpace.s2) {
-                // Original single title row: Undo (this week) or Today (older weeks) sits beside the chevrons.
+                // Original single title row: Undo, or Today on older weeks, sits beside the chevrons.
                 HStack(spacing: MMSpace.s2) {
                     Text(weekTitle)
                         .mmFont(.display, 18)
                         .foregroundStyle(MMColor.paper)
                     Spacer(minLength: MMSpace.s2)
-                    if browsingHistory {
+                    // Undo wins the slot while it is available; otherwise older weeks offer Today.
+                    if browsingHistory && !mm.canUndoActivityTraining {
                         todayButton
                     } else {
                         // Keep space reserved so Undo never moves the date grid.
@@ -1892,7 +1893,7 @@ struct TrainingWeekCard: View {
     private var instruction: Text {
         guard browsingHistory else { return Text("Tap a day you trained. It counts right away.") }
         return Text(weekRange).fontWeight(.semibold).foregroundColor(MMColor.paper)
-            + Text(" · Tap a day to see or add training.")
+            + Text(" · Tap a day you trained.")
     }
 
     private var todayButton: some View {
@@ -2018,7 +2019,7 @@ struct TrainingWeekCard: View {
             .mmFont(.body, 11, .semibold, lineHeight: 1)
             .foregroundStyle(today ? MMColor.coral300 : future ? MMColor.ink400 : MMColor.ink300)
         return ZStack {
-            Button { if browsingHistory { selected = date } else { log(date) } } label: {
+            Button { log(date) } label: {
                 VStack(spacing: 7) {
                     weekday
                     Text(date.formatted(.dateTime.day()))
@@ -2038,9 +2039,9 @@ struct TrainingWeekCard: View {
             }
             .buttonStyle(DayPressStyle())
             .accessibilityLabel("\(date.formatted(.dateTime.weekday(.wide).month(.wide).day())), \(quick) training \(quick == 1 ? "log" : "logs")\(planned ? ", planned session" : "")")
-            .accessibilityHint(future ? "Future day" : browsingHistory ? "Opens training logs for this day" : "Logs training now")
+            .accessibilityHint(future ? "Future day" : "Logs training now")
             .accessibilityActions {
-                if removable && !browsingHistory {
+                if removable {
                     Button("Remove one quick log") { Task { await mm.removeLatestQuickLog(on: date, inline: true) } }
                 }
             }
@@ -2051,16 +2052,13 @@ struct TrainingWeekCard: View {
                 Color.clear.frame(width: 40, height: 40).allowsHitTesting(false)
                     .overlay(alignment: .topTrailing) {
                         if quick > 0 {
-                            Button {
-                                if browsingHistory { selected = date }
-                                else { Task { await mm.removeLatestQuickLog(on: date, inline: true) } }
-                            } label: {
+                            Button { Task { await mm.removeLatestQuickLog(on: date, inline: true) } } label: {
                                 quickLogCountBadge(quick)
                                     .frame(width: 24, height: 24).contentShape(Circle())
                             }
                             .buttonStyle(.plain)
-                            .disabled(!browsingHistory && !removable)
-                            .accessibilityLabel(browsingHistory ? "View training logs for \(date.formatted(.dateTime.month(.wide).day()))" : "Remove one quick log from \(date.formatted(.dateTime.month(.wide).day()))")
+                            .disabled(!removable)
+                            .accessibilityLabel("Remove one quick log from \(date.formatted(.dateTime.month(.wide).day()))")
                             .accessibilityValue("\(quick) training \(quick == 1 ? "log" : "logs")")
                             .offset(x: 6, y: -6)
                         }
@@ -2080,7 +2078,7 @@ struct TrainingWeekCard: View {
             }
             .frame(maxWidth: .infinity, minHeight: 66)
         }
-        .disabled(mm.busy || (!browsingHistory && mm.trainingTap(date, isActivity: true) == .disabled))
+        .disabled(mm.busy || mm.trainingTap(date, isActivity: true) == .disabled)
         .modifier(TrainingPop(trigger: quick))
     }
 
