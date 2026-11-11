@@ -45,7 +45,7 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
                 Text(session.text("title"), style = MaterialTheme.typography.titleMedium)
                 Text(session.text("venue"), style = MaterialTheme.typography.bodySmall)
                 Text(displayDate(session.text("starts_at")), style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
-                Text("With ${snapshot.name(session.text("organizer"))}", style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { MMAvatar(snapshot.name(session.text("organizer")), Modifier.size(28.dp)); Text("With ${snapshot.name(session.text("organizer"))}", style = MaterialTheme.typography.bodySmall) }
             }
             MMIcon("chevron-right", "Open training")
         }
@@ -94,13 +94,15 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
         MMInput(draft.title, { update(draft.copy(title = it)) }, "Session title")
         if (editing == null && !draft.locked) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(!draft.past, { update(draft.copy(past = false, dates = emptySet())) }, { Text("Upcoming") })
-            FilterChip(draft.past, { update(draft.copy(past = true, dates = setOf(LocalDate.now().minusDays(1).toString()))) }, { Text("Already happened") })
+            FilterChip(draft.past, { update(draft.copy(past = true, intervalWeeks = 0, endsOn = null, dates = setOf(LocalDate.now().toString()))) }, { Text("Already happened") })
         }
         Text("When", style = MaterialTheme.typography.titleMedium)
-        SessionCalendar(draft.dates.ifEmpty { setOf(draft.date) }, draft.past, !draft.locked, editingDate = if (editing != null) initial.date else null) { selected ->
-            update(draft.copy(dates = selected))
+        SessionCalendar(draft.dates.ifEmpty { setOf(draft.date) }, draft.past, !draft.locked, editingDate = if (editing != null) initial.date else null, single = draft.intervalWeeks > 0) { selected ->
+            update(draft.copy(dates = if (draft.intervalWeeks > 0) setOf((selected - draft.dates).firstOrNull() ?: selected.first()) else selected))
         }
         SessionTimeChoices(draft.time, !draft.locked) { update(draft.copy(time = it)) }
+        if (editing == null && !draft.past) RepeatRow(draft.intervalWeeks, draft.endsOn, draft.dates.firstOrNull() ?: draft.date, !draft.locked,
+            { update(draft.repeating(it)) }, { update(draft.copy(endsOn = it)) })
         if (editing != null) {
             draft.additional.forEach { extra -> key(extra.id) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -139,7 +141,7 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
         }
         }
         if (draft.locked) Text(if (draft.originalSaved) "Session updated. Retry to save any remaining additional sessions." else "Your schedule is saved for retry. Completed sessions will not be created again.", color = MMColor.textSecondary)
-        MMButton(if (draft.locked) "Retry remaining sessions" else if (editing != null) "Save training" else if (draft.past) "Log a past session" else "Plan a training", { model.run {
+        MMButton(if (draft.locked) "Retry remaining sessions" else if (editing != null) "Save training" else if (draft.past) "Log a past session" else if (draft.intervalWeeks > 0) "Plan recurring training" else "Plan a training", { model.run {
             val chosen = draft.dates.ifEmpty { setOf(draft.date) }.sorted()
             require(chosen.isNotEmpty()) { "Choose at least one day." }
             val window = CalendarWindow(LocalDate.now(), draft.past)
@@ -158,8 +160,10 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
                 for (date in chosen) {
                     var id = progress.created[date]
                     if (id == null) {
-                        val perDay = JsonObject(fields + jsonObject("starts_at" to starts.getValue(date).toString()))
-                        id = model.command("create_session", perDay, "plan:${draft.intent}:$date", refresh = false).text("id")
+                        val perDay = JsonObject(fields + jsonObject("starts_at" to starts.getValue(date).toString()) +
+                            if (draft.intervalWeeks > 0) jsonObject("interval_weeks" to draft.intervalWeeks, "ends_on" to draft.endsOn) else jsonObject())
+                        id = model.command(if (draft.intervalWeeks > 0) "create_recurring_session" else "create_session", perDay, "plan:${draft.intent}:$date", refresh = false).text("id")
+                        require(id.isNotBlank()) { "The session could not be saved. Try again." }
                         progress = progress.copy(created = progress.created + (date to id))
                         model.repository.saveDraft(draftKey, wireJson.encodeToString(PlanDraft.serializer(), progress)); update(progress, force = true)
                     }
@@ -225,7 +229,6 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
             Text(item.title, style = (if (depth == 0) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium).copy(textDecoration = if (item.isCompleted) TextDecoration.LineThrough else TextDecoration.None))
         } }
         if (session.instant("starts_at")?.isAfter(Instant.now()) == false && session.text("status") != "cancelled") {
-            PostAudience(model, snapshot, session, owner)
             SessionPhotos(model, snapshot, session, owner)
             val myAttendance = snapshot.participants.firstOrNull { it.text("session_id") == id && it.text("user_id") == owner }
             if (myAttendance?.text("rsvp") == "going" && !myAttendance.flag("attended") && session.text("status") == "planned" && snapshot.quick_logs != null)
@@ -245,6 +248,7 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
                     val token = model.command("session_token", jsonObject("session_id" to id), refresh = false).text("token")
                     share(context, InvitationLinks.make(Invitation("session", token), BuildConfig.APP_LINK_HOST, BuildConfig.APP_LINKS_ENABLED))
                 } }, Modifier.fillMaxWidth(), enabled = !busy, primary = false)
+                if (session.text("series_id").isNotBlank()) StopRepeatsButton(model, session.text("series_id"))
                 TextButton({ cancel = true }) { Text("Cancel training", color = MMColor.danger500) }
             } else {
                 val rsvp = participants.firstOrNull { it.text("user_id") == owner }?.text("rsvp")

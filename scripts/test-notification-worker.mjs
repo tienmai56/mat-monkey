@@ -67,7 +67,7 @@ for (const note of [
 const rsa = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1,0,1]), hash: 'SHA-256' }, true, ['sign','verify']);
 const rsaPem = '-----BEGIN PRIVATE KEY-----\n' + Buffer.from(await crypto.subtle.exportKey('pkcs8',rsa.privateKey)).toString('base64') + '\n-----END PRIVATE KEY-----';
 const fcmAccount = JSON.stringify({ project_id:'android-test', client_email:'test@android-test.iam.gserviceaccount.com', private_key:rsaPem });
-function mixedMock(t, { statuses = [200], errorCode = 'UNAVAILABLE', attempts = 1, apnsConfigured = true, retryAfter = null, apnsStatus = 200, kind = 'invite' } = {}) {
+function mixedMock(t, { statuses = [200], errorCode = 'UNAVAILABLE', attempts = 1, apnsConfigured = true, retryAfter = null, apnsStatus = 200, kind = 'invite', matStatus = 'live' } = {}) {
   const oldFcm = env.FCM_SERVICE_ACCOUNT_JSON, oldApns = env.APNS_PRIVATE_KEY;
   env.FCM_SERVICE_ACCOUNT_JSON = fcmAccount;
   if (!apnsConfigured) delete env.APNS_PRIVATE_KEY;
@@ -92,6 +92,7 @@ function mixedMock(t, { statuses = [200], errorCode = 'UNAVAILABLE', attempts = 
     switch (target.pathname) {
       case '/rest/v1/rpc/claim_notifications': return Response.json([{id:'mixed-note',attempts}]);
       case '/rest/v1/notifications': return Response.json([{id:'mixed-note',recipient:'recipient',actor:'actor',kind,entity_id:'session-id',message:'invited you to train'}]);
+      case '/rest/v1/open_mats': return Response.json(matStatus ? [{status:matStatus}] : []);
       case '/rest/v1/sessions': return Response.json([{status:'planned',starts_at:new Date(Date.now()+3600000).toISOString()}]);
       case '/rest/v1/session_participants': return Response.json([{rsvp:'going'}]);
       case '/rest/v1/account_settings': return Response.json([{push_enabled:true}]);
@@ -293,6 +294,7 @@ for (const status of ['live', 'archived', null]) {
           return Response.json(status ? [{ status }] : []);
         case '/rest/v1/account_settings': return Response.json([{ push_enabled: true }]);
         case '/rest/v1/device_tokens': return Response.json([{ token: 'device-token', environment: 'sandbox' }]);
+        case '/rest/v1/notification_deliveries': return options.method === 'POST' ? new Response(null, {status:201}) : Response.json([]);
         case '/rest/v1/notification_outbox': completed = true; return new Response(null, { status: 204 });
         default: throw new Error(`Unexpected request: ${url}`);
       }
@@ -308,5 +310,17 @@ for (const status of ['live', 'archived', null]) {
     } else {
       assert.equal(payload, undefined);
     }
+  });
+}
+
+for (const matStatus of ['live', 'archived', null]) {
+  test(`Android open mat push respects current status ${matStatus}`, async t => {
+    const state = mixedMock(t, { kind:'open_mat_nearby', matStatus });
+    assert.equal((await handler(request())).status,200);
+    if (matStatus === 'live') {
+      assert.equal(state.payload.message.android.priority,'NORMAL');
+      assert.equal(state.payload.message.android.notification.channel_id,'session_reminders');
+      assert.equal(state.payload.message.data.entity_id,'session-id');
+    } else { assert.equal(state.fcm,0); assert.equal(state.apns,0); }
   });
 }

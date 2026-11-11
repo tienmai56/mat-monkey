@@ -36,6 +36,9 @@ import kotlinx.serialization.Serializable
 @Serializable data object BlockedPeople
 @Serializable data object Settings
 @Serializable data object EditMonkey
+@Serializable data class OpenMatDetail(val id: String)
+@Serializable data class OpenMatForm(val id: String? = null)
+@Serializable data object OpenMatReview
 @Serializable data object EditProfile
 
 @Composable fun MatMonkeyApp(model: MatMonkeyViewModel) {
@@ -94,6 +97,8 @@ import kotlinx.serialization.Serializable
     LaunchedEffect(tap) { tap?.let { (kind,id) ->
         when (kind) {
             "invite", "joined", "session_today", "session_photo" -> nav.navigate(TrainingDetail(id))
+            "open_mat_review" -> nav.navigate(OpenMatReview)
+            "open_mat_live", "open_mat_sent_back", "open_mat_nearby", "open_mat_cancelled" -> nav.navigate(OpenMatDetail(id))
             "friend" -> nav.navigate(FriendDetail(id))
             "goal_share", "goal_update" -> nav.navigate(SharedGoal(id))
             else -> nav.navigate(PostDetail(id))
@@ -119,12 +124,15 @@ import kotlinx.serialization.Serializable
         composable<FriendDetail> { entry -> FriendScreen(model, snapshot, owner, entry.toRoute<FriendDetail>().id, nav) }
         composable<Notifications> { NotificationsScreen(model, snapshot, nav) }
         composable<BlockedPeople> { BlockedPeopleScreen(model) { nav.popBackStack() } }
+        composable<OpenMatDetail> { entry -> OpenMatScreen(model, owner, entry.toRoute<OpenMatDetail>().id, nav) }
+        composable<OpenMatForm> { entry -> OpenMatEditor(model, owner, entry.toRoute<OpenMatForm>().id, nav) }
+        composable<OpenMatReview> { OpenMatReviewScreen(model, nav) }
         composable<Settings> { SettingsScreen(model, nav) }
         composable<EditMonkey> { ProfileEditor(model, snapshot, false, { nav.popBackStack() }, monkeyOnly = true) }
         composable<EditProfile> { ProfileEditor(model, snapshot, false, onDone = { nav.popBackStack() }) }
     }
 }
-@Composable fun ScreenContent(title: String, back: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+@Composable fun ScreenContent(title: String, back: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null, footer: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             if (back != null) IconButton(back) { MMIcon("arrow-left", "Go back") } else MMLogo(Modifier.size(32.dp))
@@ -132,6 +140,7 @@ import kotlinx.serialization.Serializable
             action?.invoke()
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
+        footer?.invoke()
     }
 }
 @Composable private fun WelcomeScreen(model: MatMonkeyViewModel) {
@@ -161,6 +170,7 @@ import kotlinx.serialization.Serializable
     var statsTab by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(statsProgress) { if (statsProgress) { tab = 3; statsTab = 0; model.showStatsProgress.value = false } }
     LaunchedEffect(statsActivity) { if (statsActivity) { tab = 3; statsTab = 1; model.showStatsActivity.value = false } }
+    LaunchedEffect(tab) { if (tab != 0) model.clearActivityUndo() }
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             when (tab) {

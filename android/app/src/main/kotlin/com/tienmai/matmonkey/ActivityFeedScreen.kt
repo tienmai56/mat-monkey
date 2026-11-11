@@ -20,6 +20,7 @@ import java.time.*
     val undoTraining by model.undoTraining.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val techniqueLog by model.techniqueLog.collectAsStateWithLifecycle()
+    LaunchedEffect(owner, snapshot.person(owner)?.text("gym")) { model.loadOpenMats() }
     LaunchedEffect(owner, snapshot, busy, techniqueLog) { model.checkAnnouncement(snapshot, owner) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -29,39 +30,7 @@ import java.time.*
             IconButton({ nav.navigate(Notifications) }) { MMIcon("bell", "Notifications") }
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (snapshot.quick_logs != null) item {
-                val monday = CalendarWindow.monday(LocalDate.now())
-                val days = snapshot.trainedDays(owner)
-                MMCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("This week", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                        if (undo != null) TextButton({ model.undoQuickLog(undo!!) }) { Text("Undo") }
-                        else if (undoTraining != null) TextButton(model::undoTrainingDone) { Text("Undo") }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        (0L..6L).forEach { index ->
-                            val day = monday.plusDays(index)
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(day.dayOfWeek.name.take(1), style = MaterialTheme.typography.bodySmall)
-                                Text(if (day.toString() in days) "●" else "○", color = if (day.toString() in days) MMColor.accent else MMColor.textDisabled)
-                            }
-                        }
-                    }
-                    Text("${days.count { runCatching { LocalDate.parse(it) in monday..LocalDate.now() }.getOrDefault(false) }} days on the mat", style = MaterialTheme.typography.bodySmall)
-                    MMButton("Log training", { model.quickLog() }, Modifier.fillMaxWidth())
-                    if (undo != null) TextButton({ model.techniqueLog.value = undo }) { Text("Log techniques") }
-                }
-            }
-            snapshot.sessions.filter { s -> s.text("status") == "planned" && s.instant("starts_at")?.isAfter(Instant.now()) == false &&
-                snapshot.participants.any { it.text("session_id") == s.id && it.text("user_id") == owner && it.text("rsvp") == "going" && !it.flag("attended") }
-            }.maxByOrNull { it.text("starts_at") }?.let { session -> item {
-                MMCard(color = MMColor.sun100) {
-                    Text(session.text("title"), style = MaterialTheme.typography.titleLarge)
-                    Text("Did you make it to ${session.text("venue")}?", color = MMColor.textSecondary)
-                    MMButton("Log this training", { model.markTrainingDone(session.id) })
-                    TextButton({ nav.navigate(TrainingDetail(session.id)) }) { Text("View training") }
-                }
-            } }
+            if (snapshot.quick_logs != null) item { QuickLogWeek(model, snapshot, owner) }
             items(snapshot.log_matches.orEmpty(), key = { "match:${it.id}" }) { match -> MMCard {
                 Text("Your roll found its crew", style = MaterialTheme.typography.titleMedium)
                 Text("Your private log was matched to this training.")
@@ -75,10 +44,14 @@ import java.time.*
             } }
             items(snapshot.pendingInvitations(owner), key = { "invite:${it.id}" }) { invite -> InvitationCard(model, invite, snapshot.invitationPreview(invite.id)) { nav.navigate(TrainingDetail(invite.id)) } }
             item(key = "follow-suggestions") { FollowSuggestions(model, snapshot, owner) { nav.navigate(FriendDetail(it)) } }
-            item(key = "open-mats") { OpenMatsCard(model, owner) }
+            item(key = "open-mats") { OpenMatsCard(model, owner, nav) }
             if (snapshot.upcoming(owner, Instant.now()).isNotEmpty()) item(key = "upcoming-roll") { UpcomingTickets(snapshot.upcoming(owner, Instant.now()), snapshot) { nav.navigate(TrainingDetail(it)) } }
+            if (snapshot.openCrewSessions(owner, Instant.now()).isNotEmpty()) item(key = "crew-plans") {
+                UpcomingTickets(snapshot.openCrewSessions(owner, Instant.now()), snapshot, title = "Open from your crew") { nav.navigate(TrainingDetail(it)) }
+            }
+            if (snapshot.posts.isNotEmpty()) item { SectionHeading("Activity", "house") }
             if (snapshot.posts.isEmpty()) item { MMEmpty("Your crew's story starts here", "Train together, then share a memory. Your partners' rolls will show up here.", action = "Find your partners", onAction = { nav.navigate(Friends) }) }
-            items(snapshot.posts.sortedByDescending { it.text("published_at") }, key = { "post:${it.id}" }) { post -> PostCard(model, snapshot, owner, post) { nav.navigate(PostDetail(post.id)) } }
+            items(snapshot.posts.sortedByDescending { it.text("published_at") }, key = { "post:${it.id}" }) { post -> PostCard(model, snapshot, owner, post, openPerson = { nav.navigate(FriendDetail(it)) }) { nav.navigate(PostDetail(post.id)) } }
             if (snapshot.posts.size >= 30) item { MMButton("Load more memories", { model.run { model.repository.moreFeed() } }, primary = false) }
         }
     }

@@ -30,7 +30,26 @@ class ParityFixtureActivity : ComponentActivity() {
                                 Text("Selected: ${picked.sorted().joinToString()}")
                                 SessionTimeChoices("18:00", true) {}
                             }
-                            "waitlist" -> OpenMatsTeaser()
+                            "waitlist" -> {
+                                var opened by remember { mutableStateOf(false) }
+                                if (opened) Text("Open mat details opened")
+                                OpenMatList(listOf(jsonObject("id" to "mat", "venue" to "Test academy", "weekday" to 6, "starts_minute" to 660, "style" to "both", "me_going" to true))) { opened = true }
+                            }
+                            "repeat" -> {
+                                var weeks by remember { mutableIntStateOf(0) }
+                                var end by remember { mutableStateOf<String?>(null) }
+                                RepeatRow(weeks, end, "2026-12-01", true, { weeks = it }, { end = it })
+                                Text("Interval: $weeks")
+                            }
+                            "quick-log" -> {
+                                var rows by remember { mutableStateOf(emptyList<kotlinx.serialization.json.JsonObject>()) }
+                                var undo by remember { mutableStateOf<String?>(null) }
+                                QuickLogWeekContent(SocialSnapshot(quick_logs = rows), "me", undo,
+                                    onLog = { day -> val id = java.util.UUID.randomUUID().toString(); rows = rows + jsonObject("id" to id, "logged_on" to day.toString()); undo = id; id },
+                                    onRemove = { id -> rows = rows.filterNot { it.id == id }; undo = rows.lastOrNull()?.id }, onTechniques = {})
+                                Text("Private logs: ${rows.size}")
+                            }
+                            "empty-calendar" -> ProfileActivityCalendar(SocialSnapshot(), "me") {}
                             "stamps" -> {
                                 var opened by remember { mutableStateOf(false) }
                                 if (opened) Text("Stats Activity opened")

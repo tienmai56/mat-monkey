@@ -77,13 +77,36 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("Selected: 2028-02-28")
         screenshot("editing-calendar")
     }
-    fun testOpenMatsAlwaysShowsComingSoonWithoutNotificationAction() {
+    fun testOpenMatListShowsScheduleAndRoutesThroughDetails() {
         launch("waitlist")
-        waitFor("Free open mats map, coming soon")
-        waitFor("Free open mats in town")
-        assertNull(find("Notify me when it's live"))
-        assertNull(find("You're on the list"))
-        screenshot("open-mats-coming-soon")
+        waitFor("Test academy"); waitFor("Every Saturday · 11:00 AM")
+        assertNull(find("Coming soon"))
+        screenshot("open-mat-list")
+        tap("Test academy"); waitFor("Open mat details opened")
+    }
+    fun testRepeatRowSwitchesWeeklyFortnightlyAndOff() {
+        launch("repeat")
+        tap("Repeat · Doesn't repeat"); tap("Every week"); waitFor("Interval: 1")
+        tap("Repeat · Every week"); tap("Every 2 weeks"); waitFor("Interval: 2")
+        screenshot("repeat-row")
+        tap("Repeat · Every 2 weeks"); tap("Doesn't repeat"); waitFor("Interval: 0")
+        assertNull(find("Add an end date (optional)"))
+    }
+    fun testOlderWeeksLogRepeatedlyAndUndoOneAtATime() {
+        launch("quick-log")
+        tap("Previous week"); waitFor("Last week")
+        val day = com.tienmai.matmonkey.model.CalendarWindow.monday(java.time.LocalDate.now()).minusWeeks(1)
+        val label = day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d"))
+        tap("$label, 0 training logs"); waitFor("Private logs: 1")
+        tap("$label, 1 training logs"); waitFor("Private logs: 2")
+        screenshot("older-week-logs")
+        tap("Undo"); waitFor("Private logs: 1"); tap("Undo"); waitFor("Private logs: 0")
+        tap("Today"); waitFor("This week")
+    }
+    fun testEmptyProfileStillShowsStampCalendarAtLargeText() {
+        launch("empty-calendar", 1.3f)
+        waitFor(java.time.YearMonth.now().format(java.time.format.DateTimeFormatter.ofPattern("MMMM")))
+        screenshot("empty-stamp-calendar")
     }
     fun testStampIntroductionOpensCalendarAtLargeText() {
         launch("stamps", 1.3f)

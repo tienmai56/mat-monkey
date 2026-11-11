@@ -19,10 +19,10 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
 /** Snapping tickets leave the next plan visible, with stable IDs through refreshes. */
-@Composable fun UpcomingTickets(plans: List<JsonObject>, snapshot: SocialSnapshot, open: (String) -> Unit) {
+@Composable fun UpcomingTickets(plans: List<JsonObject>, snapshot: SocialSnapshot, title: String = "Coming up", open: (String) -> Unit) {
     if (plans.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Coming up", style = MaterialTheme.typography.titleMedium)
+        SectionHeading(title, "calendar")
         if (plans.size == 1) { SessionTicket(plans.single(), snapshot) { open(plans.single().id) }; return@Column }
         val pager = rememberPagerState(pageCount = { plans.size })
         val scope = rememberCoroutineScope()

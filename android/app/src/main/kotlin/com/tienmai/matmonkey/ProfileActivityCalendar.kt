@@ -21,7 +21,7 @@ import java.time.format.DateTimeFormatter
 @Composable fun ProfileActivityCalendar(snapshot: SocialSnapshot, owner: String, own: Boolean = true, open: (String) -> Unit) {
     val history = remember(snapshot, owner) { snapshot.profileHistory(owner) }
     Text("Activity", style = MaterialTheme.typography.titleLarge)
-    if (history.isEmpty()) { Text("Your finished sessions land here, with notes and who you rolled with.", color = MMColor.textSecondary); return }
+
     var month by rememberSaveable(owner) { mutableStateOf(YearMonth.now().toString()) }
     var picked by rememberSaveable(owner) { mutableStateOf<String?>(null) }
     val calendar = ProfileCalendar(LocalDate.now(), history, YearMonth.parse(month), picked?.let(LocalDate::parse))
@@ -52,7 +52,7 @@ import java.time.format.DateTimeFormatter
                             .clickable { picked = day.toString() }, contentAlignment = Alignment.Center) {
                             if (person?.text("monkey").isNullOrBlank()) MMLogo(Modifier.size(28.dp).clearAndSetSemantics {})
                             else MMMonkey(person!!.text("monkey"), 32.dp, person.text("monkey_extras"))
-                            Text(number.toString(), Modifier.align(Alignment.BottomEnd), style = MaterialTheme.typography.labelSmall)
+                            Text(sessions.size.toString(), Modifier.align(Alignment.BottomEnd).background(MMColor.paper, CircleShape).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelSmall)
                         } else if (day != null) Text(number.toString(), color = if (day > LocalDate.now()) MMColor.textDisabled else MMColor.textTertiary, style = MaterialTheme.typography.bodySmall)
                     }
                 }

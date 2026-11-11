@@ -11,7 +11,7 @@ import com.tienmai.matmonkey.design.*
 import kotlinx.coroutines.*
 
 /** Optional system address lookup: typed names remain valid without a location service. */
-@Composable fun GymSearchField(value: String, change: (String) -> Unit, knownGyms: List<String>) {
+@Composable fun GymSearchField(value: String, change: (String) -> Unit, knownGyms: List<String>, label: String = "Your home gym") {
     val context = LocalContext.current
     var active by remember { mutableStateOf(false) }
     var places by remember { mutableStateOf(emptyList<String>()) }
@@ -28,7 +28,7 @@ import kotlinx.coroutines.*
         } catch (e: CancellationException) { throw e } catch (_: Exception) { unavailable = true }
         finally { searching = false }
     }
-    MMInput(value, change, "Your home gym", Modifier.onFocusChanged { active = it.isFocused })
+    MMInput(value, change, label, Modifier.onFocusChanged { active = it.isFocused })
     if (active && value.trim().length >= 2) {
         val suggestions = (knownGyms.filter { it.contains(value, true) } + places).distinct().filter { it != value }.take(5)
         suggestions.forEach { place -> TextButton({ active = false; change(place) }) { Text(place) } }

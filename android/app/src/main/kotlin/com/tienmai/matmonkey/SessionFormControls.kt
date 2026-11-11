@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -51,4 +52,38 @@ import java.time.format.DateTimeFormatter
             MMButton("Done", { expanded = false }, Modifier.fillMaxWidth(), primary = false)
         }
     }
+}
+
+@Composable fun RepeatRow(weeks: Int, endsOn: String?, first: String, enabled: Boolean, change: (Int) -> Unit, end: (String?) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Box {
+        TextButton({ menu = true }, enabled = enabled) {
+            Text("Repeat · ${when (weeks) { 1 -> "Every week"; 2 -> "Every 2 weeks"; else -> "Doesn't repeat" }}")
+        }
+        DropdownMenu(menu, { menu = false }) {
+            listOf(0 to "Doesn't repeat", 1 to "Every week", 2 to "Every 2 weeks").forEach { (value, label) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; change(value) })
+            }
+        }
+    }
+    if (weeks > 0) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        TextButton({
+            val initial = java.time.LocalDate.parse(endsOn ?: first)
+            android.app.DatePickerDialog(context, { _, y, m, d -> end(java.time.LocalDate.of(y, m + 1, d).toString()) }, initial.year, initial.monthValue - 1, initial.dayOfMonth).apply {
+                datePicker.minDate = java.time.LocalDate.parse(first).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            }.show()
+        }, enabled = enabled) { Text(endsOn?.let { "Ends $it" } ?: "Add an end date (optional)") }
+        if (endsOn != null) TextButton({ end(null) }, enabled = enabled) { Text("Clear") }
+    }
+}
+
+@Composable fun StopRepeatsButton(model: MatMonkeyViewModel, series: String) {
+    var confirm by remember { mutableStateOf(false) }
+    val busy by model.busy.collectAsStateWithLifecycle()
+    TextButton({ confirm = true }, enabled = !busy) { Text("Stop all future repeats") }
+    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Stop all future repeats?") },
+        text = { Text("Future planned sessions in this series will be cancelled. Past sessions and completed memories stay.") },
+        confirmButton = { TextButton({ model.run { model.command("stop_recurring_session", jsonObject("series_id" to series)); confirm = false; model.message.value = "Future repeats stopped." } }, enabled = !busy) { Text("Stop repeats") } },
+        dismissButton = { TextButton({ confirm = false }) { Text("Keep repeating") } })
 }

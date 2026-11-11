@@ -46,3 +46,5 @@ Rebuild `:app:assembleStagingDebug` using the persisted debug signing key. Confi
 ## Access required to finish automatically
 
 The current Supabase connector offers database/project/function operations, but no Auth configuration operation. This cloud session has no browser-control tool or configured Google Cloud/Supabase Management API credentials; attempts to open the account settings panels failed. Its network policy also excludes the Supabase and Google account-management hosts. Enabling a supported authenticated browser/account-management route is required before these hosted settings can be changed by the agent. No Google provider change has been claimed or applied.
+
+The November 10 sync could not recover the prior debug key. The certificate above belongs to the new staging APK; add its Android OAuth registration before testing device sign-in. The configured web client ID does not replace that registration. Keep the previous client registration if older APKs remain in use.

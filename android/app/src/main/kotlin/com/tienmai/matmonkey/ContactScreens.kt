@@ -45,8 +45,7 @@ private suspend fun readRollCallContacts(context: Context): List<RollCallContact
     var trigger by remember { mutableIntStateOf(0) }
     var query by rememberSaveable(owner) { mutableStateOf("") }
     var leftOut by rememberSaveable(owner) { mutableStateOf(emptySet<String>()) }
-    var inviting by rememberSaveable(owner) { mutableStateOf(false) }
-    var visibleCount by remember(query) { mutableIntStateOf(100) }
+
     val busy by model.busy.collectAsStateWithLifecycle()
     val requester = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> permission = granted; denied = !granted; if (granted) trigger++ }
     LaunchedEffect(owner, permission, trigger) {
@@ -69,7 +68,6 @@ private suspend fun readRollCallContacts(context: Context): List<RollCallContact
     ScreenContent("Roll call", if (onboarding) ({ finish() }) else back) {
         if (onboarding) TextButton({ finish() }) { Text("Skip to widget setup") }
         Text("Find your people on the mat.", style = MaterialTheme.typography.headlineMedium)
-        Text("Check your contacts for training partners who let people with their number find them. Names stay on this device; numbers are sent once for matching and aren't stored by Mat Monkey.")
         if (!permission) MMButton("Check my contacts", { requester.launch(Manifest.permission.READ_CONTACTS) }, Modifier.fillMaxWidth(), enabled = !busy)
         if (denied) {
             Text("Contacts are off for Mat Monkey. You can still connect by QR code or username.")
@@ -94,11 +92,11 @@ private suspend fun readRollCallContacts(context: Context): List<RollCallContact
                     MMButton("Following", { model.run { model.command("set_follow", jsonObject("user_id" to match.id, "follow" to false)) } }, primary = false, enabled = !busy)
                 } }
             }
-            if (query.isNotBlank() && filtered.matches.isEmpty() && filtered.invites.isEmpty())
+            if (query.isNotBlank() && filtered.matches.isEmpty())
                 MMEmpty("No contacts found", "Try another name or clear your search.", "search")
             if (newPartners.isNotEmpty()) {
-                Text("${if (inviting) "On Mat Monkey" else "New training partners"} · ${visibleNew.size}", style = MaterialTheme.typography.titleMedium)
-                if (!inviting) TextButton({ leftOut = RollCallResult.toggleVisible(leftOut, visibleNew) }, enabled = visibleNew.isNotEmpty()) {
+                Text("New training partners · ${visibleNew.size}", style = MaterialTheme.typography.titleMedium)
+                TextButton({ leftOut = RollCallResult.toggleVisible(leftOut, visibleNew) }, enabled = visibleNew.isNotEmpty()) {
                     val allPicked = visibleNew.none { it.id in leftOut }
                     Text(if (query.isNotBlank()) if (allPicked) "Clear results" else "Select results" else if (allPicked) "Clear all" else "Select all")
                 }
@@ -109,35 +107,17 @@ private suspend fun readRollCallContacts(context: Context): List<RollCallContact
                         MemberName(match.person)
                         Text("In your contacts as ${match.contactName}", color = MMColor.textTertiary)
                     }
-                    if (!inviting) Checkbox(match.id !in leftOut, { checked -> leftOut = if (checked) leftOut - match.id else leftOut + match.id })
+                    Checkbox(match.id !in leftOut, { checked -> leftOut = if (checked) leftOut - match.id else leftOut + match.id })
                 }
-                if (inviting) MMButton("Follow", { model.run {
-                    model.command("follow_username", jsonObject("username" to match.person.text("username"), "user_id" to match.id))
-                } }, primary = false, enabled = !busy)
             } }
-            if (!inviting) {
+            if (true) {
                 MMButton(if (newPartners.isEmpty()) "Continue" else "Follow ${selected.size} ${if (selected.size == 1) "partner" else "partners"}", { model.run {
                     try {
                         for (match in selected) model.command("follow_username", jsonObject("username" to match.person.text("username"), "user_id" to match.id), refresh = false)
                     } finally { if (selected.isNotEmpty()) model.repository.refresh() }
-                    inviting = true; query = ""
+                    finish()
                 } }, Modifier.fillMaxWidth(), enabled = !busy && (newPartners.isEmpty() || selected.isNotEmpty()))
-                if (newPartners.isNotEmpty()) TextButton({ inviting = true; query = "" }) { Text("Skip for now") }
-            }
-            if (inviting) {
-                Text("Not on Mat Monkey yet · ${filtered.invites.size} of ${result.invites.size}", style = MaterialTheme.typography.titleMedium)
-                filtered.invites.take(visibleCount).forEach { contact ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(contact.name, Modifier.weight(1f))
-                        TextButton({ model.run {
-                            val token = model.command("friend_token", jsonObject(), refresh = false).text("token")
-                            val link = InvitationLinks.make(Invitation("friend", token), BuildConfig.APP_LINK_HOST, BuildConfig.APP_LINKS_ENABLED)
-                            context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${contact.phone}")).putExtra("sms_body", "Come train with me on Mat Monkey: $link"))
-                        } }) { Text("Invite") }
-                    }
-                }
-                if (filtered.invites.size > visibleCount) TextButton({ visibleCount += 100 }) { Text("Show more contacts") }
-                if (result.invites.isEmpty() && query.isBlank()) Text("Everyone in your contacts with a number is already here.", color = MMColor.textTertiary)
+                if (newPartners.isNotEmpty()) TextButton({ finish() }) { Text("Skip for now") }
             }
         } else if (permission) {
             Text(if (busy) "Checking your crew…" else "Your contacts haven't loaded yet.")

@@ -101,26 +101,13 @@ import java.util.UUID
 
 @Composable fun PhotoThread(model: MatMonkeyViewModel, snapshot: SocialSnapshot, photo: kotlinx.serialization.json.JsonObject, host: String, owner: String, post: String?) {
     val comments = snapshot.photo_comments.filter { it.text("media_id") == photo.id }.sortedWith(compareBy({ it.text("created_at") }, { it.id }))
-    val draftKey = "photo-reply:${photo.id}"
-    var body by rememberSaveable(owner, photo.id) { mutableStateOf("") }
-    var receipt by rememberSaveable(owner, photo.id) { mutableStateOf(UUID.randomUUID().toString()) }
-    var loaded by remember(owner, photo.id) { mutableStateOf(false) }
     var more by remember(photo.id) { mutableStateOf(false) }
     var loadedEarlier by remember(photo.id) { mutableStateOf(false) }
-    LaunchedEffect(owner, photo.id) {
-        model.repository.draft(draftKey)?.let { saved ->
-            val value = runCatching { wireJson.parseToJsonElement(saved) as? kotlinx.serialization.json.JsonObject }.getOrNull()
-            if (model.owner.value != owner) return@LaunchedEffect
-            if (value != null) { body = value.text("body"); receipt = value.text("receipt").ifBlank { receipt } }
-        }
-        loaded = true
-    }
-    LaunchedEffect(body, receipt, loaded) { if (loaded && model.owner.value == owner) model.repository.saveDraft(draftKey, jsonObject("body" to body, "receipt" to receipt).toString()) }
     val busy by model.busy.collectAsStateWithLifecycle()
     if (more || (!loadedEarlier && comments.size >= 50)) TextButton({ model.run { loadedEarlier = true; more = model.repository.loadPhotoComments(photo.id, comments.firstOrNull()) >= 50 } }, enabled = !busy) { Text("Load earlier photo comments") }
-    comments.forEach { comment ->
+    comments.forEachIndexed { index, comment ->
         Column {
-            Text(snapshot.name(comment.text("author")), style = MaterialTheme.typography.titleSmall)
+            if (index > 0 || comment.text("author") != photo.text("owner")) Text(snapshot.name(comment.text("author")), style = MaterialTheme.typography.titleSmall)
             Text(comment.text("body"))
             if (PhotoDiscussion.canDelete(comment, host, owner)) TextButton({ model.run {
                 model.command("delete_session_photo_comment", jsonObject("comment_id" to comment.id))
@@ -129,12 +116,7 @@ import java.util.UUID
             } }, enabled = !busy) { Text("Delete photo comment") }
         }
     }
-    MMInput(body, { body = it; receipt = UUID.randomUUID().toString() }, "Reply to this photo", singleLine = false)
-    MMButton("Send reply", { model.run {
-        model.command("add_session_photo_comment", jsonObject("media_id" to photo.id, "body" to body.trim()), "photo-reply:$receipt", refresh = false)
-        model.repository.clearDraft(draftKey); body = ""; receipt = UUID.randomUUID().toString()
-        model.repository.refresh(); post?.let { model.repository.hydratePost(it) }; loadedEarlier = false; more = false
-    } }, primary = false, enabled = loaded && !busy && PhotoDiscussion.valid(body))
+
 }
 
 @Composable fun PhotoContribution(author: @Composable () -> Unit, discussion: @Composable () -> Unit, photo: @Composable () -> Unit) {

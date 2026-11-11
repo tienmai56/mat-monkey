@@ -49,6 +49,35 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             widgetRequest.value = Triple(action, intent.getStringExtra("widget_session"), intent.getStringExtra("widget_owner"))
         }
     }
+    val openMatBoard = MutableStateFlow<OpenMatBoard?>(null)
+    val openMatError = MutableStateFlow<String?>(null)
+    private var openMatRequest = 0L
+    private var openMatGym: String? = null
+    private var openMatCity: String? = null
+    suspend fun loadOpenMats() {
+        val uid = owner.value ?: return
+        val request = ++openMatRequest
+        val gym = snapshot.value?.person(uid)?.text("gym").orEmpty().trim()
+        try {
+            var city = if (gym == openMatGym) openMatCity else null
+            if (gym.isNotBlank() && city == null) {
+                @Suppress("DEPRECATION")
+                city = withContext(Dispatchers.IO) { runCatching { android.location.Geocoder(app).getFromLocationName(gym, 3)?.firstOrNull { !it.locality.isNullOrBlank() }?.locality }.getOrNull() }
+            }
+            if (owner.value != uid || request != openMatRequest) return
+            val response = repository.backend.rpc("open_mat_board", jsonObject("city" to city.orEmpty()))
+            if (owner.value != uid || request != openMatRequest) return
+            val board = wireJson.decodeFromJsonElement<OpenMatBoard>(response)
+            openMatGym = gym; openMatCity = city
+            openMatBoard.value = board; openMatError.value = null
+            val desired = if (gym.isBlank()) "" else city
+            if (desired != null && desired.trim().lowercase() != board.home_city.orEmpty().trim().lowercase()) {
+                repository.command("set_home_city", jsonObject("city" to desired))
+            }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) {
+            if (owner.value == uid && request == openMatRequest) openMatError.value = "Open mats couldn't load. Check your connection and try again."
+        }
+    }
     private val waitlistPreferences get() = app.getSharedPreferences("open-mats", Context.MODE_PRIVATE)
     val gymMates = MutableStateFlow<List<JsonObject>>(emptyList())
     val contactSuggestions = MutableStateFlow<List<JsonObject>>(emptyList())
@@ -141,18 +170,29 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             }
         }
     }
+    private val activityUndo = QuickLogUndoWindow()
+    private var undoExpiry: Job? = null
+    fun clearActivityUndo() { undoExpiry?.cancel(); activityUndo.clear(); undoLog.value = null; undoTraining.value = null }
+    private fun expireActivityUndo(id: String) {
+        undoExpiry?.cancel()
+        undoExpiry = viewModelScope.launch {
+            kotlinx.coroutines.delay(3000)
+            undoLog.value = activityUndo.latest(android.os.SystemClock.elapsedRealtime())
+            if (undoTraining.value == id) undoTraining.value = null
+        }
+    }
     fun quickLog(day: LocalDate = LocalDate.now()) {
         val uid = owner.value ?: return
-        if (snapshot.value?.quick_logs == null) return
+        if (snapshot.value?.quick_logs == null || day > LocalDate.now() || day < LocalDate.now().minusYears(1)) return
         val id = UUID.randomUUID().toString()
         repository.optimisticLog(jsonObject("id" to id, "user_id" to uid, "logged_on" to day.toString(), "logged_at" to Instant.now().toString(), "timezone" to timezone))
-        undoLog.value = id
+        undoTraining.value = null; activityUndo.added(id, android.os.SystemClock.elapsedRealtime()); undoLog.value = id; expireActivityUndo(id)
         logSaves[id] = background {
             try {
                 repository.command("create_quick_log", jsonObject("id" to id, "logged_on" to day.toString(), "timezone" to timezone), "quick:$id")
                 repository.refresh()
             } catch (e: Exception) {
-                repository.hideLog(id); if (undoLog.value == id) undoLog.value = null
+                repository.hideLog(id); undoLog.value = activityUndo.removed(id, android.os.SystemClock.elapsedRealtime())
                 throw e
             } finally { repository.finishLog(id, clearDeletion = false); TrainingWidgets.update(app) }
         }
@@ -160,7 +200,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     fun undoQuickLog(id: String) {
         val uid = owner.value ?: return
         val old = snapshot.value?.quick_logs.orEmpty().firstOrNull { it.id == id }
-        repository.hideLog(id); if (undoLog.value == id) undoLog.value = null
+        repository.hideLog(id); undoLog.value = activityUndo.removed(id, android.os.SystemClock.elapsedRealtime())
         background {
             logSaves[id]?.join()
             if (owner.value != uid) return@background
@@ -172,7 +212,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     fun markTrainingDone(id: String) = run {
         val action = UUID.randomUUID().toString()
         command("mark_training_done", jsonObject("session_id" to id, "action_id" to action, "timezone" to timezone), "done:$action")
-        undoTraining.value = action
+        undoLog.value = null; undoTraining.value = action; expireActivityUndo(action)
         TrainingWidgets.update(app)
     }
     fun undoTrainingDone() {
@@ -224,6 +264,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     val linkVersion = MutableStateFlow(0)
     val jobs = owner.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else app.database.dao().jobs(id) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     init { viewModelScope.launch { owner.collect { uid ->
+        openMatRequest++; openMatBoard.value = null; openMatError.value = null; openMatGym = null; openMatCity = null; clearActivityUndo();
         onboardingIntroductions = false; gymMates.value = emptyList(); contactSuggestions.value = emptyList(); suggestionsLoaded = null; announcement.value = null; showStatsActivity.value = false; showStatsProgress.value = false
         if (uid == null) { showOnboardingContacts.value = false; announcement.value = null }
     } }; viewModelScope.launch { snapshot.collect { if (it != null && repository.snapshotOwner.value == owner.value) ready.value = true; TrainingWidgets.update(app) } }; viewModelScope.launch { try { repository.restore() } catch (e: Exception) { handle(e) } finally { ready.value = true } } }
@@ -238,7 +279,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         if (e is CloudError && e.sessionExpired) repository.clearSession()
         error.value = (e as? CloudError)?.message ?: e.message?.takeIf { e is IllegalArgumentException } ?: "Could not connect. Check your connection and try again."
     }
-    fun refresh() = run { repository.refresh() }
+    fun refresh() = run { repository.refresh(); loadOpenMats() }
     fun receiveLink(url: String) {
         try { repository.receiveLink(url, BuildConfig.APP_LINK_HOST); linkVersion.value++ } catch (e: Exception) { error.value = e.message }
     }
@@ -287,7 +328,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         if (previous != null) WorkManager.getInstance(app).cancelAllWorkByTag("account:$previous")
         repository.clearSession { PushCoordinator.unregister(app) }
         TrainingWidgets.update(app)
-        previous?.let { withContext(Dispatchers.IO) { java.io.File(app.noBackupFilesDir, "photos/$it").deleteRecursively(); java.io.File(app.cacheDir, "private-videos/$it").deleteRecursively(); java.io.File(app.cacheDir, "camera").deleteRecursively() } }
+        previous?.let { withContext(Dispatchers.IO) { java.io.File(app.noBackupFilesDir, "photos/$it").deleteRecursively(); java.io.File(app.cacheDir, "private-videos/$it").deleteRecursively(); java.io.File(app.cacheDir, "camera").deleteRecursively(); java.io.File(app.cacheDir, "stories/$previous").deleteRecursively(); java.io.File(app.cacheDir, "exports/$previous").deleteRecursively() } }
         runCatching { CredentialManager.create(app).clearCredentialState(ClearCredentialStateRequest()) }
     }
     fun deleteAccount() = run {
@@ -298,7 +339,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             waitlistPreferences.edit().remove(previous).apply()
             announcements.edit().apply { announcements.all.keys.filter { it.startsWith("$previous:") }.forEach { remove(it) } }.apply()
             WorkManager.getInstance(app).cancelAllWorkByTag("account:$previous")
-            withContext(Dispatchers.IO) { java.io.File(app.noBackupFilesDir, "photos/$previous").deleteRecursively(); java.io.File(app.noBackupFilesDir, "goals/$previous").deleteRecursively(); java.io.File(app.cacheDir, "private-videos/$previous").deleteRecursively(); java.io.File(app.cacheDir, "camera").deleteRecursively() }
+            withContext(Dispatchers.IO) { java.io.File(app.noBackupFilesDir, "photos/$previous").deleteRecursively(); java.io.File(app.noBackupFilesDir, "goals/$previous").deleteRecursively(); java.io.File(app.cacheDir, "private-videos/$previous").deleteRecursively(); java.io.File(app.cacheDir, "camera").deleteRecursively(); java.io.File(app.cacheDir, "stories/$previous").deleteRecursively(); java.io.File(app.cacheDir, "exports/$previous").deleteRecursively() }
         }
         runCatching { CredentialManager.create(app).clearCredentialState(ClearCredentialStateRequest()) }
     }

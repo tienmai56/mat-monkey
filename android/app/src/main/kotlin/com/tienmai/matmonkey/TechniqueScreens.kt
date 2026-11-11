@@ -57,29 +57,34 @@ import java.time.LocalDate
 @Composable fun TechniqueStats(model: MatMonkeyViewModel, snapshot: SocialSnapshot) {
     val stored by model.techniques.collectAsStateWithLifecycle()
     val today = LocalDate.now()
-    val trends = stored.trends(snapshot.quick_logs.orEmpty(), today)
+    var monthly by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(!monthly, { monthly = false }, { Text("Weekly") })
+        FilterChip(monthly, { monthly = true }, { Text("Monthly") })
+    }
+    val trends = stored.periodTrends(snapshot.quick_logs.orEmpty(), today, monthly)
     Text("Techniques", style = MaterialTheme.typography.titleLarge)
     if (trends.isEmpty() && snapshot.quick_logs != null) MMEmpty("What did you hit?", "Your technique charts start with one log.", "notebook-pen", "Log hits", {
         model.quickLog(); model.techniqueLog.value = model.undoLog.value
     })
     trends.forEach { trend -> MMCard {
         Text(trend.name, style = MaterialTheme.typography.titleMedium)
-        Text("${trend.thisWeek.sum()} hits this week · ${trend.lastWeek.sum()} last week", style = MaterialTheme.typography.bodySmall)
+        Text(if (monthly) "${trend.current.sum()} hits this month · ${trend.previous.sum()} last month" else "${trend.current.sum()} hits this week · ${trend.previous.sum()} last week", style = MaterialTheme.typography.bodySmall)
         Canvas(Modifier.fillMaxWidth().height(132.dp).semantics {
-            contentDescription = "${trend.name}, Monday to Sunday. ${trend.thisWeek.sum()} hits so far this week; ${trend.lastWeek.sum()} last week. Solid coral is this week; dashed is last week."
+            contentDescription = "${trend.name}, ${if (monthly) "monthly" else "weekly"} comparison. ${trend.current.sum()} hits this period; ${trend.previous.sum()} previous period. Solid coral is current; dashed is previous."
         }) {
-            val peak = maxOf(2, (trend.thisWeek + trend.lastWeek).maxOrNull() ?: 2).toFloat()
+            val peak = maxOf(2, (trend.current + trend.previous).maxOrNull() ?: 2).toFloat()
             fun line(values: List<Int>, end: Int): Path = Path().apply {
                 (0..end).forEach { day ->
-                    val x = size.width * day / 6; val y = size.height - 8 - values[day] / peak * (size.height - 16)
+                    val x = size.width * day / (maxOf(trend.current.size, trend.previous.size) - 1); val y = size.height - 8 - values[day] / peak * (size.height - 16)
                     if (day == 0) moveTo(x, y) else lineTo(x, y)
                 }
             }
-            drawPath(line(trend.lastWeek, 6), MMColor.ink400, style = Stroke(width = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))))
-            val day = today.dayOfWeek.value - 1
-            drawPath(line(trend.thisWeek, day), MMColor.accent, style = Stroke(width = 2.5.dp.toPx()))
-            drawCircle(MMColor.accent, 4.dp.toPx(), Offset(size.width * day / 6, size.height - 8 - trend.thisWeek[day] / peak * (size.height - 16)))
+            drawPath(line(trend.previous, trend.previous.lastIndex), MMColor.ink400, style = Stroke(width = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))))
+            val day = if (monthly) today.dayOfMonth - 1 else today.dayOfWeek.value - 1
+            drawPath(line(trend.current, day), MMColor.accent, style = Stroke(width = 2.5.dp.toPx()))
+            drawCircle(MMColor.accent, 4.dp.toPx(), Offset(size.width * day / (maxOf(trend.current.size, trend.previous.size) - 1), size.height - 8 - trend.current[day] / peak * (size.height - 16)))
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { listOf("M", "T", "W", "T", "F", "S", "S").forEach { Text(it, style = MaterialTheme.typography.bodySmall) } }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { (if (monthly) listOf("1", "8", "15", "22", trend.current.size.toString()) else listOf("M", "T", "W", "T", "F", "S", "S")).forEach { Text(it, style = MaterialTheme.typography.bodySmall) } }
     } }
 }

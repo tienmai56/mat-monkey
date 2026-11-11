@@ -7,6 +7,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,27 +38,31 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.text.style.TextOverflow
 
 @Composable fun PrivatePhoto(model: MatMonkeyViewModel, key: String, bucket: String = "session-photos", owner: String, modifier: Modifier = Modifier) {
-    var bitmap by remember(owner, key) { mutableStateOf<Bitmap?>(null) }
-    var failed by remember(owner, key) { mutableStateOf(false) }
+    var bitmap by remember(owner, bucket, key) { mutableStateOf<Bitmap?>(null) }
+    var failed by remember(owner, bucket, key) { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
-    LaunchedEffect(owner, key, retry) {
+    LaunchedEffect(owner, bucket, key, retry) {
         failed = false
         try {
             val bytes = model.repository.backend.image(key, bucket)
-            if (model.owner.value == owner) bitmap = withContext(Dispatchers.Default) {
+            val decoded = withContext(Dispatchers.Default) {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                 var sample = 1
                 while (maxOf(bounds.outWidth,bounds.outHeight)/sample > 1024) sample *= 2
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
             }
-        } catch (_: Exception) { failed = true }
+            if (model.owner.value == owner) { bitmap = decoded; failed = decoded == null }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { failed = true }
     }
     if (bitmap != null) Image(bitmap!!.asImageBitmap(), "Training memory", modifier.fillMaxWidth().heightIn(max = 320.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
     else if (failed) TextButton({ retry++ }) { Text("Load photo again") }
     else LinearProgressIndicator(Modifier.fillMaxWidth())
 }
-@Composable fun PostCard(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, post: JsonObject, showMedia: Boolean = true, onOpen: () -> Unit) {
+@Composable fun PostCard(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, post: JsonObject, showMedia: Boolean = true, openPerson: (String) -> Unit = {}, onOpen: () -> Unit) {
+    val context = LocalContext.current
+    var commentsExpanded by rememberSaveable(post.id) { mutableStateOf(false) }
     var expanded by rememberSaveable(post.id) { mutableStateOf(false) }
     MMCard {
         Row(Modifier.fillMaxWidth().clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -85,10 +92,27 @@ import androidx.compose.ui.text.style.TextOverflow
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton({ model.setLike(post.id, !liked) }) { MMIcon("heart", if (liked) "Unlike memory" else "Like memory", tint = if (liked) MMColor.accent else MMColor.ink700) }
             Text("${likes.size}", style = MaterialTheme.typography.bodySmall)
-            TextButton(onOpen) { Text("${snapshot.comments.count { it.text("post_id") == post.id }} comments") }
+            TextButton({ commentsExpanded = !commentsExpanded }) { Text("${snapshot.comments.count { it.text("post_id") == post.id }} comments") }
+            val attendees = snapshot.tags.filter { it.text("post_id") == post.id }.map { it.text("user_id") } + post.strings("participants") + post.text("author")
+            if (owner in attendees) IconButton({ model.run { shareStory(context, model, snapshot, post, owner) } }) { MMIcon("share-2", "Share to your story") }
+        }
+        if (showMedia) {
+            val comments = snapshot.comments.filter { it.text("post_id") == post.id }.sortedBy { it.text("created_at") }
+            (if (commentsExpanded) comments else comments.take(1)).forEach { comment ->
+                Text(androidx.compose.ui.text.buildAnnotatedString {
+                    val author = comment.text("author")
+                    pushLink(androidx.compose.ui.text.LinkAnnotation.Clickable("person:$author") { openPerson(author) })
+                    pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
+                    append(snapshot.name(author)); pop(); pop(); append(" ")
+                    pushLink(androidx.compose.ui.text.LinkAnnotation.Clickable("comments:${post.id}") { commentsExpanded = !commentsExpanded })
+                    append(comment.text("body")); pop()
+                }, Modifier.fillMaxWidth())
+            }
+            if (commentsExpanded) InlineCommentComposer(model, owner, post.id)
         }
     }
 }
+@OptIn(ExperimentalFoundationApi::class)
 @Composable fun PostScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, id: String, nav: NavHostController) {
     var body by rememberSaveable(id) { mutableStateOf("") }
     var commentKey by rememberSaveable(id) { mutableStateOf(UUID.randomUUID().toString()) }
@@ -102,7 +126,25 @@ import androidx.compose.ui.text.style.TextOverflow
     var accepted by remember(owner) { mutableStateOf(prefs.getBoolean("$owner:v1", false)) }
     val busy by model.busy.collectAsStateWithLifecycle()
     LaunchedEffect(id) { model.run { model.repository.hydratePost(id) } }
-    ScreenContent("Training memory", { nav.popBackStack() }) {
+    var postedID by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    ScreenContent("Training memory", { nav.popBackStack() }, footer = {
+        if (snapshot.posts.any { it.id == id }) Column(Modifier.fillMaxWidth().padding(16.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!accepted) TermsAcceptance { accepted = true; prefs.edit().putBoolean("$owner:v1", true).apply() }
+            MMInput(body, { body = it; commentKey = UUID.randomUUID().toString() }, "Add a comment", singleLine = false)
+            val query = MentionParser.query(body)
+            if (query != null) snapshot.profiles.filter { it.text("username").startsWith(query, true) && it.text("username").isNotBlank() }.take(5).forEach { person ->
+                TextButton({ body = MentionParser.insert(body, person.text("username")) }) { Text("@${person.text("username")} · ${person.text("name")}") }
+            }
+            MMButton("Send comment", { model.run {
+                val sent = body.trim()
+                val saved = model.command("add_comment", jsonObject("post_id" to id, "body" to sent), "comment:$commentKey")
+                model.repository.hydratePost(id)
+                postedID = saved.text("id").ifBlank { model.snapshot.value?.comments.orEmpty().lastOrNull { it.text("post_id") == id && it.text("author") == owner && it.text("body") == sent }?.id }
+                if (body.trim() == sent) { body = ""; commentKey = UUID.randomUUID().toString() }
+                model.message.value = "Comment posted"
+            } }, enabled = accepted && PhotoDiscussion.valid(body) && !busy)
+        }
+    }) {
         val post = snapshot.posts.firstOrNull { it.id == id }
         if (post == null) { MMEmpty("Memory unavailable", "It may have been removed, or your connection needs a refresh.", action = "Refresh", onAction = model::refresh); return@ScreenContent }
         PostCard(model, snapshot, owner, post, showMedia = false) { }
@@ -112,26 +154,22 @@ import androidx.compose.ui.text.style.TextOverflow
         }
         Row { TextButton({ report = true }) { Text("Report memory") }; if (post.text("author") == owner) TextButton({ caption = post.text("caption"); edit = true }) { Text("Edit caption") }; if (post.text("author") == owner) TextButton({ delete = true }) { Text("Delete memory", color = MMColor.danger500) } }
         val photoSession = snapshot.session(post.text("session_id")) ?: jsonObject("id" to post.text("session_id"), "organizer" to post.text("author"), "post_audience" to post.text("audience"), "status" to "completed", "starts_at" to post.text("occurred_at"))
-        PostAudience(model, snapshot, photoSession, owner)
         ParticipantPhotos(model, snapshot, photoSession, owner, publishedPost = id)
         Text("Mat chat", style = MaterialTheme.typography.titleLarge)
         val comments = snapshot.comments.filter { it.text("post_id") == id }.sortedBy { it.text("created_at") }
-        comments.forEach { comment -> MMCard {
+        comments.forEach { comment ->
+            val reveal = remember(comment.id) { BringIntoViewRequester() }
+            LaunchedEffect(postedID) { if (postedID == comment.id) { delay(250); reveal.bringIntoView() } }
+            MMCard(Modifier.bringIntoViewRequester(reveal)) {
             snapshot.person(comment.text("author"))?.let { MemberName(it) }
             Text(comment.text("body"))
             if (comment.text("author") == owner) TextButton({ model.run { model.command("delete_comment", jsonObject("comment_id" to comment.id)) } }) { Text("Delete comment") }
             else TextButton({ model.run { model.command("report_comment", jsonObject("comment_id" to comment.id, "reason" to "Inappropriate content")); model.message.value = "Report sent. Thank you for looking out for your crew." } }) { Text("Report comment") }
         } }
         if (comments.isEmpty()) Text("Say something kind about the rolls.", color = MMColor.textTertiary)
-        if (!accepted) TermsAcceptance { accepted = true; prefs.edit().putBoolean("$owner:v1", true).apply() }
-        MMInput(body, { body = it; commentKey = UUID.randomUUID().toString() }, "Add a comment", singleLine = false)
-        val query = MentionParser.query(body)
-        if (query != null) snapshot.profiles.filter { it.text("username").startsWith(query, true) && it.text("username").isNotBlank() }.take(5).forEach { person ->
-            TextButton({ body = MentionParser.insert(body, person.text("username")) }) { Text("@${person.text("username")} · ${person.text("name")}") }
-        }
-        MMButton("Send comment", { model.run { model.command("add_comment", jsonObject("post_id" to id, "body" to body.trim()), "comment:$commentKey"); body = ""; commentKey = UUID.randomUUID().toString() } }, enabled = accepted && body.isNotBlank() && body.length <= 2000 && !busy)
+
     }
-    if (edit) AlertDialog(onDismissRequest = { edit = false }, title = { Text("Edit caption") }, text = { MMInput(caption, { caption = it }, "How were the rolls?", Modifier.heightIn(min = 180.dp), singleLine = false) }, confirmButton = { TextButton({ model.run { val post = snapshot.posts.first { it.id == id }; model.command("edit_post", jsonObject("post_id" to id, "version" to post.number("version"), "caption" to caption)); edit = false } }, enabled = caption.length <= 4000) { Text("Save caption") } }, dismissButton = { TextButton({ edit = false }) { Text("Cancel") } })
+    if (edit) AlertDialog(onDismissRequest = { edit = false }, title = { Text("Edit caption") }, text = { MMInput(caption, { caption = it }, "How were the rolls?", Modifier.heightIn(min = 180.dp), singleLine = false) }, confirmButton = { TextButton({ model.run { val post = snapshot.posts.first { it.id == id }; model.command("edit_post", jsonObject("post_id" to id, "version" to post.number("version"), "caption" to caption)); edit = false; model.message.value = "Caption saved" } }, enabled = caption.length <= 4000) { Text("Save caption") } }, dismissButton = { TextButton({ edit = false }) { Text("Cancel") } })
     if (report) AlertDialog(onDismissRequest = { report = false }, title = { Text("Report this memory") }, text = { MMInput(reason, { reason = it }, "What should be reviewed?", singleLine = false) }, confirmButton = { TextButton({ report = false; model.run { model.command("report_post", jsonObject("post_id" to id, "reason" to reason)); model.message.value = "Report sent. Thank you for looking out for your crew." } }, enabled = reason.isNotBlank() && reason.length <= 2000) { Text("Send report") } }, dismissButton = { TextButton({ report = false }) { Text("Cancel") } })
     if (delete) AlertDialog(onDismissRequest = { delete = false }, title = { Text("Delete this memory?") }, text = { Text("This removes it from Activity for everyone.") }, confirmButton = { TextButton({ delete = false; model.run { val post = snapshot.posts.first { it.id == id }; model.command("delete_post", jsonObject("post_id" to id, "version" to post.number("version"))); nav.popBackStack() } }) { Text("Delete memory") } }, dismissButton = { TextButton({ delete = false }) { Text("Keep memory") } })
 }
@@ -261,11 +299,32 @@ import androidx.compose.ui.text.style.TextOverflow
                 "invite", "joined", "session_today", "session_photo" -> nav.navigate(TrainingDetail(id))
                 "friend" -> nav.navigate(FriendDetail(id))
                 "goal_share", "goal_update" -> nav.navigate(SharedGoal(id))
+                "open_mat_review" -> nav.navigate(OpenMatReview)
+                "open_mat_live", "open_mat_sent_back", "open_mat_nearby", "open_mat_cancelled" -> nav.navigate(OpenMatDetail(id))
                 else -> nav.navigate(PostDetail(id))
             }
         }) {
-            Text(snapshot.name(note.text("actor")), style = MaterialTheme.typography.titleMedium)
+            if (note.text("kind").startsWith("open_mat_")) { MMLogo(Modifier.size(32.dp)); Text("Mat Monkey", style = MaterialTheme.typography.titleMedium) }
+            else Text(snapshot.name(note.text("actor")), style = MaterialTheme.typography.titleMedium)
             Text(note.text("message"), style = MaterialTheme.typography.bodyMedium.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified)); Text(displayDate(note.text("created_at")), style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
         } }
     }
+}
+
+@Composable fun InlineCommentComposer(model: MatMonkeyViewModel, owner: String, post: String) {
+    var body by rememberSaveable(owner, post) { mutableStateOf("") }
+    var receipt by rememberSaveable(owner, post) { mutableStateOf(UUID.randomUUID().toString()) }
+    val busy by model.busy.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val prefs = remember(owner) { context.getSharedPreferences("terms", Context.MODE_PRIVATE) }
+    var accepted by remember(owner) { mutableStateOf(prefs.getBoolean("$owner:v1", false)) }
+    if (!accepted) TermsAcceptance { accepted = true; prefs.edit().putBoolean("$owner:v1", true).apply() }
+    MMInput(body, { body = it; receipt = UUID.randomUUID().toString() }, "Add a comment", singleLine = false)
+    MMButton("Send comment", { model.run {
+        val sent = body.trim()
+        model.command("add_comment", jsonObject("post_id" to post, "body" to sent), "comment:$receipt")
+        model.repository.hydratePost(post)
+        if (body.trim() == sent) { body = ""; receipt = UUID.randomUUID().toString() }
+        model.message.value = "Comment posted"
+    } }, enabled = accepted && !busy && PhotoDiscussion.valid(body))
 }

@@ -1,5 +1,14 @@
 # Android synchronization with main
 
+## November 10 follow-up
+
+The two-day iOS window is **2026-11-09 06:40:32 UTC through pinned main `d489277d5b21df8f418079eedebb083a368ed261`** (November 8, 10:40 p.m. through November 10, 10:33 p.m. Pacific). The Android implementation, staging actions, current checks and remaining acceptance are recorded in [the follow-up report](android-sync-nov10.md). The historical checks and hashes below belong to the earlier run.
+
+This is a bounded follow-up to the `44249eaa` baseline. Features introduced between that older baseline and the start of this two-day window (including Apple sign-in, calendar-provider sync, telemetry and animated story video export) are not established as Android parity by this audit.
+
+## Earlier synchronization
+
+
 Source cutoff: `44249eaafab7b8847f3b981e8f215a6b5d105e42` (pinned at the start of this run). The uploaded native Android client is restored into `android/` and updated against main. Kotlin and Swift have separate UIs; this is an explicit port of the changes below.
 
 | Main behavior | Android implementation |

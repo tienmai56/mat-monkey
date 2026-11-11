@@ -727,5 +727,89 @@
       "debug_sha1": "1F:86:7A:0C:14:C4:57:75:99:89:3C:A4:38:2A:CB:86:FF:AD:9A:E7",
       "source_main_commit": "666687ef"
     }
-  ]
+  ],
+  "nov10_android_followup": {
+    "ios_cutoff": "d489277d5b21df8f418079eedebb083a368ed261",
+    "window_start": "2026-11-09T06:40:32Z",
+    "migrations": [
+      {
+        "version": "20261111070019",
+        "name": "android_sync_open_mat_submissions",
+        "source_md5": "b5c46a00f8cdcb90c8077c971a50dc66",
+        "source": "supabase/migrations/20261110120000_open_mat_submissions.sql",
+        "sha256": "996c082c96df3456a4e647d439cdcdfa864100a3a16136bceffff3f0bc271ee2"
+      },
+      {
+        "version": "20261111070031",
+        "name": "android_sync_recurring_training",
+        "source_md5": "fbc3df7592e0ebf42b8f6b4c648d6788",
+        "source": "supabase/migrations/20261111051307_recurring_training.sql",
+        "sha256": "cbe8e79fac49f11454caa07bbff8a5d40056ea530f7f3c928ce7fbe4b739d383"
+      },
+      {
+        "version": "20261111070045",
+        "name": "android_sync_one_off_open_mats",
+        "source_md5": "ac9d78ad9693c4bbc1291f150e7926fd",
+        "source": "supabase/migrations/20261111120000_one_off_open_mats.sql",
+        "sha256": "c2479dde016c5baff9cc11e2d927a96e009d0654c363865c8b11d724e194f5f0"
+      },
+      {
+        "version": "20261111070051",
+        "name": "android_sync_unpublish_open_mats",
+        "source_md5": "1fd5764b057cd9be7bcd49b9a69a0007",
+        "source": "supabase/migrations/20261112120000_unpublish_open_mats.sql",
+        "sha256": "ee4f153ee727ce859d9a354929ab21e118b915dc6db4330fc13d2a90aea44712"
+      },
+      {
+        "version": "20261111070056",
+        "name": "android_sync_open_mat_city_alerts",
+        "source_md5": "a12f167d7fab6ff579948846b806cc91",
+        "source": "supabase/migrations/20261113120000_open_mat_city_alerts.sql",
+        "sha256": "675a309d3a91b249893f73fa810bc4f32d6188bfca30170ab2206e64e4c9d5a7"
+      },
+      {
+        "version": "20261111070100",
+        "name": "android_sync_open_mat_start_times",
+        "source_md5": "4f2dc002b891ec7da6190a8a4080a49f",
+        "source": "supabase/migrations/20261114120000_open_mat_start_times.sql",
+        "sha256": "28c30faed368a5ac9ccf39f6c02af52ed146199314d0e503d3a05f77a36738e5"
+      },
+      {
+        "version": "20261111070106",
+        "name": "android_sync_open_mat_attendee_profiles",
+        "source_md5": "f3d776e45f797654e0b4f1b916641239",
+        "source": "supabase/migrations/20261114120001_open_mat_attendee_profiles.sql",
+        "sha256": "ff829f9db02dea880a851737c427ddc1490c4ce6ef7a0119df06d815fb94c60f"
+      }
+    ],
+    "reused_exact_hash_matches": [
+      "20261109004245_product_telemetry.sql",
+      "20261109004618_telemetry_existing_user_cohorts.sql",
+      "20261109005232_telemetry_backend_failures.sql",
+      "20261109010454_telemetry_excluded_identity_linking.sql",
+      "20261109233555_friend_link_plans_activity.sql"
+    ],
+    "notification_worker_version": 4,
+    "notification_worker_sha256": "e29da2ca94a2aae19c762f32e6740449a47389db370de2d1b5cbbe8482efe6be",
+    "live_regressions": [
+      "open_mat_submissions",
+      "recurring_training"
+    ],
+    "rollback_cleanup": {
+      "auth_users": 0,
+      "sessions": 0,
+      "open_mats": 0,
+      "training_series": 0,
+      "notifications": 0,
+      "notification_outbox": 0
+    },
+    "recurring_cron": {
+      "schedule": "7 * * * *",
+      "active": true,
+      "last_status": "succeeded"
+    },
+    "security_advisor_categories_changed": false,
+    "production_modified": false,
+    "evidence": "android-sync-nov10.md"
+  }
 }

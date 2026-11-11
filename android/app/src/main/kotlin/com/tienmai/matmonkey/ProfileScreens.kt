@@ -3,6 +3,7 @@ package com.tienmai.matmonkey
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -118,6 +119,9 @@ import java.util.UUID
     var username by rememberSaveable { mutableStateOf(model.snapshot.value?.person(model.owner.value.orEmpty())?.text("username").orEmpty()) }
     val busy by model.busy.collectAsStateWithLifecycle()
     ScreenContent("Settings", { nav.popBackStack() }) {
+        val board by model.openMatBoard.collectAsStateWithLifecycle()
+        LaunchedEffect(Unit) { model.loadOpenMats() }
+        if (board?.admin == true) TextButton({ nav.navigate(OpenMatReview) }) { Text("Open mat review") }
         Text("Your account", style = MaterialTheme.typography.titleLarge)
         OutlinedTextField(model.repository.backend.accountEmail.orEmpty(), {}, label = { Text("Email") }, readOnly = true, modifier = Modifier.fillMaxWidth(), shape = androidx.compose.foundation.shape.RoundedCornerShape(MMRadius.radiusMd))
         ContactDiscoverySetting(model)
@@ -133,6 +137,14 @@ import java.util.UUID
         else Text("Your invitations and updates are available in the app. Android push will be enabled after the shared backend supports Firebase delivery.", color = MMColor.textSecondary)
         if (BuildConfig.TERMS_URL.startsWith("https://")) TextButton({ openWeb(context, BuildConfig.TERMS_URL) }) { Text("Terms & community guidelines") }
         if (BuildConfig.PRIVACY_URL.startsWith("https://")) TextButton({ openWeb(context, BuildConfig.PRIVACY_URL) }) { Text("Privacy policy") }
+        TextButton({ model.run {
+            val uid = model.owner.value ?: return@run
+            val export = jsonObject("quick_logs" to model.snapshot.value?.quick_logs.orEmpty(), "local_goals" to model.repository.draft("local-goals"), "private_techniques" to model.repository.draft("private-techniques"))
+            val file = withContext(Dispatchers.IO) { java.io.File(java.io.File(context.cacheDir, "exports/$uid").apply { mkdirs() }, "mat-monkey-${java.util.UUID.randomUUID()}.json").also { it.writeText(export.toString()) } }
+            require(model.owner.value == uid) { "Sign-in changed. Try again." }
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Export local training"))
+        } }) { MMIcon("download", null); Text("Export local training") }
         MMButton("Copy diagnostic info", {
             val info = "Mat Monkey ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n${BuildConfig.FLAVOR} / ${BuildConfig.BUILD_TYPE}\nAndroid ${android.os.Build.VERSION.RELEASE}\nPush: ${if (PushCoordinator.configured()) "configured" else "disabled pending provider rollout"}"
             (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Mat Monkey diagnostics", info))

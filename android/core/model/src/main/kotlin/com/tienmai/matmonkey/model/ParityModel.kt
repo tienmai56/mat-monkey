@@ -26,7 +26,7 @@ fun SocialSnapshot.upcoming(owner: String, now: Instant): List<JsonObject> =
 data class CalendarWindow(val today: LocalDate, val past: Boolean, val expanded: Boolean = false,
     val editingDate: LocalDate? = null, val anchor: LocalDate = editingDate ?: home(today, past)) {
     val first: LocalDate get() = if (editingDate != null) minOf(today.minusYears(1), editingDate) else if (past) today.minusYears(1) else today
-    val last: LocalDate get() = if (editingDate != null) maxOf(today.plusYears(1), editingDate) else if (past) today.minusDays(1) else today.plusYears(1)
+    val last: LocalDate get() = if (editingDate != null) maxOf(today.plusYears(1), editingDate) else if (past) today else today.plusYears(1)
     private val minWeek get() = monday(first)
     private val maxWeek get() = maxOf(minWeek, monday(last).minusWeeks(if (past) 1 else 0))
     val days: List<LocalDate> get() {
@@ -46,7 +46,7 @@ data class CalendarWindow(val today: LocalDate, val past: Boolean, val expanded:
     } else anchor)
     companion object {
         fun monday(day: LocalDate): LocalDate = day.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        fun home(today: LocalDate, past: Boolean): LocalDate = if (past) monday(today.minusDays(1)).minusWeeks(1) else monday(today)
+        fun home(today: LocalDate, past: Boolean): LocalDate = if (past) monday(today).minusWeeks(1) else monday(today)
     }
 }
 
@@ -95,8 +95,8 @@ fun PrivateTechniques.trends(logs: List<JsonObject>, today: LocalDate): List<Tec
         val date = runCatching { LocalDate.parse(log.text("logged_on")) }.getOrNull()
         if (date == null || date > today) emptyList() else hitsByID[log.id.lowercase()].orEmpty().map { Triple(date, it, log.id) }
     }
-    return hits.map { it.second }.distinctBy { it.id }.map { hit ->
-        fun week(start: LocalDate) = (0L..6L).map { offset -> hits.filter { it.first == start.plusDays(offset) && it.second.id == hit.id }.sumOf { it.second.count } }
+    return hits.map { it.second }.filter { it.count > 0 && it.name.isNotBlank() }.distinctBy { it.name.trim().lowercase() }.map { hit ->
+        fun week(start: LocalDate) = (0L..6L).map { offset -> hits.filter { it.first == start.plusDays(offset) && it.second.name.trim().equals(hit.name.trim(), true) }.sumOf { it.second.count } }
         TechniqueTrend(hit.id, hit.name, week(monday), week(monday.minusWeeks(1)))
     }.filter { it.thisWeek.sum() + it.lastWeek.sum() > 0 }
 }

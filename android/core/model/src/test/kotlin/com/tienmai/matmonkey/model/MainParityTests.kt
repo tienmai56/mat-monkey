@@ -27,12 +27,12 @@ class MainParityTests {
         assertNull(AnnouncementPolicy.next("me", "me", me, setOf("stamps", "extras"), true, true, false))
         assertNull(AnnouncementPolicy.next("me", "me", me, setOf("stamps", "extras", "widget"), true, false, false))
     }
-    @Test fun pastCalendarEndsAtYesterdayAndOpensOnLastTwoWeeks() {
+    @Test fun pastCalendarIncludesEarlierTodayAndOpensOnLastTwoWeeks() {
         val window = CalendarWindow(LocalDate.of(2026, 11, 8), true)
         assertEquals(LocalDate.of(2026, 10, 26), window.days.first())
         assertEquals(14, window.days.size)
         assertTrue(window.contains(LocalDate.of(2026, 11, 7)))
-        assertFalse(window.contains(LocalDate.of(2026, 11, 8)))
+        assertTrue(window.contains(LocalDate.of(2026, 11, 8)))
         assertEquals(window, window.page(1000))
         assertEquals(DayOfWeek.MONDAY, window.days.first().dayOfWeek)
     }
