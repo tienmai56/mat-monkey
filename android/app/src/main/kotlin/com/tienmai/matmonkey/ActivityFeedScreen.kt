@@ -31,6 +31,15 @@ import java.time.*
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (snapshot.quick_logs != null) item { QuickLogWeek(model, snapshot, owner) }
+            if (snapshot.quick_logs == null) snapshot.sessions.filter { session ->
+                session.text("status") == "planned" && session.instant("starts_at")?.isAfter(Instant.now()) == false &&
+                    snapshot.participants.any { it.text("session_id") == session.id && it.text("user_id") == owner && it.text("rsvp") == "going" && !it.flag("attended") }
+            }.maxByOrNull { it.text("starts_at") }?.let { session -> item {
+                MMCard(color = MMColor.sun100) {
+                    Text(session.text("title"), style = MaterialTheme.typography.titleLarge)
+                    TextButton({ nav.navigate(TrainingDetail(session.id)) }) { Text("View training") }
+                }
+            } }
             items(snapshot.log_matches.orEmpty(), key = { "match:${it.id}" }) { match -> MMCard {
                 Text("Your roll found its crew", style = MaterialTheme.typography.titleMedium)
                 Text("Your private log was matched to this training.")

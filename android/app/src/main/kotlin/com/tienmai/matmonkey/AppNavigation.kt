@@ -96,7 +96,7 @@ import kotlinx.serialization.Serializable
     }
     LaunchedEffect(tap) { tap?.let { (kind,id) ->
         when (kind) {
-            "invite", "joined", "session_today", "session_photo" -> nav.navigate(TrainingDetail(id))
+            in NotificationPolicy.trainingKinds -> nav.navigate(TrainingDetail(id))
             "open_mat_review" -> nav.navigate(OpenMatReview)
             "open_mat_live", "open_mat_sent_back", "open_mat_nearby", "open_mat_cancelled" -> nav.navigate(OpenMatDetail(id))
             "friend" -> nav.navigate(FriendDetail(id))

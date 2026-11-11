@@ -103,4 +103,17 @@ class RecentParityTests {
         assertNotNull(draft.problem(Instant.parse("2026-11-11T06:00:00Z")))
     }
 
+    @Test fun cityPushesStayQuietInForegroundAndUseTheSameChannelAsBackground() {
+        assertTrue(NotificationPolicy.quiet("open_mat_nearby"))
+        assertTrue(NotificationPolicy.quiet("session_today"))
+        assertEquals("session_reminders", NotificationPolicy.channel("open_mat_nearby"))
+        assertEquals("invites", NotificationPolicy.channel("invite"))
+        assertFalse(NotificationPolicy.quiet("open_mat_live"))
+    }
+    @Test fun recurringCancellationNotificationsRouteToTraining() {
+        assertTrue("session_cancelled" in NotificationPolicy.trainingKinds)
+        assertFalse("open_mat_cancelled" in NotificationPolicy.trainingKinds)
+        assertFalse("goal_update" in NotificationPolicy.trainingKinds)
+    }
+
 }

@@ -87,12 +87,12 @@ class MatMonkeyMessagingService : FirebaseMessagingService() {
         WorkManager.getInstance(this).enqueueUniqueWork("notification-refresh:$recipient",ExistingWorkPolicy.KEEP,refresh)
         if (!PushCoordinator.allowed(this)) return
         val kind = message.data["kind"].orEmpty()
-        val channel = if (kind == "session_today") "session_reminders" else if (kind in setOf("invite","joined","friend","goal_share")) "invites" else "social"
+        val channel = com.tienmai.matmonkey.model.NotificationPolicy.channel(kind)
         val intent = Intent(this, MainActivity::class.java).setAction("OPEN_NOTIFICATION").addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         message.data.forEach { (key,value) -> intent.putExtra(key,value) }
         val tag = message.data["notification_id"] ?: message.messageId ?: return
         val pending = PendingIntent.getActivity(this,tag.hashCode(),intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val notification = NotificationCompat.Builder(this,channel).setSmallIcon(com.tienmai.matmonkey.R.drawable.logo_mark).setContentTitle("Mat Monkey").setContentText(message.notification?.body ?: "Your crew has an update.").setContentIntent(pending).setSilent(kind == "session_today").setAutoCancel(true).build()
+        val notification = NotificationCompat.Builder(this,channel).setSmallIcon(com.tienmai.matmonkey.R.drawable.logo_mark).setContentTitle(message.notification?.title ?: "Mat Monkey").setContentText(message.notification?.body ?: "Your crew has an update.").setContentIntent(pending).setSilent(com.tienmai.matmonkey.model.NotificationPolicy.quiet(kind)).setAutoCancel(true).build()
         getSystemService(NotificationManager::class.java).notify(tag,0,notification)
     }
 }

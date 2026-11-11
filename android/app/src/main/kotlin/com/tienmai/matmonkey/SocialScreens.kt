@@ -296,7 +296,7 @@ import androidx.compose.ui.text.style.TextOverflow
         snapshot.notifications.filter { !invitesOnly || it.text("kind") == "invite" || it.text("kind") == "goal_share" }.sortedByDescending { it.text("created_at") }.forEach { note -> MMCard(Modifier.clickable {
             val id = note.text("entity_id")
             when (note.text("kind")) {
-                "invite", "joined", "session_today", "session_photo" -> nav.navigate(TrainingDetail(id))
+                in NotificationPolicy.trainingKinds -> nav.navigate(TrainingDetail(id))
                 "friend" -> nav.navigate(FriendDetail(id))
                 "goal_share", "goal_update" -> nav.navigate(SharedGoal(id))
                 "open_mat_review" -> nav.navigate(OpenMatReview)

@@ -61,3 +61,9 @@ The November 10 rebuild uses a new debug signing certificate because the previou
 The latest audit ports the two-day iOS window ending at `d489277d`; see [the follow-up report](../docs/android-sync-nov10.md) for its coverage, earlier gaps and acceptance status. Local goals and techniques persist across sign-out. Native Android widgets are installed from the launcher’s widget picker.
 
 The latest verification report records this run’s checks and later upstream commits: [Android sync verification](../docs/android-sync-verification.md). New goal videos above 50 MB are prepared at up to 1080p/720p and 30 fps; unreadable or still-oversized clips show an inline error. Input clips above 2 GB require trimming first.
+
+For the isolated emulator acceptance suite, select its class explicitly. The legacy framework runner otherwise scans dependency classes in the entire APK before starting:
+
+```sh
+./gradlew :app:connectedStagingDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.tienmai.matmonkey.ParityRuntimeTests
+```

@@ -255,7 +255,7 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
                 MMButton(if (rsvp == "going") "You're going" else "Join training", { model.run { model.command("set_rsvp", jsonObject("session_id" to id, "rsvp" to "going")) } }, Modifier.fillMaxWidth(), enabled = !busy && rsvp != "going")
                 TextButton({ model.run { model.command("set_rsvp", jsonObject("session_id" to id, "rsvp" to "declined")); nav.popBackStack() } }, enabled = !busy) { Text("Decline") }
             }
-        } else Text("Training completed. Good rolls, good company.")
+        } else Text(if (session.text("status") == "cancelled") "This training was cancelled." else "Training completed. Good rolls, good company.")
     }
     if (cancel) AlertDialog(onDismissRequest = { cancel = false }, title = { Text("Cancel this training?") }, text = { Text("Your partners will see that this training is cancelled.") }, confirmButton = { TextButton({ cancel = false; model.run { model.command("cancel_session", jsonObject("session_id" to id)); nav.popBackStack() } }) { Text("Cancel training") } }, dismissButton = { TextButton({ cancel = false }) { Text("Keep training") } })
 }
