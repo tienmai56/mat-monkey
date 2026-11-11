@@ -6559,7 +6559,7 @@ final class ProductTelemetryTests: XCTestCase {
 }
 
 extension TrainingCalendarTests {
-    @MainActor func testActivityUndoStaysAvailableAndRemovesEachAdditionNewestFirst() async throws {
+    @MainActor func testActivityUndoRemovesEachAdditionNewestFirstWithinWindow() async throws {
         let ui = AppModel(live: false)
         ui.quickLogs = []
         let first = try XCTUnwrap(ui.logTrainingNow(Date()))
@@ -6567,11 +6567,9 @@ extension TrainingCalendarTests {
         let third = try XCTUnwrap(ui.logTrainingNow(Date()))
         ui.setQuickLogHits(second.id, counts: ["heel-hook": 2])
 
-        // The former five-second window must no longer dismiss Activity Undo.
-        try await Task.sleep(for: .milliseconds(5200))
         XCTAssertTrue(ui.canUndoActivityTraining)
         XCTAssertTrue(ui.canUndoTrainingToast(try XCTUnwrap(ui.toast?.id)))
-        // Unrelated feedback must not take away the persistent button.
+        // Unrelated feedback must not take away Undo during its window.
         ui.showToast("Profile updated")
         let undoThird = try XCTUnwrap(ui.undoActivityTrainingNow())
         XCTAssertEqual(ui.quickLogs.map(\.id), [first.id, second.id])
@@ -6634,6 +6632,31 @@ extension TrainingCalendarTests {
         XCTAssertEqual(ui.quickLogs.map(\.id), [first.id])
         await ui.undoActivityTrainingNow()?.value
         XCTAssertTrue(ui.quickLogs.isEmpty)
+    }
+
+    @MainActor func testActivityUndoExpiresAfterThreeSeconds() async throws {
+        let ui = AppModel(live: false)
+        XCTAssertFalse(ui.canUndoActivityTraining)
+        let log = try XCTUnwrap(ui.logTrainingNow(Date()))
+        XCTAssertTrue(ui.canUndoActivityTraining)
+        try await Task.sleep(for: .milliseconds(3200))
+        XCTAssertFalse(ui.canUndoActivityTraining)
+        XCTAssertNil(ui.undoActivityTrainingNow())
+        XCTAssertTrue(ui.quickLogs.contains { $0.id == log.id })
+    }
+
+    @MainActor func testActivityUndoClearsWhenSwitchingTabs() throws {
+        let ui = AppModel(live: false)
+        let log = try XCTUnwrap(ui.logTrainingNow(Date()))
+        XCTAssertTrue(ui.canUndoActivityTraining)
+        ui.tab = .training
+        XCTAssertFalse(ui.canUndoActivityTraining)
+        ui.tab = .activity
+        XCTAssertFalse(ui.canUndoActivityTraining)
+        XCTAssertNil(ui.undoActivityTrainingNow())
+        XCTAssertTrue(ui.quickLogs.contains { $0.id == log.id })
+        _ = try XCTUnwrap(ui.logTrainingNow(Date()))
+        XCTAssertTrue(ui.canUndoActivityTraining)
     }
 
     @MainActor func testActivityUndoClearsOnAccountSwitchAndReset() throws {
