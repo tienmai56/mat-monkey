@@ -2049,6 +2049,109 @@ final class MatMindLiveUITests: XCTestCase {
         XCTAssertEqual(ui.findSession(session.id), session)
     }
 
+    @MainActor
+    func testPhotosLoadInBoundedParallelBatchAndAppearBeforeSlowMedia() async throws {
+        let model = SocialAppModel()
+        model.userID = "owner"
+        model.snapshot.profiles = [SocialRow(values: ["id": .string("owner"), "avatar_key": .string("owner/avatar.jpg")])]
+        model.snapshot.media = (1...5).map {
+            SocialRow(values: ["id": .string("photo-\($0)"), "object_key": .string("owner/\($0).jpg")])
+        }
+        let firstBatch = expectation(description: "Four requests start without waiting for each other")
+        firstBatch.expectedFulfillmentCount = 4
+        let nextPhoto = expectation(description: "A completed image frees a download slot")
+        var waiters: [String: CheckedContinuation<Void, Never>] = [:]
+        var requested: [String] = []
+        var active = 0
+        var peak = 0
+        var blocked = true
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui) { key, _ in
+            requested.append(key)
+            active += 1
+            peak = max(peak, active)
+            defer { active -= 1 }
+            if requested.count <= 4 { firstBatch.fulfill() }
+            if requested.count == 5 { nextPhoto.fulfill() }
+            if blocked { await withCheckedContinuation { waiters[key] = $0 } }
+            return Data(key.utf8)
+        }
+        let first = Task { await runtime.loadPhotos() }
+        await fulfillment(of: [firstBatch], timeout: 2)
+        let overlapping = Task { await runtime.loadPhotos() }
+        XCTAssertEqual(requested.count, 4)
+        XCTAssertNil(ui.me.photo)
+        waiters.removeValue(forKey: "owner/avatar.jpg")?.resume()
+        await fulfillment(of: [nextPhoto], timeout: 2)
+        let path = try XCTUnwrap(ui.me.photo, "An avatar appears while feed downloads are still suspended")
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: path)), Data("owner/avatar.jpg".utf8))
+        blocked = false
+        let remaining = Array(waiters.values)
+        waiters.removeAll()
+        remaining.forEach { $0.resume() }
+        await first.value
+        await overlapping.value
+        XCTAssertEqual(peak, 4)
+        XCTAssertEqual(requested.count, 6, "Overlapping refreshes share downloads")
+        XCTAssertEqual(Set(requested).count, 6)
+        model.userID = nil
+        runtime.sync()
+    }
+
+    @MainActor
+    func testFailedPhotoRetriesWithoutDownloadingSuccessfulPhotosAgain() async throws {
+        let model = SocialAppModel()
+        model.userID = "owner"
+        model.snapshot.profiles = [
+            SocialRow(values: ["id": .string("owner"), "avatar_key": .string("owner/avatar.jpg")]),
+            SocialRow(values: ["id": .string("friend"), "avatar_key": .string("friend/avatar.jpg")])
+        ]
+        var attempts: [String: Int] = [:]
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui) { key, _ in
+            attempts[key, default: 0] += 1
+            if key == "friend/avatar.jpg", attempts[key] == 1 { throw CloudError(message: "Temporary failure") }
+            return Data(key.utf8)
+        }
+        await runtime.loadPhotos()
+        XCTAssertNotNil(ui.me.photo)
+        XCTAssertNil(ui.people["friend"]?.photo)
+        await runtime.loadPhotos()
+        XCTAssertNotNil(ui.people["friend"]?.photo)
+        XCTAssertEqual(attempts["owner/avatar.jpg"], 1)
+        XCTAssertEqual(attempts["friend/avatar.jpg"], 2)
+        model.userID = nil
+        runtime.sync()
+    }
+
+    @MainActor
+    func testInFlightPhotoIsDiscardedWhenProfileAccessIsRevoked() async throws {
+        let model = SocialAppModel()
+        model.userID = "owner"
+        model.snapshot.profiles = [SocialRow(values: ["id": .string("friend"), "avatar_key": .string("friend/avatar.jpg")])]
+        let started = expectation(description: "Avatar download is in flight")
+        var resume: CheckedContinuation<Void, Never>?
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui) { key, _ in
+            started.fulfill()
+            await withCheckedContinuation { resume = $0 }
+            return Data(key.utf8)
+        }
+        let loading = Task { await runtime.loadPhotos() }
+        await fulfillment(of: [started], timeout: 2)
+        model.snapshot.profiles = []
+        runtime.sync()
+        resume?.resume()
+        await loading.value
+        XCTAssertNil(ui.people["friend"])
+        // Restoring access must download again; a stale completion wasn't cached.
+        model.snapshot.profiles = [SocialRow(values: ["id": .string("friend"), "avatar_key": .string("friend/avatar.jpg")])]
+        runtime.sync()
+        XCTAssertNil(ui.people["friend"]?.photo)
+        model.userID = nil
+        runtime.sync()
+    }
+
     func testLiveProfilePhotosLoadPrivatelyAndClearOnSignOut() async throws {
         let model = SocialAppModel()
         model.userID = "owner"

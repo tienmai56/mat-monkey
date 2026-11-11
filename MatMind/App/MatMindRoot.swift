@@ -82,9 +82,12 @@ struct MatMindRoot: View {
                 if model.userID == nil || model.snapshotOwner == model.userID {
                     restoringSession = false
                 }
+                // Download cached feed photos while the server refresh is in flight.
+                let cachedPhotos = Task { await services.loadPhotos() }
                 await model.refresh()
                 services.sync()
                 restoringSession = false
+                await cachedPhotos.value
                 await services.loadPhotos()
                 openNotification()
                 if let destination = WidgetLaunchRequest.take() { pendingWidget = destination }
@@ -472,7 +475,8 @@ final class LiveMatMindRuntime: AppRuntime {
     unowned let ui: AppModel
     private var photos: [String: String] = [:]
     private var avatarPhotos: [String: String] = [:]
-    private var loadingAvatars: Set<String> = []
+    private var photoLoad: (id: UUID, task: Task<Void, Never>)?
+    private var photoGeneration = UUID()
     /// Photos of people known only from a partner list (snapshot avatars are pruned to the snapshot).
     private var listAvatars: [String: String] = [:]
     private var photoOwner: String?
@@ -488,7 +492,6 @@ final class LiveMatMindRuntime: AppRuntime {
     private var avatarUploadPhoto: Data?
     /// Photos of goals shared with you: object key → downloaded file.
     private var goalPhotos: [String: String] = [:]
-    private var loadingGoalPhotos: Set<String> = []
     /// Your own goal photos already in the goal-media bucket (named by content).
     private var uploadedGoalPhotos: Set<String> = []
     /// Posts deleted on this device whose delete is still in flight: hidden right away so the
@@ -539,6 +542,9 @@ final class LiveMatMindRuntime: AppRuntime {
             }
         }
         if photoOwner != model.userID {
+            photoGeneration = UUID()
+            photoLoad?.task.cancel()
+            photoLoad = nil
             ui.resetTrainingActions()
             ui.resetPeopleLookup()
             ui.resetSessionCreation()
@@ -760,54 +766,115 @@ final class LiveMatMindRuntime: AppRuntime {
         SessionPhoto(id: row.id, author: localID(row.text("owner")), source: photos[row.id], comment: row.text("comment"), comments: photoComments(row.id))
     }
 
+    private struct PhotoRequest: Sendable {
+        let id: String
+        let key: String
+        let bucket: String
+    }
+
+    private func isVisible(_ request: PhotoRequest) -> Bool {
+        switch request.bucket {
+        case "avatars":
+            return model.snapshot.profiles.contains { $0.text("avatar_key") == request.key }
+        case "goal-media":
+            return (model.snapshot.shared_goals ?? []).contains {
+                $0.text("owner") != model.userID && ($0.values["media"]?.strings ?? []).contains(request.key)
+            }
+        default:
+            return model.snapshot.media.contains { $0.id == request.id && $0.text("object_key") == request.key }
+        }
+    }
+
     func loadPhotos() async {
         sync()
+        // Snapshot changes and pull-to-refresh can overlap. Share the running batch,
+        // then check the latest snapshot for newly visible photos or failed downloads.
+        while let active = photoLoad {
+            await active.task.value
+            guard !Task.isCancelled else { return }
+        }
         guard let owner = model.userID else { return }
-        for row in model.snapshot.media where photos[row.id] == nil {
-            do {
-                let data = try await imageLoader(row.text("object_key"), "session-photos")
-                guard model.userID == owner else { return }
-                let ext = URL(fileURLWithPath: row.text("object_key")).pathExtension
-                let path = FileManager.default.temporaryDirectory.appendingPathComponent("matmind-\(row.id).\(ext)")
-                try data.write(to: path, options: .atomic); photos[row.id] = path.path
-            } catch { continue }
-        }
-        let keys = Set(model.snapshot.profiles.map { $0.text("avatar_key") }.filter { !$0.isEmpty })
-        for key in keys where avatarPhotos[key] == nil {
-            let request = owner + ":" + key
-            guard loadingAvatars.insert(request).inserted else { continue }
-            defer { loadingAvatars.remove(request) }
-            do {
-                let data = try await imageLoader(key, "avatars")
-                guard model.userID == owner else { return }
-                let path = FileManager.default.temporaryDirectory.appendingPathComponent("matmind-avatar-\(UUID().uuidString).jpg")
-                try data.write(to: path, options: .atomic)
-                avatarPhotos[key] = path.path
-            } catch { continue }
-        }
-        let visibleKeys = Set(model.snapshot.profiles.map { $0.text("avatar_key") })
-        for key in Array(avatarPhotos.keys) where !visibleKeys.contains(key) {
-            if let path = avatarPhotos.removeValue(forKey: key) { try? FileManager.default.removeItem(atPath: path) }
-        }
-        // Photos of goals shared with you. Your own goals show the files on this device.
+        let generation = photoGeneration
+        let avatarKeys = Set(model.snapshot.profiles.map { $0.text("avatar_key") }.filter { !$0.isEmpty })
         let goalKeys = Set((model.snapshot.shared_goals ?? []).filter { $0.text("owner") != owner }.flatMap { $0.values["media"]?.strings ?? [] })
-        for key in goalKeys where goalPhotos[key] == nil {
-            let request = owner + ":" + key
-            guard loadingGoalPhotos.insert(request).inserted else { continue }
-            defer { loadingGoalPhotos.remove(request) }
-            do {
-                let data = try await imageLoader(key, "goal-media")
-                guard model.userID == owner else { return }
-                let ext = URL(fileURLWithPath: key).pathExtension
-                let path = FileManager.default.temporaryDirectory.appendingPathComponent("matmind-goal-\(UUID().uuidString).\(ext)")
-                try data.write(to: path, options: .atomic)
-                goalPhotos[key] = path.path
-            } catch { continue }
+        for key in Array(avatarPhotos.keys) where !avatarKeys.contains(key) {
+            if let path = avatarPhotos.removeValue(forKey: key) { try? FileManager.default.removeItem(atPath: path) }
         }
         for key in Array(goalPhotos.keys) where !goalKeys.contains(key) {
             if let path = goalPhotos.removeValue(forKey: key) { try? FileManager.default.removeItem(atPath: path) }
         }
+        let mediaIDs = Set(model.snapshot.media.map(\.id))
+        for id in Array(photos.keys) where !mediaIDs.contains(id) {
+            if let path = photos.removeValue(forKey: id) { try? FileManager.default.removeItem(atPath: path) }
+        }
+        // Put Activity media and avatars ahead of reference media for shared goals.
+        let feedRanks = Dictionary(model.snapshot.posts.enumerated().map {
+            ($0.element.text("session_id"), $0.offset)
+        }, uniquingKeysWith: min)
+        let requests = model.snapshot.media.filter { photos[$0.id] == nil }.sorted {
+            (feedRanks[$0.text("session_id")] ?? Int.max) < (feedRanks[$1.text("session_id")] ?? Int.max)
+        }.map {
+            PhotoRequest(id: $0.id, key: $0.text("object_key"), bucket: "session-photos")
+        }
+        let avatars = avatarKeys.sorted().filter { avatarPhotos[$0] == nil }.map {
+            PhotoRequest(id: $0, key: $0, bucket: "avatars")
+        }
+        let goals = goalKeys.sorted().filter { goalPhotos[$0] == nil }.map {
+            PhotoRequest(id: $0, key: $0, bucket: "goal-media")
+        }
+        // Alternate avatars and feed media so neither waits behind the other category.
+        var pending: [PhotoRequest] = []
+        for index in 0..<max(avatars.count, requests.count) {
+            if index < avatars.count { pending.append(avatars[index]) }
+            if index < requests.count { pending.append(requests[index]) }
+        }
+        pending.append(contentsOf: goals)
         sync()
+        guard !pending.isEmpty else { return }
+        let batchID = UUID()
+        let task = Task { @MainActor in
+            defer { if self.photoLoad?.id == batchID { self.photoLoad = nil } }
+            await withTaskGroup(of: Void.self) { group in
+                for _ in 0..<min(4, pending.count) {
+                    let request = pending.removeFirst()
+                    group.addTask { @MainActor in
+                        await self.loadPhoto(request, owner: owner, generation: generation)
+                    }
+                }
+                while await group.next() != nil {
+                    guard !Task.isCancelled else { group.cancelAll(); return }
+                    if !pending.isEmpty {
+                        let request = pending.removeFirst()
+                        group.addTask { @MainActor in
+                            await self.loadPhoto(request, owner: owner, generation: generation)
+                        }
+                    }
+                }
+            }
+        }
+        photoLoad = (batchID, task)
+        await task.value
+    }
+
+    private func loadPhoto(_ request: PhotoRequest, owner: String, generation: UUID) async {
+        guard !Task.isCancelled, model.userID == owner, photoGeneration == generation, isVisible(request) else { return }
+        do {
+            let data = try await imageLoader(request.key, request.bucket)
+            // A refresh can revoke access or replace a photo while its request is in flight.
+            guard !Task.isCancelled, model.userID == owner, photoGeneration == generation, isVisible(request) else { return }
+            let ext = URL(fileURLWithPath: request.key).pathExtension
+            let path = FileManager.default.temporaryDirectory.appendingPathComponent("matmind-photo-\(UUID().uuidString).\(ext)")
+            try data.write(to: path, options: .atomic)
+            switch request.bucket {
+            case "avatars": avatarPhotos[request.key] = path.path
+            case "goal-media": goalPhotos[request.key] = path.path
+            default: photos[request.id] = path.path
+            }
+            // Reveal every completed photo; a slow or failed neighbour must not hold it up.
+            sync()
+        } catch {
+            // Leave the entry missing so the next refresh can retry it.
+        }
     }
 
     /// Goals shared with you (pending or accepted), and who your own shared goals went to.
