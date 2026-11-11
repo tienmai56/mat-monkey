@@ -1019,20 +1019,28 @@ struct PostCard: View {
     @ViewBuilder
     private var commentPreview: some View {
         if let first = post.comments.first {
+            let person = mm.person(first.who)
+            let expandURL = URL(string: "matmonkeys-comment://expand")
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    PersonProfileButton(person: mm.person(first.who)) {
-                        Text(first.who == "me" ? "You" : mm.person(first.who).firstName)
-                            .mmFont(.body, 14, .bold).foregroundStyle(MMColor.textPrimary)
-                            .mmMonkey(mm.person(first.who).monkey, size: 16)
-                    }
-                    Button { toggleComments() } label: {
-                        Text(" \(first.text)").mmFont(.body, 14).foregroundStyle(MMColor.textPrimary)
-                            .frame(maxWidth: .infinity, minHeight: MMLayout.tapTarget, alignment: .leading)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Expand comments in the feed")
-                }
+                // One text flow lets continuation lines start at the row's leading edge.
+                (mmRich([.body(first.who == "me" ? "You" : person.firstName, 14, .bold,
+                               link: PersonProfileLink.url(for: person.id))])
+                    + mmMonkeyText(person.monkey, size: 16)
+                    + mmRich([.body(" \(first.text)", 14, link: expandURL)]))
+                    .mmFont(.body, 14)
+                    .frame(maxWidth: .infinity, minHeight: MMLayout.tapTarget, alignment: .leading)
+                    .environment(\.openURL, OpenURLAction { url in
+                        if let id = PersonProfileLink.personID(from: url) {
+                            mm.openPerson(id)
+                            return .handled
+                        }
+                        if url == expandURL {
+                            toggleComments()
+                            return .handled
+                        }
+                        return .systemAction
+                    })
+                    .accessibilityHint("Tap the name to view the profile or the comment to expand comments")
                 if post.comments.count > 1 {
                     Button { toggleComments() } label: {
                         Text("View all \(post.comments.count) comments").mmFont(.body, 13, .medium, lineHeight: 1).foregroundStyle(MMColor.textTertiary)
