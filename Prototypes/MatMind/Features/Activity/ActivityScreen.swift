@@ -448,9 +448,9 @@ private struct FreeOpenMatsSection: View {
         let shown = Array(nearby.prefix(Self.listLimit))
         VStack(alignment: .leading, spacing: 0) {
             MMEyebrow(title: "Open mats in town", topPadding: MMSpace.s4, icon: "map-pin") {
-                if !nearby.isEmpty {
+                if nearby.count > Self.listLimit {
                     Button { mm.go(.openMats) } label: {
-                        Text(nearby.count > Self.listLimit ? "See all \(nearby.count)" : "See all")
+                        Text("See all \(nearby.count)")
                             .mmFont(.display, 14, .bold, lineHeight: 1).foregroundStyle(MMColor.textLink)
                             .frame(minHeight: MMLayout.tapTarget)
                     }

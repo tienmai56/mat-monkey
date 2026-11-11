@@ -346,7 +346,7 @@ struct OpenMatFeedbackScreen: View {
                         if mat.status == .sentBack {
                             MMBadge("Changes requested", variant: .warning, icon: "message-circle")
                             Text("A few changes, then back on the mat.")
-                                .mmFont(.display, 28, .black, tracking: -0.03, lineHeight: 1.05)
+                                .mmFont(.display, 28, .extraBold, tracking: -0.03, lineHeight: 1.05)
                                 .foregroundStyle(MMColor.textPrimary)
                             Text("Take a look at the feedback, update your open mat, and send it back for review.")
                                 .mmFont(.body, 15, lineHeight: 1.45)
@@ -421,19 +421,16 @@ struct OpenMatsScreen: View {
 
     var body: some View {
         let nearby = mm.openMatsNearby.filter { $0.createdBy != "me" }
+            .sorted { $0.nextDate() < $1.nextDate() }
         MMScreen {
             MMHeader(title: "Open mats in town", leading: {
                 MMIconButton("chevron-left", label: "Back") { mm.back() }
             })
         } content: {
-            MMEyebrow(title: "Near you", topPadding: MMSpace.s4) {
-                if let city = mm.openMatCity { MMMeta(city) }
-            }
-            if nearby.isEmpty {
-                Text(emptyNearby)
-                    .mmFont(.body, 15, lineHeight: 1.45).foregroundStyle(MMColor.textSecondary)
-                    .padding(.horizontal, 20)
-            } else {
+            if !nearby.isEmpty {
+                MMEyebrow(title: "Near you", topPadding: MMSpace.s4) {
+                    if let city = mm.openMatCity { MMMeta(city) }
+                }
                 VStack(spacing: MMLayout.sectionGap) {
                     ForEach(nearby) { mat in OpenMatPlanCard(mat: mat) }
                 }
@@ -451,14 +448,6 @@ struct OpenMatsScreen: View {
             MMButton("Add an open mat", size: .lg, iconLeft: "plus", fullWidth: true) { mm.go(.openMat()) }
         }
         .task { await mm.loadOpenMats() }
-    }
-
-    private var emptyNearby: String {
-        if mm.me.gym.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "Add your home gym in Account to see open mats near you."
-        }
-        if let city = mm.openMatCity { return "No other open mats in \(city) yet. Does your gym run one? Add it." }
-        return "We couldn't find your home gym's city yet. Open mats show up here once we do."
     }
 }
 
