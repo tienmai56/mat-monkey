@@ -5,7 +5,7 @@ import SwiftUI
 /// A profile's Activity tab: one month at a time, every trained day stamped with the
 /// owner's monkey (the Silverback when they haven't built one). On your own profile the
 /// Silverback adds a cheeky line about the picked day or the month. Below sit the picked
-/// day's sessions as ticket stubs. The calendar itself shows no session counts.
+/// day's sessions as ticket stubs. Stamps show a count when a day has multiple sessions.
 struct TrainingStampCalendar: View {
     @Environment(AppModel.self) private var mm
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -175,6 +175,14 @@ struct TrainingStampCalendar: View {
                     .opacity(down ? 1 : 0)
             }
             .frame(width: 42, height: 42)
+            .overlay(alignment: .topTrailing) {
+                if count > 1 {
+                    TrainingCountBadge(count: count)
+                        .offset(y: -3)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
             .overlay(alignment: .bottomTrailing) {
                 Text("\(number)")
                     .mmFont(.body, 10, .bold, lineHeight: 1)

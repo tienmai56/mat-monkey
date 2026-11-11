@@ -2053,7 +2053,7 @@ struct TrainingWeekCard: View {
                     .overlay(alignment: .topTrailing) {
                         if quick > 0 {
                             Button { Task { await mm.removeLatestQuickLog(on: date, inline: true) } } label: {
-                                quickLogCountBadge(quick)
+                                TrainingCountBadge(count: quick)
                                     .frame(width: 24, height: 24).contentShape(Circle())
                             }
                             .buttonStyle(.plain)
@@ -2080,17 +2080,6 @@ struct TrainingWeekCard: View {
         }
         .disabled(mm.busy || mm.trainingTap(date, isActivity: true) == .disabled)
         .modifier(TrainingPop(trigger: quick))
-    }
-
-    private func quickLogCountBadge(_ count: Int) -> some View {
-        Text("×\(count)")
-            .mmFont(.body, 9, .bold, lineHeight: 1)
-            .foregroundStyle(MMColor.ink900)
-            .lineLimit(1).minimumScaleFactor(0.5)
-            .contentTransition(.numericText())
-            .frame(width: 18, height: 18)
-            .background(MMColor.paper, in: Circle())
-            .background { Circle().fill(MMColor.ink900).padding(-2) }
     }
 
     /// The log, its Undo and the follow-up land in the same frame as the tap; the save runs behind them.
@@ -2177,6 +2166,21 @@ struct TrainingWeekCard: View {
     }
     private func clock(_ date: Date) -> String { date.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute()) }
     private func names(_ s: Session) -> String { s.going.filter { $0 != "me" }.map { mm.person($0).firstName }.joined(separator: " and ") }
+}
+
+struct TrainingCountBadge: View {
+    let count: Int
+
+    var body: some View {
+        Text("×\(count)")
+            .mmFont(.body, 9, .bold, lineHeight: 1)
+            .foregroundStyle(MMColor.ink900)
+            .lineLimit(1).minimumScaleFactor(0.5)
+            .contentTransition(.numericText())
+            .frame(width: 18, height: 18)
+            .background(MMColor.paper, in: Circle())
+            .background { Circle().fill(MMColor.ink900).padding(-2) }
+    }
 }
 
 /// Touch-down feedback for a day: it dips as soon as a finger lands, before any data changes.
