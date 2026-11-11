@@ -433,23 +433,29 @@ private struct PeekingInviteTile: View {
     }
 }
 
-/// Free open mats above Coming up. Open mats near you are listed as Coming up cards;
-/// with none yet, the Silverback's map shows instead. Either way, a row offers Add or
-/// shows where your own submission stands.
+/// Free open mats above Coming up: the soonest approved open mats near you as one compact
+/// list (date tile, title, time · gym · style, how often it runs). Rows open the open mat's
+/// details; joining happens there. With none yet, the Silverback's map shows instead.
+/// Your own submissions' review status lives off Activity.
 private struct FreeOpenMatsSection: View {
     @Environment(AppModel.self) private var mm
 
+    /// How many open mats the Activity list shows before See all.
+    static let listLimit = 3
+
     var body: some View {
-        let nearby = mm.openMatsNearby
+        let nearby = mm.openMatsNearby.sorted { $0.nextDate() < $1.nextDate() }
+        let shown = Array(nearby.prefix(Self.listLimit))
         VStack(alignment: .leading, spacing: 0) {
             MMEyebrow(title: "Free open mats", topPadding: MMSpace.s4, icon: "puzzle") {
                 if !nearby.isEmpty {
                     Button { mm.go(.openMats) } label: {
-                        Text("See all").mmFont(.display, 14, .bold, lineHeight: 1).foregroundStyle(MMColor.textLink)
+                        Text(nearby.count > Self.listLimit ? "See all \(nearby.count)" : "See all")
+                            .mmFont(.display, 14, .bold, lineHeight: 1).foregroundStyle(MMColor.textLink)
                             .frame(minHeight: MMLayout.tapTarget)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("See all free open mats")
+                    .accessibilityLabel("See all \(nearby.count) free open mats")
                 }
             }
             if nearby.isEmpty {
@@ -457,22 +463,20 @@ private struct FreeOpenMatsSection: View {
                     .padding(.horizontal, MMSpace.s6)
                     .padding(.bottom, MMSpace.s6)
             } else {
-                if nearby.count > 1 {
-                    SessionCarousel(plans: nearby.map { $0.ticket() }) { ticket in
-                        if let mat = nearby.first(where: { $0.id == ticket.id }) {
-                            OpenMatPlanCard(mat: mat)
+                VStack(spacing: 0) {
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { index, mat in
+                        if index > 0 {
+                            Rectangle().fill(MMColor.borderSubtle).frame(height: 1)
                         }
+                        OpenMatListRow(mat: mat)
                     }
-                    .padding(.bottom, MMSpace.s5)
-                } else if let mat = nearby.first {
-                    OpenMatPlanCard(mat: mat)
-                        .padding(.horizontal, MMSpace.s6)
-                        .padding(.bottom, MMSpace.s5)
                 }
-                FreeOpenMatsFooter()
-                    .padding(MMSpace.s5)
-                    .mmCardSurface(radius: MMRadius.lg)
-                    .padding(.horizontal, MMSpace.s6)
+                .padding(.vertical, MMSpace.s2)
+                .mmCardSurface(radius: MMRadius.lg)
+                .padding(.horizontal, MMSpace.s6)
+                .padding(.bottom, MMSpace.s5)
+                FreeOpenMatsAddLink()
+                    .padding(.horizontal, MMSpace.s6 + MMSpace.s2)
                     .padding(.bottom, MMSpace.s6)
             }
         }
@@ -480,7 +484,85 @@ private struct FreeOpenMatsSection: View {
     }
 }
 
-/// No open mats near you yet: the Silverback's map, with Add (or your submission's status) under it.
+/// One open mat in Activity's list. The whole row opens its details; there is no CTA on the row.
+private struct OpenMatListRow: View {
+    @Environment(AppModel.self) private var mm
+    let mat: OpenMat
+
+    var body: some View {
+        let ticket = mat.ticket()
+        let mine = mat.createdBy == "me"
+        Button { mm.go(.openMatDetail(id: mat.id)) } label: {
+            HStack(spacing: MMSpace.s5) {
+                VStack(spacing: 0) {
+                    Text(ticket.day.uppercased())
+                        .mmFont(.body, 11, .bold, tracking: 0.1, lineHeight: 1.2)
+                    Text("\(ticket.date)")
+                        .mmFont(.display, 24, tracking: -0.03, lineHeight: 1)
+                }
+                .foregroundStyle(MMColor.coral700)
+                .frame(width: 52, height: 60)
+                .background(MMColor.accentTint, in: RoundedRectangle(cornerRadius: MMRadius.md, style: .continuous))
+
+                VStack(alignment: .leading, spacing: MMSpace.s1) {
+                    Text(mat.title)
+                        .mmFont(.display, 16, tracking: -0.015, lineHeight: 1.25)
+                        .foregroundStyle(MMColor.textPrimary)
+                        .lineLimit(1)
+                    Text("\(mat.startTime) · \(mat.venue) · \(mat.style.label)")
+                        .mmFont(.body, 13, lineHeight: 1.3)
+                        .foregroundStyle(MMColor.textSecondary)
+                        .lineLimit(1)
+                    HStack(spacing: MMSpace.s2) {
+                        MMIcon(mat.isOneOff ? "calendar" : "repeat-2", size: 12, color: MMColor.textTertiary)
+                        Text(kind(mine: mine))
+                            .mmFont(.body, 12, lineHeight: 1.3)
+                            .foregroundStyle(MMColor.textTertiary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if !mine && mat.meGoing {
+                    MMBadge("Going", variant: .success)
+                }
+            }
+            .padding(.horizontal, MMSpace.s6 - 2)
+            .padding(.vertical, MMSpace.s5 - 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(MMPressStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens the open mat's details")
+        .accessibilityIdentifier("activity-open-mat-\(mat.id)")
+    }
+
+    private func kind(mine: Bool) -> String {
+        let schedule = mat.isOneOff ? "One-off" : "Every \(mat.weekdayName)"
+        return mine ? "\(schedule) · You host" : schedule
+    }
+}
+
+/// "Your gym runs one? Add an open mat" under the list.
+private struct FreeOpenMatsAddLink: View {
+    @Environment(AppModel.self) private var mm
+
+    var body: some View {
+        HStack(spacing: MMSpace.s2) {
+            Text("Your gym runs one?")
+                .mmFont(.body, 13, lineHeight: 1.3).foregroundStyle(MMColor.textTertiary)
+            Button { mm.go(.openMat()) } label: {
+                Text("Add an open mat")
+                    .mmFont(.body, 13, .bold, lineHeight: 1.3).foregroundStyle(MMColor.textLink)
+                    .frame(minHeight: MMLayout.tapTarget)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Add your gym's open mat")
+        }
+    }
+}
+
+/// No open mats near you yet: the Silverback's map, with Add under it.
 private struct FreeOpenMatsCard: View {
     @Environment(AppModel.self) private var mm
 
@@ -501,38 +583,21 @@ private struct FreeOpenMatsCard: View {
     }
 }
 
-/// "Your gym runs one?" with Add, or your own submission's status with View or Fix.
+/// "Your gym runs one?" with Add, under the empty map.
 private struct FreeOpenMatsFooter: View {
     @Environment(AppModel.self) private var mm
 
     var body: some View {
-        if let mat = mm.pendingOpenMat {
-            HStack(spacing: MMSpace.s4) {
-                VStack(alignment: .leading, spacing: 4) {
-                    OpenMatStatusBadge(status: mat.status)
-                    Text("\(mat.title) · \(mat.venue)")
-                        .mmFont(.body, 13, .semibold, lineHeight: 1.3).foregroundStyle(MMColor.textSecondary)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if mat.status == .sentBack {
-                    MMButton("Fix", variant: .secondary, size: .sm, iconLeft: "pencil") { mm.go(.openMat(id: mat.id)) }
-                } else {
-                    MMButton("View", variant: .ghost, size: .sm) { mm.go(.openMats) }
-                }
+        HStack(spacing: MMSpace.s4) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Your gym runs one?").mmFont(.display, 15, tracking: -0.015, lineHeight: 1.2).foregroundStyle(MMColor.textPrimary)
+                Text("Add it. We'll check it and put it on the map.")
+                    .mmFont(.body, 13, lineHeight: 1.3).foregroundStyle(MMColor.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-        } else {
-            HStack(spacing: MMSpace.s4) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Your gym runs one?").mmFont(.display, 15, tracking: -0.015, lineHeight: 1.2).foregroundStyle(MMColor.textPrimary)
-                    Text("Add it. We'll check it and put it on the map.")
-                        .mmFont(.body, 13, lineHeight: 1.3).foregroundStyle(MMColor.textTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                MMButton("Add", size: .sm, iconLeft: "plus") { mm.go(.openMat()) }
-                    .accessibilityLabel("Add your gym's open mat")
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            MMButton("Add", size: .sm, iconLeft: "plus") { mm.go(.openMat()) }
+                .accessibilityLabel("Add your gym's open mat")
         }
     }
 }
