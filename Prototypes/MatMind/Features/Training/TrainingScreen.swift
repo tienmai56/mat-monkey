@@ -442,6 +442,8 @@ struct SessionDetailScreen: View {
     @State private var showFocusEditor = false
     @State private var focusDraft: [TrainingFocus] = []
     @State private var photoDraft: ParticipantPhotoDraft?
+    @State private var preparingShare = false
+    @State private var invitationShare: TrainingInvitationShare?
     @State private var removingPhoto: SessionPhoto?
     @State private var removing = false
     private var pickableGoals: [MatGoal] {
@@ -492,7 +494,17 @@ struct SessionDetailScreen: View {
                                 editingSession = s
                             }
                         }
-                        MMIconButton("share-2", label: "Share") { mm.copySessionLink(s.id) }
+                        MMIconButton("share-2", label: "Share session") {
+                            guard !preparingShare else { return }
+                            preparingShare = true
+                            Task {
+                                defer { preparingShare = false }
+                                if let url = await mm.sessionInvitationURL(s.id) {
+                                    invitationShare = TrainingInvitationShare(url: url, title: "Training invitation")
+                                }
+                            }
+                        }
+                        .disabled(preparingShare)
                     }
                 }
             })
@@ -642,6 +654,9 @@ struct SessionDetailScreen: View {
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(MMRadius.xl)
                 .presentationBackground(MMColor.bgApp)
+        }
+        .sheet(item: $invitationShare) { share in
+            TrainingInvitationShareSheet(share: share)
         }
         .confirmationDialog("Remove your photo?", isPresented: Binding(get: { removingPhoto != nil }, set: { if !$0 { removingPhoto = nil } }),
                             titleVisibility: .visible, presenting: removingPhoto) { photo in
