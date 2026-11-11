@@ -365,7 +365,7 @@ struct OpenMatFeedbackScreen: View {
                         if mat.status == .sentBack {
                             MMBadge("Changes requested", variant: .warning, icon: "message-circle")
                             Text("A few changes, then back on the mat.")
-                                .mmFont(.display, 28, .black, tracking: -0.03, lineHeight: 1.05)
+                                .mmFont(.display, 28, .extraBold, tracking: -0.03, lineHeight: 1.05)
                                 .foregroundStyle(MMColor.textPrimary)
                             Text("Take a look at the feedback, update your open mat, and send it back for review.")
                                 .mmFont(.body, 15, lineHeight: 1.45)
