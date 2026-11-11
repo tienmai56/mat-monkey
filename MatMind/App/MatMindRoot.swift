@@ -1370,8 +1370,22 @@ final class LiveMatMindRuntime: AppRuntime {
     func openMatBoard(city: String) async -> OpenMatBoard? {
         // nil on failure (or before the migration ships): Activity keeps its last board.
         guard let owner = model.userID, let rows = try? await model.backend.openMatBoard(city: city), model.userID == owner else { return nil }
+        let attendeeRows = (rows.mine + rows.live + rows.review).flatMap(openMatPeople)
+        for key in Set(attendeeRows.map { $0.text("avatar_key") }) where !key.isEmpty && avatarPhotos[key] == nil && listAvatars[key] == nil {
+            guard let data = try? await imageLoader(key, "avatars"), model.userID == owner else { continue }
+            let path = FileManager.default.temporaryDirectory.appendingPathComponent("matmind-avatar-\(UUID().uuidString).jpg")
+            if (try? data.write(to: path, options: .atomic)) != nil { listAvatars[key] = path.path }
+        }
+        guard model.userID == owner else { return nil }
         return OpenMatBoard(admin: rows.admin, mine: rows.mine.map(openMat), live: rows.live.map(openMat), review: rows.review.map(openMat),
                             homeCity: rows.home_city, alerts: rows.alerts ?? true)
+    }
+    private func openMatPeople(_ row: SocialRow) -> [SocialRow] {
+        guard case .array(let values) = row.values["going_people"] else { return [] }
+        return values.compactMap { value in
+            guard case .object(let fields) = value else { return nil }
+            return SocialRow(values: fields)
+        }
     }
     private func openMat(_ row: SocialRow) -> OpenMat {
         let amenities: [OpenMatAmenity] = row.values["amenities"]?.strings.compactMap(OpenMatAmenity.init(rawValue:)) ?? []
@@ -1384,7 +1398,11 @@ final class LiveMatMindRuntime: AppRuntime {
                        style: OpenMatStyle(rawValue: row.text("style")) ?? .both, amenities: amenities, note: row.text("note"),
                        status: OpenMatStatus(rawValue: row.text("status")) ?? .inReview, reviewNote: row.text("review_note"),
                        nextOn: row.text("next_on").isEmpty ? nil : row.text("next_on"), goingCount: row.number("going_count"),
-                       goingIDs: going, meGoing: row.flag("me_going"))
+                       goingIDs: going, goingPeople: openMatPeople(row).map { attendee in
+                           var found = person(attendee)
+                           if found.photo == nil { found.photo = listAvatars[attendee.text("avatar_key")] }
+                           return found
+                       }, meGoing: row.flag("me_going"))
     }
     func matchContacts(_ phones: [String]) async throws -> [ContactPhoneMatch] {
         guard let owner = model.userID else { throw CancellationError() }

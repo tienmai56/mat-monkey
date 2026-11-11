@@ -579,19 +579,8 @@ struct OpenMatDetailScreen: View {
                         }
                     }
                 }
-                Text("Who's coming").mmFont(.display, 18)
-                    .padding(.horizontal, 4)
-                    .padding(.top, 22)
-                    .padding(.bottom, 10)
-                HStack(spacing: MMSpace.s4) {
-                    if !mat.goingIDs.isEmpty {
-                        MMAvatarStack(people: mat.goingIDs.map { mm.person($0).avatar }, size: 32, ring: .white)
-                    }
-                    Text(goingLine(mat)).mmFont(.body, 15, .medium).foregroundStyle(MMColor.textPrimary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(14)
-                .mmCardSurface(radius: 22)
+                OpenMatGoingSection(mat: mat)
+                    .padding(.top, MMSpace.s8)
                 Text(isOrganizer ? "You added it. Checked by Mat Monkey." : "Added by \(mm.person(mat.createdBy).firstName). Checked by Mat Monkey.")
                     .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
                     .padding(.horizontal, 4)
@@ -661,17 +650,6 @@ struct OpenMatDetailScreen: View {
     }
 
     /// Partners by name; everyone else only as a count.
-    private func goingLine(_ mat: OpenMat) -> String {
-        let names = mat.goingIDs.map { $0 == "me" ? "You" : mm.person($0).firstName }
-        let others = mat.othersGoing
-        switch (names.count, others) {
-        case (0, 0): return "No one yet. Be the first."
-        case (0, _): return others == 1 ? "1 person going" : "\(others) people going"
-        case (_, 0): return names.count == 1 ? "\(names[0]) going" : names.dropLast().joined(separator: ", ") + " and \(names[names.count - 1]) going"
-        default: return names.joined(separator: ", ") + " and \(others) \(others == 1 ? "other" : "others") going"
-        }
-    }
-
     private func infoRow(icon: String, text: String, divider: Bool) -> some View {
         HStack(spacing: 12) {
             MMIcon(icon, size: 18, color: MMColor.textTertiary)
@@ -825,6 +803,81 @@ private struct OpenMatReviewCard: View {
             guard await mm.reviewOpenMat(mat.id, approve: approve, note: note) else { return }
             note = ""
             mm.showToast(approve ? "Approved. It's on the map for \(mat.city)." : "Sent back to \(name).", .success)
+        }
+    }
+}
+
+/// The same avatar-and-name rhythm as Invite friends, with a read-only full list.
+private struct OpenMatGoingSection: View {
+    @Environment(AppModel.self) private var mm
+    let mat: OpenMat
+    @State private var showingAll = false
+
+    private var people: [Person] {
+        let profiles = Dictionary(mat.goingPeople.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return mat.goingIDs.map { id in id == "me" ? mm.me : profiles[id] ?? mm.person(id) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: MMSpace.s5) {
+            HStack {
+                Text("Who's coming").mmFont(.display, 18)
+                Spacer()
+                if !people.isEmpty {
+                    Button { showingAll = true } label: {
+                        Text("See all").mmFont(.display, 14, .bold)
+                            .foregroundStyle(MMColor.textLink)
+                            .frame(minHeight: MMLayout.tapTarget)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("See all people going")
+                }
+            }
+            if people.isEmpty {
+                Text(mat.goingCount == 0 ? "Be the first to join." : "\(mat.goingCount) people going")
+                    .mmFont(.body, 15).foregroundStyle(MMColor.textSecondary)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: MMSpace.s4) {
+                        ForEach(Array(people.prefix(8))) { person in
+                            VStack(spacing: MMSpace.s3) {
+                                MMAvatar(name: person.name, photo: person.photo, size: 52)
+                                Text(person.id == "me" ? "You" : person.firstName)
+                                    .mmFont(.body, 13, .medium, lineHeight: 1)
+                                    .foregroundStyle(MMColor.textSecondary).lineLimit(1)
+                            }
+                            .frame(width: 64)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("\(person.id == "me" ? "You" : person.name), going")
+                        }
+                    }
+                    .padding(.vertical, MMSpace.s4)
+                }
+            }
+        }
+        .sheet(isPresented: $showingAll) {
+            MMScreen {
+                MMHeader(title: "Who's coming", leading: {
+                    MMIconButton("x", label: "Close") { showingAll = false }
+                })
+            } content: {
+                VStack(alignment: .leading, spacing: MMSpace.s6) {
+                    Text(mat.displayTitle).mmFont(.display, 18)
+                    Text("\(mat.goingCount) \(mat.goingCount == 1 ? "person" : "people") going")
+                        .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
+                    LazyVStack(spacing: MMSpace.s6) {
+                        ForEach(people) { person in
+                            HStack(spacing: MMSpace.s5) {
+                                MMAvatar(name: person.name, photo: person.photo, size: 44)
+                                Text(person.id == "me" ? "You" : person.name)
+                                    .mmFont(.body, 15, .semibold).foregroundStyle(MMColor.textPrimary)
+                                Spacer()
+                            }
+                        }
+                    }
+                }
+                .padding(MMSpace.s6)
+            }
         }
     }
 }

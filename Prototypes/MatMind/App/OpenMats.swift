@@ -87,8 +87,9 @@ struct OpenMat: Identifiable, Hashable {
     /// The next date it happens, as "yyyy-MM-dd". Computed locally when the server didn't send one.
     var nextOn: String? = nil
     var goingCount: Int = 0
-    /// Going people you're connected to. Everyone else is only counted.
+    /// Attendees for the next occurrence, excluding blocked people.
     var goingIDs: [String] = []
+    var goingPeople: [Person] = []
     var meGoing = false
 
     static let weekdayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -453,11 +454,11 @@ extension AppModel {
                              title: "Saturday open mat", venue: "Harbor Jiu-Jitsu", city: "San Francisco", weekday: 6,
                              startsMinute: 660, endsMinute: 780, style: .both,
                              amenities: [.showers, .giLoan, .nailClippers], note: "Free for visitors. Sign in at the front desk.",
-                             status: .live, goingCount: 5, goingIDs: ["sarah", "kenji"])
+                             status: .live, goingCount: 5, goingIDs: ["sarah", "kenji", "alex", "priya", "lena"])
         let tidewater = OpenMat(id: "open-mat-tidewater", createdBy: "sarah", creatorName: "Sarah Lee", creatorUsername: "sarah",
                                 title: "Sunday no-gi", venue: "Tidewater BJJ", city: "San Francisco", weekday: 7,
                                 startsMinute: 600, endsMinute: 720, style: .nogi,
-                                amenities: [.showers, .nogiLoan, .towels], status: .live, goingCount: 2, goingIDs: ["lena"])
+                                amenities: [.showers, .nogiLoan, .towels], status: .live, goingCount: 2, goingIDs: ["lena", "sarah"])
         let northShore = OpenMat(id: "open-mat-north-shore", createdBy: "jamie", creatorName: "Jamie Cole", creatorUsername: "jamie",
                                  title: "Friday open mat", venue: "North Shore Grappling", city: "San Francisco", weekday: 5,
                                  startsMinute: 1110, endsMinute: 1230, style: .gi,

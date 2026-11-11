@@ -88,7 +88,7 @@ select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000055'
 select pg_temp.assert_true((select jsonb_array_length(public.open_mat_board('Austin')->'live')=0),'not in another city');
 select pg_temp.assert_true((select jsonb_array_length(public.open_mat_board('')->'live')=0),'no city, no list');
 
--- Joining: strangers count, partners are named.
+-- Joining: all unblocked attendees are named, including non-partners.
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000054',true);
 select public.command('set_open_mat_attendance',jsonb_build_object('id',(select id from ids where name='sat')),gen_random_uuid());
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000053',true);
@@ -96,7 +96,26 @@ select public.command('set_open_mat_attendance',jsonb_build_object('id',(select 
 select pg_temp.assert_true((select (public.open_mat_board('San Francisco')->'live'->0->>'me_going')::boolean),'going');
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000051',true);
 select pg_temp.assert_true((select (public.open_mat_board('San Francisco')->'live'->0->>'going_count')::int=2),'two going');
-select pg_temp.assert_true((select public.open_mat_board('San Francisco')->'live'->0->'going_ids'='["00000000-0000-0000-0000-000000000053"]'::jsonb),'only partners are named');
+select pg_temp.assert_true((select jsonb_array_length(public.open_mat_board('San Francisco')->'live'->0->'going_ids')=2),'all attendees are named');
+select pg_temp.assert_true((select jsonb_array_length(public.open_mat_board('San Francisco')->'live'->0->'going_people')=2),'all attendee profiles included');
+select pg_temp.assert_true((select not exists(select 1 from jsonb_array_elements(public.open_mat_board('San Francisco')->'live'->0->'going_people') p where p ? 'phone' or p ? 'email' or p ? 'gym')),'attendee profiles omit private details');
+-- Non-partner photos load, while blocking removes both the identity and photo access.
+reset role;
+insert into storage.objects(bucket_id,name) values('avatars','00000000-0000-0000-0000-000000000054/00000000-0000-0000-0000-000000000054.jpg');
+update public.profiles set avatar_key='00000000-0000-0000-0000-000000000054/00000000-0000-0000-0000-000000000054.jpg' where id='00000000-0000-0000-0000-000000000054';
+set local role authenticated;
+select pg_temp.assert_true((select count(*)=1 from storage.objects where bucket_id='avatars'),'non-partner attendee photo readable');
+select pg_temp.assert_true((select (public.open_mat_board('San Francisco')->'live'->0->'going_people') @> '[{"name":"Stranger"}]'::jsonb),'non-partner name is returned');
+reset role;
+insert into public.blocks(actor,target) values('00000000-0000-0000-0000-000000000051','00000000-0000-0000-0000-000000000054');
+set local role authenticated;
+select pg_temp.assert_true((select jsonb_array_length(public.open_mat_board('San Francisco')->'live'->0->'going_people')=1),'blocked attendee omitted');
+select pg_temp.assert_true((select (public.open_mat_board('San Francisco')->'live'->0->>'going_count')::int=1),'blocked attendee not counted');
+select pg_temp.assert_true((select count(*)=0 from storage.objects where bucket_id='avatars'),'blocked attendee photo hidden');
+reset role;
+delete from public.blocks where actor='00000000-0000-0000-0000-000000000051' and target='00000000-0000-0000-0000-000000000054';
+set local role authenticated;
+
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000053',true);
 select public.command('set_open_mat_attendance',jsonb_build_object('id',(select id from ids where name='sat'),'going',false),gen_random_uuid());
 select pg_temp.assert_true((select not (public.open_mat_board('San Francisco')->'live'->0->>'me_going')::boolean),'left');
