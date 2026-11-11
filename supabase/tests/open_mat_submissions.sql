@@ -146,6 +146,20 @@ select pg_temp.assert_true(pg_temp.fails($q$select public.command('unpublish_ope
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000054',true);
 select pg_temp.assert_true((select not exists(select 1 from jsonb_array_elements(public.open_mat_board('San Francisco')->'live') b where (b->>'id')::uuid=(select id from ids where name='sat'))),'gone from the city');
 select pg_temp.assert_true(pg_temp.fails($q$select public.command('set_open_mat_attendance',jsonb_build_object('id',(select id from ids where name='sat')),gen_random_uuid())$q$),'can''t join an unpublished open mat');
+select pg_temp.assert_true((select count(*)=1 from jsonb_array_elements(public.open_mat_board('Austin')->'cancelled') b
+ where (b->>'id')::uuid=(select id from ids where name='sat') and b->>'status'='archived'
+ and b->>'title'='Saturday open mat' and b->>'next_on' is not null),'recipient sees a cancelled card even after changing city');
+select pg_temp.assert_true((select not (b ? 'note' or b ? 'review_note' or b ? 'going_ids' or b ? 'amenities')
+ from jsonb_array_elements(public.open_mat_board('')->'cancelled') b where (b->>'id')::uuid=(select id from ids where name='sat')),'cancelled cards expose no details or attendee data');
+savepoint cancellation_block;
+select public.command('block_user','{"user_id":"00000000-0000-0000-0000-000000000051"}',gen_random_uuid());
+select pg_temp.assert_true(jsonb_array_length(public.open_mat_board('San Francisco')->'cancelled')=0,'blocking the organizer hides cancelled cards');
+rollback to savepoint cancellation_block;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000053',true);
+select pg_temp.assert_true(jsonb_array_length(public.open_mat_board('San Francisco')->'cancelled')=0,'someone who left cannot see the cancelled card');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000055',true);
+select pg_temp.assert_true(jsonb_array_length(public.open_mat_board('San Francisco')->'cancelled')=0,'unrelated members cannot see the cancelled card');
+
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000052',true);
 select pg_temp.assert_true((select not exists(select 1 from jsonb_array_elements(public.open_mat_board('San Francisco')->'review') b where (b->>'id')::uuid=(select id from ids where name='sat'))),'gone from review');
 reset role;

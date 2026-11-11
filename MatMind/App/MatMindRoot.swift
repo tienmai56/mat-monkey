@@ -1371,7 +1371,7 @@ final class LiveMatMindRuntime: AppRuntime {
         // nil on failure (or before the migration ships): Activity keeps its last board.
         guard let owner = model.userID, let rows = try? await model.backend.openMatBoard(city: city), model.userID == owner else { return nil }
         return OpenMatBoard(admin: rows.admin, mine: rows.mine.map(openMat), live: rows.live.map(openMat), review: rows.review.map(openMat),
-                            homeCity: rows.home_city, alerts: rows.alerts ?? true)
+                            cancelled: (rows.cancelled ?? []).map(openMat), homeCity: rows.home_city, alerts: rows.alerts ?? true)
     }
     private func openMat(_ row: SocialRow) -> OpenMat {
         let amenities: [OpenMatAmenity] = row.values["amenities"]?.strings.compactMap(OpenMatAmenity.init(rawValue:)) ?? []

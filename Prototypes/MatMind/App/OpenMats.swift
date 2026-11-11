@@ -174,6 +174,8 @@ struct OpenMatBoard: Equatable {
     var live: [OpenMat] = []
     /// Every submission an admin can act on.
     var review: [OpenMat] = []
+    /// Unpublished open mats for which you received a cancellation notification.
+    var cancelled: [OpenMat] = []
     /// Your home gym's city as the server last saved it, for "New open mat near you".
     var homeCity: String? = nil
     /// Profile › Account › Open mats near me. On by default.
@@ -350,7 +352,7 @@ extension AppModel {
 
     /// Creators outside your circle still get a name on their tickets.
     private func remember(_ board: OpenMatBoard) {
-        for mat in board.mine + board.live + board.review where mat.createdBy != "me" && people[mat.createdBy] == nil {
+        for mat in board.mine + board.live + board.review + board.cancelled where mat.createdBy != "me" && people[mat.createdBy] == nil {
             listedPeople[mat.createdBy] = Person(id: mat.createdBy, name: mat.creatorName, belt: .white, stripes: 0,
                                                  gym: "", hue: .coral, username: mat.creatorUsername)
         }
