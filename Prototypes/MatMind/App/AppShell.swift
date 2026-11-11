@@ -24,6 +24,7 @@ struct MMAppShell: View {
         // New members meet Roll call, widgets, then monkey stamps after profile setup.
         .fullScreenCover(isPresented: $mm.onboardingRollCall) {
             RollCallScreen(onboarding: true)
+                .onAppear { mm.runtime?.track("onboarding_step_viewed", screen: "roll_call", properties: ["step_id": "roll_call"]) }
                 .environment(mm)
                 .modifier(ShellToast())
         }
@@ -53,6 +54,11 @@ struct MMAppShell: View {
         case let .person(id): PersonProfileScreen(id: id)
         case let .partners(id): PartnersListScreen(id: id)
         case .rollCall: RollCallScreen()
+        case .openMats: OpenMatsScreen()
+        case let .openMat(id): OpenMatFormScreen(id: id)
+        case .openMatReview: OpenMatReviewScreen()
+        case let .openMatDetail(id): OpenMatDetailScreen(id: id)
+        case let .openMatFeedback(id): OpenMatFeedbackScreen(id: id)
         }
     }
 }
@@ -185,11 +191,15 @@ struct TabRoot: View {
                     MMTabBarItem(id: AppTab.training.rawValue, label: "Training", icon: "calendar"),
                     MMTabBarItem(id: AppTab.goals.rawValue, label: "Goals", icon: "notebook-pen"),
                     // Stats still contains your profile and friends.
-                    MMTabBarItem(id: AppTab.profile.rawValue, label: "Stats", icon: "user", badge: mm.friendsNeedAttention),
+                    MMTabBarItem(id: AppTab.profile.rawValue, label: "Stats", icon: "user"),
                 ],
                 selection: Binding(
                     get: { mm.tab.rawValue },
-                    set: { mm.setTab(AppTab(rawValue: $0) ?? .activity) }
+                    set: {
+                        let tab = AppTab(rawValue: $0) ?? .activity
+                        mm.runtime?.track("navigation_clicked", screen: tab == .profile ? "stats" : tab.rawValue, properties: ["tab_id": tab == .profile ? "stats" : tab.rawValue])
+                        mm.setTab(tab)
+                    }
                 ),
                 centerAction: { mm.go(.create()) }
             )
@@ -213,8 +223,8 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
     }
 }
 
-/// Top toasts, on the app and over full-screen covers (which sit above the app's own overlay).
-private struct ShellToast: ViewModifier {
+/// Top toasts on each presentation surface: app, sheets and full-screen covers.
+struct ShellToast: ViewModifier {
     @Environment(AppModel.self) private var mm
 
     func body(content: Content) -> some View {

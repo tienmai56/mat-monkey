@@ -96,6 +96,7 @@ struct MMTag: View {
     var size: Size = .md
     var action: (() -> Void)?
     var onRemove: (() -> Void)?
+    @Environment(\.isEnabled) private var isEnabled
 
     /// A trailing closure is the tap `action`; pass `onRemove:` by label.
     init(_ text: String, icon: String? = nil, selected: Bool = false, size: Size = .md,
@@ -129,7 +130,7 @@ struct MMTag: View {
             }
         }
         .lineLimit(1)
-        .foregroundStyle(selected ? MMColor.paper : MMColor.textPrimary)
+        .foregroundStyle(selected ? MMColor.paper : isEnabled ? MMColor.textPrimary : MMColor.textDisabled)
         .padding(.horizontal, size == .sm ? 12 : 16)
         .frame(height: size == .sm ? 32 : 40)
         .background {

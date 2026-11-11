@@ -5,7 +5,7 @@ import SwiftUI
 /// A profile's Activity tab: one month at a time, every trained day stamped with the
 /// owner's monkey (the Silverback when they haven't built one). On your own profile the
 /// Silverback adds a cheeky line about the picked day or the month. Below sit the picked
-/// day's sessions as ticket stubs. The calendar itself shows no session counts.
+/// day's sessions as ticket stubs. Stamps show a count when a day has multiple sessions.
 struct TrainingStampCalendar: View {
     @Environment(AppModel.self) private var mm
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -14,6 +14,7 @@ struct TrainingStampCalendar: View {
     var owner = "me"
     /// The introduction reuses the real calendar with isolated example history.
     var previewOnly = false
+    var emptyText = "Your stamps will appear here as you finish sessions."
 
     /// nil means the current month.
     @State private var month: Date?
@@ -47,7 +48,15 @@ struct TrainingStampCalendar: View {
             .padding(.horizontal, previewOnly ? 0 : 16)
             .padding(.top, previewOnly ? 0 : 18)
 
-            if !previewOnly, owner == "me" {
+            if !previewOnly, history.items.isEmpty {
+                Text(emptyText)
+                    .mmFont(.body, 15, lineHeight: 1.45)
+                    .foregroundStyle(MMColor.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 32)
+                    .padding(.top, 22)
+            } else if !previewOnly, owner == "me" {
                 TrainingQuipBubble(text: TrainingQuips.line(day: selected, month: interval, history: history,
                                                             isCurrentMonth: shown == thisMonth,
                                                             firstName: { mm.person($0).firstName }))
@@ -63,7 +72,7 @@ struct TrainingStampCalendar: View {
                     }
                 }
                 .padding(.horizontal, 16)
-            } else if !previewOnly, owner != "me" {
+            } else if !previewOnly, owner != "me", !history.items.isEmpty {
                 // On your own profile the Silverback already says so.
                 Text("Nothing logged in \(format(shown, "MMMM")).")
                     .mmFont(.body, 15, lineHeight: 1.45)
@@ -135,6 +144,8 @@ struct TrainingStampCalendar: View {
                         if let items = byDay[day] {
                             stampButton(day: day, number: number, count: items.count, monkey: monkey,
                                         isSelected: day == selected, landed: landed)
+                        } else if history.items.isEmpty, day == today {
+                            emptyStamp(number)
                         } else {
                             plainDay(number, isToday: day == today, isFuture: day > today)
                         }
@@ -164,6 +175,14 @@ struct TrainingStampCalendar: View {
                     .opacity(down ? 1 : 0)
             }
             .frame(width: 42, height: 42)
+            .overlay(alignment: .topTrailing) {
+                if count > 1 {
+                    TrainingCountBadge(count: count)
+                        .offset(y: -3)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
             .overlay(alignment: .bottomTrailing) {
                 Text("\(number)")
                     .mmFont(.body, 10, .bold, lineHeight: 1)
@@ -191,6 +210,19 @@ struct TrainingStampCalendar: View {
                 .frame(width: 27, height: 30)
                 .accessibilityHidden(true)
         }
+    }
+
+    /// An unfilled, noninteractive placeholder; it never represents a completed session.
+    private func emptyStamp(_ number: Int) -> some View {
+        Circle()
+            .strokeBorder(MMColor.textTertiary, style: StrokeStyle(lineWidth: 2, dash: [4, 3]))
+            .frame(width: 42, height: 42)
+            .overlay {
+                Text("\(number)")
+                    .mmFont(.body, 13, .semibold)
+                    .foregroundStyle(MMColor.textPrimary)
+            }
+            .accessibilityLabel("Today, \(format(history.now, "MMMM d")). Empty stamp, no finished sessions yet.")
     }
 
     private func plainDay(_ number: Int, isToday: Bool, isFuture: Bool) -> some View {

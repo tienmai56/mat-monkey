@@ -17,6 +17,8 @@ struct CreateScreen: View {
     @State private var privacy = Privacy.friends.rawValue
     @State private var link: String? = nil
     @State private var focusItems: [TrainingFocus]
+    @State private var recurrence: SessionRecurrence?
+    @State private var showingRepeat = false
 
     init(startPast: Bool = false, friend: String? = nil, initialFocus: [TrainingFocus] = []) {
         _mode = State(initialValue: startPast ? "past" : "plan")
@@ -33,10 +35,19 @@ struct CreateScreen: View {
     private var calendar: Calendar { dateSelection.calendar }
     private var completedCount: Int { mm.createdCount(for: requests) }
     private var selectionCount: Int { isPast ? 1 : dateSelection.selectedDates.count }
+    /// Logging today: only times that already passed.
+    private var pastTimeLimit: Date? { isPast && dateSelection.pastDateIsToday ? Date() : nil }
+    private var timeIsLoggable: Bool {
+        guard let limit = pastTimeLimit else { return true }
+        return SessionTimeChoices.isAllowed(time, latest: limit, calendar: calendar)
+    }
     private var buttonTitle: String {
         if submitting { return "Creating \(completedCount) of \(requests.count)…" }
         if completedCount > 0 { return "Retry remaining \(requests.count - completedCount)" }
         if isPast { return "Next: add a photo" }
+        if recurrence != nil {
+            return invited.isEmpty ? "Create recurring training" : "Send recurring invites to \(invited.count)"
+        }
         if selectionCount > 1 { return "Create \(selectionCount) sessions" }
         return invited.isEmpty ? "Create session" : "Send invites to \(invited.count)"
     }
@@ -68,8 +79,14 @@ struct CreateScreen: View {
 
                 field("When", hint: isPast ? dateSelection.pastDateHint : "\(dateSelection.selectedDates.count) selected") {
                     SessionMonthCalendar(selection: $dateSelection, mode: isPast ? .past : .upcoming)
-                    SessionTimeChoices(time: $time, calendar: calendar)
+                    SessionTimeChoices(time: $time, calendar: calendar, latest: pastTimeLimit)
                         .padding(.top, 10)
+                }
+
+                if !isPast {
+                    repeatRow
+                        .padding(.horizontal, 16)
+                        .padding(.top, 22)
                 }
 
                 field("Location") {
@@ -93,7 +110,7 @@ struct CreateScreen: View {
                     field("Who can join") {
                         MMTabs(items: [MMTabItem("friends", "Invited people"), MMTabItem("link", "Anyone with link")], selection: $privacy)
                         if privacy == Privacy.link.rawValue {
-                            Text("Invited people accept before seeing session details.")
+                            Text("Friends can see this upcoming plan in Activity and join. Others can join using your invitation link.")
                                 .mmFont(.body, 14).foregroundStyle(MMColor.textSecondary).padding(.top, MMSpace.s4)
                         }
                         if mm.isLive {
@@ -134,19 +151,74 @@ struct CreateScreen: View {
                         .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
                 }
                 MMButton(buttonTitle, size: .lg, iconLeft: isPast ? "camera" : "send", fullWidth: true) { submit() }
-                    .disabled(!TrainingFocusTree.isValid(submittedFocusItems) || mm.busy || submitting || selectionCount == 0 || (mm.isLive && gym.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                    .disabled(!TrainingFocusTree.isValid(submittedFocusItems) || mm.busy || submitting || selectionCount == 0 || !timeIsLoggable || (mm.isLive && gym.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
             }
         }
         .onAppear {
             refreshCalendar()
             if gym.isEmpty { gym = mm.me.gym }
         }
+        .onChange(of: dateSelection.pastDate) { fitPastTime() }
+        .onChange(of: mode) { fitPastTime() }
+        .onChange(of: recurrence) { _, value in dateSelection.setRepeating(value != nil) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { refreshCalendar() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in refreshCalendar() }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in refreshCalendar() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in refreshCalendar() }
+    }
+
+    private var repeatRow: some View {
+        Button { showingRepeat = true } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 12) {
+                    MMIcon("repeat-2", size: 22)
+                    Text("Repeat").mmFont(.display, 17, .bold)
+                    Spacer(minLength: 8)
+                    Text(recurrence?.frequency.title ?? "Doesn't repeat").mmFont(.body, 15, .semibold)
+                    MMIcon("chevron-right", size: 18)
+                }
+                .frame(minHeight: 44)
+                if let recurrence, let start = dateSelection.sortedSelectedDates.first {
+                    Text(repeatSummary(recurrence, start: start))
+                        .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
+                        .padding(.leading, 34)
+                }
+            }
+            .foregroundStyle(MMColor.textPrimary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Repeat training")
+        .accessibilityValue(recurrence?.frequency.title ?? "Doesn't repeat")
+        .mmSheet(isPresented: $showingRepeat, title: "Repeat training") {
+            SessionRepeatOptions(recurrence: $recurrence,
+                                 start: dateSelection.sortedSelectedDates.first ?? dateSelection.today,
+                                 calendar: calendar) { showingRepeat = false }
+        }
+    }
+
+    private func repeatSummary(_ recurrence: SessionRecurrence, start: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "EEEE"
+        let weekday = formatter.string(from: start)
+        let end: String
+        if let endsOn = recurrence.endsOn {
+            formatter.dateStyle = .medium
+            formatter.timeStyle = .none
+            end = "Until \(formatter.string(from: endsOn))"
+        } else { end = "No end date" }
+        return "\(weekday)s at \(time) · \(end)"
+    }
+
+    /// Picking today moves a time that hasn't happened yet back to one that has.
+    private func fitPastTime() {
+        guard let limit = pastTimeLimit else { return }
+        time = SessionTimeChoices.fit(time, latest: limit, calendar: calendar)
     }
 
     private var submittedFocusItems: [TrainingFocus] {
@@ -171,9 +243,24 @@ struct CreateScreen: View {
             let draft = SessionDraft(
                 title: name.trimmingCharacters(in: .whitespacesAndNewlines), day: "", date: 0, month: "",
                 time: time, gym: gym, note: note, invited: invited,
-                privacy: Privacy(rawValue: privacy) ?? .friends, past: isPast, focusItems: submittedFocusItems
+                privacy: Privacy(rawValue: privacy) ?? .friends, past: isPast, focusItems: submittedFocusItems,
+                recurrence: isPast ? nil : recurrence
             )
             let scheduled = draft.scheduled(on: dates, calendar: calendar)
+            if !isPast, recurrence != nil {
+                guard let start = scheduled.first?.startsAt, start > Date() else {
+                    mm.showToast("Choose a future date and time for repeating training.")
+                    return
+                }
+                if let end = recurrence?.endsOn, calendar.startOfDay(for: end) < calendar.startOfDay(for: start) {
+                    mm.showToast("The end date must be on or after the first training.")
+                    return
+                }
+            }
+            if isPast, let start = scheduled.first?.startsAt, start > Date() {
+                mm.showToast("Pick a time that already happened.")
+                return
+            }
             // Reuse request keys when retrying unchanged input, including a lost response.
             if requests.map(\.draft) != scheduled { requests = scheduled.map { SessionCreationRequest(draft: $0) } }
         }
@@ -187,6 +274,67 @@ struct CreateScreen: View {
 
     private func field<Content: View>(_ label: String, hint: String? = nil, @ViewBuilder content: () -> Content) -> some View {
         SessionFormField(label, hint: hint, content: content)
+    }
+}
+
+/// Settings live in a sheet so the planning form only gains one unboxed row.
+private struct SessionRepeatOptions: View {
+    @Binding var recurrence: SessionRecurrence?
+    let start: Date
+    let calendar: Calendar
+    let close: () -> Void
+    @State private var frequency = 0
+    @State private var hasEnd = false
+    @State private var end = Date()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            option("Doesn't repeat", value: 0)
+            ForEach(SessionRecurrence.Frequency.allCases, id: \.rawValue) { choice in
+                option(choice.title, value: choice.rawValue)
+            }
+            if frequency != 0 {
+                Divider()
+                Toggle("End on a date", isOn: $hasEnd)
+                    .mmFont(.body, 15).tint(MMColor.accent)
+                if hasEnd {
+                    DatePicker("Last training", selection: $end,
+                               in: calendar.startOfDay(for: start)..., displayedComponents: .date)
+                        .environment(\.calendar, calendar)
+                        .environment(\.timeZone, calendar.timeZone)
+                        .tint(MMColor.accent)
+                }
+                Text("Each training has its own invitation and RSVP. You can delete one session or stop all future repeats from Training.")
+                    .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
+            }
+            MMButton("Done", fullWidth: true) {
+                recurrence = SessionRecurrence.Frequency(rawValue: frequency).map {
+                    SessionRecurrence(frequency: $0, endsOn: hasEnd ? max(end, calendar.startOfDay(for: start)) : nil)
+                }
+                close()
+            }
+        }
+        .onAppear {
+            frequency = recurrence?.frequency.rawValue ?? 0
+            hasEnd = recurrence?.endsOn != nil
+            end = max(recurrence?.endsOn ?? calendar.date(byAdding: .month, value: 3, to: start) ?? start,
+                      calendar.startOfDay(for: start))
+        }
+    }
+
+    private func option(_ title: String, value: Int) -> some View {
+        Button { frequency = value } label: {
+            HStack {
+                Text(title).mmFont(.body, 16, .semibold)
+                Spacer()
+                if frequency == value { MMIcon("check", size: 20, color: MMColor.accent) }
+            }
+            .foregroundStyle(MMColor.textPrimary)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(frequency == value ? .isSelected : [])
     }
 }
 
@@ -713,11 +861,17 @@ struct SessionTitleField: View {
 struct SessionTimeChoices: View {
     @Binding var time: String
     var calendar: Calendar
+    /// When set (logging today), times after this can't be picked.
+    var latest: Date? = nil
+    /// Preset chips; sessions use the standard set.
+    var presets: [String]? = nil
     @State private var customTime = false
     @State private var chosenTime = Date()
-    private let times = ["6:30 AM", "12:15 PM", "6:00 PM", "7:30 PM"]
+    private static let times = ["6:30 AM", "12:15 PM", "6:00 PM", "7:30 PM"]
 
-    private var formatter: DateFormatter {
+    private var formatter: DateFormatter { Self.makeFormatter(calendar) }
+
+    private static func makeFormatter(_ calendar: Calendar) -> DateFormatter {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = calendar
@@ -728,28 +882,72 @@ struct SessionTimeChoices: View {
 
     private var options: [String] {
         var seen = Set<String>()
-        return (times + [time]).filter { seen.insert($0).inserted }
+        return ((presets ?? Self.times) + [time]).filter { seen.insert($0).inserted }
+    }
+
+    /// Minutes after midnight for "h:mm a", or nil if it doesn't parse.
+    private static func minutes(_ time: String, calendar: Calendar) -> Int? {
+        guard let clock = makeFormatter(calendar).date(from: time) else { return nil }
+        let parts = calendar.dateComponents([.hour, .minute], from: clock)
+        return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+    }
+
+    private static func minutes(of date: Date, calendar: Calendar) -> Int {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+    }
+
+    static func isAllowed(_ time: String, latest: Date?, calendar: Calendar) -> Bool {
+        guard let latest else { return true }
+        guard let value = minutes(time, calendar: calendar) else { return false }
+        return value <= minutes(of: latest, calendar: calendar)
+    }
+
+    /// Keeps `time` if it already passed; otherwise the latest preset that has,
+    /// or now rounded down to the quarter hour.
+    static func fit(_ time: String, latest: Date, calendar: Calendar) -> String {
+        if isAllowed(time, latest: latest, calendar: calendar) { return time }
+        if let preset = times.last(where: { isAllowed($0, latest: latest, calendar: calendar) }) { return preset }
+        let now = minutes(of: latest, calendar: calendar) / 15 * 15
+        let start = calendar.startOfDay(for: latest)
+        let rounded = calendar.date(bySettingHour: now / 60, minute: now % 60, second: 0, of: start) ?? latest
+        return makeFormatter(calendar).string(from: rounded)
     }
 
     var body: some View {
         MMFlowLayout(spacing: 8, lineSpacing: 8) {
             ForEach(options, id: \.self) { t in
                 MMTag(t, selected: time == t, size: .sm) { time = t }
+                    .disabled(!Self.isAllowed(t, latest: latest, calendar: calendar))
             }
             MMTag("Other", icon: "clock", size: .sm) {
-                chosenTime = formatter.date(from: time) ?? Date()
+                chosenTime = todayAt(time)
                 customTime = true
             }
         }
         .mmSheet(isPresented: $customTime, title: "Choose a time") {
-            DatePicker("Time", selection: $chosenTime, displayedComponents: .hourAndMinute)
-                .datePickerStyle(.wheel)
-                .labelsHidden()
+            Group {
+                if let latest {
+                    DatePicker("Time", selection: $chosenTime, in: ...latest, displayedComponents: .hourAndMinute)
+                } else {
+                    DatePicker("Time", selection: $chosenTime, displayedComponents: .hourAndMinute)
+                }
+            }
+            .datePickerStyle(.wheel)
+            .labelsHidden()
         } actions: {
             MMButton("Use this time", fullWidth: true) {
-                time = formatter.string(from: chosenTime)
+                time = formatter.string(from: latest.map { min(chosenTime, $0) } ?? chosenTime)
                 customTime = false
             }
         }
+    }
+
+    /// The picked clock time on today's date, so it can be capped at `latest`.
+    private func todayAt(_ time: String) -> Date {
+        let now = Date()
+        guard let value = Self.minutes(time, calendar: calendar),
+              let date = calendar.date(bySettingHour: value / 60, minute: value % 60, second: 0, of: now) else { return latest ?? now }
+        return latest.map { min(date, $0) } ?? date
     }
 }

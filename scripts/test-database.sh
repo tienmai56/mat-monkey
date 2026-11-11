@@ -17,3 +17,8 @@ cat /tmp/matmind-test-bootstrap.sql supabase/migrations/*.sql supabase/tests/soc
 cat supabase/tests/username_search.sql | docker exec -i "$container" psql -U postgres -d matmind_test -v ON_ERROR_STOP=1
 python3 scripts/test-username-concurrency.py --container "$container"
 docker exec -i "$container" psql -U postgres -d matmind_test -v ON_ERROR_STOP=1 < supabase/tests/session_photo_comments.sql
+docker exec -i "$container" psql -U postgres -d matmind_test -v ON_ERROR_STOP=1 < supabase/tests/friend_link_activity.sql
+docker exec -i "$container" psql -U postgres -d matmind_test -v ON_ERROR_STOP=1 < supabase/tests/open_mat_submissions.sql
+
+docker exec -i "$container" psql -U postgres -d matmind_test -v ON_ERROR_STOP=1 < supabase/tests/telemetry.sql
+docker exec -i "$container" psql -U postgres -d matmind_test -v ON_ERROR_STOP=1 < supabase/tests/recurring_training.sql

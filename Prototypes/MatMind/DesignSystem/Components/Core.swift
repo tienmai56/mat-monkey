@@ -5,6 +5,7 @@ import SwiftUI
 /// Lucide v0.454.0 (ISC), from `assets/icons/`. Each glyph ships as a template
 /// SVG at a 2px stroke, a `-bold` 2.5px variant (active tab, buttons, checks)
 /// and, for flame / heart / star / bookmark, a `-filled` variant.
+/// `share-2` is the custom outlined curved share arrow used throughout the app.
 struct MMIcon: View {
     enum Weight { case regular, bold }
 
@@ -108,6 +109,37 @@ struct MMButton: View {
             }
         }
         .buttonStyle(MMButtonStyle(variant: variant, size: size, fullWidth: fullWidth))
+    }
+}
+
+/// Plain settings action aligned with form labels and the findability row.
+struct MMSettingsAction: View {
+    let title: String
+    let icon: String
+    let action: () -> Void
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    init(_ title: String, icon: String, action: @escaping () -> Void) {
+        self.title = title
+        self.icon = icon
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                MMIcon(icon, size: 18)
+                Text(title)
+                    .mmFont(.display, 14, .bold, tracking: 0, lineHeight: 1.2)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(isEnabled ? MMColor.textPrimary : MMColor.textDisabled)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

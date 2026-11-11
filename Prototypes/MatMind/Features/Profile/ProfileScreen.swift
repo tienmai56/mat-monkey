@@ -79,6 +79,8 @@ struct ProfileScreen: View {
             }
         }
         .onAppear { openRequestedSection() }
+        // Admins see Open mat review in Account.
+        .task(id: mm.me.gym) { await mm.loadOpenMats() }
         .onChange(of: mm.widgetProfileSectionRequest) { _, _ in openRequestedSection() }
         .onChange(of: mm.profileActivityRequest) { _, _ in openRequestedSection() }
         .mmSheet(isPresented: $showSettings, title: "Account") {
@@ -130,17 +132,30 @@ struct ProfileScreen: View {
                 }
                 FindMeByNumberSection()
                     .padding(.top, 4)
-                if mm.isLive {
-                    Text("Export").mmFont(.display, 18)
-                    MMButton("Export local sessions", variant: .secondary, iconLeft: "download") { showExport = true }
-                    notificationsRow
-                    MMButton("Delete account", variant: .ghost, iconLeft: "trash-2") { deleteAccount = true }
+                if mm.openMatBoard.admin {
+                    let waiting = mm.openMatsWaitingForReview
+                    MMSettingsAction(waiting > 0 ? "Open mat review (\(waiting) waiting)" : "Open mat review", icon: "shield") {
+                        showSettings = false
+                        Task {
+                            // Let the sheet finish closing before pushing the review screen.
+                            try? await Task.sleep(for: .seconds(0.35))
+                            mm.go(.openMatReview)
+                        }
+                    }
                 }
-                MMButton("Sign out", variant: .ghost, iconLeft: "log-out") {
+                if mm.isLive {
+                    CalendarSyncSection()
+                        .padding(.top, 4)
+                    MMSettingsAction("Export local sessions", icon: "download") { showExport = true }
+                    notificationsRow
+                }
+                if mm.isLive {
+                    MMSettingsAction("Delete account", icon: "trash-2") { deleteAccount = true }
+                }
+                MMSettingsAction("Sign out", icon: "log-out") {
                     showSettings = false
                     mm.signOutOfDemo()
                 }
-                    .padding(.leading, -10)
             }
             .sheet(isPresented: $showExport) { mm.runtime?.exportView() }
             .mmSheet(isPresented: $deleteAccount,
@@ -180,13 +195,13 @@ struct ProfileScreen: View {
     private var notificationsRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             if pushStatus == .denied {
-                MMButton("Turn on in Settings", variant: .ghost, iconLeft: "bell") {
+                MMSettingsAction("Turn on in Settings", icon: "bell") {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
                 }
                 Text("Notifications are off for Mat Monkey, so you could miss an invite to train.")
                     .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
             } else {
-                MMButton(enablingPush ? "Enabling…" : "Enable notifications", variant: .ghost, iconLeft: "bell") {
+                MMSettingsAction(enablingPush ? "Enabling…" : "Enable notifications", icon: "bell") {
                     Task { await enablePush() }
                 }
                 .disabled(enablingPush)
@@ -542,14 +557,10 @@ private struct ProfileActivitySection: View {
     let history: ProfileHistory
     /// Whose profile this is: the ticket's "with …" line lists everyone else.
     var owner = "me"
-    var emptyText = "Your finished sessions land here, with notes and who you rolled with."
+    var emptyText = "Your stamps will appear here as you finish sessions."
 
     var body: some View {
-        if history.items.isEmpty {
-            emptyNote(emptyText)
-        } else {
-            TrainingStampCalendar(history: history, owner: owner)
-        }
+        TrainingStampCalendar(history: history, owner: owner, emptyText: emptyText)
     }
 }
 
@@ -980,6 +991,11 @@ private struct NotificationRow: View {
         case .like: ("heart", MMColor.coral500)
         case .friend: ("user-plus", MMColor.sun600)
         case .goalShare, .goalUpdate: ("notebook-pen", MMColor.sky500)
+        case .openMatLive: ("map-pin", MMColor.mint500)
+        case .openMatSentBack: ("pencil", MMColor.sun600)
+        case .openMatReview: ("shield", MMColor.accent)
+        case .openMatCancelled, .sessionCancelled: ("circle-x", MMColor.ink500)
+        case .openMatNearby: ("map-pin", MMColor.accent)
         }
     }
 
@@ -988,7 +1004,14 @@ private struct NotificationRow: View {
         let session = note.session.flatMap { sid in mm.upcoming.first { $0.id == sid } }
         HStack(alignment: .top, spacing: 12) {
             // Names and avatars belong to the row's notification tap target.
-            MMAvatar(name: p.name, photo: p.photo, size: 46)
+            // Open mat reviews come from the Mat Monkey team, shown as the Silverback.
+            Group {
+                if note.kind.isOpenMat {
+                    InviteMonkeyTile(person: Self.team, size: 46)
+                } else {
+                    MMAvatar(name: p.name, photo: p.photo, size: 46)
+                }
+            }
                 .overlay(alignment: .bottomTrailing) {
                     MMIcon(kindIcon.name, size: 12, weight: .bold, color: .white)
                         .frame(width: 22, height: 22)
@@ -997,7 +1020,9 @@ private struct NotificationRow: View {
                         .offset(x: 3, y: 3)
                 }
             VStack(alignment: .leading, spacing: 0) {
-                if note.kind == .invite, let invitation = mm.pendingTrainingInvitations.first(where: { $0.id == note.session }) {
+                if note.kind.isOpenMat {
+                    openMatMessage
+                } else if note.kind == .invite, let invitation = mm.pendingTrainingInvitations.first(where: { $0.id == note.session }) {
                     if let title = invitation.title {
                         message(from: p, runs: [.body("invited you to ", 15), .body(title, 15, .bold)])
                     } else {
@@ -1040,6 +1065,22 @@ private struct NotificationRow: View {
         .background(note.unread ? MMColor.coral500.opacity(0.06) : Color.clear)
         .contentShape(Rectangle())
         .onTapGesture { openNotification() }
+    }
+
+    private static let team = Person(id: "mat-monkey", name: "Mat Monkey", belt: .white, stripes: 0, gym: "", hue: .coral)
+
+    /// "Mat Monkey  Your Saturday open mat needs a tweak" and the admin's note.
+    @ViewBuilder private var openMatMessage: some View {
+        (mmRich([.body("Mat Monkey", 15, .bold), .body("\u{2002}", 15)]) + mmRich([.body(note.text, 15)]))
+            .mmFont(.body, 15, lineHeight: 1)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minHeight: MMLayout.tapTarget, alignment: .leading)
+        if let quote = note.quote, !quote.isEmpty {
+            Text("“\(quote)”").mmFont(.body, 14).foregroundStyle(MMColor.textSecondary).padding(.top, 4)
+        }
+        if note.kind == .openMatNearby, let id = note.session {
+            MMButton("View", variant: .ghost, size: .sm) { mm.go(.openMatDetail(id: id)) }
+        }
     }
 
     private func message(from person: Person, runs: [MMRun]) -> some View {

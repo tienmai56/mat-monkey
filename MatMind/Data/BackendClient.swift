@@ -60,6 +60,14 @@ struct SocialRow: Codable, Identifiable, Equatable {
         return f.date(from: text(key)) ?? ISO8601DateFormatter().date(from: text(key))
     }
 }
+struct OpenMatBoardRows: Decodable {
+    var admin: Bool
+    var mine: [SocialRow]
+    var live: [SocialRow]
+    var review: [SocialRow]
+    var home_city: String? = nil
+    var alerts: Bool? = nil
+}
 struct SocialSnapshot: Codable, Equatable {
     var session_media_available: Bool? = nil
     var participant_photos_available: Bool? = nil
@@ -116,11 +124,12 @@ struct CloudError: LocalizedError {
 }
 
 enum CloudSignInError: LocalizedError, Equatable {
-    case googleUnavailable, cancelled, invalidCallback, providerRejected
+    case googleUnavailable, appleUnavailable, cancelled, invalidCallback, providerRejected
 
     var errorDescription: String? {
         switch self {
         case .googleUnavailable: "Google sign-in is currently unavailable. Please try again later."
+        case .appleUnavailable: "Apple sign-in is currently unavailable. Please try again later."
         case .cancelled: "Sign-in was cancelled."
         case .invalidCallback: "Couldn’t finish Google sign-in. Please try again."
         case .providerRejected: "Google couldn’t complete sign-in. Please try again."
@@ -133,6 +142,10 @@ struct CloudAuthSettings: Decodable {
 
     func requireGoogle() throws {
         guard external["google"] == true else { throw CloudSignInError.googleUnavailable }
+    }
+
+    func requireApple() throws {
+        guard external["apple"] == true else { throw CloudSignInError.appleUnavailable }
     }
 }
 
@@ -178,6 +191,10 @@ actor BackendClient {
         let data = try await request(path: "auth/v1/settings", body: nil, authenticated: false)
         try JSONDecoder().decode(CloudAuthSettings.self, from: data).requireGoogle()
     }
+    func requireAppleSignIn() async throws {
+        let data = try await request(path: "auth/v1/settings", body: nil, authenticated: false)
+        try JSONDecoder().decode(CloudAuthSettings.self, from: data).requireApple()
+    }
     func signIn(provider: String, idToken: String, nonce: String) async throws -> String {
         let response = try await request(path: "auth/v1/token?grant_type=id_token", body: ["provider": provider, "id_token": idToken, "nonce": nonce], authenticated: false)
         try await accept(response)
@@ -203,8 +220,14 @@ actor BackendClient {
         credential = nil
         SecItemDelete(Self.keychainQuery() as CFDictionary)
     }
+    private var recordedRestoration = false
     func snapshot() async throws -> SocialSnapshot {
         var latest = try JSONDecoder().decode(SocialSnapshot.self, from: await request(path:"rest/v1/rpc/snapshot",body:[:]))
+        if !recordedRestoration {
+            recordedRestoration = true
+            await ProductTelemetry.shared.record("auth_succeeded", screen: "activity", properties: ["auth_mode": "restored", "auth_provider": "unknown"])
+            Task { await self.flushTelemetry() }
+        }
         if let owner = credential?.user.id, latest.profiles.contains(where: { $0.id == owner }) {
             // Fetch minimal metadata through existing RLS. No migration, new table, or write operation.
             latest.rhythm_sessions = try await rhythmSessions(owner: owner)
@@ -241,9 +264,60 @@ actor BackendClient {
             offset += page.count
         }
     }
+    private var telemetryFlushing = false
+    func flushTelemetry() async {
+        guard !telemetryFlushing else { return }
+        telemetryFlushing = true
+        defer { telemetryFlushing = false }
+        if let pending = await ProductTelemetry.shared.pendingConsent(owner: credential?.user.id) {
+            do {
+                let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(pending)) as! [String: Any]
+                _ = try await request(path: "rest/v1/rpc/telemetry_consent", body: body, authenticated: credential != nil)
+                await ProductTelemetry.shared.acknowledgeConsent(pending)
+            } catch { return } // Persist withdrawals until the next successful delivery.
+        }
+        // Bounded work on a foreground visit; failed batches stay on disk.
+        for _ in 0..<10 {
+            let batch = await ProductTelemetry.shared.batch(owner: credential?.user.id)
+            guard !batch.isEmpty else { return }
+            do {
+                let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(batch))
+                let data = try await request(path: "rest/v1/rpc/telemetry_ingest", body: ["batch": object], authenticated: credential != nil)
+                struct Ack: Decodable { let accepted: [String] }
+                let ack = try JSONDecoder().decode(Ack.self, from: data)
+                guard !ack.accepted.isEmpty else { return }
+                await ProductTelemetry.shared.acknowledge(ack.accepted)
+            } catch { return } // Telemetry never presents an app error.
+        }
+    }
+    func telemetryConsent(_ enabled: Bool) async {
+        _ = await ProductTelemetry.shared.consent(enabled)
+        if enabled { await ProductTelemetry.shared.lifecycle(active: true, screen: credential == nil ? "welcome" : "activity") }
+        await flushTelemetry()
+    }
     func command(_ operation: String, payload: [String: Any], key: UUID = UUID()) async throws -> [String: ArchiveValue] {
-        let data = try await request(path:"rest/v1/rpc/command", body:["operation":operation,"payload":payload,"idempotency_key":key.uuidString])
-        return try JSONDecoder().decode([String: ArchiveValue].self, from:data)
+        var telemetryContext: Any?
+        if ["create_session", "create_quick_log", "save_profile"].contains(operation),
+           let context = await ProductTelemetry.shared.context(key: key, screen: operation == "create_quick_log" ? "quick_log" : operation == "save_profile" ? "profile_setup" : "create") {
+            telemetryContext = try JSONSerialization.jsonObject(with: JSONEncoder().encode(context))
+        }
+        let data: Data
+        do {
+            var arguments: [String: Any] = ["operation": operation, "payload": payload, "idempotency_key": key.uuidString]
+            if let telemetryContext { arguments["context"] = telemetryContext }
+            data = try await request(path: "rest/v1/rpc/" + (telemetryContext == nil ? "command" : "telemetry_command"), body: arguments)
+        } catch {
+            if ["create_session", "create_quick_log"].contains(operation) {
+                await ProductTelemetry.shared.record(operation == "create_session" ? "training_session_creation_failed" : "quick_log_failed", screen: operation == "create_session" ? "create" : "quick_log", properties: ["creation_attempt_id": key.uuidString.lowercased(), "error_code": ProductTelemetry.errorCode(error), "failure_stage": "server_request"])
+                Task { await self.flushTelemetry() }
+            }
+            throw error
+        }
+        let result = try JSONDecoder().decode([String: ArchiveValue].self, from: data)
+        if case .object(let failure)? = result["_telemetry_error"] {
+            throw CloudError(message: failure["message"]?.string ?? "Could not save. Please try again.", code: failure["code"]?.string)
+        }
+        return result
     }
     func feed(before: SocialRow) async throws -> [SocialRow] {
         let data = try await request(path:"rest/v1/rpc/feed_page",body:["before_time":before.text("published_at"),"before_id":before.id])
@@ -255,6 +329,10 @@ actor BackendClient {
     }
 
     /// People who list the caller's home gym (Activity suggestions). Public profile card fields only.
+    /// Free open mats for `city`, your own submissions and (admins) the review list.
+    func openMatBoard(city: String) async throws -> OpenMatBoardRows {
+        try JSONDecoder().decode(OpenMatBoardRows.self, from: await request(path:"rest/v1/rpc/open_mat_board", body:["city":city]))
+    }
     func gymMates() async throws -> [SocialRow] {
         try JSONDecoder().decode([SocialRow].self, from: await request(path:"rest/v1/rpc/gym_mates", body:[:]))
     }
@@ -433,7 +511,16 @@ actor BackendClient {
         guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential, let token = credential.identityToken, let string = String(data:token,encoding:.utf8) else { continuation?.resume(throwing:CloudError(message:"Missing Apple identity token.")); continuation = nil; return }
         continuation?.resume(returning:(string,nonce)); continuation = nil
     }
-    func authorizationController(controller: ASAuthorizationController,didCompleteWithError error: Error) { continuation?.resume(throwing:error); continuation = nil }
+    func authorizationController(controller: ASAuthorizationController,didCompleteWithError error: Error) {
+        continuation?.resume(throwing: Self.appleSignInError(error)); continuation = nil
+    }
+    static func appleSignInError(_ error: Error) -> Error {
+        let failure = error as NSError
+        if failure.domain == ASAuthorizationError.errorDomain && failure.code == ASAuthorizationError.Code.canceled.rawValue {
+            return CloudSignInError.cancelled
+        }
+        return error
+    }
     func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor { anchor() }
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { anchor() }
     private func anchor() -> ASPresentationAnchor { UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow) ?? ASPresentationAnchor() }
@@ -495,5 +582,150 @@ enum InvitationLinks {
     /// Shared invitations still use HTTPS for previews and the install page.
     static func friendCode(token: String) -> URL {
         make(kind: "friend", token: token, host: nil, httpsEnabled: false)
+    }
+}
+
+/// Opt-in, first-party usage events. The disk queue contains identifiers and fixed
+/// codes only; credentials remain exclusively in BackendClient/Keychain.
+actor ProductTelemetry {
+    static let shared = ProductTelemetry()
+    private struct State: Codable {
+        var anonymous = UUID().uuidString
+        var session = UUID().uuidString
+        var owner: String?
+        var lastActive: Date?
+        var hasOpened = false
+        var enabled = false
+        var queue: [[String: ArchiveValue]] = []
+        var contexts: [String: [String: ArchiveValue]] = [:]
+        var viewedSteps: [String] = []
+        var pendingConsents: [[String: ArchiveValue]] = []
+    }
+    private var state: State
+    private let defaults: UserDefaults
+    private let storageKey = "matmonkey.productTelemetry.v1"
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        state = defaults.data(forKey: "matmonkey.productTelemetry.v1")
+            .flatMap { try? JSONDecoder().decode(State.self, from: $0) } ?? State()
+        // A process launch is a fresh visit. The anonymous ID and queue survive it.
+        state.session = UUID().uuidString
+        state.hasOpened = false
+        state.viewedSteps = []
+    }
+    private func persist() {
+        if let data = try? JSONEncoder().encode(state) { defaults.set(data, forKey: storageKey) }
+    }
+    func enabled() -> Bool { state.enabled }
+    func consent(_ enabled: Bool) -> String {
+        let previousAnonymous = state.anonymous
+        state.enabled = enabled
+        var pending: [String: ArchiveValue] = ["enabled": .bool(enabled), "anonymous": .string(previousAnonymous)]
+        if let owner = state.owner { pending["owner"] = .string(owner) }
+        let consentOwner = state.owner
+        state.pendingConsents.removeAll { $0["owner"]?.string == consentOwner }
+        state.pendingConsents.append(pending)
+        if !enabled { state.queue = []; state.contexts = [:] }
+        persist()
+        return previousAnonymous
+    }
+    func pendingConsent(owner: String?) -> [String: ArchiveValue]? {
+        guard var pending = state.pendingConsents.first(where: { $0["owner"]?.string == owner }) else { return nil }
+        pending.removeValue(forKey: "owner")
+        return pending
+    }
+    func acknowledgeConsent(_ sent: [String: ArchiveValue]) {
+        state.pendingConsents.removeAll { $0["enabled"] == sent["enabled"] && $0["anonymous"] == sent["anonymous"] }
+        persist()
+    }
+    func identify(_ owner: String?) {
+        if state.owner != nil && state.owner != owner {
+            // Keep queued events scoped to their original account. Start an unclaimed
+            // anonymous segment for the next person using this installation.
+            state.anonymous = UUID().uuidString
+            state.session = UUID().uuidString
+            state.hasOpened = false
+            state.contexts = [:]
+            state.enabled = false
+            defaults.set(false, forKey: "matmonkey.analyticsConsent")
+        }
+        state.owner = owner
+        persist()
+    }
+    func lifecycle(active: Bool, now: Date = Date(), screen: String) {
+        guard state.enabled else { return }
+        if active {
+            if !state.hasOpened || state.lastActive.map({ now.timeIntervalSince($0) >= 1800 }) == true {
+                if state.hasOpened { state.session = UUID().uuidString }
+                state.hasOpened = true
+                record("app_opened", screen: screen)
+            }
+        }
+        state.lastActive = now
+        persist()
+    }
+    private func base(screen: String) -> [String: ArchiveValue] {
+        var result: [String: ArchiveValue] = [
+            "schema_version": .number(1), "anonymous_id": .string(state.anonymous),
+            "session_id": .string(state.session), "platform": .string("ios"),
+            "screen": .string(screen),
+            "app_version": .string((Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "unknown")
+        ]
+#if DEBUG
+        result["environment"] = .string("development")
+#else
+        result["environment"] = .string("production")
+#endif
+        if let owner = state.owner { result["user_id"] = .string(owner) }
+        return result
+    }
+    func record(_ name: String, screen: String, properties: [String: String] = [:], eventID: UUID = UUID()) {
+        guard state.enabled else { return }
+        if name == "onboarding_step_viewed", let step = properties["step_id"] {
+            let key = state.session + ":" + step
+            guard !state.viewedSteps.contains(key) else { return }
+            state.viewedSteps.append(key)
+        }
+        var e = base(screen: screen)
+        e["event_id"] = .string(eventID.uuidString)
+        e["name"] = .string(name)
+        e["occurred_at"] = .string(ISO8601DateFormatter().string(from: Date()))
+        e["properties"] = .object(properties.mapValues { .string($0) })
+        state.queue.append(e)
+        if state.queue.count > 2000 { state.queue.removeFirst(state.queue.count - 2000) }
+        persist()
+    }
+    /// A command retry must send precisely the same payload, including metadata.
+    func context(key: UUID, screen: String) -> [String: ArchiveValue]? {
+        guard state.enabled else { return nil }
+        if let context = state.contexts[key.uuidString] { return context }
+        var context = base(screen: screen)
+        context["consent"] = .bool(true)
+        state.contexts[key.uuidString] = context
+        // Command receipts remain authoritative if a very old retry leaves this cache.
+        if state.contexts.count > 1000 { state.contexts = [key.uuidString: context] }
+        persist()
+        return context
+    }
+    func batch(owner: String?) -> [[String: ArchiveValue]] {
+        guard state.enabled else { return [] }
+        return Array(state.queue.filter { e in
+            if let account = e["user_id"]?.string { return account == owner }
+            return e["anonymous_id"]?.string == state.anonymous
+        }.prefix(50))
+    }
+    func acknowledge(_ ids: [String]) {
+        let accepted = Set(ids)
+        state.queue.removeAll { accepted.contains($0["event_id"]?.string ?? "") }
+        persist()
+    }
+    static func errorCode(_ error: Error) -> String {
+        if error as? CloudSignInError == .cancelled { return "cancelled" }
+        if error as? CloudSignInError == .googleUnavailable { return "provider_unavailable" }
+        if error as? CloudSignInError == .invalidCallback { return "invalid_callback" }
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain { return "network" }
+        if ns.domain == ASAuthorizationError.errorDomain && ns.code == ASAuthorizationError.canceled.rawValue { return "cancelled" }
+        return "save_rejected"
     }
 }

@@ -147,10 +147,14 @@ private struct MMSheetModifier<SheetContent: View, Actions: View>: ViewModifier 
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
+            // System sheets cover the app shell's overlay. Host feedback on the
+            // scroll viewport so it stays visible even in a scrolled form.
+            .modifier(ShellToast())
             .onPreferenceChange(MMSheetHeightKey.self) { value in
                 if value > 0 { height = value }
             }
             .presentationDetents([.height(height)])
+            .presentationContentInteraction(.resizes)
             .presentationDragIndicator(.visible)
             .presentationCornerRadius(MMRadius.xl)
             .presentationBackground(MMColor.white)

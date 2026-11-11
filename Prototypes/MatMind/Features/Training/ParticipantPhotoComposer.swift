@@ -281,8 +281,6 @@ struct SessionPostAudienceControl: View {
                 }
             }
             Text(audience.detail).mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
-            Text("Until the host publishes, photos and comments stay with the session participants.")
-                .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
             if let error { Text(error).mmFont(.body, 13).foregroundStyle(MMColor.danger500) }
         }
     }
@@ -304,11 +302,8 @@ struct SessionPhotoComments: View {
     @Environment(AppModel.self) private var mm
     let photo: SessionPhoto
     let host: String
-    @State private var text = ""
-    @State private var sending = false
     @State private var loading = false
     @State private var error: String?
-    @State private var actionID = UUID()
     @State private var deleting: Comment?
 
     var body: some View {
@@ -317,11 +312,14 @@ struct SessionPhotoComments: View {
                 MMButton(loading ? "Loading…" : "Load earlier comments", variant: .ghost, size: .sm) { loadEarlier() }
                     .disabled(loading)
             }
-            ForEach(photo.comments) { comment in
+            ForEach(Array(photo.comments.enumerated()), id: \.element.id) { index, comment in
                 HStack(alignment: .top, spacing: MMSpace.s3) {
                     VStack(alignment: .leading, spacing: MMSpace.s2) {
-                        PersonProfileButton(person: mm.person(comment.who)) {
-                            Text(mm.person(comment.who).name).mmFont(.body, 13, .bold)
+                        // The photo header already names the owner above their opening comment.
+                        if index > 0 || comment.who != photo.author {
+                            PersonProfileButton(person: mm.person(comment.who)) {
+                                Text(mm.person(comment.who).name).mmFont(.body, 13, .bold)
+                            }
                         }
                         Text(comment.text).mmFont(.body, 15, lineHeight: 1.4)
                             .fixedSize(horizontal: false, vertical: true)
@@ -329,20 +327,8 @@ struct SessionPhotoComments: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     if (comment.who == "me" || host == "me") && comment.cloudID != nil {
                         MMIconButton("trash-2", label: "Delete comment") { deleting = comment }
-                            .disabled(sending)
                     }
                 }
-            }
-            MMTextField(placeholder: "Add a comment", text: $text, multiline: true, rows: 2)
-                .disabled(sending)
-                .onChange(of: text) { _, _ in actionID = UUID() }
-            HStack {
-                if text.unicodeScalars.count > 2000 {
-                    Text("Keep it to 2,000 characters.").mmFont(.body, 13).foregroundStyle(MMColor.danger500)
-                }
-                Spacer()
-                MMButton(sending ? "Sending…" : "Send", variant: .secondary, size: .sm, iconLeft: "send") { send() }
-                    .disabled(sending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.unicodeScalars.count > 2000 || mm.busy)
             }
             if let error { Text(error).mmFont(.body, 13).foregroundStyle(MMColor.danger500) }
         }
@@ -359,18 +345,6 @@ struct SessionPhotoComments: View {
                 }
             }
             Button("Cancel", role: .cancel) { deleting = nil }
-        }
-    }
-
-    private func send() {
-        guard !sending else { return }
-        sending = true
-        error = nil
-        Task {
-            let saved = await mm.addPhotoComment(photo.id, text: text, actionID: actionID)
-            sending = false
-            if saved { text = ""; actionID = UUID() }
-            else { error = "Couldn't send your comment. Try again." }
         }
     }
 

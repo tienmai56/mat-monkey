@@ -92,6 +92,8 @@ struct MMPlaceSearchField: View {
     var required = false
     var placeholder = "Search gyms or addresses"
     @Binding var text: String
+    /// Called with the whole suggestion (name and address) when one is picked.
+    var onPick: ((PlaceSuggestion) -> Void)? = nil
     @State private var search = PlaceSearch()
     @State private var active = false
 
@@ -114,6 +116,7 @@ struct MMPlaceSearchField: View {
                             Button {
                                 finishEditing()
                                 text = place.title
+                                onPick?(place)
                             } label: {
                                 HStack(alignment: .top, spacing: 12) {
                                     MMIcon("map-pin", size: 18, color: MMColor.textTertiary).padding(.top, 2)

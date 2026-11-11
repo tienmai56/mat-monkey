@@ -59,9 +59,15 @@ Deno.serve(async (request: Request) => {
       try {
         const [note] = await api(`notifications?id=eq.${query(job.id)}&select=*`);
         if (!note) { await api(`notification_outbox?id=eq.${query(job.id)}`, 'PATCH', { delivered_at: new Date().toISOString(), last_error: null }); continue; }
-        const quiet = note.kind === 'session_today';
-        if (quiet) {
-          // Recheck eligibility on each retry, including after cancellation or an RSVP change.
+        const quiet = note.kind === 'session_today' || note.kind === 'open_mat_nearby';
+        if (note.kind === 'open_mat_nearby') {
+          const [mat] = await api(`open_mats?id=eq.${query(note.entity_id)}&select=status`);
+          if (mat?.status !== 'live') {
+            await api(`notification_outbox?id=eq.${query(job.id)}`, 'PATCH', { delivered_at: new Date().toISOString(), last_error: null });
+            continue;
+          }
+        }
+        if (note.kind === 'session_today') {
           const [session] = await api(`sessions?id=eq.${query(note.entity_id)}&select=status,starts_at`);
           const [participant] = session?.status === 'planned' && Date.parse(session.starts_at) > Date.now()
             ? await api(`session_participants?session_id=eq.${query(note.entity_id)}&user_id=eq.${query(note.recipient)}&select=rsvp`) : [];

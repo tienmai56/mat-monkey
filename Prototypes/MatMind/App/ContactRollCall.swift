@@ -31,18 +31,9 @@ struct ContactPhoneMatch: Hashable {
     var person: Person
 }
 
-/// A contact who isn't on Mat Monkey yet. Kept on this device only.
-struct RollCallContact: Identifiable, Hashable {
-    let id: String
-    var name: String
-    /// The number Invite addresses, in E.164.
-    var phone: String
-}
-
 /// What Roll call found. Matches include existing training partners and exclude you.
 struct RollCallResult: Equatable {
     var matches: [RollCallMatch]
-    var invites: [RollCallContact]
 
     func trainingPartners(following: Set<String>) -> [RollCallMatch] {
         matches.filter { following.contains($0.id) }
@@ -59,16 +50,10 @@ struct RollCallResult: Equatable {
         func contains(_ value: String) -> Bool {
             value.range(of: query, options: [.caseInsensitive, .diacriticInsensitive], locale: .current) != nil
         }
-        let phoneCharacters = CharacterSet.decimalDigits.union(CharacterSet(charactersIn: "+ -.()/"))
-        let digits = query.unicodeScalars.allSatisfy { phoneCharacters.contains($0) }
-            ? query.filter(\.isNumber) : ""
         return RollCallResult(
             matches: matches.filter {
                 contains($0.contactName) || contains($0.person.name) || contains($0.person.username)
                     || contains("@" + $0.person.username)
-            },
-            invites: invites.filter {
-                contains($0.name) || (!digits.isEmpty && $0.phone.filter(\.isNumber).contains(digits))
             }
         )
     }
@@ -167,7 +152,6 @@ enum PhoneNumbers {
 /// the numbers sent once for matching.
 enum ContactBook {
     struct Entry: Hashable {
-        let id: String
         let name: String
         let phones: [String]
     }
@@ -212,23 +196,10 @@ enum ContactBook {
                 let name = [full, contact.nickname, contact.organizationName]
                     .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                     .first { !$0.isEmpty } ?? phones[0]
-                found.append(Entry(id: contact.identifier, name: name, phones: phones))
+                found.append(Entry(name: name, phones: phones))
             }
             return found.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         }.value
-    }
-}
-
-/// Who you've invited from Roll call, so the list shows "Invited 3 days ago". Device only.
-struct RollCallInvites {
-    private static let key = "rollCall.invited"
-
-    static func load(_ defaults: UserDefaults = .standard) -> [String: Date] {
-        (defaults.dictionary(forKey: key) as? [String: Double] ?? [:]).mapValues(Date.init(timeIntervalSince1970:))
-    }
-
-    static func save(_ invited: [String: Date], _ defaults: UserDefaults = .standard) {
-        defaults.set(invited.mapValues(\.timeIntervalSince1970), forKey: key)
     }
 }
 
@@ -259,29 +230,24 @@ extension AppModel {
             try await Task.sleep(for: .milliseconds(700))
             result = SeedData.rollCall(people: people)
 #else
-            result = RollCallResult(matches: [], invites: [])
+            result = RollCallResult(matches: [])
 #endif
         }
         rememberContactMatches(result.matches.map(\.person))
         return result
     }
 
-    /// One match per member (the first contact that has their number), then everyone left over
-    /// who isn't on Mat Monkey, A–Z.
+    /// One match per member, using the first contact that has their number.
     static func rollCallResult(entries: [ContactBook.Entry], matched: [String: Person]) -> RollCallResult {
         var matches: [RollCallMatch] = []
         var seen = Set<String>()
-        var invites: [RollCallContact] = []
         for entry in entries {
-            if let person = entry.phones.lazy.compactMap({ matched[$0] }).first {
-                guard person.id != "me", seen.insert(person.id).inserted else { continue }
-                matches.append(RollCallMatch(person: person, contactName: entry.name))
-            } else {
-                invites.append(RollCallContact(id: entry.id, name: entry.name, phone: entry.phones[0]))
-            }
+            guard let person = entry.phones.lazy.compactMap({ matched[$0] }).first,
+                  person.id != "me", seen.insert(person.id).inserted else { continue }
+            matches.append(RollCallMatch(person: person, contactName: entry.name))
         }
         matches.sort { $0.person.name.localizedCaseInsensitiveCompare($1.person.name) == .orderedAscending }
-        return RollCallResult(matches: matches, invites: invites)
+        return RollCallResult(matches: matches)
     }
 
     /// Follows every pick. Each follow flips right away and restores itself if saving fails.
@@ -331,18 +297,12 @@ extension AppModel {
         contactDiscovery = ContactDiscovery(phoneConfirmed: true, phoneHint: String(phone.suffix(4)), discoverable: true)
         return nil
     }
-
-    /// The link Invite sends: the same reusable link as your QR code.
-    func friendInviteURL() async -> URL? {
-        if let runtime { return await runtime.friendInviteURL() }
-        return isLive ? nil : URL(string: "https://mymatmonkey.com/friend/" + String(repeating: "0", count: 64))
-    }
 }
 
 #if DEBUG || MAT_MIND_PROTOTYPE
 extension SeedData {
     /// Sample contacts: existing partners and new teammates show up as matches, saved under a
-    /// phone-book style name, plus a few friends who aren't on Mat Monkey.
+    /// phone-book style name.
     static func rollCall(people: [String: Person]) -> RollCallResult {
         let saved = ["sarah": "Sarah BJJ", "kenji": "Kenji open mat",
                      "tom": "Tom landlord", "maya": "Maya (open mat)", "dev": "Dev no-gi", "hana": "Hana T", "owen": "Coach Owen",
@@ -351,13 +311,7 @@ extension SeedData {
             .filter { $0.id != "me" && saved[$0.id] != nil }
             .sorted { $0.name < $1.name }
             .map { RollCallMatch(person: $0, contactName: saved[$0.id] ?? $0.name) }
-        let invites = [
-            RollCallContact(id: "contact-nina-l", name: "Nina Larsen", phone: "+15550100101"),
-            RollCallContact(id: "contact-hugo", name: "Coach Hugo", phone: "+15550100102"),
-            RollCallContact(id: "contact-sven", name: "Sven Gym", phone: "+15550100103"),
-            RollCallContact(id: "contact-yara", name: "Yara Pinto", phone: "+15550100104")
-        ]
-        return RollCallResult(matches: Array(matches), invites: invites)
+        return RollCallResult(matches: matches)
     }
 }
 #endif

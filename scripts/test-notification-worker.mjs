@@ -278,3 +278,35 @@ test('Android session-day reminders use a quiet channel and normal delivery prio
   assert.equal(state.payload.message.android.notification.channel_id,'session_reminders');
   assert.equal(state.payload.message.android.priority,'NORMAL');
 });
+for (const status of ['live', 'archived', null]) {
+  test(`open mat near you ${status === 'live' ? 'arrives quietly with its own title' : `is skipped when the open mat is ${status ?? 'gone'}`}`, async t => {
+    let payload, completed = false;
+    t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+      const { hostname, pathname, searchParams } = new URL(url);
+      if (hostname === 'api.sandbox.push.apple.com') { payload = JSON.parse(options.body); return new Response(null, { status: 200 }); }
+      switch (pathname) {
+        case '/rest/v1/rpc/claim_notifications': return Response.json([{ id: 'note-id', attempts: 0 }]);
+        case '/rest/v1/notifications': return Response.json([{ id: 'note-id', recipient: 'hippo', actor: null, kind: 'open_mat_nearby', entity_id: 'mat-id',
+          title: 'New open mat near you', message: 'Saturday open mat at Rogue Jiu-Jitsu · Every Saturday, 11:00 AM' }]);
+        case '/rest/v1/open_mats':
+          assert.equal(searchParams.get('id'), 'eq.mat-id');
+          return Response.json(status ? [{ status }] : []);
+        case '/rest/v1/account_settings': return Response.json([{ push_enabled: true }]);
+        case '/rest/v1/device_tokens': return Response.json([{ token: 'device-token', environment: 'sandbox' }]);
+        case '/rest/v1/notification_outbox': completed = true; return new Response(null, { status: 204 });
+        default: throw new Error(`Unexpected request: ${url}`);
+      }
+    });
+    assert.equal((await handler(request())).status, 200);
+    assert.ok(completed);
+    if (status === 'live') {
+      assert.deepEqual(payload.aps.alert, { title: 'New open mat near you', body: 'Saturday open mat at Rogue Jiu-Jitsu · Every Saturday, 11:00 AM' });
+      assert.equal(payload.aps['interruption-level'], 'passive');
+      assert.equal(payload.aps.sound, undefined);
+      assert.equal(payload.kind, 'open_mat_nearby');
+      assert.equal(payload.entity_id, 'mat-id');
+    } else {
+      assert.equal(payload, undefined);
+    }
+  });
+}

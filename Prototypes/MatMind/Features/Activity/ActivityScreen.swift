@@ -10,9 +10,10 @@ struct ActivityScreen: View {
     }
 
     private func feed(at now: Date) -> some View {
-        let prompt = mm.quickTrainingLogEnabled
-            ? mm.quickLogActivityPrompt(keeping: mm.activityQuickLogPromptID, now: now)
-            : mm.activityPrompt(at: now)
+        // Quick logging uses the weekly calendar and Coming up tickets. A retained
+        // session prompt would reintroduce the old upcoming card after its start.
+        let prompt = mm.quickTrainingLogEnabled ? nil : mm.activityPrompt(at: now)
+        let openSessions = mm.openCrewSessions(at: now)
         let plans = mm.activityPlans(at: now)
         return MMScreen(tabPadding: true) {
             MMHeader(title: "Activity", large: true, leading: {
@@ -36,23 +37,21 @@ struct ActivityScreen: View {
                     .padding(.horizontal, MMSpace.s6)
                     .padding(.bottom, MMSpace.s6)
             }
-            if let session = prompt, !plans.contains(where: { $0.id == session.id }) {
-                ReadyToShare(session: session, now: now, keepsUpcomingStyle: mm.quickTrainingLogEnabled)
-                    .padding(.top, mm.quickTrainingLogEnabled ? MMSpace.s0 : MMSpace.s5)
+            if let session = prompt, mm.startDate(of: session) <= now,
+               !plans.contains(where: { $0.id == session.id }) {
+                ReadyToShare(session: session, now: now)
+                    .padding(.top, MMSpace.s5)
                     .padding(.bottom, MMSpace.s5)
             }
             FollowSuggestionsSection()
-            MMEyebrow("Free open mats", topPadding: MMSpace.s4)
-            FreeOpenMatsCard()
-                .padding(.horizontal, MMSpace.s6)
-                .padding(.bottom, MMSpace.s6)
-            if mm.feedPosts.isEmpty && plans.isEmpty {
+            FreeOpenMatsSection()
+            if mm.feedPosts.isEmpty && plans.isEmpty && openSessions.isEmpty {
                 EmptyActivity(prompt: prompt, now: now)
             } else {
                 if !plans.isEmpty {
-                    MMEyebrow("Coming up", topPadding: MMSpace.s4)
+                    MMEyebrow("Coming up", topPadding: MMSpace.s4, icon: "calendar")
                     if plans.count > 1 {
-                        ComingUpCarousel(plans: plans)
+                        SessionCarousel(plans: plans) { ActivityPlanCard(session: $0) }
                             .padding(.bottom, MMSpace.s6)
                     } else if let session = plans.first {
                         ActivityPlanCard(session: session)
@@ -60,8 +59,11 @@ struct ActivityScreen: View {
                             .padding(.bottom, MMSpace.s6)
                     }
                 }
+                if !openSessions.isEmpty {
+                    OpenFromCrewSection(sessions: openSessions)
+                }
                 if !mm.feedPosts.isEmpty {
-                    MMEyebrow("Activity", topPadding: MMSpace.s4)
+                    MMEyebrow("Activity", topPadding: MMSpace.s4, icon: "house")
                 }
                 ForEach(mm.feedPosts) { post in
                     PostCard(post: post, highlight: post.id == mm.highlight)
@@ -81,10 +83,8 @@ struct ActivityScreen: View {
                     .padding(.bottom, 20)
             }
         }
-        .onChange(of: prompt?.id, initial: true) { _, id in
-            if mm.quickTrainingLogEnabled { mm.activityQuickLogPromptID = id }
-        }
         .task(id: mm.me.gym) { await mm.loadFollowSuggestions() }
+        .task(id: mm.me.gym) { await mm.loadOpenMats() }
     }
 }
 
@@ -433,21 +433,184 @@ private struct PeekingInviteTile: View {
     }
 }
 
-/// A coming-soon map above Coming up for every account and Activity state.
-private struct FreeOpenMatsCard: View {
+/// Free open mats above Coming up: the soonest approved open mats near you as one compact
+/// list (date tile, title, time · gym · style, how often it runs). Rows open the open mat's
+/// details; joining happens there. With none yet, the Silverback's map shows instead.
+/// Your own submissions' review status lives off Activity.
+private struct FreeOpenMatsSection: View {
+    @Environment(AppModel.self) private var mm
+
+    /// How many open mats the Activity list shows before See all.
+    static let listLimit = 3
+
     var body: some View {
-        OpenMatsMap()
-            .padding(MMSpace.s4)
-            .mmCardSurface(radius: MMRadius.lg)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Free open mats. Loading, coming soon.")
+        let nearby = mm.openMatsNearby.sorted { $0.nextDate() < $1.nextDate() }
+        let shown = Array(nearby.prefix(Self.listLimit))
+        VStack(alignment: .leading, spacing: 0) {
+            MMEyebrow(title: "Open mats in town", topPadding: MMSpace.s4, icon: "map-pin") {
+                if nearby.count > Self.listLimit {
+                    Button { mm.go(.openMats) } label: {
+                        Text("See all \(nearby.count)")
+                            .mmFont(.display, 14, .bold, lineHeight: 1).foregroundStyle(MMColor.textLink)
+                            .frame(minHeight: MMLayout.tapTarget)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("See all \(nearby.count) open mats in town")
+                }
+            }
+            if nearby.isEmpty {
+                FreeOpenMatsCard()
+                    .padding(.horizontal, MMSpace.s6)
+                    .padding(.bottom, MMSpace.s6)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { index, mat in
+                        if index > 0 {
+                            Rectangle().fill(MMColor.borderSubtle).frame(height: 1)
+                        }
+                        OpenMatListRow(mat: mat)
+                    }
+                }
+                .padding(.vertical, MMSpace.s2)
+                .mmCardSurface(radius: MMRadius.lg)
+                .padding(.horizontal, MMSpace.s6)
+                // The link's 44pt tap target already leaves ~13pt above its text;
+                // pull it up so the line sits about 8pt under the card.
+                FreeOpenMatsAddLink()
+                    .padding(.horizontal, MMSpace.s6 + MMSpace.s2)
+                    .padding(.top, -MMSpace.s3)
+                    .padding(.bottom, MMSpace.s6)
+            }
+        }
+        .accessibilityIdentifier("activity-free-open-mats")
     }
 }
 
-/// The Silverback tilts behind a loading sign on the teaser map for everyone.
+/// One open mat in Activity's list. The whole row opens its details; there is no CTA on the row.
+private struct OpenMatListRow: View {
+    @Environment(AppModel.self) private var mm
+    let mat: OpenMat
+
+    var body: some View {
+        let ticket = mat.ticket()
+        let mine = mat.createdBy == "me"
+        Button {
+            mm.go(mine && mat.status == .sentBack ? .openMatFeedback(id: mat.id) : .openMatDetail(id: mat.id))
+        } label: {
+            HStack(spacing: MMSpace.s5) {
+                VStack(spacing: 0) {
+                    Text(ticket.day.uppercased())
+                        .mmFont(.body, 11, .bold, tracking: 0.1, lineHeight: 1.2)
+                    Text("\(ticket.date)")
+                        .mmFont(.display, 24, tracking: -0.03, lineHeight: 1)
+                }
+                .foregroundStyle(MMColor.coral700)
+                .frame(width: 52, height: 60)
+                .background(MMColor.accentTint, in: RoundedRectangle(cornerRadius: MMRadius.md, style: .continuous))
+
+                VStack(alignment: .leading, spacing: MMSpace.s1) {
+                    Text(mat.displayTitle)
+                        .mmFont(.display, 16, tracking: -0.015, lineHeight: 1.25)
+                        .foregroundStyle(MMColor.textPrimary)
+                        .lineLimit(1)
+                    Text("\(mat.startTime) · \(mat.style.label)")
+                        .mmFont(.body, 13, lineHeight: 1.3)
+                        .foregroundStyle(MMColor.textSecondary)
+                        .lineLimit(1)
+                    HStack(spacing: MMSpace.s2) {
+                        MMIcon(mat.isOneOff ? "calendar" : "repeat-2", size: 12, color: MMColor.textTertiary)
+                        Text(kind(mine: mine))
+                            .mmFont(.body, 12, lineHeight: 1.3)
+                            .foregroundStyle(MMColor.textTertiary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if !mine && mat.meGoing {
+                    MMBadge("Going", variant: .success)
+                }
+            }
+            .padding(.horizontal, MMSpace.s6 - 2)
+            .padding(.vertical, MMSpace.s5 - 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(MMPressStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens the open mat's details")
+        .accessibilityIdentifier("activity-open-mat-\(mat.id)")
+    }
+
+    private func kind(mine: Bool) -> String {
+        let schedule = mat.isOneOff ? "One-off" : "Every \(mat.weekdayName)"
+        return mine ? "\(schedule) · You host" : schedule
+    }
+}
+
+/// "Your gym runs one? Add an open mat" under the list.
+private struct FreeOpenMatsAddLink: View {
+    @Environment(AppModel.self) private var mm
+
+    var body: some View {
+        HStack(spacing: MMSpace.s2) {
+            Text("Your gym runs one?")
+                .mmFont(.body, 13, lineHeight: 1.3).foregroundStyle(MMColor.textTertiary)
+            Button { mm.go(.openMat()) } label: {
+                Text("Add an open mat")
+                    .mmFont(.body, 13, .bold, lineHeight: 1.3).foregroundStyle(MMColor.textLink)
+                    .frame(minHeight: MMLayout.tapTarget)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Add your gym's open mat")
+        }
+    }
+}
+
+/// No open mats near you yet: the Silverback's map, with Add under it.
+private struct FreeOpenMatsCard: View {
+    @Environment(AppModel.self) private var mm
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: MMSpace.s4) {
+            Button { mm.go(.openMats) } label: {
+                OpenMatsMap(sign: "Add the first one near you")
+            }
+            .buttonStyle(MMPressStyle())
+            .accessibilityLabel("Open mats in town. None near you yet.")
+            .accessibilityHint("Opens open mats in town")
+            FreeOpenMatsFooter()
+                .padding(.horizontal, MMSpace.s3)
+                .padding(.bottom, MMSpace.s2)
+        }
+        .padding(MMSpace.s4)
+        .mmCardSurface(radius: MMRadius.lg)
+    }
+}
+
+/// "Your gym runs one?" with Add, under the empty map.
+private struct FreeOpenMatsFooter: View {
+    @Environment(AppModel.self) private var mm
+
+    var body: some View {
+        HStack(spacing: MMSpace.s4) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Your gym runs one?").mmFont(.display, 15, tracking: -0.015, lineHeight: 1.2).foregroundStyle(MMColor.textPrimary)
+                Text("Add it. We'll check it and put it on the map.")
+                    .mmFont(.body, 13, lineHeight: 1.3).foregroundStyle(MMColor.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            MMButton("Add", size: .sm, iconLeft: "plus") { mm.go(.openMat()) }
+                .accessibilityLabel("Add your gym's open mat")
+        }
+    }
+}
+
+/// The Silverback tilts behind a sign on the open mats map.
 /// Reduce Motion keeps the same illustration without movement.
 private struct OpenMatsMap: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var sign = "Add the first one near you"
 
     /// Pin positions as fractions of the map; the crew bubbles sit by the second and fourth.
     private static let pins: [CGPoint] = [
@@ -524,7 +687,7 @@ private struct OpenMatsMap: View {
         VStack(spacing: -12) {
             mark
                 .frame(width: 46, height: 52)
-            Text("Loading... coming soon...")
+            Text(sign)
                 .mmFont(.display, 14, tracking: -0.02, lineHeight: 1.15)
                 .foregroundStyle(MMColor.textSecondary)
                 .lineLimit(1)
@@ -611,10 +774,46 @@ private struct ActivityPlanCard: View {
     }
 }
 
-/// Two or more upcoming plans: a horizontal carousel of tickets at 90% width, so the
+/// Activity › Open from your crew: open plans with joining in session details.
+/// Joined sessions stay visible; all RSVP actions live in session details.
+private struct OpenFromCrewSection: View {
+    let sessions: [Session]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            MMEyebrow(title: "Open from your crew", topPadding: MMSpace.s4) {
+                if sessions.count > 1 { MMMeta("\(sessions.count) sessions") }
+            }
+            if sessions.count > 1 {
+                SessionCarousel(plans: sessions) { OpenCrewSessionCard(session: $0) }
+                    .padding(.bottom, MMSpace.s6)
+            } else if let session = sessions.first {
+                OpenCrewSessionCard(session: session)
+                    .padding(.horizontal, MMSpace.s6)
+                    .padding(.bottom, MMSpace.s6)
+            }
+        }
+        .accessibilityIdentifier("activity-open-from-crew")
+    }
+}
+
+/// Use the same ticket and avatar layout as the other upcoming session cards.
+private struct OpenCrewSessionCard: View {
+    @Environment(AppModel.self) private var mm
+    let session: Session
+
+    var body: some View {
+        SessionTicket(session: session, showsHostNameOnly: true) {
+            mm.go(.session(id: session.id))
+        }
+    }
+}
+
+/// Two or more sessions: a horizontal carousel of tickets at 90% width, so the
 /// next one peeks in from the right. Cards snap into place; dots show the position.
-private struct ComingUpCarousel: View {
+private struct SessionCarousel<Card: View>: View {
     let plans: [Session]
+    @ViewBuilder let card: (Session) -> Card
 
     @State private var visibleID: Session.ID?
 
@@ -625,7 +824,7 @@ private struct ComingUpCarousel: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: MMSpace.s5) {
                     ForEach(plans) { session in
-                        ActivityPlanCard(session: session)
+                        card(session)
                             .containerRelativeFrame(.horizontal) { width, _ in width * 0.9 }
                     }
                 }
@@ -643,7 +842,7 @@ private struct ComingUpCarousel: View {
     }
 }
 
-/// Page dots under the Coming up carousel: the current card's dot stretches into a pill.
+/// Page dots under a session carousel: the current card's dot stretches into a pill.
 private struct ComingUpDots: View {
     let count: Int
     let index: Int
@@ -770,6 +969,7 @@ struct PostCard: View {
     var highlight = false
 
     @State private var showMenu = false
+    @State private var showStoryShare = false
     @State private var burst = false
     @State private var commentsExpanded = false
     @State private var commentPreviewVisible = true
@@ -791,7 +991,7 @@ struct PostCard: View {
                         .body(others.isEmpty ? " trained" : " trained with ", 14, color: MMColor.textSecondary),
                     ] + PersonText.names(others, size: 14, color: MMColor.textSecondary))
                     .lineSpacing(1)
-                    Text("\(post.date)\(post.timeText.map { " · \($0)" } ?? "") · \(post.ago)").mmFont(.body, 13, .medium, lineHeight: 1).foregroundStyle(MMColor.textTertiary)
+                    Text("\(post.date)\(post.timeText.map { " · \($0)" } ?? "") · \(post.ago) · On \(post.participants.count) profiles").mmFont(.body, 13, .medium, lineHeight: 1).foregroundStyle(MMColor.textTertiary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 MMIconButton("ellipsis", size: 36, label: "Post options") { showMenu = true }
@@ -837,12 +1037,13 @@ struct PostCard: View {
                 .accessibilityValue(commentsExpanded ? "Expanded" : "Collapsed")
                 .accessibilityIdentifier("comments-toggle-\(post.id)")
                 Text("\(post.comments.count)").mmFont(.body, 14, .bold, lineHeight: 1).foregroundStyle(MMColor.textPrimary)
-                Spacer(minLength: 0)
-                HStack(spacing: 5) {
-                    MMIcon("users", size: 15, color: MMColor.textTertiary)
-                    Text("On \(post.participants.count) profiles").mmFont(.body, 12, .semibold, lineHeight: 1).foregroundStyle(MMColor.textTertiary)
+                    .padding(.trailing, MMSpace.s4)
+                // Only people who trained can put the memory on their story.
+                if post.participants.contains("me") {
+                    MMIconButton("share-2", size: 44, label: "Share to your story") { showStoryShare = true }
+                        .accessibilityIdentifier("story-share-\(post.id)")
                 }
-                .padding(.trailing, 6)
+                Spacer(minLength: 0)
             }
             .padding(.top, 8)
             .padding(.leading, -4)
@@ -881,25 +1082,34 @@ struct PostCard: View {
         .padding(.horizontal, 12)
         .padding(.bottom, 14)
         .modifier(PostOptionsModifier(postID: post.id, isPresented: $showMenu))
+        .modifier(StoryShareModifier(post: post, isPresented: $showStoryShare))
     }
 
     @ViewBuilder
     private var commentPreview: some View {
         if let first = post.comments.first {
+            let person = mm.person(first.who)
+            let expandURL = URL(string: "matmonkeys-comment://expand")
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    PersonProfileButton(person: mm.person(first.who)) {
-                        Text(first.who == "me" ? "You" : mm.person(first.who).firstName)
-                            .mmFont(.body, 14, .bold).foregroundStyle(MMColor.textPrimary)
-                            .mmMonkey(mm.person(first.who).monkey, size: 16)
-                    }
-                    Button { toggleComments() } label: {
-                        Text(" \(first.text)").mmFont(.body, 14).foregroundStyle(MMColor.textPrimary)
-                            .frame(maxWidth: .infinity, minHeight: MMLayout.tapTarget, alignment: .leading)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Expand comments in the feed")
-                }
+                // One text flow lets continuation lines start at the row's leading edge.
+                (mmRich([.body(first.who == "me" ? "You" : person.firstName, 14, .bold,
+                               link: PersonProfileLink.url(for: person.id))])
+                    + mmMonkeyText(person.monkey, size: 16)
+                    + mmRich([.body(" \(first.text)", 14, link: expandURL)]))
+                    .mmFont(.body, 14)
+                    .frame(maxWidth: .infinity, minHeight: MMLayout.tapTarget, alignment: .leading)
+                    .environment(\.openURL, OpenURLAction { url in
+                        if let id = PersonProfileLink.personID(from: url) {
+                            mm.openPerson(id)
+                            return .handled
+                        }
+                        if url == expandURL {
+                            toggleComments()
+                            return .handled
+                        }
+                        return .systemAction
+                    })
+                    .accessibilityHint("Tap the name to view the profile or the comment to expand comments")
                 if post.comments.count > 1 {
                     Button { toggleComments() } label: {
                         Text("View all \(post.comments.count) comments").mmFont(.body, 13, .medium, lineHeight: 1).foregroundStyle(MMColor.textTertiary)
@@ -1052,6 +1262,7 @@ private struct PostCaptionHeightKey: PreferenceKey {
 
 struct PostDetailScreen: View {
     @Environment(AppModel.self) private var mm
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let id: String
     var openMenu = false
     var focusComment = false
@@ -1059,6 +1270,8 @@ struct PostDetailScreen: View {
     @State private var text = ""
     @State private var showMenu = false
     @State private var checkedAccess = false
+    @State private var sending = false
+    @State private var postedCommentID: UUID?
 
     var body: some View {
         if let post = mm.post(id) {
@@ -1085,118 +1298,135 @@ struct PostDetailScreen: View {
     private func content(_ post: Post) -> some View {
         let isOrganizer = post.organizer == "me"
         let organizer = mm.person(post.organizer)
-        return MMScreen {
-            MMHeader(title: post.title, leading: {
-                MMIconButton("chevron-left", label: "Back") { mm.back() }
-            }, trailing: {
-                // Always available: anyone who can see a post can report it.
-                MMIconButton("ellipsis", label: "Options") { showMenu = true }
-            })
-        } content: {
-            VStack(alignment: .leading, spacing: 0) {
-                MMSessionGallery(sources: post.gallery, height: 340, gym: post.gym)
+        return ScrollViewReader { proxy in
+            MMScreen {
+                MMHeader(title: post.title, leading: {
+                    MMIconButton("chevron-left", label: "Back") { mm.back() }
+                }, trailing: {
+                    // Always available: anyone who can see a post can report it.
+                    MMIconButton("ellipsis", label: "Options") { showMenu = true }
+                })
+            } content: {
                 VStack(alignment: .leading, spacing: 0) {
-                    PersonText([
-                        .body("\(post.date)\(post.timeText.map { " · \($0)" } ?? "") · organized by ", 13, .semibold, color: MMColor.textTertiary),
-                        .body(isOrganizer ? "you" : organizer.name, 13, .semibold, color: MMColor.textTertiary,
-                              link: PersonProfileLink.url(for: post.organizer)),
-                    ])
-                    .mmFont(.body, 13, .semibold, lineHeight: 1.4)
-                    MentionText(text: post.caption).mmFont(.body, 16, lineHeight: 1.5).foregroundStyle(MMColor.ink800)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 8)
-                    if !TrainingFocusTree.optionalOutline(post.focusItems).isEmpty {
-                        Text("What we worked on").mmFont(.display, 16).padding(.top, MMSpace.s8)
-                        TrainingFocusNames(items: post.focusItems, wraps: true).padding(.top, MMSpace.s5)
-                    }
-                    if !post.photoContributions.isEmpty && (mm.photoCommentsAvailable || !mm.isLive) {
-                        Text("Photos from the session").mmFont(.display, 18).padding(.top, MMLayout.sectionGap)
-                        Text(post.audience.detail).mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
-                            .padding(.top, MMSpace.s3)
-                    }
-                    ForEach(post.photoContributions) { contribution in
-                        VStack(alignment: .leading, spacing: MMSpace.s4) {
-                            PersonProfileButton(person: mm.person(contribution.author)) {
-                                Text(mm.person(contribution.author).name).mmFont(.body, 15, .bold)
-                            }
-                            if mm.photoCommentsAvailable || !mm.isLive {
-                                SessionPhotoComments(photo: contribution, host: post.organizer)
-                            } else if !contribution.comment.isEmpty {
-                                Text(contribution.comment).mmFont(.body, 15).foregroundStyle(MMColor.textSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            MMPhotoTile(photo: contribution.source, height: 240, radius: MMRadius.md)
+                    MMSessionGallery(sources: post.gallery, height: 340, gym: post.gym)
+                    VStack(alignment: .leading, spacing: 0) {
+                        PersonText([
+                            .body("\(post.date)\(post.timeText.map { " · \($0)" } ?? "") · organized by ", 13, .semibold, color: MMColor.textTertiary),
+                            .body(isOrganizer ? "you" : organizer.name, 13, .semibold, color: MMColor.textTertiary,
+                                  link: PersonProfileLink.url(for: post.organizer)),
+                        ])
+                        .mmFont(.body, 13, .semibold, lineHeight: 1.4)
+                        MentionText(text: post.caption).mmFont(.body, 16, lineHeight: 1.5).foregroundStyle(MMColor.ink800)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 8)
+                        if !TrainingFocusTree.optionalOutline(post.focusItems).isEmpty {
+                            Text("What we worked on").mmFont(.display, 16).padding(.top, MMSpace.s8)
+                            TrainingFocusNames(items: post.focusItems, wraps: true).padding(.top, MMSpace.s5)
                         }
-                        .padding(.top, MMLayout.sectionGap)
-                    }
-                    Text("On the mat").mmFont(.display, 16).padding(.top, 18)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: 14) {
-                            ForEach(post.participants, id: \.self) { pid in
-                                let p = mm.person(pid)
-                                PersonProfileButton(person: p) {
-                                    VStack(spacing: 6) {
-                                        MMAvatar(name: p.name, photo: p.photo, size: 52, belt: p.belt)
-                                        Text(pid == "me" ? "You" : p.firstName).mmFont(.body, 12, .semibold, lineHeight: 1).foregroundStyle(MMColor.textPrimary)
-                                        if pid == post.organizer {
-                                            MMBadge("Host", variant: .soft, height: 18, fontSize: 10, paddingX: 6)
+                        if !post.photoContributions.isEmpty && (mm.photoCommentsAvailable || !mm.isLive) {
+                            Text("Photos from the session").mmFont(.display, 18).padding(.top, MMLayout.sectionGap)
+                            Text(post.audience.detail).mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
+                                .padding(.top, MMSpace.s3)
+                        }
+                        ForEach(post.photoContributions) { contribution in
+                            VStack(alignment: .leading, spacing: MMSpace.s4) {
+                                PersonProfileButton(person: mm.person(contribution.author)) {
+                                    Text(mm.person(contribution.author).name).mmFont(.body, 15, .bold)
+                                }
+                                if mm.photoCommentsAvailable || !mm.isLive {
+                                    SessionPhotoComments(photo: contribution, host: post.organizer)
+                                } else if !contribution.comment.isEmpty {
+                                    Text(contribution.comment).mmFont(.body, 15).foregroundStyle(MMColor.textSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                MMPhotoTile(photo: contribution.source, height: 240, radius: MMRadius.md)
+                            }
+                            .padding(.top, MMLayout.sectionGap)
+                        }
+                        Text("On the mat").mmFont(.display, 16).padding(.top, 18)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(alignment: .top, spacing: 14) {
+                                ForEach(post.participants, id: \.self) { pid in
+                                    let p = mm.person(pid)
+                                    PersonProfileButton(person: p) {
+                                        VStack(spacing: 6) {
+                                            MMAvatar(name: p.name, photo: p.photo, size: 52, belt: p.belt)
+                                            Text(pid == "me" ? "You" : p.firstName).mmFont(.body, 12, .semibold, lineHeight: 1).foregroundStyle(MMColor.textPrimary)
+                                            if pid == post.organizer {
+                                                MMBadge("Host", variant: .soft, height: 18, fontSize: 10, paddingX: 6)
+                                            }
                                         }
+                                        .frame(width: 60)
                                     }
-                                    .frame(width: 60)
                                 }
                             }
+                            .padding(.top, 12)
+                            .padding(.bottom, 4)
                         }
-                        .padding(.top, 12)
-                        .padding(.bottom, 4)
-                    }
-                    HStack(spacing: 4) {
-                        MMIconButton("heart", active: post.likes.contains("me"), filledWhenActive: true, label: "Like") { mm.like(post.id) }
-                        if post.likes.isEmpty && post.extraLikes == 0 {
-                            Text("Be the first to like this").mmFont(.body, 14).foregroundStyle(MMColor.textSecondary)
-                        } else {
-                        PersonText([
-                            .body("Liked by ", 14, .semibold, color: MMColor.textSecondary),
-                        ] + PersonText.names(post.likes.map { mm.person($0) }, size: 14, weight: .bold, color: MMColor.ink900) + [
-                            .body(post.extraLikes > 0 ? " and \(post.extraLikes) others" : "", 14, .semibold, color: MMColor.textSecondary),
-                        ])
-                        }
-                    }
-                    .padding(.top, 14)
-                    .padding(.leading, -6)
-                    VStack(alignment: .leading, spacing: 14) {
-                        ForEach(post.comments) { c in
-                            CommentRow(comment: c, postID: post.id)
-                        }
-                        if mm.isLive && !post.comments.isEmpty {
-                            MMButton("Load older comments", variant: .ghost, size: .sm) {
-                                Task { _ = await mm.runtime?.perform("load_more_comments", ["post_id": post.id]) }
+                        HStack(spacing: 4) {
+                            MMIconButton("heart", active: post.likes.contains("me"), filledWhenActive: true, label: "Like") { mm.like(post.id) }
+                            if post.likes.isEmpty && post.extraLikes == 0 {
+                                Text("Be the first to like this").mmFont(.body, 14).foregroundStyle(MMColor.textSecondary)
+                            } else {
+                            PersonText([
+                                .body("Liked by ", 14, .semibold, color: MMColor.textSecondary),
+                            ] + PersonText.names(post.likes.map { mm.person($0) }, size: 14, weight: .bold, color: MMColor.ink900) + [
+                                .body(post.extraLikes > 0 ? " and \(post.extraLikes) others" : "", 14, .semibold, color: MMColor.textSecondary),
+                            ])
                             }
                         }
-                        if post.comments.isEmpty {
-                            Text("No comments yet. Be the first.").mmFont(.body, 14).foregroundStyle(MMColor.textTertiary)
+                        .padding(.top, 14)
+                        .padding(.leading, -6)
+                        VStack(alignment: .leading, spacing: 14) {
+                            ForEach(post.comments) { c in
+                                CommentRow(comment: c, postID: post.id)
+                                    .id(c.id)
+                            }
+                            if mm.isLive && !post.comments.isEmpty {
+                                MMButton("Load older comments", variant: .ghost, size: .sm) {
+                                    Task { _ = await mm.runtime?.perform("load_more_comments", ["post_id": post.id]) }
+                                }
+                            }
+                            if post.comments.isEmpty {
+                                Text("No comments yet. Be the first.").mmFont(.body, 14).foregroundStyle(MMColor.textTertiary)
+                            }
                         }
+                        .padding(.top, 8)
+                        .padding(.bottom, 16)
                     }
-                    .padding(.top, 8)
-                    .padding(.bottom, 16)
+                    .padding(.horizontal, 6)
+                    .padding(.top, 16)
                 }
-                .padding(.horizontal, 6)
-                .padding(.top, 16)
+                .padding(.horizontal, 12)
+            } footer: {
+                CommentComposer(post: post, text: $text, autoFocus: focusComment, sending: sending) { send(post) }
             }
-            .padding(.horizontal, 12)
-        } footer: {
-            CommentComposer(post: post, text: $text, autoFocus: focusComment) { send(post) }
+            .modifier(PostOptionsModifier(postID: post.id, isPresented: $showMenu))
+            .onChange(of: postedCommentID) { _, commentID in
+                guard let commentID else { return }
+                withAnimation(reduceMotion ? nil : MMMotion.easeOut()) {
+                    proxy.scrollTo(commentID, anchor: .bottom)
+                }
+            }
         }
-        .modifier(PostOptionsModifier(postID: post.id, isPresented: $showMenu))
     }
 
     private func send(_ post: Post) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        if let runtime = mm.runtime {
-            Task { if await runtime.perform("add_comment", ["post_id": post.id, "body": trimmed]) { text = "" } }
-        } else {
-            withAnimation(MMMotion.easeOut(MMMotion.slow)) { mm.comment(post.id, trimmed) }
-            text = ""
+        guard !trimmed.isEmpty, !sending else { return }
+        sending = true
+        Task { @MainActor in
+            defer { sending = false }
+            if let runtime = mm.runtime {
+                guard await runtime.perform("add_comment", ["post_id": post.id, "body": trimmed]) else { return }
+            } else {
+                mm.comment(post.id, trimmed)
+            }
+            // The runtime has synced the saved comment before returning success.
+            // Target the row itself so it sits above the composer and keyboard.
+            postedCommentID = mm.post(post.id)?.comments.last(where: { $0.who == "me" && $0.text == trimmed })?.id
+            if text.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed { text = "" }
+            mm.showToast("Comment posted", .success)
         }
     }
 }
@@ -1308,7 +1538,10 @@ private struct PostOptionsModifier: ViewModifier {
             Task {
                 let saved = await runtime.perform("edit_post", ["post_id": postID, "caption": caption])
                 saving = false
-                if saved { isPresented = false }
+                if saved {
+                    isPresented = false
+                    mm.showToast("Caption updated", .success)
+                }
             }
         } else {
             mm.editCaption(postID, caption)
@@ -1337,6 +1570,7 @@ private struct CommentComposer: View {
     let post: Post
     @Binding var text: String
     var autoFocus = false
+    var sending = false
     var onSend: () -> Void
 
     var body: some View {
@@ -1350,7 +1584,7 @@ private struct CommentComposer: View {
                     .accessibilityLabel("Add a comment")
                     .accessibilityHint("Use @ to tag a partner.")
                 MMIconButton("send", variant: .accent, label: "Send comment", action: onSend)
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(sending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1545,7 +1779,55 @@ struct TrainingWeekCard: View {
     @State private var trainingSaveFailed = false
     @State private var followUp: QuickLogFollowUp?
     @State private var loggedTaps = 0
-    private var days: [Date] { TrainingCalendar.week(anchor) }
+    @State private var weekOffset = 0
+    @State private var pagingBackward = false
+    private var shownAnchor: Date {
+        TrainingCalendar.calendar.date(byAdding: .weekOfYear, value: weekOffset, to: anchor) ?? anchor
+    }
+    private var days: [Date] { TrainingCalendar.week(shownAnchor) }
+    private var browsingHistory: Bool { isActivity && weekOffset < 0 }
+    private var weekTitle: String {
+        switch weekOffset {
+        case 0: return "This week"
+        case -1: return "Last week"
+        default: return "Earlier week"
+        }
+    }
+    /// Compact range for older weeks ("Nov 2 – 8", "Oct 26 – Nov 1"); the year only appears outside this year.
+    private var weekRange: String {
+        let calendar = TrainingCalendar.calendar
+        let start = days[0], end = days[6]
+        let showYear = calendar.component(.year, from: start) != calendar.component(.year, from: end)
+            || calendar.component(.year, from: end) != calendar.component(.year, from: Date())
+        let sameMonth = calendar.component(.month, from: start) == calendar.component(.month, from: end) && !showYear
+        let startText = start.formatted(showYear ? .dateTime.month(.abbreviated).day().year() : .dateTime.month(.abbreviated).day())
+        let endText = sameMonth
+            ? end.formatted(.dateTime.day())
+            : end.formatted(showYear ? .dateTime.month(.abbreviated).day().year() : .dateTime.month(.abbreviated).day())
+        return "\(startText) – \(endText)"
+    }
+
+    private func pageWeek(by step: Int) {
+        guard weekOffset + step <= 0 else { return }
+        pagingBackward = step < 0
+        withAnimation(reduceMotion ? nil : MMMotion.easeOut()) {
+            weekOffset += step
+            followUp = nil
+        }
+    }
+
+    private func weekButton(_ icon: String, label: String, enabled: Bool = true, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            MMIcon(icon, size: 18, color: enabled ? MMColor.paper : MMColor.ink400)
+                .frame(width: MMLayout.tapTarget, height: MMLayout.tapTarget)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // The 44pt hit area bleeds into the card padding so the title row keeps its original height.
+        .padding(.vertical, -10)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
+    }
     var body: some View {
         let planDays = mm.rhythmPlanDays()
         VStack(alignment: .leading, spacing: 12) {
@@ -1554,6 +1836,14 @@ struct TrainingWeekCard: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 0) {
                     ForEach(days, id: \.self) { day in activityTile(day) }
                 }
+                .id(weekOffset)
+                .transition(reduceMotion ? .opacity : .asymmetric(
+                    insertion: .offset(x: pagingBackward ? -32 : 32).combined(with: .opacity),
+                    removal: .offset(x: pagingBackward ? 32 : -32).combined(with: .opacity)))
+                .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
+                    guard abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
+                    pageWeek(by: value.translation.width > 0 ? -1 : 1)
+                })
                 if days.contains(where: { !mm.openPlans($0).isEmpty }) {
                     HStack(spacing: MMSpace.s2) {
                         MMIcon("calendar", size: 12, color: MMColor.ink300)
@@ -1611,6 +1901,8 @@ struct TrainingWeekCard: View {
     private func openWidgetQuickLog() {
         guard isActivity, mm.widgetQuickLogRequest != nil else { return }
         mm.widgetQuickLogRequest = nil
+        weekOffset = 0
+        followUp = nil
         let today = Date()
         guard days.contains(where: { TrainingCalendar.calendar.isDate($0, inSameDayAs: today) }) else { return }
         Task { @MainActor in
@@ -1624,20 +1916,29 @@ struct TrainingWeekCard: View {
     private func header(planDays: Set<Date>) -> some View {
         if isActivity {
             let toast = mm.toast.flatMap { $0.inline ? $0 : nil }
-            let undoToast = toast.flatMap { mm.canUndoTrainingToast($0.id) ? $0 : nil }
             // The count confirms a successful log; keep removal and failure feedback visible.
             let confirmation = toast.flatMap { $0.message == "Training logged" ? nil : $0 }
             VStack(alignment: .leading, spacing: MMSpace.s2) {
-                HStack(spacing: MMSpace.s3) {
-                    Text("This week")
+                // Original single title row: Undo, or Today on older weeks, sits beside the chevrons.
+                HStack(spacing: MMSpace.s2) {
+                    Text(weekTitle)
                         .mmFont(.display, 18)
                         .foregroundStyle(MMColor.paper)
-                    Spacer(minLength: MMSpace.s3)
-                    // Reserve the same space before, during and after Undo so the calendar stays put.
-                    inlineUndo(undoToast)
+                    Spacer(minLength: MMSpace.s2)
+                    // Undo wins the slot while it is available; otherwise older weeks offer Today.
+                    if browsingHistory && !mm.canUndoActivityTraining {
+                        todayButton
+                    } else {
+                        // Keep space reserved so Undo never moves the date grid.
+                        inlineUndo
+                    }
+                    HStack(spacing: 0) {
+                        weekButton("chevron-left", label: "Previous week") { pageWeek(by: -1) }
+                        weekButton("chevron-right", label: "Next week", enabled: browsingHistory) { pageWeek(by: 1) }
+                    }
                 }
                 ZStack(alignment: .leading) {
-                    Text("Tap a day you trained. It counts right away.")
+                    instruction
                         .mmFont(.body, 13)
                         .foregroundStyle(MMColor.ink200)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1657,10 +1958,33 @@ struct TrainingWeekCard: View {
         }
     }
 
-    private func inlineUndo(_ toast: MMToastData?) -> some View {
+    /// Older weeks carry their date range in the instruction line instead of a separate row.
+    private var instruction: Text {
+        guard browsingHistory else { return Text("Tap a day you trained. It counts right away.") }
+        return Text(weekRange).fontWeight(.semibold).foregroundColor(MMColor.paper)
+            + Text(" · Tap a day you trained.")
+    }
+
+    private var todayButton: some View {
+        Button { pageWeek(by: -weekOffset) } label: {
+            Text("Today")
+                .mmFont(.display, 13, .bold, lineHeight: 1)
+                .foregroundStyle(MMColor.paper)
+                .padding(.horizontal, MMSpace.s5)
+                .frame(height: 28)
+                .background(MMColor.paper.opacity(0.14), in: Capsule())
+                .frame(minHeight: MMLayout.tapTarget)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(MMPressStyle())
+        .padding(.vertical, -8)
+        .accessibilityLabel("Return to this week")
+        .accessibilityValue(weekRange)
+    }
+
+    private var inlineUndo: some View {
         Button {
-            guard let toast else { return }
-            mm.undoTrainingToastNow(toast.id)
+            mm.undoActivityTrainingNow()
         } label: {
             HStack(spacing: MMSpace.s2) {
                 Image(systemName: "arrow.uturn.backward")
@@ -1677,10 +2001,11 @@ struct TrainingWeekCard: View {
         }
         .buttonStyle(MMPressStyle())
         .padding(.vertical, -8)
-        .opacity(toast == nil ? 0 : 1)
-        .disabled(toast == nil)
-        .accessibilityHidden(toast == nil)
+        .opacity(mm.canUndoActivityTraining ? 1 : 0)
+        .disabled(!mm.canUndoActivityTraining)
+        .accessibilityHidden(!mm.canUndoActivityTraining)
         .accessibilityLabel("Undo training log")
+        .accessibilityHint("Removes the most recently added training session")
     }
 
     private func inlineConfirmation(_ toast: MMToastData) -> some View {
@@ -1797,7 +2122,7 @@ struct TrainingWeekCard: View {
                     .overlay(alignment: .topTrailing) {
                         if quick > 0 {
                             Button { Task { await mm.removeLatestQuickLog(on: date, inline: true) } } label: {
-                                quickLogCountBadge(quick)
+                                TrainingCountBadge(count: quick)
                                     .frame(width: 24, height: 24).contentShape(Circle())
                             }
                             .buttonStyle(.plain)
@@ -1824,17 +2149,6 @@ struct TrainingWeekCard: View {
         }
         .disabled(mm.busy || mm.trainingTap(date, isActivity: true) == .disabled)
         .modifier(TrainingPop(trigger: quick))
-    }
-
-    private func quickLogCountBadge(_ count: Int) -> some View {
-        Text("×\(count)")
-            .mmFont(.body, 9, .bold, lineHeight: 1)
-            .foregroundStyle(MMColor.ink900)
-            .lineLimit(1).minimumScaleFactor(0.5)
-            .contentTransition(.numericText())
-            .frame(width: 18, height: 18)
-            .background(MMColor.paper, in: Circle())
-            .background { Circle().fill(MMColor.ink900).padding(-2) }
     }
 
     /// The log, its Undo and the follow-up land in the same frame as the tap; the save runs behind them.
@@ -1908,7 +2222,11 @@ struct TrainingWeekCard: View {
                 Text("Couldn't save. Nothing changed. Try again.")
                     .mmFont(.body, 13).foregroundStyle(MMColor.danger500)
             }
-            MMButton("Log another session", variant: .secondary, fullWidth: true) {
+            if mm.dayLogs(date).isEmpty && mm.daySessions(date).isEmpty {
+                Text("No training recorded for this day.")
+                    .mmFont(.body, 14).foregroundStyle(MMColor.textTertiary)
+            }
+            MMButton(mm.dayLogs(date).isEmpty && mm.daySessions(date).isEmpty ? "Add training" : "Log another session", variant: .secondary, fullWidth: true) {
                 trainingSaveFailed = false
                 Task { if !(await mm.addQuickLog(date)) { trainingSaveFailed = true } }
             }
@@ -1917,6 +2235,21 @@ struct TrainingWeekCard: View {
     }
     private func clock(_ date: Date) -> String { date.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute()) }
     private func names(_ s: Session) -> String { s.going.filter { $0 != "me" }.map { mm.person($0).firstName }.joined(separator: " and ") }
+}
+
+struct TrainingCountBadge: View {
+    let count: Int
+
+    var body: some View {
+        Text("×\(count)")
+            .mmFont(.body, 9, .bold, lineHeight: 1)
+            .foregroundStyle(MMColor.ink900)
+            .lineLimit(1).minimumScaleFactor(0.5)
+            .contentTransition(.numericText())
+            .frame(width: 18, height: 18)
+            .background(MMColor.paper, in: Circle())
+            .background { Circle().fill(MMColor.ink900).padding(-2) }
+    }
 }
 
 /// Touch-down feedback for a day: it dips as soon as a finger lands, before any data changes.

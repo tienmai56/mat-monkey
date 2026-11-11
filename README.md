@@ -1,6 +1,12 @@
 # Mat Monkey iOS
 
+**Product insights:** a private onboarding, weekly engagement and feature-adoption dashboard is available at [Mat Monkey Insights](https://mat-monkey-insights.maiphuongthuytien98.chatgpt.site/). The telemetry migrations and 180-day cleanup are deployed; opt-in client collection requires the updated iOS build. See [collection, metrics and rollout](docs/product-telemetry.md).
+
 Native SwiftUI app for planning training with partners, sharing completed sessions and maintaining weekly friendship streaks.
+
+**Recurring training:** Plan a training adds an unboxed **Repeat** row beneath the time chips, with weekly/every-two-weeks schedules and an optional end date. Each date has its own invite and RSVP; Training can delete one date or stop all future repeats. Apply `20261111051307_recurring_training.sql` and verify its hourly cron job before shipping the updated iOS app. The migration is included, not deployed by this change. See [recurring training](docs/recurring-training.md).
+
+**Share to your story:** people who trained in a published memory get a quiet share icon on the post. It opens **Share to your story**, where the Silverback plays one of six moves (Oss bow, Crash zoom, Duo bump, Tap tap, Round six, Shrimp) over the photo, with a **Show who trained** switch. **Share to Instagram story** renders a 1080×1920 MP4 on device and opens Instagram Stories; it uses the Meta app ID in `FacebookAppID` (`IntentionalTrainingNotes/Info.plist`); without Instagram installed it falls back to the system share sheet. **Save video** adds it to Photos. This client change requires a new iOS build. See DESIGN.md › Share to your story.
 
 Participants can add a **Comment** when posting their session photo and reply beneath it. The host chooses one **Post audience**, **Friends** or **Everyone**, for the published memory, participant photos and photo comments. Saved contributions stay with accepted session participants until the host publishes. The `session_photo_comments_and_audience` migration is deployed; the updated controls require a new iOS build. See [photo comments and audience checks](docs/participant-session-photos.md#photo-comments-and-shared-audience).
 
@@ -10,9 +16,11 @@ Activity shows **Train with people you know** whenever someone qualifies: people
 
 The calendar introduction follows UIKit activation events in the installed app, so it can appear even when the hosted SwiftUI scene phase stays inactive. An announcement is counted only when its sheet actually appears. The native hosting regression test includes a screenshot attachment. This fix requires a new iOS build.
 
-Activity’s **Free open mats** card always shows the animated **Loading... coming soon...** map for new and returning accounts. The notify CTA and waitlist confirmation are removed. This client change requires a new iOS build.
+**Free open mats:** members add their gym's weekly open mat from Activity's map card (**Add**): weekly or one-off, a start time (10 AM, 11 AM, 2 PM, 5 PM or Other; no end time), gym (its city is found automatically), gi/no-gi and what's available as icon tiles (showers, gi loan, no-gi loan, sandals, nail clippers, towels, parking). The form follows Plan a training. Mat Monkey admins review submissions under Profile › Account › **Open mat review** and approve them or send them back with a note; the creator gets a notification and can **Fix and resend**. Live open mats show to members whose home gym is in the same city, who can join the next date. Tapping an open mat opens its details, laid out like a training session's; organizers can unpublish theirs, which notifies everyone going. When an open mat is approved, everyone whose home gym is in that city gets a quiet "New open mat near you" notification (held until 9 AM if approved in the evening); City open mat alerts are enabled by default, with no account-level toggle. Apply `20261110120000_open_mat_submissions.sql`, `20261111120000_one_off_open_mats.sql`, `20261112120000_unpublish_open_mats.sql` and `20261113120000_open_mat_city_alerts.sql` and `20261114120000_open_mat_start_times.sql`, and redeploy the `notification-worker` function, before shipping the client (not deployed by these changes), then add reviewers with `insert into private.app_admins(user_id) values ('<profile id>');` in the SQL editor. This client change requires a new iOS build.
 
 Reopening the app shows a neutral loading screen while the saved account is restored, then opens cached content before refreshing in the background. Welcome and profile setup wait until the account and profile state are known. This client fix requires a new iOS build.
+
+Photo downloads start from the cached snapshot while the opening refresh runs. Up to four downloads run together, alternating avatars and Activity media before shared-goal references; each completed photo appears immediately. Overlapping refreshes share the batch, failures retry on the next load, and in-flight results are discarded after sign-out or revoked access. Downloaded files are reused during the current app session. This client fix requires a new iOS build. Regression tests cover concurrency, incremental display, retries and revoked access; run `MatMindLiveUITests` in Xcode, then verify a cold launch on a slow connection with a large video and several photos.
 
 Account settings show your sign-in email in the read-only Email field, including for existing saved sign-ins. The email stays private to your account. This client fix requires a new iOS build.
 
@@ -76,7 +84,7 @@ Open `IntentionalTrainingNotes.xcodeproj`, select `IntentionalTrainingNotes`, an
 
 **Quick training logging is deployed.** Migration [`20261105212524_quick_training_log.sql`](supabase/migrations/20261105212524_quick_training_log.sql) was applied to the Mat Mind project. Live accounts enable the strip and private quick logs when their next snapshot includes the feature fields. Use the regular **IntentionalTrainingNotes** scheme and refresh/restart the app for real data; **QuickTrainingLogMock** continues to use isolated seeded data.
 
-Google sign-in setup is described in [Google sign-in setup](docs/google-sign-in-setup.md). Apple sign-in is hidden for now. Backend migrations and functions are deployed; see [deployment and validation](docs/mat-mind-v2-deployment.md) for configuration and acceptance checks.
+The welcome screen offers Continue with Google and Continue with Apple. Provider setup is described in [Google sign-in setup](docs/google-sign-in-setup.md) and [Apple sign-in setup](docs/apple-sign-in-setup.md). Backend migrations and functions are deployed; see [deployment and validation](docs/mat-mind-v2-deployment.md) for configuration and acceptance checks.
 
 Previous local training data is available only through **Settings → Export → Export local sessions**, from Welcome or Profile. Legacy records are not imported into social sessions, photos or streaks. Goals are the one exception: **Goals → Import** reads that export file and brings over active goals with their task names, notes, links and photos (on the device only; sessions and reflections stay in the export).
 
@@ -139,6 +147,8 @@ module.exports = { presets: [require('./design-system/tailwind.config.js')], con
 Fonts from Google Fonts (OFL). Icons: Lucide v0.454.0 (ISC). Sample photos: Unsplash (Unsplash License). Logo: the Silverback mark (`assets/brand/`), paired with the "mat monkey." wordmark; see `DESIGN.md` §5.1.
 
 ## Regression tests
+
+Calendar sync is configured for the existing production iOS Google client. Google Cloud consent/verification, device acceptance and distribution remain release steps; see [Google Calendar setup](docs/google-calendar-setup.md).
 
 Changes to Activity logging, Profile training rhythm, attendance, RSVP or publishing must follow the [quick training log regression guide](docs/quick-training-log-regression.md). It includes native checks, protected invariants and the current UI acceptance checklist. The SQL suite is included in `scripts/test-database.sh`.
 ## Profile training heatmap

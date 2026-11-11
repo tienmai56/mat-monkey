@@ -1,6 +1,8 @@
 import XCTest
+import AVFoundation
 import UIKit
 import SwiftUI
+import AuthenticationServices
 @testable import IntentionalTrainingNotes
 
 final class IntentionalTrainingNotesTests: XCTestCase {
@@ -493,7 +495,7 @@ final class IntentionalTrainingNotesTests: XCTestCase {
     }
 
     @MainActor
-    func testOldDiscoveryCacheStaysHiddenUntilAcceptedAndLeavesAfterCompletion() throws {
+    func testFriendsOpenSessionShowsInOpenFromCrewUntilJoinedAndLeavesAfterCompletion() throws {
         let model = SocialAppModel()
         model.userID = "owner"
         model.snapshot.activity_sessions = try JSONDecoder().decode([SocialRow].self, from: Data(#"""
@@ -505,9 +507,10 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         let ui = AppModel(live: true)
         let runtime = LiveMatMindRuntime(model: model, ui: ui)
         runtime.sync()
-        XCTAssertTrue(ui.activityPlans().isEmpty)
+        XCTAssertTrue(ui.activityPlans().isEmpty, "An unanswered open session is not one of your plans")
         XCTAssertTrue(ui.plannedSessions.isEmpty)
-        XCTAssertNil(ui.findSession("open"), "Old discovery caches cannot reveal unaccepted session details")
+        XCTAssertEqual(ui.openCrewSessions().map(\.id), ["open"], "Friends' open sessions show under Open from your crew")
+        XCTAssertEqual(ui.findSession("open")?.going, ["friend"], "The ticket opens read-only details before joining")
         model.snapshot.participants += try JSONDecoder().decode([SocialRow].self, from: Data(#"""
         [{"session_id":"open","user_id":"owner","rsvp":"going"}]
         """#.utf8))
@@ -517,13 +520,50 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         XCTAssertEqual(ui.plannedSessions.map(\.id), ["open"])
         XCTAssertEqual(ui.activityPlans().map(\.id), ["open"], "Joining keeps just one Activity entry")
         XCTAssertTrue(ui.discoverableSessions.isEmpty)
+        XCTAssertTrue(ui.openCrewSessions().isEmpty, "Joined sessions move out of Open from your crew")
         model.snapshot.sessions[0].values["status"] = .string("completed")
         runtime.sync()
         XCTAssertTrue(ui.activityPlans().isEmpty)
         XCTAssertTrue(ui.plannedSessions.isEmpty)
+        XCTAssertTrue(ui.openCrewSessions().isEmpty, "Completed sessions leave the crew section")
         model.userID = nil
         runtime.sync()
         XCTAssertTrue(ui.discoverableSessions.isEmpty)
+    }
+
+    @MainActor
+    func testOpenFromCrewExcludesJoinedInvitedDeclinedPastAndFriendsOnlySessions() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let ui = AppModel(live: true)
+        func openSession(_ id: String, privacy: Privacy = .link, rsvp: RSVP? = nil, offset: TimeInterval = 3600) -> Session {
+            Session(id: id, title: id, day: "Fri", date: 15, month: "Jan", time: "6:00 PM", gym: "Gym", organizer: "friend",
+                    privacy: privacy, people: [Attendee(id: "friend", status: .going)] + (rsvp.map { [Attendee(id: "me", status: $0)] } ?? []),
+                    startsAt: now.addingTimeInterval(offset))
+        }
+        let joined = openSession("joined", rsvp: .going)
+        ui.upcoming = [joined]
+        ui.discoverableSessions = [openSession("later", offset: 7200), openSession("soon"), openSession("past", offset: -60),
+                                   openSession("friends", privacy: .friends), openSession("declined", rsvp: .declined),
+                                   openSession("invited", rsvp: .invited), joined]
+        XCTAssertEqual(ui.openCrewSessions(at: now).map(\.id), ["soon", "later"])
+        XCTAssertEqual(ui.activityPlans(at: now).map(\.id), ["joined"], "Already joined sessions appear once in Coming up")
+    }
+
+    @MainActor
+    func testJoiningPreviewOpenSessionMovesTicketToComingUp() {
+        let ui = AppModel(live: false)
+        ui.upcoming = []; ui.completedSessions = []; ui.toComplete = nil; ui.drafts = []
+        ui.discoverableSessions = [Session(id: "open", title: "Friday night rounds", day: "Fri", date: 15, month: "Jan", time: "6:00 PM",
+                                           gym: "Gym", organizer: "lena", privacy: .link, people: [Attendee(id: "lena", status: .going)],
+                                           startsAt: Date().addingTimeInterval(3600))]
+        XCTAssertEqual(ui.openCrewSessions().map(\.id), ["open"])
+        ui.rsvp("open", .going)
+        XCTAssertTrue(ui.openCrewSessions().isEmpty, "Joined sessions move out of Open from your crew")
+        XCTAssertEqual(ui.activityPlans().map(\.id), ["open"])
+        XCTAssertEqual(ui.findSession("open")?.status(of: "me"), .going)
+        ui.rsvp("open", .declined)
+        XCTAssertTrue(ui.openCrewSessions().isEmpty, "Declining removes the joined ticket")
+        XCTAssertTrue(ui.activityPlans().isEmpty, "Leaving also removes the session from Coming up")
     }
 
     @MainActor
@@ -2009,6 +2049,109 @@ final class MatMindLiveUITests: XCTestCase {
         XCTAssertEqual(ui.findSession(session.id), session)
     }
 
+    @MainActor
+    func testPhotosLoadInBoundedParallelBatchAndAppearBeforeSlowMedia() async throws {
+        let model = SocialAppModel()
+        model.userID = "owner"
+        model.snapshot.profiles = [SocialRow(values: ["id": .string("owner"), "avatar_key": .string("owner/avatar.jpg")])]
+        model.snapshot.media = (1...5).map {
+            SocialRow(values: ["id": .string("photo-\($0)"), "object_key": .string("owner/\($0).jpg")])
+        }
+        let firstBatch = expectation(description: "Four requests start without waiting for each other")
+        firstBatch.expectedFulfillmentCount = 4
+        let nextPhoto = expectation(description: "A completed image frees a download slot")
+        var waiters: [String: CheckedContinuation<Void, Never>] = [:]
+        var requested: [String] = []
+        var active = 0
+        var peak = 0
+        var blocked = true
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui) { key, _ in
+            requested.append(key)
+            active += 1
+            peak = max(peak, active)
+            defer { active -= 1 }
+            if requested.count <= 4 { firstBatch.fulfill() }
+            if requested.count == 5 { nextPhoto.fulfill() }
+            if blocked { await withCheckedContinuation { waiters[key] = $0 } }
+            return Data(key.utf8)
+        }
+        let first = Task { await runtime.loadPhotos() }
+        await fulfillment(of: [firstBatch], timeout: 2)
+        let overlapping = Task { await runtime.loadPhotos() }
+        XCTAssertEqual(requested.count, 4)
+        XCTAssertNil(ui.me.photo)
+        waiters.removeValue(forKey: "owner/avatar.jpg")?.resume()
+        await fulfillment(of: [nextPhoto], timeout: 2)
+        let path = try XCTUnwrap(ui.me.photo, "An avatar appears while feed downloads are still suspended")
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: path)), Data("owner/avatar.jpg".utf8))
+        blocked = false
+        let remaining = Array(waiters.values)
+        waiters.removeAll()
+        remaining.forEach { $0.resume() }
+        await first.value
+        await overlapping.value
+        XCTAssertEqual(peak, 4)
+        XCTAssertEqual(requested.count, 6, "Overlapping refreshes share downloads")
+        XCTAssertEqual(Set(requested).count, 6)
+        model.userID = nil
+        runtime.sync()
+    }
+
+    @MainActor
+    func testFailedPhotoRetriesWithoutDownloadingSuccessfulPhotosAgain() async throws {
+        let model = SocialAppModel()
+        model.userID = "owner"
+        model.snapshot.profiles = [
+            SocialRow(values: ["id": .string("owner"), "avatar_key": .string("owner/avatar.jpg")]),
+            SocialRow(values: ["id": .string("friend"), "avatar_key": .string("friend/avatar.jpg")])
+        ]
+        var attempts: [String: Int] = [:]
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui) { key, _ in
+            attempts[key, default: 0] += 1
+            if key == "friend/avatar.jpg", attempts[key] == 1 { throw CloudError(message: "Temporary failure") }
+            return Data(key.utf8)
+        }
+        await runtime.loadPhotos()
+        XCTAssertNotNil(ui.me.photo)
+        XCTAssertNil(ui.people["friend"]?.photo)
+        await runtime.loadPhotos()
+        XCTAssertNotNil(ui.people["friend"]?.photo)
+        XCTAssertEqual(attempts["owner/avatar.jpg"], 1)
+        XCTAssertEqual(attempts["friend/avatar.jpg"], 2)
+        model.userID = nil
+        runtime.sync()
+    }
+
+    @MainActor
+    func testInFlightPhotoIsDiscardedWhenProfileAccessIsRevoked() async throws {
+        let model = SocialAppModel()
+        model.userID = "owner"
+        model.snapshot.profiles = [SocialRow(values: ["id": .string("friend"), "avatar_key": .string("friend/avatar.jpg")])]
+        let started = expectation(description: "Avatar download is in flight")
+        var resume: CheckedContinuation<Void, Never>?
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui) { key, _ in
+            started.fulfill()
+            await withCheckedContinuation { resume = $0 }
+            return Data(key.utf8)
+        }
+        let loading = Task { await runtime.loadPhotos() }
+        await fulfillment(of: [started], timeout: 2)
+        model.snapshot.profiles = []
+        runtime.sync()
+        resume?.resume()
+        await loading.value
+        XCTAssertNil(ui.people["friend"])
+        // Restoring access must download again; a stale completion wasn't cached.
+        model.snapshot.profiles = [SocialRow(values: ["id": .string("friend"), "avatar_key": .string("friend/avatar.jpg")])]
+        runtime.sync()
+        XCTAssertNil(ui.people["friend"]?.photo)
+        model.userID = nil
+        runtime.sync()
+    }
+
     func testLiveProfilePhotosLoadPrivatelyAndClearOnSignOut() async throws {
         let model = SocialAppModel()
         model.userID = "owner"
@@ -2203,7 +2346,8 @@ final class SessionDaySelectionTests: XCTestCase {
         XCTAssertEqual(selection.title(.past), "Oct 26 – Nov 8")
         XCTAssertEqual(selection.collapsedRange(.past), "Oct 26 – Nov 8")
         XCTAssertTrue(selection.isSelected(day(2026, 11, 4), mode: .past))
-        XCTAssertFalse(selection.isPickable(day(2026, 11, 5), mode: .past), "Today is planned, not logged")
+        XCTAssertTrue(selection.isPickable(day(2026, 11, 5), mode: .past), "A session earlier today can be logged")
+        XCTAssertFalse(selection.isPickable(day(2026, 11, 6), mode: .past), "Tomorrow can't be logged")
         XCTAssertTrue(selection.isPickable(day(2025, 11, 5), mode: .past))
         XCTAssertFalse(selection.isPickable(day(2025, 11, 4), mode: .past), "Beyond the 12-month range")
         XCTAssertFalse(selection.canPageForward(.past))
@@ -2246,6 +2390,28 @@ final class SessionDaySelectionTests: XCTestCase {
         selection.resetPast()
         XCTAssertEqual(civil([selection.pastDate]), ["2026-11-4"])
         XCTAssertEqual(selection.title(.past), "Oct 26 – Nov 8")
+    }
+
+    func testLoggingTodayAllowsOnlyTimesThatPassed() {
+        var selection = SessionDaySelection(now: date("2026-11-05T21:00:00Z"), calendar: calendar)
+        XCTAssertFalse(selection.pastDateIsToday)
+        selection.pick(day(2026, 11, 5), mode: .past)
+        XCTAssertTrue(selection.pastDateIsToday)
+        XCTAssertEqual(selection.pastDateHint, "Today")
+
+        // 1:00 PM in Los Angeles.
+        let now = date("2026-11-05T21:00:00Z")
+        XCTAssertTrue(SessionTimeChoices.isAllowed("10:00 AM", latest: now, calendar: calendar))
+        XCTAssertTrue(SessionTimeChoices.isAllowed("1:00 PM", latest: now, calendar: calendar))
+        XCTAssertFalse(SessionTimeChoices.isAllowed("6:00 PM", latest: now, calendar: calendar))
+        XCTAssertTrue(SessionTimeChoices.isAllowed("6:00 PM", latest: nil, calendar: calendar), "No limit on other days")
+        XCTAssertEqual(SessionTimeChoices.fit("10:00 AM", latest: now, calendar: calendar), "10:00 AM", "A time that passed stays")
+        XCTAssertEqual(SessionTimeChoices.fit("6:00 PM", latest: now, calendar: calendar), "12:15 PM", "Moves to the latest preset that passed")
+        XCTAssertEqual(SessionTimeChoices.fit("6:00 PM", latest: date("2026-11-05T13:20:00Z"), calendar: calendar), "5:15 AM",
+                       "Before the first preset, rounds now down to the quarter hour")
+
+        selection.resetPast()
+        XCTAssertEqual(civil([selection.pastDate]), ["2026-11-4"], "Switching tabs still defaults to yesterday")
     }
 
     func testLocalDayDoesNotAdvanceAtUTCMidnight() {
@@ -2439,6 +2605,57 @@ final class SessionDaySelectionTests: XCTestCase {
 }
 
 final class MultiDayScheduleTests: XCTestCase {
+    @MainActor
+    func testRecurringPreviewCreatesOneSeriesAndRetryDoesNotDuplicateDates() async throws {
+        let ui = AppModel(live: false)
+        let start = calendar.date(byAdding: .day, value: 1, to: Date())!
+        var recurring = draft(title: "Partner drills")
+        recurring.recurrence = SessionRecurrence()
+        let request = SessionCreationRequest(draft: recurring.scheduled(on: [start], calendar: calendar)[0])
+        let saved = await ui.createSessions([request], presentingResult: false)
+        XCTAssertTrue(saved)
+        let created = ui.upcoming.filter { $0.seriesID != nil }
+        XCTAssertEqual(created.count, 5)
+        XCTAssertEqual(Set(created.compactMap(\.seriesID)).count, 1)
+        let retried = await ui.createSessions([request], presentingResult: false)
+        XCTAssertTrue(retried)
+        XCTAssertEqual(ui.upcoming.filter { $0.seriesID != nil }.count, 5)
+        ui.stopRepeating(try XCTUnwrap(created.first).id)
+        XCTAssertTrue(ui.upcoming.allSatisfy { $0.seriesID == nil })
+    }
+
+    func testRepeatingScheduleKeepsLocalTimeAcrossDSTAndHonorsInclusiveEnd() {
+        let start = date("2027-03-07T18:00:00Z")
+        let weekly = SessionRecurrence()
+        let dates = weekly.dates(starting: start, calendar: calendar)
+        XCTAssertEqual(dates.count, 5)
+        XCTAssertEqual(dates[1], date("2027-03-14T17:00:00Z"))
+        XCTAssertTrue(dates.allSatisfy { calendar.component(.hour, from: $0) == 10 })
+        let bounded = SessionRecurrence(frequency: .fortnightly, endsOn: date("2027-03-21T07:00:00Z"))
+        XCTAssertEqual(bounded.dates(starting: start, calendar: calendar), [start, date("2027-03-21T17:00:00Z")])
+        XCTAssertEqual(bounded.endDateKey(calendar: calendar), "2027-03-21")
+        let gap = weekly.dates(starting: date("2027-03-07T10:30:00Z"), calendar: calendar)
+        XCTAssertEqual(gap[1], date("2027-03-14T10:30:00Z"), "A missing 2:30 AM shifts to 3:30 AM once")
+        XCTAssertEqual(gap[2], date("2027-03-21T09:30:00Z"), "The next week returns to 2:30 AM")
+        let fold = weekly.dates(starting: date("2027-10-31T08:30:00Z"), calendar: calendar)
+        XCTAssertEqual(fold[1], date("2027-11-07T09:30:00Z"), "A repeated hour uses standard time, like PostgreSQL")
+    }
+
+    func testRepeatingDateSelectionUsesOneStartAndRestoresMultiSelect() {
+        var selection = SessionDaySelection(now: date("2026-11-10T20:00:00Z"), calendar: calendar)
+        let first = date("2026-11-14T08:00:00Z"), second = date("2026-11-21T08:00:00Z")
+        selection.pick(first, mode: .upcoming)
+        selection.pick(second, mode: .upcoming)
+        selection.setRepeating(true)
+        XCTAssertEqual(selection.sortedSelectedDates, [first])
+        selection.pick(second, mode: .upcoming)
+        selection.pick(second, mode: .upcoming)
+        XCTAssertEqual(selection.sortedSelectedDates, [second])
+        selection.setRepeating(false)
+        selection.pick(first, mode: .upcoming)
+        XCTAssertEqual(selection.sortedSelectedDates, [first, second])
+    }
+
     private var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
@@ -2593,6 +2810,76 @@ final class MultiDayScheduleTests: XCTestCase {
         let result = await ui.createSessions([request])
         XCTAssertTrue(result)
         XCTAssertEqual(ui.path.last, ui.drafts.last.map { .complete(id: $0.id) })
+    }
+}
+
+@MainActor
+final class AppleCloudSignInTests: XCTestCase {
+    func testAppleSignInRequiresAppleRatherThanGoogleToBeEnabled() throws {
+        let enabled = try JSONDecoder().decode(CloudAuthSettings.self, from: Data(#"{"external":{"google":false,"apple":true}}"#.utf8))
+        XCTAssertNoThrow(try enabled.requireApple())
+        for fixture in [#"{"external":{"google":true,"apple":false}}"#, #"{"external":{"google":true}}"#, #"{"external":{}}"#] {
+            let disabled = try JSONDecoder().decode(CloudAuthSettings.self, from: Data(fixture.utf8))
+            XCTAssertThrowsError(try disabled.requireApple()) { error in
+                XCTAssertEqual(error as? CloudSignInError, .appleUnavailable)
+            }
+        }
+    }
+
+    func testDismissingAppleSheetIsCancellation() {
+        let error = NSError(domain: ASAuthorizationError.errorDomain, code: ASAuthorizationError.Code.canceled.rawValue)
+        XCTAssertEqual(NativeCloudSignIn.appleSignInError(error) as? CloudSignInError, .cancelled)
+    }
+
+    func testAppleFailuresAndUnrelatedErrorCodesAreNotHiddenAsCancellation() {
+        let failures = [
+            NSError(domain: ASAuthorizationError.errorDomain, code: ASAuthorizationError.Code.failed.rawValue),
+            NSError(domain: NSURLErrorDomain, code: ASAuthorizationError.Code.canceled.rawValue)
+        ]
+        for failure in failures {
+            let normalized = NativeCloudSignIn.appleSignInError(failure)
+            XCTAssertNil(normalized as? CloudSignInError)
+            let result = normalized as NSError
+            XCTAssertEqual(result.domain, failure.domain)
+            XCTAssertEqual(result.code, failure.code)
+        }
+    }
+
+    func testWelcomeOffersNativeAppleButtonAndRoutesItsTapToApple() async throws {
+        let ui = AppModel(live: true)
+        let runtime = TrainingRuntimeStub()
+        ui.runtime = runtime
+        let requested = expectation(description: "Apple sign-in requested")
+        requested.assertForOverFulfill = true
+        runtime.command = { operation, payload in
+            XCTAssertEqual(operation, "sign_in_apple")
+            XCTAssertTrue(payload.isEmpty)
+            requested.fulfill()
+            return false
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let host = UIHostingController(rootView: WelcomeScreen().environment(ui).environment(\.scenePhase, .inactive))
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+        host.view.layoutIfNeeded()
+        func appleButton(in view: UIView) -> ASAuthorizationAppleIDButton? {
+            if let button = view as? ASAuthorizationAppleIDButton { return button }
+            return view.subviews.lazy.compactMap { appleButton(in: $0) }.first
+        }
+        let button = try XCTUnwrap(appleButton(in: host.view))
+        XCTAssertTrue(button.isEnabled)
+        XCTAssertGreaterThanOrEqual(button.bounds.height, MMLayout.tapTarget)
+        button.sendActions(for: UIControl.Event.touchUpInside)
+        button.sendActions(for: UIControl.Event.touchUpInside)
+        await fulfillment(of: [requested], timeout: 2)
+        XCTAssertFalse(ui.isSignedIn, "A provider request alone must never count as a successful sign-in")
     }
 }
 
@@ -4650,6 +4937,60 @@ final class TechniqueTrendTests: XCTestCase {
         XCTAssertEqual(trend.lastWeekTotal, 11)
     }
 
+    func testMonthlyBucketsUseCalendarDaysAndKeepUnequalMonthLengths() throws {
+        let logs = [log("old", "2026-09-30"), log("a", "2026-10-01"), log("b", "2026-10-31"),
+                    log("c", "2026-11-01"), log("d", "2026-11-01"), log("today", "2026-11-05"),
+                    log("future", "2026-11-06")]
+        let counts = ["old": 99, "a": 2, "b": 4, "c": 3, "d": 5, "today": 1, "future": 99]
+        let hits = counts.mapValues { [QuickLogHit(id: "armbar", name: "Armbar", count: $0)] }
+        let history = TechniqueTrendHistory(logs: logs + [logs[3]], hitsByID: hits,
+                                            now: date("2026-11-05"), calendar: calendar)
+        let trend = try XCTUnwrap(history.trends.first)
+        XCTAssertEqual(history.currentMonthDayIndex, 4)
+        XCTAssertEqual(trend.thisMonth.count, 30)
+        XCTAssertEqual(trend.lastMonth.count, 31)
+        XCTAssertEqual(trend.thisMonth[0], 8)
+        XCTAssertEqual(trend.thisMonth[4], 1)
+        XCTAssertEqual(trend.thisMonthTotal, 9)
+        XCTAssertEqual(trend.lastMonth[0], 2)
+        XCTAssertEqual(trend.lastMonth[30], 4)
+        XCTAssertEqual(trend.lastMonthTotal, 6)
+    }
+
+    func testMonthlyRolloverHandlesLeapFebruaryAndMarchDST() throws {
+        let logs = [log("jan", "2024-01-31"), log("feb", "2024-02-29"), log("mar", "2024-03-10")]
+        let hits = ["jan": 2, "feb": 3, "mar": 4].mapValues {
+            [QuickLogHit(id: "armbar", name: "Armbar", count: $0)]
+        }
+        let february = TechniqueTrendHistory(logs: logs, hitsByID: hits,
+                                             now: date("2024-02-29"), calendar: calendar)
+        XCTAssertEqual(february.trends.first?.thisMonth.count, 29)
+        XCTAssertEqual(february.trends.first?.thisMonth[28], 3)
+        XCTAssertEqual(february.trends.first?.lastMonth[30], 2)
+        let march = TechniqueTrendHistory(logs: logs, hitsByID: hits,
+                                          now: date("2024-03-10"), calendar: calendar)
+        XCTAssertEqual(march.currentMonthDayIndex, 9)
+        XCTAssertEqual(march.trends.first?.lastMonth.count, 29)
+        XCTAssertEqual(march.trends.first?.lastMonthTotal, 3)
+        XCTAssertEqual(march.trends.first?.thisMonth[9], 4)
+        XCTAssertEqual(march.trends.first?.thisMonthTotal, 4)
+    }
+
+    func testMonthlyRolloverMovesDecemberIntoPreviousMonthOnJanuaryFirst() throws {
+        let logs = [log("dec", "2025-12-31"), log("jan", "2026-01-01")]
+        let hits = ["dec": 5, "jan": 2].mapValues {
+            [QuickLogHit(id: "armbar", name: "Armbar", count: $0)]
+        }
+        let history = TechniqueTrendHistory(logs: logs, hitsByID: hits,
+                                            now: date("2026-01-01"), calendar: calendar)
+        let trend = try XCTUnwrap(history.trends.first)
+        XCTAssertEqual(history.currentMonthDayIndex, 0)
+        XCTAssertEqual(trend.thisMonth[0], 2)
+        XCTAssertEqual(trend.thisMonthTotal, 2)
+        XCTAssertEqual(trend.lastMonth[30], 5)
+        XCTAssertEqual(trend.lastMonthTotal, 5)
+    }
+
     func testDeletedLogsAndUnloggedPresetsDoNotCreateCharts() {
         let orphaned = ["removed": [QuickLogHit(id: "heel-hook", name: "Heel hook", count: 4)]]
         let history = TechniqueTrendHistory(logs: [log("date-only", "2026-11-05")], hitsByID: orphaned,
@@ -5974,26 +6315,18 @@ final class FollowSuggestionTests: XCTestCase {
 
 final class RollCallTests: XCTestCase {
     @MainActor
-    func testSearchFindsSavedNamesUsernamesAndFormattedNumbers() {
+    func testSearchFindsSavedNamesAndUsernames() {
         let dani = Person(id: "dani", name: "Daniela Ruiz", belt: .blue, stripes: 0, gym: "Northside", hue: .mint, username: "dani_rolls")
-        let match = RollCallMatch(person: dani, contactName: "Coach Tuesday")
-        let quynh = RollCallContact(id: "quynh", name: "A Quỳnh/Lộc", phone: "+15551234567")
-        let nina = RollCallContact(id: "nina", name: "Nina Larsen", phone: "+15559876543")
-        let result = RollCallResult(matches: [match], invites: [quynh, nina])
+        let match = RollCallMatch(person: dani, contactName: "Coach Quỳnh/Lộc")
+        let result = RollCallResult(matches: [match])
 
         XCTAssertEqual(result.searching(for: "  \n "), result, "Clearing search restores the full list in its original order")
-        XCTAssertEqual(result.searching(for: "  QUYNH  ").invites, [quynh])
-        XCTAssertEqual(result.searching(for: "loc").invites, [quynh])
-        XCTAssertEqual(result.searching(for: "LARSEN").invites, [nina])
-        XCTAssertEqual(result.searching(for: "+1 (555) 123-4567").invites, [quynh])
-        XCTAssertEqual(result.searching(for: "987-6543").invites, [nina])
-        XCTAssertTrue(result.searching(for: "---").invites.isEmpty, "Separators alone must not match every number")
-        XCTAssertTrue(result.searching(for: "Nina 123").invites.isEmpty, "Digits in a name query must not match unrelated numbers")
+        XCTAssertEqual(result.searching(for: "  QUYNH  ").matches, [match])
+        XCTAssertEqual(result.searching(for: "loc").matches, [match])
         XCTAssertEqual(result.searching(for: "coach").matches, [match])
         XCTAssertEqual(result.searching(for: "daniela").matches, [match])
         XCTAssertEqual(result.searching(for: "@DANI").matches, [match])
-        XCTAssertEqual(result.searching(for: "nobody here"), RollCallResult(matches: [], invites: []))
-        XCTAssertEqual(result.invites, [quynh, nina], "Searching must not mutate contacts or their invite identities")
+        XCTAssertEqual(result.searching(for: "nobody here"), RollCallResult(matches: []))
     }
 
     func testPhoneNumbersNormalizeToE164() {
@@ -6016,17 +6349,17 @@ final class RollCallTests: XCTestCase {
     }
 
     @MainActor
-    func testRollCallResultKeepsOneCardPerMemberAndInvitesTheRest() {
+    func testRollCallResultKeepsOneCardPerMatchedMember() {
         let dani = Person(id: "dani", name: "Dani Ruiz", belt: .blue, stripes: 0, gym: "Northside", hue: .mint, username: "dani")
         let marcus = Person(id: "marcus", name: "Marcus Okafor", belt: .brown, stripes: 1, gym: "Atlas", hue: .sky, username: "marcus")
         let me = Person(id: "me", name: "Me", belt: .blue, stripes: 0, gym: "Atlas", hue: .sun, username: "myself")
         let entries = [
-            ContactBook.Entry(id: "c1", name: "Dani nogi Tues", phones: ["+15550000001"]),
-            ContactBook.Entry(id: "c2", name: "Dani work", phones: ["+15550000002", "+15550000001"]),
-            ContactBook.Entry(id: "c3", name: "Marcus", phones: ["+15550000003"]),
-            ContactBook.Entry(id: "c4", name: "Nina Larsen", phones: ["+15550000004", "+15550000005"]),
-            ContactBook.Entry(id: "c5", name: "My number", phones: ["+15550000006"]),
-            ContactBook.Entry(id: "c6", name: "Marcus work", phones: ["+15550000003"])
+            ContactBook.Entry(name: "Dani nogi Tues", phones: ["+15550000001"]),
+            ContactBook.Entry(name: "Dani work", phones: ["+15550000002", "+15550000001"]),
+            ContactBook.Entry(name: "Marcus", phones: ["+15550000003"]),
+            ContactBook.Entry(name: "Nina Larsen", phones: ["+15550000004", "+15550000005"]),
+            ContactBook.Entry(name: "My number", phones: ["+15550000006"]),
+            ContactBook.Entry(name: "Marcus work", phones: ["+15550000003"])
         ]
         let result = AppModel.rollCallResult(entries: entries,
                                              matched: ["+15550000001": dani, "+15550000003": marcus, "+15550000006": me])
@@ -6039,7 +6372,6 @@ final class RollCallTests: XCTestCase {
         XCTAssertTrue(result.newPartners(following: ["dani", "marcus"]).isEmpty)
         XCTAssertEqual(result.trainingPartners(following: ["dani", "marcus"]), result.matches)
         XCTAssertEqual(result.newPartners(following: []), result.matches, "Unfollowing makes a contact available to follow again")
-        XCTAssertEqual(result.invites, [RollCallContact(id: "c4", name: "Nina Larsen", phone: "+15550000004")])
     }
 
     @MainActor
@@ -6047,7 +6379,6 @@ final class RollCallTests: XCTestCase {
         let ui = AppModel(live: false)
         let result = try await ui.runRollCall()
         XCTAssertFalse(result.matches.isEmpty)
-        XCTAssertFalse(result.invites.isEmpty)
         let newPartners = result.newPartners(following: ui.following)
         XCTAssertFalse(newPartners.isEmpty)
         XCTAssertTrue(newPartners.allSatisfy { !ui.isFollowing($0.id) && ui.canFollow($0.id) })
@@ -6103,5 +6434,430 @@ final class RollCallTests: XCTestCase {
         XCTAssertEqual(RollCallScreen.names(["Dani", "Marcus"]), "Dani & Marcus")
         XCTAssertEqual(RollCallScreen.names(["Dani", "Marcus", "Priya"]), "Dani, Marcus & Priya")
         XCTAssertEqual(RollCallScreen.names(["Dani", "Marcus", "Priya", "Jess", "Ali"]), "Dani, Marcus & 3 more")
+    }
+
+    // MARK: - Story share
+
+    func testStoryTrackHoldsEndsAndPassesThroughKeys() {
+        let track = StoryTrack((0, 0), (0.5, 10), (1, 4))
+        XCTAssertEqual(track(-1), 0)
+        XCTAssertEqual(track(0.5), 10, accuracy: 0.0001)
+        XCTAssertEqual(track(0.25), 5, accuracy: 0.0001)
+        XCTAssertEqual(track(2), 4)
+    }
+
+    func testStoryPeopleListReadsLikeASentence() {
+        XCTAssertEqual(StoryContent.list([]), "")
+        XCTAssertEqual(StoryContent.list(["You"]), "You")
+        XCTAssertEqual(StoryContent.list(["You", "Sam"]), "You & Sam")
+        XCTAssertEqual(StoryContent.list(["You", "Sam", "Kenji"]), "You, Sam & Kenji")
+    }
+
+    func testDuoBumpNeedsAPartner() {
+        XCTAssertFalse(StoryMove.available(hasPartner: false).contains(.duoBump))
+        XCTAssertEqual(StoryMove.available(hasPartner: true), StoryMove.allCases)
+    }
+
+    @MainActor
+    func testStoryContentPutsYouFirstAndKeepsPartnerHue() throws {
+        let ui = AppModel(live: false)
+        let post = try XCTUnwrap(ui.posts.first { $0.participants.contains("me") && $0.participants.count > 1 })
+        let story = StoryContent(post: post, mm: ui, photo: nil)
+        XCTAssertTrue(story.people.hasPrefix("You"))
+        let partner = try XCTUnwrap(post.participants.first { $0 != "me" })
+        XCTAssertEqual(story.partnerName, ui.person(partner).firstName)
+        XCTAssertEqual(story.partnerHue, ui.person(partner).hue)
+    }
+
+    @MainActor
+    func testStoryExportWritesAPortraitLoop() async throws {
+        let ui = AppModel(live: false)
+        let post = try XCTUnwrap(ui.posts.first)
+        let story = StoryContent(post: post, mm: ui, photo: UIImage(named: post.gallery.first ?? ""))
+        let url = try await StoryVideoExporter.export(move: .ossBow, content: story, showNames: true)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let asset = AVURLAsset(url: url)
+        let duration = try await asset.load(.duration).seconds
+        XCTAssertEqual(duration, StoryMove.ossBow.duration * 3, accuracy: 0.1)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first)
+        let size = try await track.load(.naturalSize)
+        XCTAssertEqual(size.width, 1080)
+        XCTAssertEqual(size.height, 1920)
+    }
+}
+
+final class ProductTelemetryTests: XCTestCase {
+    private func isolated() -> (ProductTelemetry, UserDefaults) {
+        let defaults = UserDefaults(suiteName: "telemetry-tests-\(UUID().uuidString)")!
+        return (ProductTelemetry(defaults: defaults), defaults)
+    }
+    func testDisabledUntilOptInAndRerendersDoNotCountAsOpens() async {
+        let (telemetry, _) = isolated()
+        await telemetry.lifecycle(active: true, screen: "welcome")
+        let disabled = await telemetry.batch(owner: nil)
+        XCTAssertTrue(disabled.isEmpty)
+        _ = await telemetry.consent(true)
+        let now = Date()
+        await telemetry.lifecycle(active: true, now: now, screen: "welcome")
+        await telemetry.lifecycle(active: true, now: now.addingTimeInterval(2), screen: "welcome")
+        var events = await telemetry.batch(owner: nil)
+        XCTAssertEqual(events.count, 1)
+        await telemetry.lifecycle(active: false, now: now.addingTimeInterval(3), screen: "welcome")
+        await telemetry.lifecycle(active: true, now: now.addingTimeInterval(1804), screen: "welcome")
+        events = await telemetry.batch(owner: nil)
+        XCTAssertEqual(events.count, 2)
+        XCTAssertNotEqual(events.first?["session_id"], events.last?["session_id"])
+    }
+    func testAnonymousIdentitySurvivesRestartAndLinksAtSignIn() async throws {
+        let (telemetry, defaults) = isolated()
+        _ = await telemetry.consent(true)
+        await telemetry.record("app_opened", screen: "welcome")
+        let before = await telemetry.batch(owner: nil)
+        let restarted = ProductTelemetry(defaults: defaults)
+        await restarted.identify("account-a")
+        let after = await restarted.batch(owner: "account-a")
+        XCTAssertEqual(before.first?["event_id"], after.first?["event_id"])
+        XCTAssertEqual(before.first?["anonymous_id"], after.first?["anonymous_id"])
+    }
+    func testAccountSwitchRequiresNewConsentAndKeepsQueuesSeparate() async {
+        let (telemetry, _) = isolated()
+        await telemetry.identify("account-a")
+        _ = await telemetry.consent(true)
+        await telemetry.record("navigation_clicked", screen: "training", properties: ["tab_id": "training"])
+        let old = await telemetry.batch(owner: "account-a")
+        await telemetry.identify(nil)
+        await telemetry.identify("account-b")
+        let enabled = await telemetry.enabled()
+        XCTAssertFalse(enabled)
+        _ = await telemetry.consent(true)
+        await telemetry.record("app_opened", screen: "activity")
+        let other = await telemetry.batch(owner: "account-b")
+        XCTAssertEqual(other.count, 1)
+        XCTAssertNotEqual(old.first?["anonymous_id"], other.first?["anonymous_id"])
+        XCTAssertFalse(other.contains { $0["user_id"]?.string == "account-a" })
+    }
+    func testDiskRetryKeepsIDsAndConsentWithdrawalRemainsPendingOffline() async {
+        let (telemetry, defaults) = isolated()
+        await telemetry.identify("account-a")
+        _ = await telemetry.consent(true)
+        let key = UUID()
+        let first = await telemetry.context(key: key, screen: "create")
+        let restarted = ProductTelemetry(defaults: defaults)
+        let retry = await restarted.context(key: key, screen: "create")
+        XCTAssertEqual(first, retry)
+        await restarted.record("quick_log_tapped", screen: "quick_log")
+        _ = await restarted.consent(false)
+        let queued = await restarted.batch(owner: "account-a")
+        XCTAssertTrue(queued.isEmpty)
+        let pending = await restarted.pendingConsent(owner: "account-a")
+        XCTAssertEqual(pending?["enabled"], .bool(false))
+        if let pending { await restarted.acknowledgeConsent(pending) }
+        let cleared = await restarted.pendingConsent(owner: "account-a")
+        XCTAssertNil(cleared)
+    }
+}
+
+extension TrainingCalendarTests {
+    @MainActor func testActivityUndoRemovesEachAdditionNewestFirstWithinWindow() async throws {
+        let ui = AppModel(live: false)
+        ui.quickLogs = []
+        let first = try XCTUnwrap(ui.logTrainingNow(Date()))
+        let second = try XCTUnwrap(ui.logTrainingNow(Date()))
+        let third = try XCTUnwrap(ui.logTrainingNow(Date()))
+        ui.setQuickLogHits(second.id, counts: ["heel-hook": 2])
+
+        XCTAssertTrue(ui.canUndoActivityTraining)
+        XCTAssertTrue(ui.canUndoTrainingToast(try XCTUnwrap(ui.toast?.id)))
+        // Unrelated feedback must not take away Undo during its window.
+        ui.showToast("Profile updated")
+        let undoThird = try XCTUnwrap(ui.undoActivityTrainingNow())
+        XCTAssertEqual(ui.quickLogs.map(\.id), [first.id, second.id])
+        XCTAssertTrue(ui.canUndoActivityTraining)
+        let undoSecond = try XCTUnwrap(ui.undoActivityTrainingNow())
+        XCTAssertEqual(ui.quickLogs.map(\.id), [first.id])
+        XCTAssertNil(ui.quickLogHitsByID[second.id])
+        let undoFirst = try XCTUnwrap(ui.undoActivityTrainingNow())
+        XCTAssertTrue(ui.quickLogs.isEmpty)
+        XCTAssertFalse(ui.canUndoActivityTraining)
+        XCTAssertNil(ui.undoActivityTrainingNow())
+        await undoThird.value
+        await undoSecond.value
+        await undoFirst.value
+        XCTAssertFalse(ui.quickLogs.contains { $0.id == third.id })
+    }
+
+    @MainActor func testActivityUndoCanRemoveMultipleLogsWhileCreatesArePending() async throws {
+        let (ui, runtime) = liveQuickLogModel()
+        var creates: [CheckedContinuation<Bool, Never>] = []
+        var deleted: [String] = []
+        let started = expectation(description: "Both creates started")
+        started.expectedFulfillmentCount = 2
+        runtime.command = { operation, values in
+            if operation == "create_quick_log" {
+                started.fulfill()
+                return await withCheckedContinuation { creates.append($0) }
+            }
+            if operation == "delete_quick_log", let id = values["id"] as? String { deleted.append(id) }
+            return true
+        }
+        let first = try XCTUnwrap(ui.logTrainingNow(Date()))
+        let second = try XCTUnwrap(ui.logTrainingNow(Date()))
+        await fulfillment(of: [started], timeout: 1)
+        let undoSecond = try XCTUnwrap(ui.undoActivityTrainingNow())
+        let undoFirst = try XCTUnwrap(ui.undoActivityTrainingNow())
+        XCTAssertTrue(ui.quickLogs.isEmpty)
+        XCTAssertFalse(ui.canUndoActivityTraining)
+        XCTAssertTrue(deleted.isEmpty)
+        creates.forEach { $0.resume(returning: true) }
+        await undoSecond.value
+        await undoFirst.value
+        XCTAssertEqual(Set(deleted), [first.id, second.id])
+        XCTAssertTrue(ui.quickLogs.isEmpty)
+    }
+
+    @MainActor func testFailedActivityUndoKeepsEarlierAndRestoredLogsAvailable() async throws {
+        let (ui, runtime) = liveQuickLogModel()
+        runtime.command = { _, _ in true }
+        let first = try XCTUnwrap(ui.logTrainingNow(Date()))
+        let second = try XCTUnwrap(ui.logTrainingNow(Date()))
+        _ = await ui.quickLogSaves[first.id]?.value
+        _ = await ui.quickLogSaves[second.id]?.value
+        runtime.command = { _, _ in false }
+        await ui.undoActivityTrainingNow()?.value
+        XCTAssertEqual(ui.activityUndoLogIDs, [first.id, second.id])
+        XCTAssertTrue(ui.canUndoActivityTraining)
+        runtime.command = { _, _ in true }
+        await ui.undoActivityTrainingNow()?.value
+        XCTAssertEqual(ui.quickLogs.map(\.id), [first.id])
+        await ui.undoActivityTrainingNow()?.value
+        XCTAssertTrue(ui.quickLogs.isEmpty)
+    }
+
+    @MainActor func testActivityUndoExpiresAfterThreeSeconds() async throws {
+        let ui = AppModel(live: false)
+        XCTAssertFalse(ui.canUndoActivityTraining)
+        let log = try XCTUnwrap(ui.logTrainingNow(Date()))
+        XCTAssertTrue(ui.canUndoActivityTraining)
+        try await Task.sleep(for: .milliseconds(3200))
+        XCTAssertFalse(ui.canUndoActivityTraining)
+        XCTAssertNil(ui.undoActivityTrainingNow())
+        XCTAssertTrue(ui.quickLogs.contains { $0.id == log.id })
+    }
+
+    @MainActor func testActivityUndoClearsWhenSwitchingTabs() throws {
+        let ui = AppModel(live: false)
+        let log = try XCTUnwrap(ui.logTrainingNow(Date()))
+        XCTAssertTrue(ui.canUndoActivityTraining)
+        ui.tab = .training
+        XCTAssertFalse(ui.canUndoActivityTraining)
+        ui.tab = .activity
+        XCTAssertFalse(ui.canUndoActivityTraining)
+        XCTAssertNil(ui.undoActivityTrainingNow())
+        XCTAssertTrue(ui.quickLogs.contains { $0.id == log.id })
+        _ = try XCTUnwrap(ui.logTrainingNow(Date()))
+        XCTAssertTrue(ui.canUndoActivityTraining)
+    }
+
+    @MainActor func testActivityUndoClearsOnAccountSwitchAndReset() throws {
+        let ui = AppModel(live: false)
+        ui.loadQuickLogTechniques(account: "undo-account-a")
+        _ = try XCTUnwrap(ui.logTrainingNow(Date()))
+        XCTAssertTrue(ui.canUndoActivityTraining)
+        ui.loadQuickLogTechniques(account: "undo-account-b")
+        XCTAssertFalse(ui.canUndoActivityTraining)
+        XCTAssertNil(ui.undoActivityTrainingNow())
+        _ = try XCTUnwrap(ui.logTrainingNow(Date()))
+        ui.resetTrainingActions()
+        XCTAssertFalse(ui.canUndoActivityTraining)
+        XCTAssertTrue(ui.activityUndoLogIDs.isEmpty)
+    }
+}
+
+final class OpenMatTests: XCTestCase {
+    func testDraftPayloadUsesServerValuesAndCatchesProblems() throws {
+        var draft = OpenMatDraft()
+        XCTAssertEqual(draft.problem, "Add the gym.")
+        draft.venue = "  Ralph Gracie SF "
+        XCTAssertEqual(draft.problem, "Pick your gym from the suggestions so we can put it on the map.")
+        draft.city = "San Francisco"
+        draft.starts = "11:00 AM"
+        draft.amenities = [.towels, .showers, .nailClippers]
+        draft.style = .nogi
+        XCTAssertNil(draft.problem)
+
+        let payload = draft.payload
+        XCTAssertEqual(payload["title"] as? String, "Ralph Gracie SF", "The gym name is the title")
+        XCTAssertEqual(payload["venue"] as? String, "Ralph Gracie SF")
+        XCTAssertEqual(payload["weekday"] as? Int, 6)
+        XCTAssertEqual(payload["starts_minute"] as? Int, 660)
+        XCTAssertEqual(payload["ends_minute"] as? Int, 780, "Kept for two hours after the start")
+        XCTAssertEqual(OpenMatDraft.endMinute(after: 23 * 60), 24 * 60, "Never past midnight")
+        XCTAssertEqual(payload["style"] as? String, "nogi")
+        XCTAssertEqual(payload["amenities"] as? [String], ["showers", "nail_clippers", "towels"], "Amenities keep the form's order")
+        XCTAssertNil(payload["id"], "A new open mat has no id")
+        XCTAssertNil(payload["occurs_on"], "Weekly open mats have no single date")
+    }
+
+    func testOneOffPayloadUsesItsDateAndParking() throws {
+        var draft = OpenMatDraft()
+        draft.venue = "Ralph Gracie SF"
+        draft.city = "San Francisco"
+        draft.repeats = false
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        draft.date = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: today))
+        XCTAssertEqual(draft.problem, "Pick a date that hasn't happened yet.")
+
+        draft.date = try XCTUnwrap(calendar.date(byAdding: .day, value: 10, to: today))
+        draft.amenities = [.parking, .showers]
+        XCTAssertNil(draft.problem)
+        let payload = draft.payload
+        XCTAssertEqual(payload["occurs_on"] as? String, OpenMat.dayText(draft.date))
+        XCTAssertEqual(payload["weekday"] as? Int, OpenMat.isoWeekday(draft.date), "The weekday follows the date")
+        XCTAssertEqual(payload["amenities"] as? [String], ["showers", "parking"])
+        XCTAssertEqual(OpenMatAmenity.parking.icon, "square-parking")
+
+        var mat = OpenMat(id: "once", createdBy: "me", creatorName: "Dani", title: "Holiday open mat", venue: "Gym",
+                          city: "San Francisco", weekday: 6, occursOn: "2026-11-14", startsMinute: 600, endsMinute: 720,
+                          style: .both, amenities: [], status: .live)
+        XCTAssertEqual(mat.schedule, "Sat, Nov 14 · 10:00 AM")
+        XCTAssertEqual(OpenMatDraft(mat).repeats, false)
+        var edited = OpenMatDraft(mat)
+        edited.venue = "  New Gym  "
+        XCTAssertEqual(edited.payload["title"] as? String, "New Gym", "Fixing a listing uses the updated gym")
+        mat.occursOn = nil
+        XCTAssertEqual(mat.schedule, "Every Saturday · 10:00 AM")
+    }
+
+    func testClockAndNextDate() throws {
+        XCTAssertEqual(OpenMat.clock(0), "12:00 AM")
+        XCTAssertEqual(OpenMat.clock(780), "1:00 PM")
+        XCTAssertEqual(OpenMatDraft.minutes("6:30 AM"), 390)
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let saturday = OpenMat(id: "m", createdBy: "me", creatorName: "Dani", title: "Saturday open mat", venue: "Gym",
+                               city: "San Francisco", weekday: 6, startsMinute: 660, endsMinute: 780, style: .both,
+                               amenities: [], status: .live)
+        func at(_ text: String) -> Date {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = calendar.timeZone
+            formatter.dateFormat = "yyyy-MM-dd HH:mm"
+            return formatter.date(from: text)!
+        }
+        func day(_ date: Date) -> Int { calendar.component(.day, from: date) }
+        XCTAssertEqual(day(saturday.nextDate(calendar: calendar, now: at("2026-11-10 09:00"))), 14, "Tuesday points to Saturday")
+        XCTAssertEqual(day(saturday.nextDate(calendar: calendar, now: at("2026-11-14 12:00"))), 14, "Today until it ends")
+        XCTAssertEqual(day(saturday.nextDate(calendar: calendar, now: at("2026-11-14 13:30"))), 21, "Next week once it ends")
+
+        var fromServer = saturday
+        fromServer.nextOn = "2026-11-21"
+        let ticket = fromServer.ticket(calendar: calendar)
+        XCTAssertEqual(ticket.day, "Sat")
+        XCTAssertEqual(ticket.date, 21)
+        XCTAssertEqual(ticket.month, "Nov")
+        XCTAssertEqual(ticket.time, "11:00 AM")
+        XCTAssertEqual(ticket.gym, "Gym")
+        XCTAssertEqual(ticket.title, "Gym", "Older custom titles display the gym name")
+    }
+
+    func testNotificationsOpenTheOpenMatScreens() {
+        XCTAssertEqual(AppNotification.Kind(rawValue: "open_mat_live"), .openMatLive)
+        XCTAssertEqual(AppNotification.destination(kind: .openMatLive, entityID: "m"), .openMatDetail(id: "m"), "Approval opens the open mat")
+        XCTAssertEqual(AppNotification.destination(kind: .openMatCancelled, entityID: "m"), .openMats)
+        XCTAssertEqual(AppNotification.Kind(rawValue: "open_mat_nearby"), .openMatNearby)
+        XCTAssertEqual(AppNotification.destination(kind: .openMatNearby, entityID: "m"), .openMatDetail(id: "m"), "A new open mat nearby opens it")
+        XCTAssertTrue(AppNotification.Kind.openMatNearby.isOpenMat, "It comes from the Mat Monkey team")
+        XCTAssertFalse(AppNotification.Kind.openMatCancelled.isOpenMat, "Unpublishing comes from the organizer, not the team")
+        XCTAssertEqual(AppNotification.destination(kind: .openMatSentBack, entityID: "m"), .openMat(id: "m"))
+        XCTAssertEqual(AppNotification.destination(kind: .openMatReview, entityID: "m"), .openMatReview)
+        XCTAssertNil(AppNotification.destination(kind: .openMatSentBack, entityID: nil))
+    }
+
+    @MainActor
+    func testPreviewJourneyFromSubmissionToJoining() async throws {
+        let ui = AppModel(live: false)
+        ui.reset()
+        await ui.loadOpenMats()
+        XCTAssertEqual(ui.openMatCity, "San Francisco")
+        XCTAssertTrue(ui.openMatBoard.admin, "The preview reviews its own submissions")
+        let nearby = ui.openMatsNearby.count
+
+        var draft = OpenMatDraft()
+        draft.venue = "Tidewater BJJ"
+        draft.city = "San Francisco"
+        draft.amenities = [.showers]
+        let sent = await ui.submitOpenMat(draft)
+        XCTAssertTrue(sent)
+        let mine = try XCTUnwrap(ui.pendingOpenMat)
+        XCTAssertEqual(mine.status, .inReview)
+        XCTAssertTrue(ui.openMatBoard.review.contains { $0.id == mine.id })
+
+        let withoutNote = await ui.reviewOpenMat(mine.id, approve: false, note: "  ")
+        XCTAssertFalse(withoutNote, "Sending back needs a note")
+        let sentBack = await ui.reviewOpenMat(mine.id, approve: false, note: "Saturdays are no-gi only.")
+        XCTAssertTrue(sentBack)
+        XCTAssertEqual(ui.openMat(mine.id)?.status, .sentBack)
+        let note = try XCTUnwrap(ui.notifications.first)
+        XCTAssertEqual(note.kind, .openMatSentBack)
+        XCTAssertEqual(note.quote, "Saturdays are no-gi only.")
+        XCTAssertEqual(note.destination, .openMat(id: mine.id))
+
+        var fix = OpenMatDraft(try XCTUnwrap(ui.openMat(mine.id)))
+        fix.style = .nogi
+        let resent = await ui.submitOpenMat(fix)
+        XCTAssertTrue(resent)
+        XCTAssertEqual(ui.openMat(mine.id)?.status, .inReview)
+        XCTAssertEqual(ui.openMat(mine.id)?.style, .nogi)
+
+        let approved = await ui.reviewOpenMat(mine.id, approve: true, note: "")
+        XCTAssertTrue(approved)
+        XCTAssertEqual(ui.openMatsNearby.count, nearby + 1, "Live for the city")
+        XCTAssertEqual(ui.notifications.first?.kind, .openMatLive)
+
+        await ui.setOpenMatGoing(mine.id, true)
+        let going = try XCTUnwrap(ui.openMatsNearby.first { $0.id == mine.id })
+        XCTAssertTrue(going.meGoing)
+        XCTAssertEqual(going.goingCount, 1)
+
+        let unpublished = await ui.unpublishOpenMat(mine.id)
+        XCTAssertTrue(unpublished)
+        XCTAssertNil(ui.openMat(mine.id), "Unpublished open mats leave every list")
+        XCTAssertEqual(ui.openMatsNearby.count, nearby)
+    }
+
+    @MainActor
+    func testLiveSubmitSendsTheCommand() async {
+        let ui = AppModel(live: true), runtime = TrainingRuntimeStub()
+        var sent: [(String, [String: Any])] = []
+        runtime.command = { operation, payload in
+            sent.append((operation, payload))
+            return true
+        }
+        ui.runtime = runtime
+        var draft = OpenMatDraft()
+        draft.id = "existing"
+        draft.venue = "10th Planet SF"
+        draft.city = "San Francisco"
+        draft.weekday = 7
+        let saved = await ui.submitOpenMat(draft)
+        XCTAssertTrue(saved)
+        XCTAssertEqual(sent.map(\.0), ["submit_open_mat"])
+        XCTAssertEqual(sent.first?.1["id"] as? String, "existing", "Fixing resends the same open mat")
+        XCTAssertEqual(sent.first?.1["title"] as? String, "10th Planet SF")
+        XCTAssertFalse(ui.savingOpenMat)
+
+        let review = await ui.reviewOpenMat("existing", approve: false, note: "")
+        XCTAssertFalse(review, "No command without a note")
+        XCTAssertEqual(sent.count, 1)
+
+        let unpublished = await ui.unpublishOpenMat("existing")
+        XCTAssertTrue(unpublished)
+        XCTAssertEqual(sent.last?.0, "unpublish_open_mat")
+        XCTAssertEqual(sent.last?.1["id"] as? String, "existing")
+
+        XCTAssertTrue(ui.openMatBoard.alerts, "City open mat alerts are on by default")
     }
 }

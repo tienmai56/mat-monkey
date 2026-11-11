@@ -251,7 +251,7 @@ struct GoalShareSheet: View {
             .padding(MMSpace.s7)
         }
         .safeAreaInset(edge: .bottom) {
-            MMButton(shareTitle, size: .lg, iconLeft: "send", fullWidth: true) {
+            MMButton(shareTitle, size: .lg, iconLeft: "share-2", fullWidth: true) {
                 // Close now: the toast says it's sharing and then that it's shared, and a
                 // failure shows the app's alert, which this sheet would otherwise cover.
                 let people = picked

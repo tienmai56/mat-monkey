@@ -1,6 +1,6 @@
 # Google sign-in setup
 
-The installed app uses Supabase's Google OAuth flow with PKCE in an iOS system authentication session. UI preview stays available independently in Debug builds. Apple sign-in is hidden for now; its implementation is retained for later.
+The installed app uses Supabase's Google OAuth flow with PKCE in an iOS system authentication session. UI preview stays available independently in Debug builds. The welcome screen also offers native [Apple sign-in](apple-sign-in-setup.md).
 
 ## Google Cloud
 

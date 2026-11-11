@@ -23,6 +23,8 @@ struct SessionTicket: View {
     var completionStatus: TrainingCompletionStatus? = nil
     /// Training can replace the host label with a session-specific completion action.
     var onComplete: (() -> Void)? = nil
+    /// Crew tickets use only the host name, matching the minimal Activity layout.
+    var showsHostNameOnly = false
     var onTap: (() -> Void)?
 
     var body: some View {
@@ -39,7 +41,10 @@ struct SessionTicket: View {
     private var ticket: some View {
         let organizer = mm.person(session.organizer)
         let hue: FriendHue = session.organizer == "me" ? .coral : organizer.hue
-        let going = session.going.map { mm.person($0).avatar }
+        // Discovery snapshots can omit participant rows. The known host still
+        // belongs in the avatar stack without inventing an RSVP in the model.
+        let avatarIDs = [session.organizer] + session.going.filter { $0 != session.organizer }
+        let going = avatarIDs.map { mm.person($0).avatar }
         let stubWidth: CGFloat = big ? 96 : 84
         return HStack(spacing: 0) {
             VStack(spacing: 0) {
@@ -100,7 +105,7 @@ struct SessionTicket: View {
                             MMAvatarStack(people: going, size: 28, ring: .white)
                             Spacer(minLength: 4)
                             PersonProfileButton(person: organizer) {
-                                Text(session.organizer == "me" ? "You host" : "by \(organizer.firstName)")
+                                Text(session.organizer == "me" ? "You host" : (showsHostNameOnly ? organizer.firstName : "by \(organizer.firstName)"))
                                     .mmFont(.body, 12, .semibold, lineHeight: 1).foregroundStyle(MMColor.textTertiary)
                             }
                         }

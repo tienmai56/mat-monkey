@@ -50,9 +50,14 @@ struct TrainingScreen: View {
                             isPresented: Binding(get: { deletingSession != nil }, set: { if !$0 { deletingSession = nil } }),
                             titleVisibility: .visible, presenting: deletingSession) { s in
             Button("Delete session", role: .destructive) { mm.deleteSession(s.id) }
+            if s.seriesID != nil {
+                Button("Stop all future repeats", role: .destructive) { mm.stopRepeating(s.id) }
+            }
             Button("Keep it", role: .cancel) {}
         } message: { s in
-            Text(s.people.count > 1 ? "It comes off everyone's schedule." : "It comes off your schedule.")
+            Text(s.seriesID != nil
+                 ? "Delete just this session, or stop every future training in this repeat schedule. Past training stays saved."
+                 : s.people.count > 1 ? "It comes off everyone's schedule." : "It comes off your schedule.")
         }
     }
 
@@ -534,10 +539,6 @@ struct SessionDetailScreen: View {
                     }
                 }
                 if mine != .invited {
-                    if mm.photoCommentsAvailable || !mm.isLive {
-                        SessionPostAudienceControl(sessionID: s.id, audience: s.postAudience, isHost: isOrganizer)
-                            .padding(.top, MMLayout.sectionGap)
-                    }
                     sessionPhotos(s)
                         .padding(.top, MMLayout.sectionGap)
                 }

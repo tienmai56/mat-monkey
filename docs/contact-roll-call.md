@@ -27,8 +27,7 @@ contacts. The design is in `DESIGN.md` › Roll call: contacts.
    the **Phone** provider and connect an SMS provider (for example Twilio or
    MessageBird). Phone sign-up can stay off; members still sign in with Google.
    Until this is set up, Send code shows "Couldn't text that number right now"
-   and nobody can be matched, while the rest of Roll call (checking contacts
-   and inviting) still works.
+   and nobody can be matched. Members can still skip this step.
 3. **Review the App Store privacy details.** The member's confirmed *Phone
    number* is stored with their account for app functionality. Contacts' numbers
    are processed in real time and not retained; check Apple's current guidance
@@ -36,16 +35,13 @@ contacts. The design is in `DESIGN.md` › Roll call: contacts.
 
 ## Limits and behavior
 
-- Roll call searches loaded contacts as you type, on the device. The invite
-  list supports names (ignoring case and accents) and full or partial phone
-  numbers, including pasted spaces, brackets and dashes. Search shows the
-  filtered count, a clear button and an empty state when nothing matches.
-  The picks grid also searches saved contact names, profile names and usernames;
-  selecting or clearing search results affects only visible picks. Hidden picks
-  stay selected, and the Follow button still counts every selected new partner.
+- Roll call searches matched contacts as you type, on the device, by saved
+  contact name, profile name or username. Selecting or clearing search results
+  affects only visible picks. Hidden picks stay selected, and the Follow button
+  still counts every selected new partner.
 - Sync includes already-followed contacts under **Your training partners**, using
   the same profile rows and Following control as the training-partner lists.
-  They remain searchable and visible after continuing to invites, and never enter
+  They remain searchable and visible on the results screen, and never enter
   the bulk-follow picks. With only existing partners, the footer reads Continue.
   Resync preserves these matches; following changes update the sections immediately.
 - Up to 1000 numbers per check and 5000 per member per rolling day, so the
@@ -56,8 +52,6 @@ contacts. The design is in `DESIGN.md` › Roll call: contacts.
 - Matches return name, @username, belt, stripes, gym and monkey. Blocks in
   either direction are excluded. Following a match uses `follow_username`, the
   same explicit, instant and mutual connection as scanning a code.
-- Invites are sent by the member from Messages with their reusable friend link.
-  Mat Monkey never texts contacts. Who was invited is kept on the device only.
 
 ## Widget onboarding checks
 
@@ -75,8 +69,8 @@ On an iOS simulator/device, check:
   onboarding onto the app. **Maybe later** or swiping the sheet away does too.
 - Relaunch with the same account: the widget announcement does not repeat.
   A different new account still gets the onboarding introduction.
-- Open Roll call from Friends as an existing member: its normal invite/phone
-  flow does not introduce widgets. The existing Activity announcement remains
+- Open Roll call from Friends as an existing member: its match results and optional
+  phone setup keep members in Friends. The existing Activity announcement remains
   available to eligible members who have not answered it.
 
 For a UI preview without signup, use **Preview without signing in**, long-press

@@ -50,7 +50,11 @@ struct ReflectionCardView: View {
                 Spacer(minLength: 6)
                 if showShareButton {
                     Button(action: onShareFeedback) {
-                        Image(systemName: "square.and.arrow.up")
+                        Image("share-2")
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 15, height: 15)
                             .font(.system(size: 15, weight: .medium))
                             .foregroundColor(AppColors.indigo)
                             .frame(width: 32, height: 28)
