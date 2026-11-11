@@ -448,9 +448,9 @@ private struct FreeOpenMatsSection: View {
         let shown = Array(nearby.prefix(Self.listLimit))
         VStack(alignment: .leading, spacing: 0) {
             MMEyebrow(title: "Open mats in town", topPadding: MMSpace.s4, icon: "map-pin") {
-                if !nearby.isEmpty {
+                if nearby.count > Self.listLimit {
                     Button { mm.go(.openMats) } label: {
-                        Text(nearby.count > Self.listLimit ? "See all \(nearby.count)" : "See all")
+                        Text("See all \(nearby.count)")
                             .mmFont(.display, 14, .bold, lineHeight: 1).foregroundStyle(MMColor.textLink)
                             .frame(minHeight: MMLayout.tapTarget)
                     }
@@ -474,9 +474,11 @@ private struct FreeOpenMatsSection: View {
                 .padding(.vertical, MMSpace.s2)
                 .mmCardSurface(radius: MMRadius.lg)
                 .padding(.horizontal, MMSpace.s6)
-                .padding(.bottom, MMSpace.s5)
+                // The link's 44pt tap target already leaves ~13pt above its text;
+                // pull it up so the line sits about 8pt under the card.
                 FreeOpenMatsAddLink()
                     .padding(.horizontal, MMSpace.s6 + MMSpace.s2)
+                    .padding(.top, -MMSpace.s3)
                     .padding(.bottom, MMSpace.s6)
             }
         }
@@ -507,11 +509,11 @@ private struct OpenMatListRow: View {
                 .background(MMColor.accentTint, in: RoundedRectangle(cornerRadius: MMRadius.md, style: .continuous))
 
                 VStack(alignment: .leading, spacing: MMSpace.s1) {
-                    Text(mat.title)
+                    Text(mat.displayTitle)
                         .mmFont(.display, 16, tracking: -0.015, lineHeight: 1.25)
                         .foregroundStyle(MMColor.textPrimary)
                         .lineLimit(1)
-                    Text("\(mat.startTime) · \(mat.venue) · \(mat.style.label)")
+                    Text("\(mat.startTime) · \(mat.style.label)")
                         .mmFont(.body, 13, lineHeight: 1.3)
                         .foregroundStyle(MMColor.textSecondary)
                         .lineLimit(1)

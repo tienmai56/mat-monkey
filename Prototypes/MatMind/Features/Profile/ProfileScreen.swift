@@ -149,9 +149,6 @@ struct ProfileScreen: View {
                     MMSettingsAction("Export local sessions", icon: "download") { showExport = true }
                     notificationsRow
                 }
-                MMSwitch(isOn: Binding(get: { mm.openMatBoard.alerts }, set: { on in Task { await mm.setOpenMatAlerts(on) } }),
-                         label: "Open mats near me", description: "When a free open mat is approved in your city.")
-                    .disabled(mm.savingOpenMatAlerts)
                 if mm.isLive {
                     MMSettingsAction("Delete account", icon: "trash-2") { deleteAccount = true }
                 }

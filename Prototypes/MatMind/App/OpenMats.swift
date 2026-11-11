@@ -93,6 +93,9 @@ struct OpenMat: Identifiable, Hashable {
 
     static let weekdayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
+    /// The gym names every open mat, including listings with older custom titles.
+    var displayTitle: String { venue.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     var weekdayName: String { Self.weekdayNames[max(0, min(6, weekday - 1))] }
     /// Open mats show their start, like training sessions.
     var startTime: String { Self.clock(startsMinute) }
@@ -159,7 +162,7 @@ struct OpenMat: Identifiable, Hashable {
         formatter.dateFormat = "EEE"
         let day = formatter.string(from: date)
         formatter.dateFormat = "MMM"
-        return Session(id: id, title: title, day: day, date: calendar.component(.day, from: date),
+        return Session(id: id, title: displayTitle, day: day, date: calendar.component(.day, from: date),
                        month: formatter.string(from: date), time: startTime, gym: venue, organizer: createdBy,
                        people: goingIDs.map { Attendee(id: $0, status: .going) })
     }
@@ -176,14 +179,13 @@ struct OpenMatBoard: Equatable {
     var review: [OpenMat] = []
     /// Your home gym's city as the server last saved it, for "New open mat near you".
     var homeCity: String? = nil
-    /// Profile › Account › Open mats near me. On by default.
+    /// City alerts are enabled by default; there is no account-level switch.
     var alerts = true
 }
 
 /// The open mat form, shared by Add and Fix and resend.
 struct OpenMatDraft: Equatable {
     var id: String?
-    var title = ""
     var venue = ""
     var city = ""
     var weekday = 6
@@ -200,7 +202,6 @@ struct OpenMatDraft: Equatable {
 
     init(_ mat: OpenMat) {
         id = mat.id
-        title = mat.title
         venue = mat.venue
         city = mat.city
         weekday = mat.weekday
@@ -211,11 +212,6 @@ struct OpenMatDraft: Equatable {
         amenities = Set(mat.amenities)
         note = mat.note
         timezone = mat.timezone
-    }
-
-    /// "Saturday open mat" until the member names it something else.
-    static func suggestedTitle(weekday: Int) -> String {
-        "\(OpenMat.weekdayNames[max(0, min(6, weekday - 1))]) open mat"
     }
 
     /// Open mats have no end time in the form: they're kept for two hours after the start
@@ -254,7 +250,7 @@ struct OpenMatDraft: Equatable {
 
     var payload: [String: Any] {
         var body: [String: Any] = [
-            "title": trimmed(title).isEmpty ? Self.suggestedTitle(weekday: dayOfWeek) : trimmed(title),
+            "title": trimmed(venue),
             "venue": trimmed(venue), "city": trimmed(city), "weekday": dayOfWeek,
             "starts_minute": Self.minutes(starts) ?? 0, "ends_minute": Self.endMinute(after: Self.minutes(starts) ?? 0),
             "timezone": timezone, "style": style.rawValue,
@@ -335,17 +331,6 @@ extension AppModel {
         }
         guard key(city) != key(saved), let runtime else { return }
         if await runtime.perform("set_home_city", ["city": city]) { openMatBoard.homeCity = city.isEmpty ? nil : city }
-    }
-
-    /// Profile › Account › Open mats near me. Flips at once; a failed save flips back.
-    func setOpenMatAlerts(_ enabled: Bool) async {
-        guard !savingOpenMatAlerts, openMatBoard.alerts != enabled else { return }
-        openMatBoard.alerts = enabled
-        guard isLive else { return }
-        guard let runtime else { openMatBoard.alerts = !enabled; return }
-        savingOpenMatAlerts = true
-        defer { savingOpenMatAlerts = false }
-        if !(await runtime.perform("set_open_mat_alerts", ["enabled": enabled])) { openMatBoard.alerts = !enabled }
     }
 
     /// Creators outside your circle still get a name on their tickets.
@@ -457,7 +442,7 @@ extension AppModel {
         if mat.createdBy == "me" {
             notifications.insert(AppNotification(
                 id: UUID().uuidString, kind: approve ? .openMatLive : .openMatSentBack, who: "", session: id,
-                text: approve ? "Your \(mat.title) is live" : "Your \(mat.title) needs a tweak",
+                text: approve ? "Your \(mat.displayTitle) is live" : "Your \(mat.displayTitle) needs a tweak",
                 quote: note.isEmpty ? (approve ? "Anyone in \(mat.city) can join it now." : nil) : note,
                 time: "now", unread: true), at: 0)
         }
