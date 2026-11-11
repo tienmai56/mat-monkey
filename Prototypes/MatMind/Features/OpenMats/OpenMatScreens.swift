@@ -20,6 +20,7 @@ struct OpenMatFormScreen: View {
     /// Sent: the form stays put under the confirmation until Done.
     @State private var sent = false
     @State private var confirming = false
+    @State private var showingFeedback = false
 
     init(id: String? = nil) {
         self.id = id
@@ -37,12 +38,6 @@ struct OpenMatFormScreen: View {
             })
         } content: {
             Group {
-                if let mat = existing, mat.status == .sentBack, !mat.reviewNote.isEmpty {
-                    OpenMatTeamNote(note: mat.reviewNote)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 4)
-                }
-
                 SessionTitleField(title: $draft.title)
                     .padding(.horizontal, 16)
                     .padding(.top, 18)
@@ -97,11 +92,26 @@ struct OpenMatFormScreen: View {
             .disabled(mm.savingOpenMat || locked || sent)
         } footer: {
             VStack(spacing: 10) {
+                if existing?.status == .sentBack {
+                    MMButton("View feedback", variant: .ghost, size: .sm) { showingFeedback = true }
+                }
                 Text(footerNote)
                     .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 MMButton(buttonTitle, size: .lg, iconLeft: "send", fullWidth: true) { submit() }
                     .disabled(draft.problem != nil || mm.savingOpenMat || locked || findingCity || sent)
+            }
+        }
+        .sheet(isPresented: $showingFeedback) {
+            if let mat = existing {
+                MMScreen {
+                    MMHeader(title: "Review feedback", leading: {
+                        MMIconButton("x", label: "Close") { showingFeedback = false }
+                    })
+                } content: {
+                    OpenMatTeamNote(note: mat.reviewNote)
+                        .padding(MMSpace.s6)
+                }
             }
         }
         .onAppear { load() }
@@ -315,9 +325,11 @@ private struct OpenMatTeamNote: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: MMSpace.s5) {
-            InviteMonkeyTile(person: Person(id: "mat-monkey", name: "Mat Monkey", belt: .white, stripes: 0, gym: "", hue: .coral), size: 40)
+            Image("SilverbackMark").resizable().scaledToFit()
+                .frame(width: MMLayout.tapTarget, height: MMLayout.tapTarget)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Note from Mat Monkey").mmFont(.body, 13, .bold, lineHeight: 1.2).foregroundStyle(MMColor.textSecondary)
+                Text("Mat Monkey team · Reviewer").mmFont(.body, 13, .bold, lineHeight: 1.2).foregroundStyle(MMColor.textSecondary)
                 Text(note).mmFont(.body, 15, lineHeight: 1.4).foregroundStyle(MMColor.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -326,6 +338,97 @@ private struct OpenMatTeamNote: View {
         .padding(14)
         .mmCardSurface(radius: MMRadius.lg)
         .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Creator review feedback
+
+struct OpenMatFeedbackScreen: View {
+    @Environment(AppModel.self) private var mm
+    let id: String
+    @State private var loaded = false
+
+    private var submission: OpenMat? {
+        guard let mat = mm.openMat(id), mat.createdBy == "me" else { return nil }
+        return mat
+    }
+
+    var body: some View {
+        MMScreen {
+            MMHeader(title: "Review feedback", leading: {
+                MMIconButton("chevron-left", label: "Back") { mm.back() }
+            })
+        } content: {
+            if let mat = submission {
+                VStack(alignment: .leading, spacing: MMSpace.s8) {
+                    VStack(alignment: .leading, spacing: MMSpace.s6) {
+                        if mat.status == .sentBack {
+                            MMBadge("Changes requested", variant: .warning, icon: "message-circle")
+                            Text("A few changes, then back on the mat.")
+                                .mmFont(.display, 28, .black, tracking: -0.03, lineHeight: 1.05)
+                                .foregroundStyle(MMColor.textPrimary)
+                            Text("Take a look at the feedback, update your open mat, and send it back for review.")
+                                .mmFont(.body, 15, lineHeight: 1.45)
+                                .foregroundStyle(MMColor.textSecondary)
+                        } else {
+                            OpenMatStatusBadge(status: mat.status)
+                            Text("Your open mat has been updated.")
+                                .mmFont(.body, 15).foregroundStyle(MMColor.textSecondary)
+                        }
+                    }
+                    SessionTicket(session: mat.ticket())
+                    if mat.status == .sentBack {
+                        VStack(alignment: .leading, spacing: MMSpace.s7) {
+                            HStack(spacing: MMSpace.s5) {
+                                Image("SilverbackMark").resizable().scaledToFit()
+                                    .frame(width: MMLayout.tapTarget, height: MMLayout.tapTarget)
+                                    .accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: MMSpace.s2) {
+                                    Text("Mat Monkey team").mmFont(.body, 15, .bold)
+                                    Text("Reviewer").mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
+                                }
+                            }
+                            VStack(alignment: .leading, spacing: MMSpace.s4) {
+                                Text("What needs changing").mmFont(.display, 16)
+                                Text(mat.reviewNote.isEmpty ? "Please check your open mat details before sending it back for review." : mat.reviewNote)
+                                    .mmFont(.body, 15, lineHeight: 1.45)
+                                    .foregroundStyle(MMColor.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .padding(MMSpace.s7)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .mmCardSurface(radius: MMRadius.lg)
+                    }
+                }
+                .padding(.horizontal, MMSpace.s6)
+                .padding(.top, MMSpace.s8)
+            } else {
+                Text(loaded ? "This open mat isn't available." : "Loading…")
+                    .mmFont(.body, 15).foregroundStyle(MMColor.textSecondary)
+                    .padding(MMSpace.s6)
+            }
+        } footer: {
+            if let mat = submission {
+                VStack(spacing: MMSpace.s6) {
+                    if mat.status == .sentBack {
+                        Text("Your details are saved and ready to edit.")
+                            .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
+                            .multilineTextAlignment(.center)
+                        MMButton("Fix open mat", size: .lg, iconLeft: "pencil", fullWidth: true) {
+                            mm.go(.openMat(id: mat.id))
+                        }
+                    } else {
+                        MMButton("View open mat", fullWidth: true) { mm.go(.openMatDetail(id: mat.id)) }
+                    }
+                }
+            }
+        }
+        .task {
+            if mm.openMat(id) == nil { await mm.loadOpenMats() }
+            loaded = true
+        }
+        .accessibilityIdentifier("open-mat-review-feedback")
     }
 }
 
@@ -402,12 +505,8 @@ struct OpenMatPlanCard: View {
             }
             SessionTicket(session: mat.ticket()) { mm.go(.openMatDetail(id: mat.id)) }
             if mine && mat.status == .sentBack {
-                if !mat.reviewNote.isEmpty {
-                    Text("“\(mat.reviewNote)”").mmFont(.body, 14).foregroundStyle(MMColor.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                MMButton("Fix and resend", variant: .secondary, size: .sm, iconLeft: "pencil", fullWidth: true) {
-                    mm.go(.openMat(id: mat.id))
+                MMButton("View feedback", variant: .secondary, size: .sm, iconLeft: "message-circle", fullWidth: true) {
+                    mm.go(.openMatFeedback(id: mat.id))
                 }
             } else if !mine && mat.status == .live && !mat.meGoing {
                 MMButton("Join open mat", size: .sm, iconLeft: "check", fullWidth: true) {
@@ -466,7 +565,7 @@ struct OpenMatDetailScreen: View {
                 if isOrganizer {
                     Menu {
                         if mat.status == .sentBack {
-                            Button { mm.go(.openMat(id: mat.id)) } label: { Label("Fix and resend", image: "pencil") }
+                            Button { mm.go(.openMatFeedback(id: mat.id)) } label: { Label("View feedback", image: "message-circle") }
                         }
                         Button(role: .destructive) { confirmUnpublish = true } label: { Label("Unpublish open mat", image: "trash-2") }
                     } label: {
@@ -557,7 +656,7 @@ struct OpenMatDetailScreen: View {
                 MMButton("Unpublish open mat", variant: .secondary, iconLeft: "circle-x", fullWidth: true) { confirmUnpublish = true }
                     .disabled(mm.savingOpenMat)
             case .sentBack:
-                MMButton("Fix and resend", iconLeft: "pencil", fullWidth: true) { mm.go(.openMat(id: mat.id)) }
+                MMButton("View feedback", iconLeft: "message-circle", fullWidth: true) { mm.go(.openMatFeedback(id: mat.id)) }
             case .inReview, .archived:
                 Text("We'll let you know once it's checked.")
                     .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)

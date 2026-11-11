@@ -492,7 +492,9 @@ private struct OpenMatListRow: View {
     var body: some View {
         let ticket = mat.ticket()
         let mine = mat.createdBy == "me"
-        Button { mm.go(.openMatDetail(id: mat.id)) } label: {
+        Button {
+            mm.go(mine && mat.status == .sentBack ? .openMatFeedback(id: mat.id) : .openMatDetail(id: mat.id))
+        } label: {
             HStack(spacing: MMSpace.s5) {
                 VStack(spacing: 0) {
                     Text(ticket.day.uppercased())

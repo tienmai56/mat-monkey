@@ -248,7 +248,7 @@ struct AppNotification: Identifiable, Hashable {
         case .goalShare, .goalUpdate: return .sharedGoal(id: id)
         case .openMatLive, .openMatNearby: return .openMatDetail(id: id)
         case .openMatCancelled: return .openMats
-        case .openMatSentBack: return .openMat(id: id)
+        case .openMatSentBack: return .openMatFeedback(id: id)
         case .openMatReview: return .openMatReview
         }
     }
@@ -293,6 +293,8 @@ enum Route: Hashable {
     case openMat(id: String? = nil)
     /// Admins: submitted open mats waiting for a decision.
     case openMatReview
+    /// Creator feedback before editing a sent-back submission.
+    case openMatFeedback(id: String)
     /// One open mat, laid out like a training session's details.
     case openMatDetail(id: String)
 }
