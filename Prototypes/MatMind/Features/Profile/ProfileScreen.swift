@@ -148,6 +148,11 @@ struct ProfileScreen: View {
                         .padding(.top, 4)
                     MMSettingsAction("Export local sessions", icon: "download") { showExport = true }
                     notificationsRow
+                }
+                MMSwitch(isOn: Binding(get: { mm.openMatBoard.alerts }, set: { on in Task { await mm.setOpenMatAlerts(on) } }),
+                         label: "Open mats near me", description: "When a free open mat is approved in your city.")
+                    .disabled(mm.savingOpenMatAlerts)
+                if mm.isLive {
                     MMSettingsAction("Delete account", icon: "trash-2") { deleteAccount = true }
                 }
                 MMSettingsAction("Sign out", icon: "log-out") {
@@ -993,6 +998,7 @@ private struct NotificationRow: View {
         case .openMatSentBack: ("pencil", MMColor.sun600)
         case .openMatReview: ("shield", MMColor.accent)
         case .openMatCancelled: ("circle-x", MMColor.ink500)
+        case .openMatNearby: ("map-pin", MMColor.accent)
         }
     }
 
@@ -1077,6 +1083,8 @@ private struct NotificationRow: View {
         }
         if note.kind == .openMatSentBack, let id = note.session, mm.openMat(id)?.status == .sentBack {
             MMButton("Fix and resend", variant: .ghost, size: .sm) { mm.go(.openMat(id: id)) }
+        } else if note.kind == .openMatNearby, let id = note.session {
+            MMButton("View", variant: .ghost, size: .sm) { mm.go(.openMatDetail(id: id)) }
         }
     }
 

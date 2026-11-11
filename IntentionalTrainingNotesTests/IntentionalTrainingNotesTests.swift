@@ -6589,6 +6589,9 @@ final class OpenMatTests: XCTestCase {
         XCTAssertEqual(AppNotification.Kind(rawValue: "open_mat_live"), .openMatLive)
         XCTAssertEqual(AppNotification.destination(kind: .openMatLive, entityID: "m"), .openMatDetail(id: "m"), "Approval opens the open mat")
         XCTAssertEqual(AppNotification.destination(kind: .openMatCancelled, entityID: "m"), .openMats)
+        XCTAssertEqual(AppNotification.Kind(rawValue: "open_mat_nearby"), .openMatNearby)
+        XCTAssertEqual(AppNotification.destination(kind: .openMatNearby, entityID: "m"), .openMatDetail(id: "m"), "A new open mat nearby opens it")
+        XCTAssertTrue(AppNotification.Kind.openMatNearby.isOpenMat, "It comes from the Mat Monkey team")
         XCTAssertFalse(AppNotification.Kind.openMatCancelled.isOpenMat, "Unpublishing comes from the organizer, not the team")
         XCTAssertEqual(AppNotification.destination(kind: .openMatSentBack, entityID: "m"), .openMat(id: "m"))
         XCTAssertEqual(AppNotification.destination(kind: .openMatReview, entityID: "m"), .openMatReview)
@@ -6677,5 +6680,14 @@ final class OpenMatTests: XCTestCase {
         XCTAssertTrue(unpublished)
         XCTAssertEqual(sent.last?.0, "unpublish_open_mat")
         XCTAssertEqual(sent.last?.1["id"] as? String, "existing")
+
+        XCTAssertTrue(ui.openMatBoard.alerts, "Open mats near me is on by default")
+        await ui.setOpenMatAlerts(false)
+        XCTAssertFalse(ui.openMatBoard.alerts)
+        XCTAssertEqual(sent.last?.0, "set_open_mat_alerts")
+        XCTAssertEqual(sent.last?.1["enabled"] as? Bool, false)
+        runtime.command = { _, _ in false }
+        await ui.setOpenMatAlerts(true)
+        XCTAssertFalse(ui.openMatBoard.alerts, "A failed save flips back")
     }
 }
