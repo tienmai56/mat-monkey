@@ -863,6 +863,8 @@ struct SessionTimeChoices: View {
     var calendar: Calendar
     /// When set (logging today), times after this can't be picked.
     var latest: Date? = nil
+    /// Preset chips; sessions use the standard set.
+    var presets: [String]? = nil
     @State private var customTime = false
     @State private var chosenTime = Date()
     private static let times = ["6:30 AM", "12:15 PM", "6:00 PM", "7:30 PM"]
@@ -880,7 +882,7 @@ struct SessionTimeChoices: View {
 
     private var options: [String] {
         var seen = Set<String>()
-        return (Self.times + [time]).filter { seen.insert($0).inserted }
+        return ((presets ?? Self.times) + [time]).filter { seen.insert($0).inserted }
     }
 
     /// Minutes after midnight for "h:mm a", or nil if it doesn't parse.

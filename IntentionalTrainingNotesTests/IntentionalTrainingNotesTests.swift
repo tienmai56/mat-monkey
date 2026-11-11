@@ -6658,11 +6658,7 @@ final class OpenMatTests: XCTestCase {
         draft.venue = "  Ralph Gracie SF "
         XCTAssertEqual(draft.problem, "Pick your gym from the suggestions so we can put it on the map.")
         draft.city = "San Francisco"
-        draft.starts = "1:00 PM"
-        draft.ends = "11:00 AM"
-        XCTAssertEqual(draft.problem, "The open mat has to end after it starts.")
         draft.starts = "11:00 AM"
-        draft.ends = "1:00 PM"
         draft.amenities = [.towels, .showers, .nailClippers]
         draft.style = .nogi
         XCTAssertNil(draft.problem)
@@ -6672,7 +6668,8 @@ final class OpenMatTests: XCTestCase {
         XCTAssertEqual(payload["venue"] as? String, "Ralph Gracie SF")
         XCTAssertEqual(payload["weekday"] as? Int, 6)
         XCTAssertEqual(payload["starts_minute"] as? Int, 660)
-        XCTAssertEqual(payload["ends_minute"] as? Int, 780)
+        XCTAssertEqual(payload["ends_minute"] as? Int, 780, "Kept for two hours after the start")
+        XCTAssertEqual(OpenMatDraft.endMinute(after: 23 * 60), 24 * 60, "Never past midnight")
         XCTAssertEqual(payload["style"] as? String, "nogi")
         XCTAssertEqual(payload["amenities"] as? [String], ["showers", "nail_clippers", "towels"], "Amenities keep the form's order")
         XCTAssertNil(payload["id"], "A new open mat has no id")
@@ -6701,10 +6698,10 @@ final class OpenMatTests: XCTestCase {
         var mat = OpenMat(id: "once", createdBy: "me", creatorName: "Dani", title: "Holiday open mat", venue: "Gym",
                           city: "San Francisco", weekday: 6, occursOn: "2026-11-14", startsMinute: 600, endsMinute: 720,
                           style: .both, amenities: [], status: .live)
-        XCTAssertEqual(mat.schedule, "Sat, Nov 14 · 10:00 AM–12:00 PM")
+        XCTAssertEqual(mat.schedule, "Sat, Nov 14 · 10:00 AM")
         XCTAssertEqual(OpenMatDraft(mat).repeats, false)
         mat.occursOn = nil
-        XCTAssertEqual(mat.schedule, "Every Saturday · 10:00 AM–12:00 PM")
+        XCTAssertEqual(mat.schedule, "Every Saturday · 10:00 AM")
     }
 
     func testClockAndNextDate() throws {
@@ -6735,7 +6732,7 @@ final class OpenMatTests: XCTestCase {
         XCTAssertEqual(ticket.day, "Sat")
         XCTAssertEqual(ticket.date, 21)
         XCTAssertEqual(ticket.month, "Nov")
-        XCTAssertEqual(ticket.time, "11:00 AM–1:00 PM")
+        XCTAssertEqual(ticket.time, "11:00 AM")
         XCTAssertEqual(ticket.gym, "Gym")
     }
 

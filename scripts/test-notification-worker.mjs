@@ -188,7 +188,7 @@ for (const status of ['live', 'archived', null]) {
       switch (pathname) {
         case '/rest/v1/rpc/claim_notifications': return Response.json([{ id: 'note-id', attempts: 0 }]);
         case '/rest/v1/notifications': return Response.json([{ id: 'note-id', recipient: 'hippo', actor: null, kind: 'open_mat_nearby', entity_id: 'mat-id',
-          title: 'New open mat near you', message: 'Saturday open mat at Rogue Jiu-Jitsu · Every Saturday, 11:00 AM–1:00 PM' }]);
+          title: 'New open mat near you', message: 'Saturday open mat at Rogue Jiu-Jitsu · Every Saturday, 11:00 AM' }]);
         case '/rest/v1/open_mats':
           assert.equal(searchParams.get('id'), 'eq.mat-id');
           return Response.json(status ? [{ status }] : []);
@@ -201,7 +201,7 @@ for (const status of ['live', 'archived', null]) {
     assert.equal((await handler(request())).status, 200);
     assert.ok(completed);
     if (status === 'live') {
-      assert.deepEqual(payload.aps.alert, { title: 'New open mat near you', body: 'Saturday open mat at Rogue Jiu-Jitsu · Every Saturday, 11:00 AM–1:00 PM' });
+      assert.deepEqual(payload.aps.alert, { title: 'New open mat near you', body: 'Saturday open mat at Rogue Jiu-Jitsu · Every Saturday, 11:00 AM' });
       assert.equal(payload.aps['interruption-level'], 'passive');
       assert.equal(payload.aps.sound, undefined);
       assert.equal(payload.kind, 'open_mat_nearby');
