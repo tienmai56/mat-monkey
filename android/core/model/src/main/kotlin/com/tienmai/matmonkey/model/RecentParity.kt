@@ -85,3 +85,7 @@ object NotificationPolicy {
     fun quiet(kind: String) = kind in setOf("session_today", "open_mat_nearby")
     fun channel(kind: String) = if (quiet(kind)) "session_reminders" else if (kind in setOf("invite", "joined", "friend", "goal_share")) "invites" else "social"
 }
+
+/** Optional lookup enriches the current draft without replacing edits made while it ran. */
+fun OpenMatDraft.withResolvedCity(queriedVenue: String, resolvedCity: String): OpenMatDraft =
+    if (venue == queriedVenue && city.isBlank() && resolvedCity.isNotBlank()) copy(city = resolvedCity) else this

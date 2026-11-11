@@ -116,4 +116,17 @@ class RecentParityTests {
         assertFalse("goal_update" in NotificationPolicy.trainingKinds)
     }
 
+    @Test fun cityLookupPreservesEditsMadeAfterTheRequestStarted() {
+        val current = OpenMatDraft(venue = "Academy", time = "19:30", note = "Updated note", amenities = setOf("parking"), repeats = false, date = "2026-12-01")
+        val enriched = current.withResolvedCity("Academy", "San Francisco")
+        assertEquals(current.copy(city = "San Francisco"), enriched)
+        assertEquals(current.intent, enriched.intent)
+    }
+    @Test fun staleCityLookupCannotReplaceManualCityOrDifferentGym() {
+        val current = OpenMatDraft(venue = "New gym", city = "Austin", note = "Keep this")
+        assertEquals(current, current.withResolvedCity("Old gym", "San Francisco"))
+        assertEquals(current, current.withResolvedCity("New gym", "San Francisco"))
+        assertEquals(current.copy(city = ""), current.copy(city = "").withResolvedCity("Old gym", "San Francisco"))
+    }
+
 }

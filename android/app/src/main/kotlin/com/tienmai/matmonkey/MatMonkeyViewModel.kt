@@ -64,9 +64,9 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
                 @Suppress("DEPRECATION")
                 city = withContext(Dispatchers.IO) { runCatching { android.location.Geocoder(app).getFromLocationName(gym, 3)?.firstOrNull { !it.locality.isNullOrBlank() }?.locality }.getOrNull() }
             }
-            if (owner.value != uid || request != openMatRequest) return
+            if (owner.value != uid || request != openMatRequest || snapshot.value?.person(uid)?.text("gym").orEmpty().trim() != gym) return
             val response = repository.backend.rpc("open_mat_board", jsonObject("city" to city.orEmpty()))
-            if (owner.value != uid || request != openMatRequest) return
+            if (owner.value != uid || request != openMatRequest || snapshot.value?.person(uid)?.text("gym").orEmpty().trim() != gym) return
             val board = wireJson.decodeFromJsonElement<OpenMatBoard>(response)
             openMatGym = gym; openMatCity = city
             openMatBoard.value = board; openMatError.value = null

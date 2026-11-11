@@ -140,7 +140,10 @@ import java.time.*
         kotlinx.coroutines.delay(500)
         @Suppress("DEPRECATION")
         val city = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { android.location.Geocoder(context).getFromLocationName(draft.venue, 3)?.firstOrNull { !it.locality.isNullOrBlank() }?.locality }.getOrNull() }
-        if (city != null && model.owner.value == owner) raw = wireJson.encodeToString(OpenMatDraft.serializer(), draft.copy(city = city))
+        if (city != null && model.owner.value == owner) {
+            val current = wireJson.decodeFromString<OpenMatDraft>(raw)
+            raw = wireJson.encodeToString(OpenMatDraft.serializer(), current.withResolvedCity(draft.venue, city))
+        }
     }
     var sent by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(owner, key) {
