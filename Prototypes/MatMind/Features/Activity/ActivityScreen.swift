@@ -507,11 +507,11 @@ private struct OpenMatListRow: View {
                 .background(MMColor.accentTint, in: RoundedRectangle(cornerRadius: MMRadius.md, style: .continuous))
 
                 VStack(alignment: .leading, spacing: MMSpace.s1) {
-                    Text(mat.title)
+                    Text(mat.displayTitle)
                         .mmFont(.display, 16, tracking: -0.015, lineHeight: 1.25)
                         .foregroundStyle(MMColor.textPrimary)
                         .lineLimit(1)
-                    Text("\(mat.startTime) · \(mat.venue) · \(mat.style.label)")
+                    Text("\(mat.startTime) · \(mat.style.label)")
                         .mmFont(.body, 13, lineHeight: 1.3)
                         .foregroundStyle(MMColor.textSecondary)
                         .lineLimit(1)
