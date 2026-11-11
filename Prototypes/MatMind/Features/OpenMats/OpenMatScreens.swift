@@ -409,7 +409,7 @@ struct OpenMatsScreen: View {
     var body: some View {
         let nearby = mm.openMatsNearby.filter { $0.createdBy != "me" }
         MMScreen {
-            MMHeader(title: "Free open mats", leading: {
+            MMHeader(title: "Open mats in town", leading: {
                 MMIconButton("chevron-left", label: "Back") { mm.back() }
             })
         } content: {
