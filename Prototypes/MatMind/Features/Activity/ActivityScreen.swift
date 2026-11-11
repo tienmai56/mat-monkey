@@ -442,7 +442,7 @@ private struct FreeOpenMatsSection: View {
     var body: some View {
         let nearby = mm.openMatsNearby
         VStack(alignment: .leading, spacing: 0) {
-            MMEyebrow(title: "Free open mats", topPadding: MMSpace.s4) {
+            MMEyebrow(title: "Free open mats", topPadding: MMSpace.s4, icon: "puzzle") {
                 if !nearby.isEmpty {
                     Button { mm.go(.openMats) } label: {
                         Text("See all").mmFont(.display, 14, .bold, lineHeight: 1).foregroundStyle(MMColor.textLink)

@@ -131,10 +131,14 @@ extension MMHeader where Leading == EmptyView, Trailing == EmptyView {
 struct MMEyebrow<Trailing: View>: View {
     var title: String
     var topPadding: CGFloat = MMLayout.sectionGap
+    var icon: String? = nil
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
+            if let icon {
+                MMIcon(icon, size: 20, color: MMColor.ink900)
+            }
             Text(title).mmFont(.display, 18, tracking: -0.02, lineHeight: 1.2).foregroundStyle(MMColor.ink900)
             Spacer(minLength: 8)
             trailing
