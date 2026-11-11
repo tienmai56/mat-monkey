@@ -474,9 +474,11 @@ private struct FreeOpenMatsSection: View {
                 .padding(.vertical, MMSpace.s2)
                 .mmCardSurface(radius: MMRadius.lg)
                 .padding(.horizontal, MMSpace.s6)
-                .padding(.bottom, MMSpace.s5)
+                // The link's 44pt tap target already leaves ~13pt above its text;
+                // pull it up so the line sits about 8pt under the card.
                 FreeOpenMatsAddLink()
                     .padding(.horizontal, MMSpace.s6 + MMSpace.s2)
+                    .padding(.top, -MMSpace.s3)
                     .padding(.bottom, MMSpace.s6)
             }
         }
