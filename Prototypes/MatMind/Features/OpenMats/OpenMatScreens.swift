@@ -57,8 +57,11 @@ struct OpenMatFormScreen: View {
                         }
                     }
                     .padding(.top, 14)
-                    OpenMatHours(starts: $draft.starts, ends: $draft.ends)
+                    // Start times like a session's, then when it finishes.
+                    SessionTimeChoices(time: Binding(get: { draft.starts }, set: { setStart($0) }), calendar: .current, presets: Self.startTimes)
                         .padding(.top, 12)
+                    OpenMatEndTime(ends: $draft.ends)
+                        .padding(.top, 8)
                 }
 
                 SessionFormField("Location") {
@@ -110,6 +113,18 @@ struct OpenMatFormScreen: View {
         // Opened from a notification before the board arrived.
         .task { if id != nil && existing == nil { await mm.loadOpenMats() } }
         .task(id: draft.venue) { await fillCity() }
+    }
+
+    static let startTimes = ["10:00 AM", "11:00 AM", "2:00 PM", "5:00 PM"]
+
+    /// A new start keeps the open mat's length, so "Until" moves with it.
+    private func setStart(_ start: String) {
+        if let old = OpenMatDraft.minutes(draft.starts), let new = OpenMatDraft.minutes(start),
+           let end = OpenMatDraft.minutes(draft.ends) {
+            let length = end > old ? end - old : 120
+            draft.ends = OpenMat.clock(min(new + length, 23 * 60 + 59))
+        }
+        draft.starts = start
     }
 
     private var whenHint: String {
@@ -251,88 +266,39 @@ private struct OpenMatWeekdays: View {
     }
 }
 
-/// From and To side by side, styled like inputs. Each opens the same time wheel as
-/// a session's Other time. Moving the start past the end pushes the end along.
-private struct OpenMatHours: View {
-    @Binding var starts: String
+/// When it finishes: one "Until 1:00 PM" chip that opens the same time wheel as a
+/// session's Other time.
+private struct OpenMatEndTime: View {
     @Binding var ends: String
-
-    private enum Slot: Hashable { case from, to }
-    @State private var editing: Slot?
+    @State private var editing = false
     @State private var chosen = Date()
 
-    private static let formatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "h:mm a"
-        return formatter
-    }()
-
     var body: some View {
-        HStack(spacing: 8) {
-            slot("From", starts, .from)
-            Text("–").mmFont(.display, 18, lineHeight: 1).foregroundStyle(MMColor.textTertiary)
-                .accessibilityHidden(true)
-            slot("To", ends, .to)
+        MMTag("Until \(ends)", icon: "clock", size: .sm) {
+            chosen = todayAt(ends)
+            editing = true
         }
-        .mmSheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }),
-                 title: editing == .to ? "Ends at" : "Starts at") {
+        .accessibilityLabel("Ends at \(ends)")
+        .accessibilityHint("Changes when it finishes")
+        .mmSheet(isPresented: $editing, title: "Ends at") {
             DatePicker("Time", selection: $chosen, displayedComponents: .hourAndMinute)
                 .datePickerStyle(.wheel)
                 .labelsHidden()
         } actions: {
-            MMButton("Use this time", fullWidth: true) { apply() }
-        }
-    }
-
-    private func slot(_ label: String, _ value: String, _ which: Slot) -> some View {
-        Button {
-            chosen = todayAt(value)
-            editing = which
-        } label: {
-            HStack(spacing: 10) {
-                MMIcon("clock", size: 18, color: MMColor.textTertiary)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(label).mmFont(.body, 12, .semibold, lineHeight: 1).foregroundStyle(MMColor.textTertiary)
-                    Text(value).mmFont(.body, 16, .semibold, lineHeight: 1.1).foregroundStyle(MMColor.textPrimary)
-                }
-                Spacer(minLength: 0)
+            MMButton("Use this time", fullWidth: true) {
+                let formatter = DateFormatter()
+                formatter.locale = Locale(identifier: "en_US_POSIX")
+                formatter.dateFormat = "h:mm a"
+                ends = formatter.string(from: chosen)
+                editing = false
             }
-            .padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, minHeight: 56)
-            .background {
-                let shape = RoundedRectangle(cornerRadius: MMRadius.md, style: .continuous)
-                ZStack {
-                    shape.fill(MMColor.surfaceInput)
-                    shape.strokeBorder(editing == which ? MMColor.borderFocus : MMColor.borderDefault, lineWidth: 1.5)
-                }
-            }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(MMPressStyle())
-        .accessibilityLabel("\(label) \(value)")
-        .accessibilityHint("Changes the time")
     }
 
     private func todayAt(_ value: String) -> Date {
-        let calendar = Calendar.current
         guard let minutes = OpenMatDraft.minutes(value),
-              let date = calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) else { return Date() }
+              let date = Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) else { return Date() }
         return date
-    }
-
-    private func apply() {
-        let text = Self.formatter.string(from: chosen)
-        if editing == .to {
-            ends = text
-        } else {
-            starts = text
-            // Keep the same length (or two hours) when the start moves past the end.
-            if let start = OpenMatDraft.minutes(text), let end = OpenMatDraft.minutes(ends), end <= start {
-                ends = OpenMat.clock(min(start + 120, 23 * 60 + 59))
-            }
-        }
-        editing = nil
     }
 }
 
