@@ -1710,7 +1710,48 @@ struct TrainingWeekCard: View {
     @State private var trainingSaveFailed = false
     @State private var followUp: QuickLogFollowUp?
     @State private var loggedTaps = 0
-    private var days: [Date] { TrainingCalendar.week(anchor) }
+    @State private var weekOffset = 0
+    @State private var pagingBackward = false
+    private var shownAnchor: Date {
+        TrainingCalendar.calendar.date(byAdding: .weekOfYear, value: weekOffset, to: anchor) ?? anchor
+    }
+    private var days: [Date] { TrainingCalendar.week(shownAnchor) }
+    private var browsingHistory: Bool { isActivity && weekOffset < 0 }
+    private var weekTitle: String {
+        switch weekOffset {
+        case 0: return "This week"
+        case -1: return "Last week"
+        default: return "Earlier week"
+        }
+    }
+    private var weekRange: String {
+        let calendar = TrainingCalendar.calendar
+        let crossesYear = calendar.component(.year, from: days[0]) != calendar.component(.year, from: days[6])
+        let startStyle = crossesYear
+            ? Date.FormatStyle.dateTime.month(.abbreviated).day().year()
+            : Date.FormatStyle.dateTime.month(.abbreviated).day()
+        return "\(days[0].formatted(startStyle)) – \(days[6].formatted(.dateTime.month(.abbreviated).day().year()))"
+    }
+
+    private func pageWeek(by step: Int) {
+        guard weekOffset + step <= 0 else { return }
+        pagingBackward = step < 0
+        withAnimation(reduceMotion ? nil : MMMotion.easeOut()) {
+            weekOffset += step
+            followUp = nil
+        }
+    }
+
+    private func weekButton(_ icon: String, label: String, enabled: Bool = true, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            MMIcon(icon, size: 18, color: enabled ? MMColor.paper : MMColor.ink400)
+                .frame(width: MMLayout.tapTarget, height: MMLayout.tapTarget)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
+    }
     var body: some View {
         let planDays = mm.rhythmPlanDays()
         VStack(alignment: .leading, spacing: 12) {
@@ -1719,19 +1760,28 @@ struct TrainingWeekCard: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 0) {
                     ForEach(days, id: \.self) { day in activityTile(day) }
                 }
-                if days.contains(where: { !mm.openPlans($0).isEmpty }) {
-                    HStack(spacing: MMSpace.s2) {
-                        MMIcon("calendar", size: 12, color: MMColor.ink300)
-                        Text("=")
-                        Text("You have a planned session")
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .mmFont(.body, 12)
-                    .foregroundStyle(MMColor.ink300)
-                    .padding(.horizontal, MMSpace.s2)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("The calendar icon means you have a planned session")
+                .id(weekOffset)
+                .transition(reduceMotion ? .opacity : .asymmetric(
+                    insertion: .offset(x: pagingBackward ? -32 : 32).combined(with: .opacity),
+                    removal: .offset(x: pagingBackward ? 32 : -32).combined(with: .opacity)))
+                .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { value in
+                    guard abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
+                    pageWeek(by: value.translation.width > 0 ? -1 : 1)
+                })
+                let hasPlans = days.contains(where: { !mm.openPlans($0).isEmpty })
+                HStack(spacing: MMSpace.s2) {
+                    MMIcon("calendar", size: 12, color: MMColor.ink300)
+                    Text("=")
+                    Text("You have a planned session")
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .mmFont(.body, 12)
+                .foregroundStyle(MMColor.ink300)
+                .padding(.horizontal, MMSpace.s2)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("The calendar icon means you have a planned session")
+                .opacity(hasPlans ? 1 : 0)
+                .accessibilityHidden(!hasPlans)
                 if let followUp, mm.quickLogs.contains(where: { $0.id == followUp.logID }) {
                     QuickLogFollowUpRow(followUp: followUp) {
                         withAnimation(reduceMotion ? nil : MMMotion.easeOut()) { self.followUp = nil }
@@ -1776,6 +1826,8 @@ struct TrainingWeekCard: View {
     private func openWidgetQuickLog() {
         guard isActivity, mm.widgetQuickLogRequest != nil else { return }
         mm.widgetQuickLogRequest = nil
+        weekOffset = 0
+        followUp = nil
         let today = Date()
         guard days.contains(where: { TrainingCalendar.calendar.isDate($0, inSameDayAs: today) }) else { return }
         Task { @MainActor in
@@ -1793,15 +1845,33 @@ struct TrainingWeekCard: View {
             let confirmation = toast.flatMap { $0.message == "Training logged" ? nil : $0 }
             VStack(alignment: .leading, spacing: MMSpace.s2) {
                 HStack(spacing: MMSpace.s3) {
-                    Text("This week")
+                    Text(weekTitle)
                         .mmFont(.display, 18)
                         .foregroundStyle(MMColor.paper)
                     Spacer(minLength: MMSpace.s3)
-                    // Reserve the same space before, during and after Undo so the calendar stays put.
+                    if browsingHistory {
+                        Button("Today") { pageWeek(by: -weekOffset) }
+                            .mmFont(.body, 12, .semibold)
+                            .foregroundStyle(MMColor.paper)
+                            .frame(minWidth: MMLayout.tapTarget, minHeight: MMLayout.tapTarget)
+                            .accessibilityLabel("Return to this week")
+                    }
+                    HStack(spacing: 0) {
+                        weekButton("chevron-left", label: "Previous week") { pageWeek(by: -1) }
+                        weekButton("chevron-right", label: "Next week", enabled: browsingHistory) { pageWeek(by: 1) }
+                    }
+                }
+                HStack(spacing: MMSpace.s2) {
+                    Text(weekRange)
+                        .mmFont(.body, 12)
+                        .foregroundStyle(MMColor.ink300)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    // Keep space reserved so Undo never moves the date grid.
                     inlineUndo
                 }
                 ZStack(alignment: .leading) {
-                    Text("Tap a day you trained. It counts right away.")
+                    Text(browsingHistory ? "Tap a day to see or add training." : "Tap a day you trained. It counts right away.")
                         .mmFont(.body, 13)
                         .foregroundStyle(MMColor.ink200)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1812,6 +1882,7 @@ struct TrainingWeekCard: View {
                             .transition(.opacity)
                     }
                 }
+                .frame(minHeight: MMSpace.s9, alignment: .topLeading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, MMSpace.s2)
@@ -1927,7 +1998,7 @@ struct TrainingWeekCard: View {
             .mmFont(.body, 11, .semibold, lineHeight: 1)
             .foregroundStyle(today ? MMColor.coral300 : future ? MMColor.ink400 : MMColor.ink300)
         return ZStack {
-            Button { log(date) } label: {
+            Button { if browsingHistory { selected = date } else { log(date) } } label: {
                 VStack(spacing: 7) {
                     weekday
                     Text(date.formatted(.dateTime.day()))
@@ -1947,9 +2018,9 @@ struct TrainingWeekCard: View {
             }
             .buttonStyle(DayPressStyle())
             .accessibilityLabel("\(date.formatted(.dateTime.weekday(.wide).month(.wide).day())), \(quick) training \(quick == 1 ? "log" : "logs")\(planned ? ", planned session" : "")")
-            .accessibilityHint(future ? "Future day" : "Logs training now")
+            .accessibilityHint(future ? "Future day" : browsingHistory ? "Opens training logs for this day" : "Logs training now")
             .accessibilityActions {
-                if removable {
+                if removable && !browsingHistory {
                     Button("Remove one quick log") { Task { await mm.removeLatestQuickLog(on: date, inline: true) } }
                 }
             }
@@ -1960,13 +2031,16 @@ struct TrainingWeekCard: View {
                 Color.clear.frame(width: 40, height: 40).allowsHitTesting(false)
                     .overlay(alignment: .topTrailing) {
                         if quick > 0 {
-                            Button { Task { await mm.removeLatestQuickLog(on: date, inline: true) } } label: {
+                            Button {
+                                if browsingHistory { selected = date }
+                                else { Task { await mm.removeLatestQuickLog(on: date, inline: true) } }
+                            } label: {
                                 quickLogCountBadge(quick)
                                     .frame(width: 24, height: 24).contentShape(Circle())
                             }
                             .buttonStyle(.plain)
-                            .disabled(!removable)
-                            .accessibilityLabel("Remove one quick log from \(date.formatted(.dateTime.month(.wide).day()))")
+                            .disabled(!browsingHistory && !removable)
+                            .accessibilityLabel(browsingHistory ? "View training logs for \(date.formatted(.dateTime.month(.wide).day()))" : "Remove one quick log from \(date.formatted(.dateTime.month(.wide).day()))")
                             .accessibilityValue("\(quick) training \(quick == 1 ? "log" : "logs")")
                             .offset(x: 6, y: -6)
                         }
@@ -1986,7 +2060,7 @@ struct TrainingWeekCard: View {
             }
             .frame(maxWidth: .infinity, minHeight: 66)
         }
-        .disabled(mm.busy || mm.trainingTap(date, isActivity: true) == .disabled)
+        .disabled(mm.busy || (!browsingHistory && mm.trainingTap(date, isActivity: true) == .disabled))
         .modifier(TrainingPop(trigger: quick))
     }
 
@@ -2072,7 +2146,11 @@ struct TrainingWeekCard: View {
                 Text("Couldn't save. Nothing changed. Try again.")
                     .mmFont(.body, 13).foregroundStyle(MMColor.danger500)
             }
-            MMButton("Log another session", variant: .secondary, fullWidth: true) {
+            if mm.dayLogs(date).isEmpty && mm.daySessions(date).isEmpty {
+                Text("No training recorded for this day.")
+                    .mmFont(.body, 14).foregroundStyle(MMColor.textTertiary)
+            }
+            MMButton(mm.dayLogs(date).isEmpty && mm.daySessions(date).isEmpty ? "Add training" : "Log another session", variant: .secondary, fullWidth: true) {
                 trainingSaveFailed = false
                 Task { if !(await mm.addQuickLog(date)) { trainingSaveFailed = true } }
             }

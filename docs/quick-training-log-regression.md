@@ -20,6 +20,17 @@ xcodebuild -scheme IntentionalTrainingNotes -destination 'platform=iOS Simulator
 - Training cards show the smaller right-aligned **Complete & Share** or **Completed**, with avatars and no going-count label. These styling changes use the current backend and existing composer.
 - Run `sh scripts/test-database.sh` on the disposable local PostgreSQL container to validate the full chain, baseline authorization, quick logs, completion/Undo, photo saving after completion and username concurrency.
 
+## Week browsing acceptance checks
+
+These replace the older no-navigation/title-row Undo requirements in A and C below. Current-week logging, Undo lifetime, pending saves and attendance invariants still apply.
+
+- Swipe right from This week: Last week shows the previous Monday–Sunday dates and recorded counts. Swipe again for Earlier week. Check a month/year boundary and local daylight-saving transition.
+- Swipe left or tap Next week to return; Next week is disabled on This week. Today jumps directly back. Previous/next and Today have 44pt targets and VoiceOver labels. Vertical swipes still scroll the Activity feed.
+- Tap an older recorded day or its count badge: the existing day sheet shows its logs and saved technique hits without adding or removing a log. Tap an empty day: see No training recorded for this day and Add training. Explicit additions persist; trash requires confirmation. Close and reopen to verify counts.
+- Keep the outer card steady across weeks with and without planned sessions. Check 320pt width and larger Dynamic Type. Undo reserves space beside the date range, with the instruction below. Paging hides a previous technique follow-up. Reduce Motion has no slide.
+- Browse an older week, then open Widget Log training: it returns to This week and logs today. Current-week day taps, count-badge removal, Undo and future-day disabling still behave as before.
+- No schema/API changes or backend deployment are required; historical quick logs already arrive in the account-scoped snapshot. Install a new iOS build to use browsing.
+
 ## Manual acceptance checks (boards A–E)
 
 Use explicit UI preview mode for sample records; use two test accounts for live host/guest behavior. Never seed a live account automatically.
