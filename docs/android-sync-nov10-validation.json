@@ -1,0 +1,92 @@
+{
+  "source_ios": "d489277d5b21df8f418079eedebb083a368ed261",
+  "android_source": "47a4eda86ae20c64743d4371e21a1c032956c127",
+  "jvm": {
+    "model": {
+      "tests": 76,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "network": {
+      "tests": 21,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "data": {
+      "tests": 11,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "app_jvm": "NO-SOURCE",
+  "runtime_full": {
+    "source": "8354cffb00cf3ff830cd56999829d7c8899b82d2",
+    "tests": 14,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "runtime_followup": {
+    "source": "47a4eda86ae20c64743d4371e21a1c032956c127",
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "ios_window_start": "2026-11-09T06:40:32Z",
+  "artifact": {
+    "apk_sha256": "6e66227d449c3ea642e1d7be496c62d25f5eb1231d6ac0c5aef99ecb5e504c09",
+    "apk_bytes": 48075418,
+    "lint_severity": {
+      "Warning": 22
+    },
+    "lint_categories": {
+      "UnusedAttribute": 1,
+      "GradleDependency": 1,
+      "ModifierParameter": 1,
+      "ObsoleteSdkInt": 1,
+      "IconLauncherShape": 1,
+      "UseKtx": 14,
+      "HardcodedText": 3
+    },
+    "native_alignment": [
+      {
+        "library": "lib/arm64-v8a/libandroidx.graphics.path.so",
+        "load_alignment": [
+          16384,
+          16384,
+          16384
+        ]
+      },
+      {
+        "library": "lib/x86_64/libandroidx.graphics.path.so",
+        "load_alignment": [
+          16384,
+          16384,
+          16384
+        ]
+      }
+    ]
+  },
+  "worker_tests": {
+    "tests": 34,
+    "failures": 0
+  },
+  "database_local": "full PostgreSQL 17 regression suite passed",
+  "database_staging": [
+    "open_mat_submissions passed with rollback",
+    "recurring_training passed with rollback"
+  ],
+  "staging_project": "kwqqglnpoqresgqttkbr",
+  "staging_worker_version": 4,
+  "status": "draft_pending_signed_in_acceptance",
+  "blockers": [
+    "Staging Auth HTTP is denied by environment outbound proxy (403 CONNECT)",
+    "Register new Android signing certificate for Google OAuth",
+    "Terms URL and Firebase public settings remain unconfigured",
+    "Recent-API permissions, real sharing destinations and lock-screen host acceptance remain pending"
+  ]
+}
