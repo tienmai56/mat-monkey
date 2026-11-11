@@ -18,6 +18,8 @@ The calendar introduction follows UIKit activation events in the installed app, 
 
 Reopening the app shows a neutral loading screen while the saved account is restored, then opens cached content before refreshing in the background. Welcome and profile setup wait until the account and profile state are known. This client fix requires a new iOS build.
 
+Photo downloads start from the cached snapshot while the opening refresh runs. Up to four downloads run together, alternating avatars and Activity media before shared-goal references; each completed photo appears immediately. Overlapping refreshes share the batch, failures retry on the next load, and in-flight results are discarded after sign-out or revoked access. Downloaded files are reused during the current app session. This client fix requires a new iOS build. Regression tests cover concurrency, incremental display, retries and revoked access; run `MatMindLiveUITests` in Xcode, then verify a cold launch on a slow connection with a large video and several photos.
+
 Account settings show your sign-in email in the read-only Email field, including for existing saved sign-ins. The email stays private to your account. This client fix requires a new iOS build.
 
 Participants can choose **Take photo** or **Choose from library** when adding or replacing their session photo. Both sources use the same preview and **Post photo** action; camera access can be enabled in Settings if denied. This client change requires a new iOS build. See [participant photo checks](docs/participant-session-photos.md).
