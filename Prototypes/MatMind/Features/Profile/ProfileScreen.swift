@@ -1072,7 +1072,7 @@ private struct NotificationRow: View {
 
     private static let team = Person(id: "mat-monkey", name: "Mat Monkey", belt: .white, stripes: 0, gym: "", hue: .coral)
 
-    /// "Mat Monkey  Your Saturday open mat needs a tweak", the admin's note, and the next step.
+    /// "Mat Monkey  Your Saturday open mat needs a tweak" and the admin's note.
     @ViewBuilder private var openMatMessage: some View {
         (mmRich([.body("Mat Monkey", 15, .bold), .body("\u{2002}", 15)]) + mmRich([.body(note.text, 15)]))
             .mmFont(.body, 15, lineHeight: 1)
@@ -1081,9 +1081,7 @@ private struct NotificationRow: View {
         if let quote = note.quote, !quote.isEmpty {
             Text("“\(quote)”").mmFont(.body, 14).foregroundStyle(MMColor.textSecondary).padding(.top, 4)
         }
-        if note.kind == .openMatSentBack, let id = note.session, mm.openMat(id)?.status == .sentBack {
-            MMButton("Fix and resend", variant: .ghost, size: .sm) { mm.go(.openMat(id: id)) }
-        } else if note.kind == .openMatNearby, let id = note.session {
+        if note.kind == .openMatNearby, let id = note.session {
             MMButton("View", variant: .ghost, size: .sm) { mm.go(.openMatDetail(id: id)) }
         }
     }
