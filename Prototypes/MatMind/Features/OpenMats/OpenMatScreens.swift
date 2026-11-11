@@ -17,6 +17,9 @@ struct OpenMatFormScreen: View {
     /// The suggestion picked in gym search: its address finds the right city.
     @State private var pickedPlace: PlaceSuggestion?
     @State private var findingCity = false
+    /// Sent: the form stays put under the confirmation until Done.
+    @State private var sent = false
+    @State private var confirming = false
 
     init(id: String? = nil) {
         self.id = id
@@ -93,14 +96,14 @@ struct OpenMatFormScreen: View {
                 }
                 Color.clear.frame(height: 24)
             }
-            .disabled(mm.savingOpenMat || locked)
+            .disabled(mm.savingOpenMat || locked || sent)
         } footer: {
             VStack(spacing: 10) {
                 Text(footerNote)
                     .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 MMButton(buttonTitle, size: .lg, iconLeft: "send", fullWidth: true) { submit() }
-                    .disabled(draft.problem != nil || mm.savingOpenMat || locked || findingCity)
+                    .disabled(draft.problem != nil || mm.savingOpenMat || locked || findingCity || sent)
             }
         }
         .onAppear { load() }
@@ -113,6 +116,15 @@ struct OpenMatFormScreen: View {
         // Opened from a notification before the board arrived.
         .task { if id != nil && existing == nil { await mm.loadOpenMats() } }
         .task(id: draft.venue) { await fillCity() }
+        .mmModal(isPresented: $confirming,
+                 title: id == nil ? "Sent for review" : "Sent again for review",
+                 description: "It usually takes less than 2 hours to approve. You'll get a notification once it's published.") {
+            MMButton("Done", fullWidth: true) { confirming = false }
+        }
+        // Done, or a tap outside the pop-up, closes the form.
+        .onChange(of: confirming) { _, open in
+            if !open && sent { mm.back() }
+        }
     }
 
     static let startTimes = ["10:00 AM", "11:00 AM", "2:00 PM", "5:00 PM"]
@@ -222,12 +234,11 @@ struct OpenMatFormScreen: View {
     }
 
     private func submit() {
-        guard !mm.savingOpenMat, !findingCity, draft.problem == nil else { return }
-        let resending = id != nil
+        guard !mm.savingOpenMat, !findingCity, !sent, draft.problem == nil else { return }
         Task {
             guard await mm.submitOpenMat(draft) else { return }
-            mm.back()
-            mm.showToast(resending ? "Sent again. We'll let you know." : "Sent for review. We'll let you know.", .success)
+            sent = true
+            withAnimation(MMMotion.bounce(MMMotion.base)) { confirming = true }
         }
     }
 }
