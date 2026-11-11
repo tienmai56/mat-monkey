@@ -176,7 +176,7 @@ struct OpenMatBoard: Equatable {
     var review: [OpenMat] = []
     /// Your home gym's city as the server last saved it, for "New open mat near you".
     var homeCity: String? = nil
-    /// Profile › Account › Open mats near me. On by default.
+    /// City alerts are enabled by default; there is no account-level switch.
     var alerts = true
 }
 
@@ -335,17 +335,6 @@ extension AppModel {
         }
         guard key(city) != key(saved), let runtime else { return }
         if await runtime.perform("set_home_city", ["city": city]) { openMatBoard.homeCity = city.isEmpty ? nil : city }
-    }
-
-    /// Profile › Account › Open mats near me. Flips at once; a failed save flips back.
-    func setOpenMatAlerts(_ enabled: Bool) async {
-        guard !savingOpenMatAlerts, openMatBoard.alerts != enabled else { return }
-        openMatBoard.alerts = enabled
-        guard isLive else { return }
-        guard let runtime else { openMatBoard.alerts = !enabled; return }
-        savingOpenMatAlerts = true
-        defer { savingOpenMatAlerts = false }
-        if !(await runtime.perform("set_open_mat_alerts", ["enabled": enabled])) { openMatBoard.alerts = !enabled }
     }
 
     /// Creators outside your circle still get a name on their tickets.
