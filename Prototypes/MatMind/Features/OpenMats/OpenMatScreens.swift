@@ -402,12 +402,12 @@ private struct OpenMatTeamNote: View {
 
 // MARK: - Free open mats
 
-/// Live open mats near you (tap one to join) and your own submissions with their status.
+/// Live open mats near you and your own, as the same cards as Coming up.
 struct OpenMatsScreen: View {
     @Environment(AppModel.self) private var mm
-    @State private var selectedID: String?
 
     var body: some View {
+        let nearby = mm.openMatsNearby.filter { $0.createdBy != "me" }
         MMScreen {
             MMHeader(title: "Free open mats", leading: {
                 MMIconButton("chevron-left", label: "Back") { mm.back() }
@@ -416,23 +416,20 @@ struct OpenMatsScreen: View {
             MMEyebrow(title: "Near you", topPadding: MMSpace.s4) {
                 if let city = mm.openMatCity { MMMeta(city) }
             }
-            if mm.openMatsNearby.isEmpty {
+            if nearby.isEmpty {
                 Text(emptyNearby)
                     .mmFont(.body, 15, lineHeight: 1.45).foregroundStyle(MMColor.textSecondary)
                     .padding(.horizontal, 20)
             } else {
-                VStack(spacing: MMSpace.s5) {
-                    ForEach(mm.openMatsNearby) { mat in
-                        // Your own avatar joins the stack once you're going.
-                        SessionTicket(session: mat.ticket()) { selectedID = mat.id }
-                    }
+                VStack(spacing: MMLayout.sectionGap) {
+                    ForEach(nearby) { mat in OpenMatPlanCard(mat: mat) }
                 }
                 .padding(.horizontal, MMSpace.s6)
             }
             if !mm.myOpenMats.isEmpty {
                 MMEyebrow("Yours")
-                VStack(spacing: MMSpace.s5) {
-                    ForEach(mm.myOpenMats) { mat in OpenMatSubmissionCard(mat: mat) }
+                VStack(spacing: MMLayout.sectionGap) {
+                    ForEach(mm.myOpenMats) { mat in OpenMatPlanCard(mat: mat) }
                 }
                 .padding(.horizontal, MMSpace.s6)
             }
@@ -441,55 +438,26 @@ struct OpenMatsScreen: View {
             MMButton("Add an open mat", size: .lg, iconLeft: "plus", fullWidth: true) { mm.go(.openMat()) }
         }
         .task { await mm.loadOpenMats() }
-        .openMatDetailsSheet(selectedID: $selectedID)
     }
 
     private var emptyNearby: String {
         if mm.me.gym.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "Add your home gym in Account to see open mats near you."
         }
-        if let city = mm.openMatCity { return "No open mats in \(city) yet. Does your gym run one? Add it." }
+        if let city = mm.openMatCity { return "No other open mats in \(city) yet. Does your gym run one? Add it." }
         return "We couldn't find your home gym's city yet. Open mats show up here once we do."
     }
 }
 
-/// Tapping an open mat's ticket (Activity or Free open mats): its details, with Join or Not going.
-private struct OpenMatDetailsSheet: ViewModifier {
-    @Environment(AppModel.self) private var mm
-    @Binding var selectedID: String?
-
-    private var selected: OpenMat? { selectedID.flatMap { id in mm.openMatsNearby.first { $0.id == id } } }
-
-    func body(content: Content) -> some View {
-        content.mmSheet(isPresented: Binding(get: { selectedID != nil }, set: { if !$0 { selectedID = nil } }),
-                        title: selected?.title) {
-            if let mat = selected { OpenMatDetails(mat: mat) }
-        } actions: {
-            if let mat = selected {
-                MMButton(mat.meGoing ? "Not going" : "Join \(mat.title)", variant: mat.meGoing ? .secondary : .primary,
-                         iconLeft: mat.meGoing ? nil : "check", fullWidth: true) {
-                    Task { await mm.setOpenMatGoing(mat.id, !mat.meGoing) }
-                }
-                .disabled(mm.savingOpenMat)
-            }
-        }
-    }
-}
-
-extension View {
-    func openMatDetailsSheet(selectedID: Binding<String?>) -> some View {
-        modifier(OpenMatDetailsSheet(selectedID: selectedID))
-    }
-}
-
-/// An open mat near you on Activity, laid out like a Coming up card: what kind it is,
-/// the ticket, and Join until you're going.
+/// An open mat as a Coming up card: what kind it is, its status or Going, the ticket
+/// (opens its details), and Join until you're going. Your own show their review status,
+/// the admin's note, and Fix and resend when sent back.
 struct OpenMatPlanCard: View {
     @Environment(AppModel.self) private var mm
     let mat: OpenMat
-    let open: () -> Void
 
     var body: some View {
+        let mine = mat.createdBy == "me"
         VStack(alignment: .leading, spacing: MMSpace.s4) {
             HStack(spacing: MMSpace.s3) {
                 MMIcon(mat.isOneOff ? "calendar" : "repeat-2", size: 14, color: MMColor.textTertiary)
@@ -497,12 +465,22 @@ struct OpenMatPlanCard: View {
                     .mmFont(.body, 13, .medium).foregroundStyle(MMColor.textSecondary)
                     .lineLimit(1)
                 Spacer()
-                if mat.meGoing {
+                if mine {
+                    OpenMatStatusBadge(status: mat.status)
+                } else if mat.meGoing {
                     MMBadge("Going", variant: .success)
                 }
             }
-            SessionTicket(session: mat.ticket(), onTap: open)
-            if !mat.meGoing {
+            SessionTicket(session: mat.ticket()) { mm.go(.openMatDetail(id: mat.id)) }
+            if mine && mat.status == .sentBack {
+                if !mat.reviewNote.isEmpty {
+                    Text("“\(mat.reviewNote)”").mmFont(.body, 14).foregroundStyle(MMColor.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                MMButton("Fix and resend", variant: .secondary, size: .sm, iconLeft: "pencil", fullWidth: true) {
+                    mm.go(.openMat(id: mat.id))
+                }
+            } else if !mine && mat.status == .live && !mat.meGoing {
                 MMButton("Join open mat", size: .sm, iconLeft: "check", fullWidth: true) {
                     Task { await mm.setOpenMatGoing(mat.id, true) }
                 }
@@ -512,88 +490,208 @@ struct OpenMatPlanCard: View {
     }
 }
 
-/// Everything about one live open mat, above Join.
-private struct OpenMatDetails: View {
+// MARK: - Open mat details
+
+/// One open mat, laid out like a training session's details: the big ticket, an info card,
+/// the note, what's available and who's coming. The organizer can fix a sent-back one or
+/// unpublish it; everyone else joins from the footer.
+struct OpenMatDetailScreen: View {
     @Environment(AppModel.self) private var mm
-    let mat: OpenMat
+    let id: String
+    @State private var loaded = false
+    @State private var confirmUnpublish = false
+
+    init(id: String) {
+        self.id = id
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: MMSpace.s6) {
-            MMTapeLabel(text: mat.venue)
-                .padding(.leading, 2)
-            VStack(alignment: .leading, spacing: 6) {
-                detail("calendar", mat.schedule)
-                detail("map-pin", "\(mat.venue) · \(mat.city)")
-                detail("users", mat.style.label)
-            }
-            if !mat.amenities.isEmpty {
-                MMFlowLayout(spacing: 6, lineSpacing: 6) {
-                    ForEach(mat.amenities) { amenity in MMBadge(amenity.label, icon: amenity.icon) }
+        Group {
+            if let mat = mm.openMat(id) {
+                detail(mat)
+            } else {
+                MMScreen {
+                    MMHeader(title: "Open mat", leading: {
+                        MMIconButton("chevron-left", label: "Back") { mm.back() }
+                    })
+                } content: {
+                    Text(loaded ? "This open mat isn't on the map anymore." : "Loading…")
+                        .mmFont(.body, 15).foregroundStyle(MMColor.textSecondary)
+                        .padding(.horizontal, 16)
                 }
             }
-            if !mat.note.isEmpty {
-                Text(mat.note).mmFont(.body, 15, lineHeight: 1.45).foregroundStyle(MMColor.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            HStack(spacing: MMSpace.s4) {
-                if !mat.goingIDs.isEmpty {
-                    MMAvatarStack(people: mat.goingIDs.map { mm.person($0).avatar }, size: 28, ring: .white)
-                }
-                Text(goingLine).mmFont(.body, 13, .semibold).foregroundStyle(MMColor.textTertiary)
-            }
-            Text("Added by \(mat.createdBy == "me" ? "you" : mm.person(mat.createdBy).firstName). Checked by Mat Monkey.")
-                .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
+        }
+        // Opened from a notification: the board may not have this one yet.
+        .task {
+            if mm.openMat(id) == nil { await mm.loadOpenMats() }
+            loaded = true
         }
     }
 
-    /// Friends by name; everyone else only as a count.
-    private var goingLine: String {
+    private func detail(_ mat: OpenMat) -> some View {
+        let isOrganizer = mat.createdBy == "me"
+        return MMScreen {
+            MMHeader(title: "", leading: {
+                MMIconButton("chevron-left", label: "Back") { mm.back() }
+            }, trailing: {
+                if isOrganizer {
+                    Menu {
+                        if mat.status == .sentBack {
+                            Button { mm.go(.openMat(id: mat.id)) } label: { Label("Fix and resend", image: "pencil") }
+                        }
+                        Button(role: .destructive) { confirmUnpublish = true } label: { Label("Unpublish open mat", image: "trash-2") }
+                    } label: {
+                        MMIcon("ellipsis", size: 20, color: MMColor.ink700)
+                            .frame(width: MMLayout.tapTarget, height: MMLayout.tapTarget)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Options for \(mat.title)")
+                }
+            })
+        } content: {
+            VStack(alignment: .leading, spacing: 0) {
+                if isOrganizer && mat.status != .live {
+                    HStack(spacing: MMSpace.s4) {
+                        OpenMatStatusBadge(status: mat.status)
+                        Text(mat.status == .sentBack ? "Fix it and send it again." : "Only you can see it until it's checked.")
+                            .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
+                    }
+                    .padding(.bottom, 14)
+                    if mat.status == .sentBack && !mat.reviewNote.isEmpty {
+                        OpenMatTeamNote(note: mat.reviewNote).padding(.bottom, 14)
+                    }
+                }
+                SessionTicket(session: mat.ticket(), big: true)
+                VStack(spacing: 0) {
+                    infoRow(icon: "map-pin", text: "\(mat.venue) · \(mat.city)", divider: true)
+                    infoRow(icon: "clock", text: mat.schedule, divider: true)
+                    infoRow(icon: mat.isOneOff ? "calendar" : "repeat-2", text: mat.isOneOff ? "One-off" : "Every week", divider: true)
+                    infoRow(icon: "users", text: mat.style.label, divider: false)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+                .mmCardSurface(radius: 22)
+                .padding(.top, 14)
+                if !mat.note.isEmpty {
+                    Text("“\(mat.note)”").mmFont(.body, 15, lineHeight: 1.45).foregroundStyle(MMColor.ink700)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 4)
+                        .padding(.top, 14)
+                }
+                if !mat.amenities.isEmpty {
+                    Text("What's available").mmFont(.display, 18)
+                        .padding(.horizontal, 4)
+                        .padding(.top, 22)
+                        .padding(.bottom, 10)
+                    MMFlowLayout(spacing: 8, lineSpacing: 8) {
+                        ForEach(mat.amenities) { amenity in
+                            MMBadge(amenity.label, icon: amenity.icon, height: 32, fontSize: 13, paddingX: 12)
+                        }
+                    }
+                }
+                Text("Who's coming").mmFont(.display, 18)
+                    .padding(.horizontal, 4)
+                    .padding(.top, 22)
+                    .padding(.bottom, 10)
+                HStack(spacing: MMSpace.s4) {
+                    if !mat.goingIDs.isEmpty {
+                        MMAvatarStack(people: mat.goingIDs.map { mm.person($0).avatar }, size: 32, ring: .white)
+                    }
+                    Text(goingLine(mat)).mmFont(.body, 15, .medium).foregroundStyle(MMColor.textPrimary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(14)
+                .mmCardSurface(radius: 22)
+                Text(isOrganizer ? "You added it. Checked by Mat Monkey." : "Added by \(mm.person(mat.createdBy).firstName). Checked by Mat Monkey.")
+                    .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
+                    .padding(.horizontal, 4)
+                    .padding(.top, 12)
+                Color.clear.frame(height: 16)
+            }
+            .padding(.horizontal, 16)
+        } footer: {
+            footer(mat, isOrganizer: isOrganizer)
+        }
+        .confirmationDialog("Unpublish \(mat.title)?", isPresented: $confirmUnpublish, titleVisibility: .visible) {
+            Button("Unpublish", role: .destructive) { unpublish(mat) }
+            Button("Keep it", role: .cancel) {}
+        } message: {
+            Text(unpublishMessage(mat))
+        }
+    }
+
+    @ViewBuilder
+    private func footer(_ mat: OpenMat, isOrganizer: Bool) -> some View {
+        if isOrganizer {
+            switch mat.status {
+            case .live:
+                MMButton("Unpublish open mat", variant: .secondary, iconLeft: "circle-x", fullWidth: true) { confirmUnpublish = true }
+                    .disabled(mm.savingOpenMat)
+            case .sentBack:
+                MMButton("Fix and resend", iconLeft: "pencil", fullWidth: true) { mm.go(.openMat(id: mat.id)) }
+            case .inReview, .archived:
+                Text("We'll let you know once it's checked.")
+                    .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
+                    .frame(maxWidth: .infinity)
+            }
+        } else if mat.status == .live {
+            if mat.meGoing {
+                HStack(spacing: 8) {
+                    MMBadge("You're going", variant: .success, dot: true, height: 34, fontSize: 14, paddingX: 14)
+                    MMButton("Can't make it", variant: .ghost, size: .sm) {
+                        Task { await mm.setOpenMatGoing(mat.id, false) }
+                    }
+                    .disabled(mm.savingOpenMat)
+                }
+                .frame(maxWidth: .infinity)
+            } else {
+                MMButton("Join open mat", iconLeft: "check", fullWidth: true) {
+                    Task { await mm.setOpenMatGoing(mat.id, true) }
+                }
+                .disabled(mm.savingOpenMat)
+            }
+        }
+    }
+
+    private func unpublishMessage(_ mat: OpenMat) -> String {
+        let others = mat.goingCount - (mat.meGoing ? 1 : 0)
+        switch others {
+        case ..<1: return "It comes off the map for everyone."
+        case 1: return "It comes off the map, and the 1 person going gets a notification."
+        default: return "It comes off the map, and the \(others) people going get a notification."
+        }
+    }
+
+    private func unpublish(_ mat: OpenMat) {
+        Task {
+            guard await mm.unpublishOpenMat(mat.id) else { return }
+            mm.back()
+            mm.showToast("Unpublished. It's off the map.", .success)
+        }
+    }
+
+    /// Partners by name; everyone else only as a count.
+    private func goingLine(_ mat: OpenMat) -> String {
         let names = mat.goingIDs.map { $0 == "me" ? "You" : mm.person($0).firstName }
         let others = mat.othersGoing
         switch (names.count, others) {
-        case (0, 0): return "Be the first to join"
+        case (0, 0): return "No one yet. Be the first."
         case (0, _): return others == 1 ? "1 person going" : "\(others) people going"
         case (_, 0): return names.count == 1 ? "\(names[0]) going" : names.dropLast().joined(separator: ", ") + " and \(names[names.count - 1]) going"
         default: return names.joined(separator: ", ") + " and \(others) \(others == 1 ? "other" : "others") going"
         }
     }
 
-    private func detail(_ icon: String, _ text: String) -> some View {
-        HStack(spacing: 8) {
-            MMIcon(icon, size: 16, color: MMColor.textTertiary)
-            Text(text).mmFont(.body, 15, .medium, lineHeight: 1.3).foregroundStyle(MMColor.textSecondary)
+    private func infoRow(icon: String, text: String, divider: Bool) -> some View {
+        HStack(spacing: 12) {
+            MMIcon(icon, size: 18, color: MMColor.textTertiary)
+            Text(text).mmFont(.body, 15, .medium).foregroundStyle(MMColor.textPrimary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-}
-
-/// One of your submissions: what it is, where it stands, and Fix and resend when sent back.
-private struct OpenMatSubmissionCard: View {
-    @Environment(AppModel.self) private var mm
-    let mat: OpenMat
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: MMSpace.s3) {
-            HStack(alignment: .top, spacing: MMSpace.s4) {
-                Text(mat.title).mmFont(.display, 17, tracking: -0.015, lineHeight: 1.15).foregroundStyle(MMColor.textPrimary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                OpenMatStatusBadge(status: mat.status)
-            }
-            Text("\(mat.schedule) · \(mat.venue)")
-                .mmFont(.body, 13, lineHeight: 1.3).foregroundStyle(MMColor.textTertiary)
-            if !mat.reviewNote.isEmpty {
-                Text("“\(mat.reviewNote)”").mmFont(.body, 14).foregroundStyle(MMColor.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 2)
-            }
-            if mat.status == .sentBack {
-                MMButton("Fix and resend", variant: .secondary, size: .sm, iconLeft: "pencil", fullWidth: true) {
-                    mm.go(.openMat(id: mat.id))
-                }
-                .padding(.top, 6)
-            }
+        .padding(.vertical, 11)
+        .overlay(alignment: .bottom) {
+            if divider { Rectangle().fill(MMColor.borderSubtle).frame(height: 1) }
         }
-        .padding(14)
-        .mmCardSurface(radius: MMRadius.lg)
     }
 }
 

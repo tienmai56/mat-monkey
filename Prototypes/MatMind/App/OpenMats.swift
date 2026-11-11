@@ -374,6 +374,22 @@ extension AppModel {
         if going { showToast("You're going. See you on the mat.", .success) }
     }
 
+    /// Organizer only: take the open mat off the map. Everyone going hears about it.
+    func unpublishOpenMat(_ id: String) async -> Bool {
+        guard !savingOpenMat else { return false }
+        savingOpenMat = true
+        defer { savingOpenMat = false }
+        if isLive {
+            guard let runtime, await runtime.perform("unpublish_open_mat", ["id": id]) else { return false }
+            await loadOpenMats()
+        } else {
+            openMatBoard.mine.removeAll { $0.id == id }
+            openMatBoard.live.removeAll { $0.id == id }
+            openMatBoard.review.removeAll { $0.id == id }
+        }
+        return true
+    }
+
     // MARK: Preview
 
     private func updatePreviewOpenMat(_ id: String, _ change: (inout OpenMat) -> Void) {

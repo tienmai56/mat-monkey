@@ -438,7 +438,6 @@ private struct PeekingInviteTile: View {
 /// shows where your own submission stands.
 private struct FreeOpenMatsSection: View {
     @Environment(AppModel.self) private var mm
-    @State private var selectedID: String?
 
     var body: some View {
         let nearby = mm.openMatsNearby
@@ -461,12 +460,12 @@ private struct FreeOpenMatsSection: View {
                 if nearby.count > 1 {
                     SessionCarousel(plans: nearby.map { $0.ticket() }) { ticket in
                         if let mat = nearby.first(where: { $0.id == ticket.id }) {
-                            OpenMatPlanCard(mat: mat) { selectedID = mat.id }
+                            OpenMatPlanCard(mat: mat)
                         }
                     }
                     .padding(.bottom, MMSpace.s5)
                 } else if let mat = nearby.first {
-                    OpenMatPlanCard(mat: mat) { selectedID = mat.id }
+                    OpenMatPlanCard(mat: mat)
                         .padding(.horizontal, MMSpace.s6)
                         .padding(.bottom, MMSpace.s5)
                 }
@@ -477,7 +476,6 @@ private struct FreeOpenMatsSection: View {
                     .padding(.bottom, MMSpace.s6)
             }
         }
-        .openMatDetailsSheet(selectedID: $selectedID)
         .accessibilityIdentifier("activity-free-open-mats")
     }
 }

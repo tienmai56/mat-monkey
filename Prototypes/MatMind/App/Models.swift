@@ -212,6 +212,8 @@ struct AppNotification: Identifiable, Hashable {
         case openMatSentBack = "open_mat_sent_back"
         /// To admins: a submission is waiting. `session` holds the open mat's id.
         case openMatReview = "open_mat_review"
+        /// The organizer unpublished an open mat you were going to. `session` holds its id.
+        case openMatCancelled = "open_mat_cancelled"
 
         var isOpenMat: Bool { [.openMatLive, .openMatSentBack, .openMatReview].contains(self) }
     }
@@ -239,7 +241,8 @@ struct AppNotification: Identifiable, Hashable {
         case .comment, .published, .like, .mention: return .post(id: id)
         case .friend: return .friend(id: id)
         case .goalShare, .goalUpdate: return .sharedGoal(id: id)
-        case .openMatLive: return .openMats
+        case .openMatLive: return .openMatDetail(id: id)
+        case .openMatCancelled: return .openMats
         case .openMatSentBack: return .openMat(id: id)
         case .openMatReview: return .openMatReview
         }
@@ -285,6 +288,8 @@ enum Route: Hashable {
     case openMat(id: String? = nil)
     /// Admins: submitted open mats waiting for a decision.
     case openMatReview
+    /// One open mat, laid out like a training session's details.
+    case openMatDetail(id: String)
 }
 
 struct SessionDraft: Equatable {

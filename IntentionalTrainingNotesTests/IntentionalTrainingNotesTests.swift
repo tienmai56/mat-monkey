@@ -6587,7 +6587,9 @@ final class OpenMatTests: XCTestCase {
 
     func testNotificationsOpenTheOpenMatScreens() {
         XCTAssertEqual(AppNotification.Kind(rawValue: "open_mat_live"), .openMatLive)
-        XCTAssertEqual(AppNotification.destination(kind: .openMatLive, entityID: "m"), .openMats)
+        XCTAssertEqual(AppNotification.destination(kind: .openMatLive, entityID: "m"), .openMatDetail(id: "m"), "Approval opens the open mat")
+        XCTAssertEqual(AppNotification.destination(kind: .openMatCancelled, entityID: "m"), .openMats)
+        XCTAssertFalse(AppNotification.Kind.openMatCancelled.isOpenMat, "Unpublishing comes from the organizer, not the team")
         XCTAssertEqual(AppNotification.destination(kind: .openMatSentBack, entityID: "m"), .openMat(id: "m"))
         XCTAssertEqual(AppNotification.destination(kind: .openMatReview, entityID: "m"), .openMatReview)
         XCTAssertNil(AppNotification.destination(kind: .openMatSentBack, entityID: nil))
@@ -6638,6 +6640,11 @@ final class OpenMatTests: XCTestCase {
         let going = try XCTUnwrap(ui.openMatsNearby.first { $0.id == mine.id })
         XCTAssertTrue(going.meGoing)
         XCTAssertEqual(going.goingCount, 1)
+
+        let unpublished = await ui.unpublishOpenMat(mine.id)
+        XCTAssertTrue(unpublished)
+        XCTAssertNil(ui.openMat(mine.id), "Unpublished open mats leave every list")
+        XCTAssertEqual(ui.openMatsNearby.count, nearby)
     }
 
     @MainActor
@@ -6665,5 +6672,10 @@ final class OpenMatTests: XCTestCase {
         let review = await ui.reviewOpenMat("existing", approve: false, note: "")
         XCTAssertFalse(review, "No command without a note")
         XCTAssertEqual(sent.count, 1)
+
+        let unpublished = await ui.unpublishOpenMat("existing")
+        XCTAssertTrue(unpublished)
+        XCTAssertEqual(sent.last?.0, "unpublish_open_mat")
+        XCTAssertEqual(sent.last?.1["id"] as? String, "existing")
     }
 }

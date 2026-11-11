@@ -129,4 +129,26 @@ select public.command('set_open_mat_attendance',jsonb_build_object('id',(select 
 reset role;
 select pg_temp.assert_true((select private.open_mat_next_on(m,(current_date+3)::timestamp at time zone 'UTC' + interval '11 hours') from public.open_mats m where id=(select id from ids where name='once'))=current_date+3,'still on during it');
 select pg_temp.assert_true((select private.open_mat_next_on(m,(current_date+3)::timestamp at time zone 'UTC' + interval '13 hours') from public.open_mats m where id=(select id from ids where name='once')) is null,'gone once it ends');
+
+-- Organizers see their own live open mats wherever their city lookup lands.
+set local role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000051',true);
+select pg_temp.assert_true((select exists(select 1 from jsonb_array_elements(public.open_mat_board('Austin')->'live') b where (b->>'id')::uuid=(select id from ids where name='sat'))),'own live open mat shows in any city');
+
+-- Unpublishing: only the organizer; joiners hear about it; it leaves public view.
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000054',true);
+select public.command('set_open_mat_attendance',jsonb_build_object('id',(select id from ids where name='sat')),gen_random_uuid());
+select pg_temp.assert_true(pg_temp.fails($q$select public.command('unpublish_open_mat',jsonb_build_object('id',(select id from ids where name='sat')),gen_random_uuid())$q$),'only the organizer unpublishes');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000051',true);
+select public.command('unpublish_open_mat',jsonb_build_object('id',(select id from ids where name='sat')),gen_random_uuid());
+select pg_temp.assert_true((select not exists(select 1 from jsonb_array_elements(public.open_mat_board('San Francisco')->'mine') b where (b->>'id')::uuid=(select id from ids where name='sat'))),'gone from the organizer''s list');
+select pg_temp.assert_true(pg_temp.fails($q$select public.command('unpublish_open_mat',jsonb_build_object('id',(select id from ids where name='sat')),gen_random_uuid())$q$),'already unpublished');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000054',true);
+select pg_temp.assert_true((select not exists(select 1 from jsonb_array_elements(public.open_mat_board('San Francisco')->'live') b where (b->>'id')::uuid=(select id from ids where name='sat'))),'gone from the city');
+select pg_temp.assert_true(pg_temp.fails($q$select public.command('set_open_mat_attendance',jsonb_build_object('id',(select id from ids where name='sat')),gen_random_uuid())$q$),'can''t join an unpublished open mat');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000052',true);
+select pg_temp.assert_true((select not exists(select 1 from jsonb_array_elements(public.open_mat_board('San Francisco')->'review') b where (b->>'id')::uuid=(select id from ids where name='sat'))),'gone from review');
+reset role;
+select pg_temp.assert_true((select count(*)=1 from public.notifications where recipient='00000000-0000-0000-0000-000000000054' and kind='open_mat_cancelled' and actor='00000000-0000-0000-0000-000000000051'),'the joiner is notified by the organizer');
+select pg_temp.assert_true((select count(*)=0 from public.notifications where recipient='00000000-0000-0000-0000-000000000053' and kind='open_mat_cancelled'),'someone who left isn''t');
 rollback;
