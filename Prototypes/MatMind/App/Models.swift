@@ -214,8 +214,10 @@ struct AppNotification: Identifiable, Hashable {
         case openMatReview = "open_mat_review"
         /// The organizer unpublished an open mat you were going to. `session` holds its id.
         case openMatCancelled = "open_mat_cancelled"
+        /// From the Mat Monkey team: an open mat was approved in your city. `session` holds its id.
+        case openMatNearby = "open_mat_nearby"
 
-        var isOpenMat: Bool { [.openMatLive, .openMatSentBack, .openMatReview].contains(self) }
+        var isOpenMat: Bool { [.openMatLive, .openMatSentBack, .openMatReview, .openMatNearby].contains(self) }
     }
 
     let id: String
@@ -241,7 +243,7 @@ struct AppNotification: Identifiable, Hashable {
         case .comment, .published, .like, .mention: return .post(id: id)
         case .friend: return .friend(id: id)
         case .goalShare, .goalUpdate: return .sharedGoal(id: id)
-        case .openMatLive: return .openMatDetail(id: id)
+        case .openMatLive, .openMatNearby: return .openMatDetail(id: id)
         case .openMatCancelled: return .openMats
         case .openMatSentBack: return .openMat(id: id)
         case .openMatReview: return .openMatReview

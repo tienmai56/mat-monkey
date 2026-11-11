@@ -922,7 +922,7 @@ final class LiveMatMindRuntime: AppRuntime {
         // nothing in the snapshot changes, so it neither locks the app nor reloads.
         let waitlist = operation == "set_open_mat_waitlist"
             // Open mats live outside the snapshot: the board reloads itself after each write.
-            || ["submit_open_mat", "review_open_mat", "set_open_mat_attendance", "unpublish_open_mat"].contains(operation)
+            || ["submit_open_mat", "review_open_mat", "set_open_mat_attendance", "unpublish_open_mat", "set_home_city", "set_open_mat_alerts"].contains(operation)
         if operation == "create_quick_log" {
             await ProductTelemetry.shared.record("quick_log_tapped", screen: "quick_log", properties: ["creation_attempt_id": receiptKey.uuidString.lowercased()], eventID: receiptKey)
             Task { await model.backend.flushTelemetry() }
@@ -1295,7 +1295,8 @@ final class LiveMatMindRuntime: AppRuntime {
     func openMatBoard(city: String) async -> OpenMatBoard? {
         // nil on failure (or before the migration ships): Activity keeps its last board.
         guard let owner = model.userID, let rows = try? await model.backend.openMatBoard(city: city), model.userID == owner else { return nil }
-        return OpenMatBoard(admin: rows.admin, mine: rows.mine.map(openMat), live: rows.live.map(openMat), review: rows.review.map(openMat))
+        return OpenMatBoard(admin: rows.admin, mine: rows.mine.map(openMat), live: rows.live.map(openMat), review: rows.review.map(openMat),
+                            homeCity: rows.home_city, alerts: rows.alerts ?? true)
     }
     private func openMat(_ row: SocialRow) -> OpenMat {
         let amenities: [OpenMatAmenity] = row.values["amenities"]?.strings.compactMap(OpenMatAmenity.init(rawValue:)) ?? []

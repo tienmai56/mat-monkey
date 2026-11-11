@@ -65,6 +65,8 @@ struct OpenMatBoardRows: Decodable {
     var mine: [SocialRow]
     var live: [SocialRow]
     var review: [SocialRow]
+    var home_city: String? = nil
+    var alerts: Bool? = nil
 }
 struct SocialSnapshot: Codable, Equatable {
     var session_media_available: Bool? = nil

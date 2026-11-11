@@ -240,6 +240,7 @@ final class AppModel {
         calendarStampPromptVisible = false; calendarStampPromptAnswered = true; profileActivityRequest = nil
         openMatsWaitlisted = false; savingOpenMatsWaitlist = false; openMatsConfirmationVisible = false
         openMatBoard = OpenMatBoard(); openMatCity = nil; openMatCityGym = nil; savingOpenMat = false; openMatPreviewSeeded = false
+        savingOpenMatAlerts = false
         goals = []; sessionGoals = [:]; goalAccount = nil
         sharedGoals = []; sharedGoalIDs = [:]; goalRecipients = [:]; goalPublishes = [:]
         widgetQuickLogRequest = nil; widgetProfileSectionRequest = nil
@@ -885,6 +886,8 @@ final class AppModel {
     var openMatCityGym: String?
     /// A submit, review or join is on its way.
     var savingOpenMat = false
+    /// Open mats near me is saving.
+    var savingOpenMatAlerts = false
     /// The preview's local board is set up once per sign-in.
     var openMatPreviewSeeded = false
 

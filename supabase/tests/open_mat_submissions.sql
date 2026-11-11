@@ -151,4 +151,37 @@ select pg_temp.assert_true((select not exists(select 1 from jsonb_array_elements
 reset role;
 select pg_temp.assert_true((select count(*)=1 from public.notifications where recipient='00000000-0000-0000-0000-000000000054' and kind='open_mat_cancelled' and actor='00000000-0000-0000-0000-000000000051'),'the joiner is notified by the organizer');
 select pg_temp.assert_true((select count(*)=0 from public.notifications where recipient='00000000-0000-0000-0000-000000000053' and kind='open_mat_cancelled'),'someone who left isn''t');
+
+-- City alerts: one notification per open mat for people whose home gym is in that city.
+set local role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000053',true);
+select public.command('set_home_city','{"city":"San Francisco"}',gen_random_uuid());
+select pg_temp.assert_true((select not (public.command('set_open_mat_alerts','{"enabled":false}',gen_random_uuid())->>'enabled')::boolean),'53 turns alerts off');
+select pg_temp.assert_true(pg_temp.fails($q$select public.command('set_open_mat_alerts','{"enabled":"no"}',gen_random_uuid())$q$),'boolean setting');
+select pg_temp.assert_true((select not (public.open_mat_board('San Francisco')->>'alerts')::boolean),'the board reports the setting');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000054',true);
+select public.command('set_home_city','{"city":" san  francisco "}',gen_random_uuid());
+select pg_temp.assert_true((select (public.open_mat_board('San Francisco')->>'home_city')='san  francisco' and (public.open_mat_board('San Francisco')->>'alerts')::boolean),'54 saved a city with alerts on by default');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000055',true);
+select public.command('set_home_city','{"city":"Austin"}',gen_random_uuid());
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000051',true);
+select public.command('set_home_city','{"city":"San Francisco"}',gen_random_uuid());
+insert into ids select 'alert',(public.command('submit_open_mat','{"title":"Friday open mat","venue":"Ralph Gracie SF","city":"San Francisco","weekday":5,"starts_minute":1080,"ends_minute":1200,"timezone":"UTC","style":"nogi","amenities":[]}',gen_random_uuid())->>'id')::uuid;
+reset role;
+select pg_temp.assert_true((select count(*)=0 from public.notifications where kind='open_mat_nearby'),'nothing before approval');
+set local role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000052',true);
+select public.command('review_open_mat',jsonb_build_object('id',(select id from ids where name='alert'),'decision','approve'),gen_random_uuid());
+select public.command('review_open_mat',jsonb_build_object('id',(select id from ids where name='alert'),'decision','approve','note','Updated note'),gen_random_uuid());
+reset role;
+select pg_temp.assert_true((select count(*)=1 from public.notifications where kind='open_mat_nearby'),'only 54 hears about it, once');
+select pg_temp.assert_true((select recipient='00000000-0000-0000-0000-000000000054' and actor is null and title='New open mat near you'
+ and message='Friday open mat at Ralph Gracie SF · Every Friday, 6:00 PM–8:00 PM' and entity_id=(select id from ids where name='alert')
+ from public.notifications where kind='open_mat_nearby'),'the alert reads well and opens the open mat');
+select pg_temp.assert_true((select o.next_attempt=private.daytime_send_at('UTC',n.created_at) from public.notification_outbox o join public.notifications n using(id) where n.kind='open_mat_nearby'),'held to daytime');
+select pg_temp.assert_true(private.daytime_send_at('UTC','2026-11-11 21:30+00')='2026-11-12 09:00+00','late evening waits for 9 AM');
+select pg_temp.assert_true(private.daytime_send_at('UTC','2026-11-11 06:00+00')='2026-11-11 09:00+00','early morning waits for 9 AM');
+select pg_temp.assert_true(private.daytime_send_at('UTC','2026-11-11 14:00+00')='2026-11-11 14:00+00','daytime sends now');
+select pg_temp.assert_true(private.daytime_send_at('America/Los_Angeles','2026-11-12 05:00+00')='2026-11-12 17:00+00','9 PM in Los Angeles waits for 9 AM there');
+select pg_temp.assert_true((select private.open_mat_when(m) from public.open_mats m where id=(select id from ids where name='once')) like '___, ___ %, 10:00 AM–12:00 PM','one-off wording');
 rollback;

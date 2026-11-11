@@ -26,8 +26,17 @@ Deno.serve(async (request: Request) => {
     for (const job of batch) {
       try {
         const [note] = await api(`notifications?id=eq.${job.id}&select=*`);
-        const quiet = note.kind === 'session_today';
-        if (quiet) {
+        // Session-day reminders and "New open mat near you" are quiet pushes.
+        const quiet = note.kind === 'session_today' || note.kind === 'open_mat_nearby';
+        if (note.kind === 'open_mat_nearby') {
+          // Held until daytime: skip it if the open mat was unpublished meanwhile.
+          const [mat] = await api(`open_mats?id=eq.${note.entity_id}&select=status`);
+          if (mat?.status !== 'live') {
+            await api(`notification_outbox?id=eq.${job.id}`,'PATCH',{delivered_at:new Date().toISOString(),last_error:null});
+            continue;
+          }
+        }
+        if (note.kind === 'session_today') {
           // Eligibility can change between queuing and delivery, especially on retries.
           const [session] = await api(`sessions?id=eq.${note.entity_id}&select=status,starts_at`);
           const [participant] = session?.status === 'planned' && Date.parse(session.starts_at) > Date.now()
