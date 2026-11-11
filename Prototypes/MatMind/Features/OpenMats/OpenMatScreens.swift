@@ -60,11 +60,9 @@ struct OpenMatFormScreen: View {
                         }
                     }
                     .padding(.top, 14)
-                    // Start times like a session's, then when it finishes.
-                    SessionTimeChoices(time: Binding(get: { draft.starts }, set: { setStart($0) }), calendar: .current, presets: Self.startTimes)
+                    // Start times like a session's.
+                    SessionTimeChoices(time: $draft.starts, calendar: .current, presets: Self.startTimes)
                         .padding(.top, 12)
-                    OpenMatEndTime(ends: $draft.ends)
-                        .padding(.top, 8)
                 }
 
                 SessionFormField("Location") {
@@ -128,16 +126,6 @@ struct OpenMatFormScreen: View {
     }
 
     static let startTimes = ["10:00 AM", "11:00 AM", "2:00 PM", "5:00 PM"]
-
-    /// A new start keeps the open mat's length, so "Until" moves with it.
-    private func setStart(_ start: String) {
-        if let old = OpenMatDraft.minutes(draft.starts), let new = OpenMatDraft.minutes(start),
-           let end = OpenMatDraft.minutes(draft.ends) {
-            let length = end > old ? end - old : 120
-            draft.ends = OpenMat.clock(min(new + length, 23 * 60 + 59))
-        }
-        draft.starts = start
-    }
 
     private var whenHint: String {
         if draft.repeats { return "Every \(OpenMat.weekdayNames[draft.weekday - 1])" }
@@ -274,42 +262,6 @@ private struct OpenMatWeekdays: View {
             }
         }
         .sensoryFeedback(.selection, trigger: weekday)
-    }
-}
-
-/// When it finishes: one "Until 1:00 PM" chip that opens the same time wheel as a
-/// session's Other time.
-private struct OpenMatEndTime: View {
-    @Binding var ends: String
-    @State private var editing = false
-    @State private var chosen = Date()
-
-    var body: some View {
-        MMTag("Until \(ends)", icon: "clock", size: .sm) {
-            chosen = todayAt(ends)
-            editing = true
-        }
-        .accessibilityLabel("Ends at \(ends)")
-        .accessibilityHint("Changes when it finishes")
-        .mmSheet(isPresented: $editing, title: "Ends at") {
-            DatePicker("Time", selection: $chosen, displayedComponents: .hourAndMinute)
-                .datePickerStyle(.wheel)
-                .labelsHidden()
-        } actions: {
-            MMButton("Use this time", fullWidth: true) {
-                let formatter = DateFormatter()
-                formatter.locale = Locale(identifier: "en_US_POSIX")
-                formatter.dateFormat = "h:mm a"
-                ends = formatter.string(from: chosen)
-                editing = false
-            }
-        }
-    }
-
-    private func todayAt(_ value: String) -> Date {
-        guard let minutes = OpenMatDraft.minutes(value),
-              let date = Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) else { return Date() }
-        return date
     }
 }
 

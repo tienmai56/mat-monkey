@@ -176,12 +176,12 @@ select public.command('review_open_mat',jsonb_build_object('id',(select id from 
 reset role;
 select pg_temp.assert_true((select count(*)=1 from public.notifications where kind='open_mat_nearby'),'only 54 hears about it, once');
 select pg_temp.assert_true((select recipient='00000000-0000-0000-0000-000000000054' and actor is null and title='New open mat near you'
- and message='Friday open mat at Ralph Gracie SF · Every Friday, 6:00 PM–8:00 PM' and entity_id=(select id from ids where name='alert')
+ and message='Friday open mat at Ralph Gracie SF · Every Friday, 6:00 PM' and entity_id=(select id from ids where name='alert')
  from public.notifications where kind='open_mat_nearby'),'the alert reads well and opens the open mat');
 select pg_temp.assert_true((select o.next_attempt=private.daytime_send_at('UTC',n.created_at) from public.notification_outbox o join public.notifications n using(id) where n.kind='open_mat_nearby'),'held to daytime');
 select pg_temp.assert_true(private.daytime_send_at('UTC','2026-11-11 21:30+00')='2026-11-12 09:00+00','late evening waits for 9 AM');
 select pg_temp.assert_true(private.daytime_send_at('UTC','2026-11-11 06:00+00')='2026-11-11 09:00+00','early morning waits for 9 AM');
 select pg_temp.assert_true(private.daytime_send_at('UTC','2026-11-11 14:00+00')='2026-11-11 14:00+00','daytime sends now');
 select pg_temp.assert_true(private.daytime_send_at('America/Los_Angeles','2026-11-12 05:00+00')='2026-11-12 17:00+00','9 PM in Los Angeles waits for 9 AM there');
-select pg_temp.assert_true((select private.open_mat_when(m) from public.open_mats m where id=(select id from ids where name='once')) like '___, ___ %, 10:00 AM–12:00 PM','one-off wording');
+select pg_temp.assert_true((select private.open_mat_when(m) from public.open_mats m where id=(select id from ids where name='once')) like '___, ___ %, 10:00 AM','one-off wording');
 rollback;

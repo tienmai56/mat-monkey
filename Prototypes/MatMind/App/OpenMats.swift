@@ -94,15 +94,16 @@ struct OpenMat: Identifiable, Hashable {
     static let weekdayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
     var weekdayName: String { Self.weekdayNames[max(0, min(6, weekday - 1))] }
-    var hours: String { "\(Self.clock(startsMinute))–\(Self.clock(endsMinute))" }
+    /// Open mats show their start, like training sessions.
+    var startTime: String { Self.clock(startsMinute) }
     var isOneOff: Bool { occursOn != nil }
-    /// "Every Saturday · 11:00 AM–1:00 PM", or "Sat, Nov 14 · 11:00 AM–1:00 PM" for a one-off.
+    /// "Every Saturday · 11:00 AM", or "Sat, Nov 14 · 11:00 AM" for a one-off.
     var schedule: String {
-        guard let occursOn, let date = Self.day(occursOn) else { return "Every \(weekdayName) · \(hours)" }
+        guard let occursOn, let date = Self.day(occursOn) else { return "Every \(weekdayName) · \(startTime)" }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "EEE, MMM d"
-        return "\(formatter.string(from: date)) · \(hours)"
+        return "\(formatter.string(from: date)) · \(startTime)"
     }
 
     /// "yyyy-MM-dd" as the start of that day in `calendar`.
@@ -148,7 +149,7 @@ struct OpenMat: Identifiable, Hashable {
         return calendar.date(byAdding: .day, value: days, to: today) ?? today
     }
 
-    /// The same ticket every other session uses: stub with the next date, gym and hours.
+    /// The same ticket every other session uses: stub with the next date, gym and start time.
     func ticket(calendar: Calendar = .current) -> Session {
         let date = nextDate(calendar: calendar)
         let formatter = DateFormatter()
@@ -159,7 +160,7 @@ struct OpenMat: Identifiable, Hashable {
         let day = formatter.string(from: date)
         formatter.dateFormat = "MMM"
         return Session(id: id, title: title, day: day, date: calendar.component(.day, from: date),
-                       month: formatter.string(from: date), time: hours, gym: venue, organizer: createdBy,
+                       month: formatter.string(from: date), time: startTime, gym: venue, organizer: createdBy,
                        people: goingIDs.map { Attendee(id: $0, status: .going) })
     }
 }
@@ -190,7 +191,6 @@ struct OpenMatDraft: Equatable {
     var repeats = true
     var date: Date = Calendar.current.startOfDay(for: Date())
     var starts = "11:00 AM"
-    var ends = "1:00 PM"
     var style: OpenMatStyle = .both
     var amenities: Set<OpenMatAmenity> = []
     var note = ""
@@ -207,7 +207,6 @@ struct OpenMatDraft: Equatable {
         repeats = !mat.isOneOff
         if let occursOn = mat.occursOn, let day = OpenMat.day(occursOn) { date = day }
         starts = OpenMat.clock(mat.startsMinute)
-        ends = OpenMat.clock(mat.endsMinute)
         style = mat.style
         amenities = Set(mat.amenities)
         note = mat.note
@@ -218,6 +217,10 @@ struct OpenMatDraft: Equatable {
     static func suggestedTitle(weekday: Int) -> String {
         "\(OpenMat.weekdayNames[max(0, min(6, weekday - 1))]) open mat"
     }
+
+    /// Open mats have no end time in the form: they're kept for two hours after the start
+    /// (until midnight at most), so one happening today stays joinable while it's on.
+    static func endMinute(after start: Int) -> Int { min(start + 120, 24 * 60) }
 
     /// Minutes after midnight for "h:mm a".
     static func minutes(_ clock: String) -> Int? {
@@ -238,14 +241,13 @@ struct OpenMatDraft: Equatable {
     var problem: String? {
         if trimmed(venue).isEmpty { return "Add the gym." }
         if trimmed(city).isEmpty { return "Pick your gym from the suggestions so we can put it on the map." }
-        guard let start = Self.minutes(starts), let end = Self.minutes(ends) else { return "Pick a start and end time." }
-        if end <= start { return "The open mat has to end after it starts." }
+        guard let start = Self.minutes(starts) else { return "Pick a start time." }
         if !repeats {
             let calendar = Calendar.current, today = calendar.startOfDay(for: Date())
             if date < today { return "Pick a date that hasn't happened yet." }
             let now = Date()
             let minuteNow = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
-            if date == today && end <= minuteNow { return "That time has already passed today." }
+            if date == today && start <= minuteNow { return "That time has already passed today." }
         }
         return nil
     }
@@ -254,7 +256,7 @@ struct OpenMatDraft: Equatable {
         var body: [String: Any] = [
             "title": trimmed(title).isEmpty ? Self.suggestedTitle(weekday: dayOfWeek) : trimmed(title),
             "venue": trimmed(venue), "city": trimmed(city), "weekday": dayOfWeek,
-            "starts_minute": Self.minutes(starts) ?? 0, "ends_minute": Self.minutes(ends) ?? 0,
+            "starts_minute": Self.minutes(starts) ?? 0, "ends_minute": Self.endMinute(after: Self.minutes(starts) ?? 0),
             "timezone": timezone, "style": style.rawValue,
             "amenities": OpenMatAmenity.allCases.filter { amenities.contains($0) }.map(\.rawValue),
             "note": trimmed(note)
