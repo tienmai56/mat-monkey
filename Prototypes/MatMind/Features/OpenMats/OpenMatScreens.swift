@@ -50,7 +50,7 @@ struct OpenMatFormScreen: View {
                     }
                 }
 
-                SessionFormField("When", hint: whenHint) {
+                SessionFormField("When") {
                     MMTabs(items: [MMTabItem("weekly", "Weekly"), MMTabItem("once", "One-off")], selection: Binding(
                         get: { draft.repeats ? "weekly" : "once" },
                         set: { setRepeats($0 == "weekly") }
@@ -131,14 +131,6 @@ struct OpenMatFormScreen: View {
     }
 
     static let startTimes = ["10:00 AM", "11:00 AM", "2:00 PM", "5:00 PM"]
-
-    private var whenHint: String {
-        if draft.repeats { return "Every \(OpenMat.weekdayNames[draft.weekday - 1])" }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "EEE, MMM d"
-        return formatter.string(from: draft.date)
-    }
 
     /// Where the city comes from, now that it isn't typed: found from the gym you pick.
     private var cityLine: String? {
