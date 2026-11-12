@@ -20,8 +20,8 @@ struct WidgetSnapshot: Codable, Equatable {
     struct Rhythm: Codable, Equatable {
         /// False on accounts whose backend doesn't support Quick Log yet: no Log button.
         var quickLogAvailable: Bool
-        /// Entries per local day, keyed "yyyy-MM-dd". Quick logs plus past sessions you
-        /// hosted or joined: the same entries behind the app's ×N day badges.
+        /// Quick logs per local day, keyed "yyyy-MM-dd". Planned and attended sessions
+        /// are excluded, even when Quick Log is unavailable.
         var entries: [String: Int]
     }
 
