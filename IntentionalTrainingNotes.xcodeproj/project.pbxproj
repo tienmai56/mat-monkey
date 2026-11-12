@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		CA1E00000000000000000001 /* CalendarSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1E00000000000000000002 /* CalendarSyncTests.swift */; };
+		4D4F4E5245560000000000C1 /* MonthReviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D4F4E5245560000000000C2 /* MonthReviewTests.swift */; };
 		670A1C2D3E4F5A6B7C8D9E01 /* GoalVideoPreparation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670A1C2D3E4F5A6B7C8D9E02 /* GoalVideoPreparation.swift */; };
 		5708A1E2C3D4B5A6F7E8D901 /* StoryShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5708A1E2C3D4B5A6F7E8D902 /* StoryShare.swift */; };
 		670A1C2D3E4F5A6B7C8D9E11 /* GoalVideoPreparationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670A1C2D3E4F5A6B7C8D9E12 /* GoalVideoPreparationTests.swift */; };
@@ -78,6 +79,8 @@
 		0A3E4A7000000000000000A2 /* Prototypes/MatMind/Features/OpenMats/OpenMatScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A3E4A7000000000000000B2 /* Prototypes/MatMind/Features/OpenMats/OpenMatScreens.swift */; };
 		B15F6A784CA14D3B8E070101 /* Prototypes/MatMind/Features/Activity/QuickLogSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B15F6A784CA14D3B8E070102 /* Prototypes/MatMind/Features/Activity/QuickLogSheet.swift */; };
 		B15F6A784CA14D3B8E070201 /* Prototypes/MatMind/App/TechniqueTrend.swift in Sources */ = {isa = PBXBuildFile; fileRef = B15F6A784CA14D3B8E070202 /* Prototypes/MatMind/App/TechniqueTrend.swift */; };
+		4D4F4E5245560000000000B1 /* Prototypes/MatMind/Features/Review/MonthReviewScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D4F4E5245560000000000B2 /* Prototypes/MatMind/Features/Review/MonthReviewScreen.swift */; };
+		4D4F4E5245560000000000A1 /* Prototypes/MatMind/App/MonthReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D4F4E5245560000000000A2 /* Prototypes/MatMind/App/MonthReview.swift */; };
 		B15F6A784CA14D3B8E070211 /* Prototypes/MatMind/Features/Profile/TechniqueStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = B15F6A784CA14D3B8E070212 /* Prototypes/MatMind/Features/Profile/TechniqueStats.swift */; };
 		C27A1E5D4B3F4A6E9D0C1101 /* Prototypes/MatMind/Features/Profile/TrainingCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = C27A1E5D4B3F4A6E9D0C1102 /* Prototypes/MatMind/Features/Profile/TrainingCalendar.swift */; };
 		B1C64B7570AA764BC692E0A9 /* Prototypes/MatMind/Resources/Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9F6A715634014148DD4B6D43 /* Prototypes/MatMind/Resources/Assets.xcassets */; };
@@ -178,6 +181,7 @@
 
 /* Begin PBXFileReference section */
 		CA1E00000000000000000002 /* CalendarSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarSyncTests.swift; sourceTree = "<group>"; };
+		4D4F4E5245560000000000C2 /* MonthReviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonthReviewTests.swift; sourceTree = "<group>"; };
 		670A1C2D3E4F5A6B7C8D9E02 /* GoalVideoPreparation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Goals/GoalVideoPreparation.swift; sourceTree = SOURCE_ROOT; };
 		5708A1E2C3D4B5A6F7E8D902 /* StoryShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Activity/StoryShare.swift; sourceTree = SOURCE_ROOT; };
 		670A1C2D3E4F5A6B7C8D9E12 /* GoalVideoPreparationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntentionalTrainingNotesTests/GoalVideoPreparationTests.swift; sourceTree = SOURCE_ROOT; };
@@ -263,6 +267,8 @@
 		0A3E4A7000000000000000B2 /* Prototypes/MatMind/Features/OpenMats/OpenMatScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/OpenMats/OpenMatScreens.swift; sourceTree = SOURCE_ROOT; };
 		B15F6A784CA14D3B8E070102 /* Prototypes/MatMind/Features/Activity/QuickLogSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Activity/QuickLogSheet.swift; sourceTree = SOURCE_ROOT; };
 		B15F6A784CA14D3B8E070202 /* Prototypes/MatMind/App/TechniqueTrend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/App/TechniqueTrend.swift; sourceTree = SOURCE_ROOT; };
+		4D4F4E5245560000000000B2 /* Prototypes/MatMind/Features/Review/MonthReviewScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Review/MonthReviewScreen.swift; sourceTree = SOURCE_ROOT; };
+		4D4F4E5245560000000000A2 /* Prototypes/MatMind/App/MonthReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/App/MonthReview.swift; sourceTree = SOURCE_ROOT; };
 		B15F6A784CA14D3B8E070212 /* Prototypes/MatMind/Features/Profile/TechniqueStats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Profile/TechniqueStats.swift; sourceTree = SOURCE_ROOT; };
 		C27A1E5D4B3F4A6E9D0C1102 /* Prototypes/MatMind/Features/Profile/TrainingCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Profile/TrainingCalendar.swift; sourceTree = SOURCE_ROOT; };
 		B7294687A3A9918588C4CBAE /* StatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StatView.swift; path = IntentionalTrainingNotes/Features/Stats/StatView.swift; sourceTree = SOURCE_ROOT; };
@@ -407,6 +413,7 @@
 			children = (
 				111111111111111111111005 /* IntentionalTrainingNotesTests.swift */,
 				CA1E00000000000000000002 /* CalendarSyncTests.swift */,
+				4D4F4E5245560000000000C2 /* MonthReviewTests.swift */,
 			);
 			path = IntentionalTrainingNotesTests;
 			sourceTree = "<group>";
@@ -612,6 +619,8 @@
 				B15F6A784CA14D3B8E070212 /* Prototypes/MatMind/Features/Profile/TechniqueStats.swift */,
 				C27A1E5D4B3F4A6E9D0C1102 /* Prototypes/MatMind/Features/Profile/TrainingCalendar.swift */,
 				B15F6A784CA14D3B8E070202 /* Prototypes/MatMind/App/TechniqueTrend.swift */,
+				4D4F4E5245560000000000B2 /* Prototypes/MatMind/Features/Review/MonthReviewScreen.swift */,
+				4D4F4E5245560000000000A2 /* Prototypes/MatMind/App/MonthReview.swift */,
 				348BD8E8056701917AE42710 /* Prototypes/MatMind/Features/Complete/CompleteScreen.swift */,
 				5D97BD0D27AB580CB8A20980 /* Prototypes/MatMind/Features/Create/CreateScreen.swift */,
 				8E011F642F514AAEA036CD02 /* Prototypes/MatMind/Features/Create/SessionDaySelection.swift */,
@@ -939,6 +948,8 @@
 				B15F6A784CA14D3B8E070211 /* Prototypes/MatMind/Features/Profile/TechniqueStats.swift in Sources */,
 				C27A1E5D4B3F4A6E9D0C1101 /* Prototypes/MatMind/Features/Profile/TrainingCalendar.swift in Sources */,
 				B15F6A784CA14D3B8E070201 /* Prototypes/MatMind/App/TechniqueTrend.swift in Sources */,
+				4D4F4E5245560000000000B1 /* Prototypes/MatMind/Features/Review/MonthReviewScreen.swift in Sources */,
+				4D4F4E5245560000000000A1 /* Prototypes/MatMind/App/MonthReview.swift in Sources */,
 				2A7AAF37A22E06B2F714D488 /* Prototypes/MatMind/Features/Complete/CompleteScreen.swift in Sources */,
 				AB9B2BC30629B3A05BFD3C49 /* Prototypes/MatMind/Features/Create/CreateScreen.swift in Sources */,
 				8E011F642F514AAEA036CD01 /* Prototypes/MatMind/Features/Create/SessionDaySelection.swift in Sources */,
@@ -1036,6 +1047,7 @@
 				670A1C2D3E4F5A6B7C8D9E11 /* GoalVideoPreparationTests.swift in Sources */,
 				57494447455400000000001A /* WidgetSnapshotTests.swift in Sources */,
 				CA1E00000000000000000001 /* CalendarSyncTests.swift in Sources */,
+				4D4F4E5245560000000000C1 /* MonthReviewTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

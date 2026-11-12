@@ -24,6 +24,13 @@ struct ActivityScreen: View {
                 MMHeaderActions()
             })
         } content: {
+            // Last month's review: here on the 1st and 2nd, then it leaves on its own.
+            if let period = mm.monthReviewPeriod(at: now) {
+                MonthReviewEntryCard(period: period)
+                    .padding(.horizontal, MMSpace.s6)
+                    .padding(.top, MMSpace.s2)
+                    .padding(.bottom, MMSpace.s6)
+            }
             if mm.quickTrainingLogEnabled {
                 TrainingWeekCard(anchor: now, isActivity: true)
                     .accessibilityIdentifier("activity-training-calendar")

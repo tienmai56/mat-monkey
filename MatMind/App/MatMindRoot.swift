@@ -201,8 +201,16 @@ struct MatMindRoot: View {
     }
 
     private func openNotification() {
-        guard model.userID != nil, let info = SocialPushCoordinator.pending,
-              let id = info["entity_id"] as? String else { return }
+        guard model.userID != nil, let info = SocialPushCoordinator.pending else { return }
+        // "Your October, rolled up." carries no entity: it opens the review itself.
+        if info["kind"] as? String == "month_review" {
+            // Wait for this account's profile, or the review has nobody to address.
+            guard !ui.me.name.isEmpty else { return }
+            SocialPushCoordinator.pending = nil
+            ui.openMonthReview()
+            return
+        }
+        guard let id = info["entity_id"] as? String else { return }
         SocialPushCoordinator.pending = nil
         guard let rawKind = info["kind"] as? String,
               let kind = AppNotification.Kind(rawValue: rawKind),
@@ -1452,6 +1460,13 @@ final class LiveMatMindRuntime: AppRuntime {
         try Task.checkCancellation()
         guard model.userID == owner else { throw CancellationError() }
         return rows.map(person)
+    }
+    func monthReviewTopic(_ entries: [MonthReviewTopicEntry]) async -> MonthReviewTopicAnswer {
+        // Unavailable on failure (offline, or before the function ships): the card keeps its on-device guess.
+        guard let owner = model.userID,
+              let topic = try? await model.backend.monthReviewTopic(entries.map(\.payload)),
+              model.userID == owner else { return .unavailable }
+        return topic.map(MonthReviewTopicAnswer.topic) ?? .none
     }
     func gymMates() async -> [Person]? {
         // nil on failure (or before the migration ships): the card just leaves gym mates out.

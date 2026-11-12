@@ -28,6 +28,12 @@ struct MMAppShell: View {
                 .environment(mm)
                 .modifier(ShellToast())
         }
+        .fullScreenCover(item: $mm.monthReviewOpen) { period in
+            MonthReviewStory(period: period)
+                .environment(mm)
+                .environment(\.allowsSamplePhotos, !mm.isLive)
+                .modifier(ShellToast())
+        }
 #if DEBUG || MAT_MIND_PROTOTYPE
         .sheet(isPresented: $mm.showDemoPanel) {
             if !mm.isLive { DemoPanel() }
