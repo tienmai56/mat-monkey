@@ -3089,6 +3089,43 @@ final class BackendSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testOpenMatLinksUseTrainingInvitationContinuationAndOpenMatDetails() async throws {
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(), openMatSharing: true)
+        let fresh = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
+        let (client, _) = try makeClient(credential: fresh, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
+        ui.runtime = runtime
+        let token = String(repeating: "a1", count: 32)
+        let link = InvitationLinks.make(kind: "session", token: token, host: "mymatmonkey.com", httpsEnabled: true)
+        model.handle(link)
+        XCTAssertEqual(model.pendingLink, link, "Signed-out recipients retain the same pending invitation through sign-in")
+        XCTAssertFalse(ui.isSignedIn)
+
+        model.userID = "owner"
+        _ = await runtime.connect(link.absoluteString)
+        XCTAssertNil(model.error)
+        XCTAssertNil(model.pendingLink)
+        XCTAssertEqual(ui.path.last, .openMatDetail(id: "shared-mat"))
+        let mat = try XCTUnwrap(ui.openMat("shared-mat"))
+        XCTAssertEqual(mat.title, "Holiday open mat")
+        XCTAssertFalse(mat.meGoing, "Opening details leaves the attendance choice unanswered")
+        XCTAssertTrue(ui.upcoming.isEmpty, "A shared open mat does not create a duplicate training session")
+
+        let copied = await runtime.copyOpenMatLink(mat.id)
+        XCTAssertTrue(copied)
+        XCTAssertEqual(UIPasteboard.general.url, model.link(kind: "session", token: token))
+        let requests = await fixture.requests
+        let commands = try requests.filter { $0.url?.path == "/rest/v1/rpc/command" }.map {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap($0.httpBody)) as? [String: Any])
+        }
+        XCTAssertEqual(commands.compactMap { $0["operation"] as? String }, ["join_link", "open_mat_token"])
+        XCTAssertEqual((commands[0]["payload"] as? [String: String])?["token"], token)
+        XCTAssertEqual((commands[1]["payload"] as? [String: String])?["id"], mat.id)
+    }
+
+    @MainActor
     func testLiveFriendCodeAndScansSurviveInvitationHostChanges() async throws {
         let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data())
         let fresh = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
@@ -3768,6 +3805,7 @@ private actor BackendHTTPFixture {
     private let rhythmRows: [RhythmSession]
     private let usernameRows: [SocialRow]
     private let followUsernameStatus: Int
+    private let openMatSharing: Bool
     private let loseCreateResponseAt: Int?
     private var createAttempts = 0
     private var createReceipts: [String: (payload: Data, id: String)] = [:]
@@ -3776,7 +3814,7 @@ private actor BackendHTTPFixture {
     init(failureStatus: Int, failureBody: Data, rejectFreshToken: Bool = false, refreshStatus: Int = 200, refreshBody: Data? = nil,
          snapshotError: URLError.Code? = nil, snapshotStarted: XCTestExpectation? = nil, holdSnapshots: Bool = false, loseCreateResponseAt: Int? = nil, rhythmRows: [RhythmSession] = [], usernameRows: [SocialRow] = [], followUsernameStatus: Int = 200,
          likeStarted: XCTestExpectation? = nil, holdLikes: Bool = false, likeStatus: Int = 200,
-         acknowledgementStarted: XCTestExpectation? = nil) {
+         acknowledgementStarted: XCTestExpectation? = nil, openMatSharing: Bool = false) {
         self.failureStatus = failureStatus
         self.failureBody = failureBody
         self.rejectFreshToken = rejectFreshToken
@@ -3789,6 +3827,7 @@ private actor BackendHTTPFixture {
         self.rhythmRows = rhythmRows
         self.usernameRows = usernameRows
         self.followUsernameStatus = followUsernameStatus
+        self.openMatSharing = openMatSharing
         self.likeStarted = likeStarted
         self.holdLikes = holdLikes
         self.likeStatus = likeStatus
@@ -3852,6 +3891,9 @@ private actor BackendHTTPFixture {
         if request.url?.path == "/rest/v1/rpc/search_usernames" {
             return (200, try JSONEncoder().encode(usernameRows))
         }
+        if openMatSharing, request.url?.path == "/rest/v1/rpc/open_mat_board" {
+            return (200, Data(#"{"admin":false,"mine":[],"review":[],"live":[{"id":"shared-mat","created_by":"partner","creator_name":"Sam","title":"Holiday open mat","venue":"Gym","city":"San Francisco","weekday":6,"starts_minute":660,"ends_minute":780,"timezone":"America/Los_Angeles","style":"both","amenities":[],"status":"live","me_going":false,"going_ids":[],"going_count":0}]}"#.utf8))
+        }
         if request.url?.path == "/rest/v1/rpc/command", let body = request.httpBody,
            let command = try JSONSerialization.jsonObject(with: body) as? [String: Any],
            command["operation"] as? String == "follow_username" {
@@ -3885,6 +3927,12 @@ private actor BackendHTTPFixture {
             }
             if command["operation"] as? String == "redeem_friend" {
                 return (200, Data(#"{"id":"partner"}"#.utf8))
+            }
+            if openMatSharing, command["operation"] as? String == "join_link" {
+                return (200, Data(#"{"open_mat_id":"shared-mat"}"#.utf8))
+            }
+            if openMatSharing, command["operation"] as? String == "open_mat_token" {
+                return (200, try JSONSerialization.data(withJSONObject: ["token": String(repeating: "a1", count: 32)]))
             }
         }
         if request.url?.path == "/rest/v1/rpc/command", let body = request.httpBody,

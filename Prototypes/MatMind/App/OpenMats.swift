@@ -283,6 +283,18 @@ enum PlaceCity {
 }
 
 extension AppModel {
+    /// Use the same invitation URL and sign-in continuation as a training link.
+    /// Copying or opening it never answers the recipient's attendance choice.
+    func copyOpenMatLink(_ id: String) async {
+        guard !savingOpenMat, openMat(id)?.status == .live else { return }
+        savingOpenMat = true
+        defer { savingOpenMat = false }
+        if isLive {
+            guard let runtime, await runtime.copyOpenMatLink(id) else { return }
+        }
+        showToast("Invite link copied", .success)
+    }
+
     var openMatsNearby: [OpenMat] { openMatBoard.live }
     var myOpenMats: [OpenMat] { openMatBoard.mine }
     /// Your newest submission that isn't live yet: shown on the Activity card.
@@ -380,7 +392,9 @@ extension AppModel {
         savingOpenMat = true
         defer { savingOpenMat = false }
         if isLive {
-            guard let runtime, await runtime.perform("set_open_mat_attendance", ["id": id, "going": going]) else { return }
+            var payload: [String: Any] = ["id": id, "going": going]
+            if let day = mat.nextOn { payload["occurs_on"] = day }
+            guard let runtime, await runtime.perform("set_open_mat_attendance", payload) else { return }
             await loadOpenMats()
         } else {
             updatePreviewOpenMat(id) { mat in
