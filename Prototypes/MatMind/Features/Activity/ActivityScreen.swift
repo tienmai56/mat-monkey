@@ -2090,8 +2090,8 @@ struct TrainingWeekCard: View {
         let today = TrainingCalendar.calendar.isDateInToday(date)
         let future = TrainingCalendar.calendar.startOfDay(for: date) > TrainingCalendar.calendar.startOfDay(for: Date())
         let planned = !mm.openPlans(date).isEmpty
-        // Activity shows quick logs only; the plan itself is just the calendar badge.
-        let quick = mm.dayLogs(date).count
+        // Count the same confirmed entries as Stats; open plans remain reminders only.
+        let count = mm.entryCount(date)
         let removable = mm.canRemoveQuickLog(on: date)
         let weekday = Text(date.formatted(.dateTime.weekday(.narrow)))
             .mmFont(.body, 11, .semibold, lineHeight: 1)
@@ -2104,9 +2104,9 @@ struct TrainingWeekCard: View {
                         .mmFont(.display, 16, lineHeight: 1)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                        .foregroundStyle(quick > 0 ? MMColor.white : future ? MMColor.ink400 : MMColor.paper)
+                        .foregroundStyle(count > 0 ? MMColor.white : future ? MMColor.ink400 : MMColor.paper)
                         .frame(width: 40, height: 40)
-                        .background(quick > 0 ? MMColor.coral500 : future ? .clear : MMColor.paper.opacity(0.10), in: Circle())
+                        .background(count > 0 ? MMColor.coral500 : future ? .clear : MMColor.paper.opacity(0.10), in: Circle())
                         .overlay {
                             Circle().strokeBorder(today ? MMColor.coral500 : future ? MMColor.paper.opacity(planned ? 0.50 : 0.14) : .clear,
                                                   style: StrokeStyle(lineWidth: today ? 2 : 1.5, dash: future && planned ? [3, 3] : []))
@@ -2116,7 +2116,7 @@ struct TrainingWeekCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(DayPressStyle())
-            .accessibilityLabel("\(date.formatted(.dateTime.weekday(.wide).month(.wide).day())), \(quick) training \(quick == 1 ? "log" : "logs")\(planned ? ", planned session" : "")")
+            .accessibilityLabel("\(date.formatted(.dateTime.weekday(.wide).month(.wide).day())), \(count) training \(count == 1 ? "session" : "sessions")\(planned ? ", planned session" : "")")
             .accessibilityHint(future ? "Future day" : "Logs training now")
             .accessibilityActions {
                 if removable {
@@ -2129,26 +2129,28 @@ struct TrainingWeekCard: View {
                 weekday.hidden().accessibilityHidden(true).allowsHitTesting(false)
                 Color.clear.frame(width: 40, height: 40).allowsHitTesting(false)
                     .overlay(alignment: .topTrailing) {
-                        if quick > 0 {
+                        if count > 0 {
                             Button { Task { await mm.removeLatestQuickLog(on: date, inline: true) } } label: {
-                                TrainingCountBadge(count: quick)
+                                TrainingCountBadge(count: count)
                                     .frame(width: 24, height: 24).contentShape(Circle())
                             }
                             .buttonStyle(.plain)
                             .disabled(!removable)
-                            .accessibilityLabel("Remove one quick log from \(date.formatted(.dateTime.month(.wide).day()))")
-                            .accessibilityValue("\(quick) training \(quick == 1 ? "log" : "logs")")
+                            .accessibilityLabel(removable
+                                ? "Remove one quick log from \(date.formatted(.dateTime.month(.wide).day()))"
+                                : "Training on \(date.formatted(.dateTime.month(.wide).day()))")
+                            .accessibilityValue("\(count) training \(count == 1 ? "session" : "sessions")")
                             .offset(x: 6, y: -6)
                         }
                     }
-                    .overlay(alignment: quick > 0 ? .bottomTrailing : .topTrailing) {
+                    .overlay(alignment: count > 0 ? .bottomTrailing : .topTrailing) {
                         if planned {
                             // A reminder only: taps fall through to the day, which logs like any other.
                             MMIcon("calendar", size: 11, color: MMColor.paper)
                                 .frame(width: 18, height: 18)
                                 .background(MMColor.ink700, in: Circle())
                                 .background { Circle().fill(MMColor.ink900).padding(-2) }
-                                .offset(x: 6, y: quick > 0 ? 6 : -6)
+                                .offset(x: 6, y: count > 0 ? 6 : -6)
                                 .allowsHitTesting(false)
                                 .accessibilityHidden(true)
                         }
@@ -2157,7 +2159,7 @@ struct TrainingWeekCard: View {
             .frame(maxWidth: .infinity, minHeight: 66)
         }
         .disabled(mm.busy || mm.trainingTap(date, isActivity: true) == .disabled)
-        .modifier(TrainingPop(trigger: quick))
+        .modifier(TrainingPop(trigger: count))
     }
 
     /// The log, its Undo and the follow-up land in the same frame as the tap; the save runs behind them.

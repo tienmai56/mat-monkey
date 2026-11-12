@@ -2226,10 +2226,13 @@ extension AppModel {
             .filter { seen.insert($0.id).inserted }
     }
     func dayLogs(_ date: Date) -> [QuickLog] { quickLogs.filter { $0.loggedOn == TrainingCalendar.key(date) } }
+    /// The same confirmed records feed the home log and the profile stamps.
+    var confirmedTrainingSessions: [Session] {
+        calendarSessions.filter { $0.startsAt != nil && $0.people.contains { $0.id == "me" && $0.attended } }
+    }
     func daySessions(_ date: Date) -> [Session] {
-        calendarSessions.filter { s in
+        confirmedTrainingSessions.filter { s in
             s.startsAt.map { TrainingCalendar.calendar.isDate($0, inSameDayAs: date) } == true
-                && s.people.contains { $0.id == "me" && $0.attended }
         }
     }
     func openPlans(_ date: Date) -> [Session] {

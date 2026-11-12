@@ -27,7 +27,8 @@ struct ProfileScreen: View {
 
     var body: some View {
         let me = mm.me
-        let history = ProfileHistory(posts: mm.posts.filter { $0.participants.contains("me") })
+        let galleryHistory = ProfileHistory(posts: mm.posts.filter { $0.participants.contains("me") })
+        let history = mm.trainingStampHistory()
         MMScreen(tabPadding: true) {
             MMHeader(title: "Stats", large: true, showMark: false, trailing: {
                 MMIconButton("settings", variant: .filled, label: "Settings") { openSettings() }
@@ -75,7 +76,7 @@ struct ProfileScreen: View {
             switch section {
             case .progress: ProfileProgressSection()
             case .activity: ProfileActivitySection(history: history).accessibilityIdentifier("profile-activity-calendar")
-            case .gallery: ProfileGallerySection(history: history)
+            case .gallery: ProfileGallerySection(history: galleryHistory)
             }
         }
         .onAppear { openRequestedSection() }
@@ -407,6 +408,8 @@ struct ProfileHistory {
     struct Item: Identifiable {
         let post: Post
         let day: Date
+        var quickLogID: String? = nil
+        var unsharedSessionID: String? = nil
         var id: String { post.id }
     }
 
@@ -419,6 +422,12 @@ struct ProfileHistory {
     let items: [Item]
     let calendar: Calendar
     let now: Date
+
+    init(items: [Item], now: Date = Date()) {
+        self.calendar = TrainingCalendar.calendar
+        self.now = now
+        self.items = items.sorted { $0.day > $1.day }
+    }
 
     init(posts: [Post], now: Date = Date()) {
         var calendar = Calendar(identifier: .gregorian)
@@ -524,6 +533,39 @@ struct ProfileHistory {
             }
         }
         return groups
+    }
+}
+
+extension AppModel {
+    /// Posts decorate confirmed sessions; they never create another training entry.
+    /// Quick logs use their selected calendar day, regardless of when they were saved.
+    func trainingStampHistory(now: Date = Date()) -> ProfileHistory {
+        guard quickTrainingLogEnabled else {
+            return ProfileHistory(posts: posts.filter { $0.participants.contains("me") }, now: now)
+        }
+        var items = confirmedTrainingSessions.compactMap { session -> ProfileHistory.Item? in
+            guard let day = session.startsAt else { return nil }
+            let post = posts.first { $0.sessionID == session.id && $0.participants.contains("me") }
+            let ticket = post ?? Post(id: "session-\(session.id)", organizer: session.organizer,
+                                     title: session.title, gym: session.gym, date: "", ago: "",
+                                     participants: session.people.filter { $0.attended }.map(\.id),
+                                     caption: "", likes: [], extraLikes: 0, comments: [],
+                                     occurredAt: day, sessionID: session.id)
+            return ProfileHistory.Item(post: ticket, day: day, unsharedSessionID: post == nil ? session.id : nil)
+        }
+        let formatter = DateFormatter()
+        formatter.calendar = TrainingCalendar.calendar
+        formatter.timeZone = TrainingCalendar.calendar.timeZone
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        for log in quickLogs {
+            guard let day = formatter.date(from: log.loggedOn) else { continue }
+            let ticket = Post(id: "quick-log-\(log.id)", organizer: "me", title: "Quick training log",
+                              gym: "", date: "", ago: "", participants: ["me"], caption: "",
+                              likes: [], extraLikes: 0, comments: [], occurredAt: day)
+            items.append(ProfileHistory.Item(post: ticket, day: day, quickLogID: log.id))
+        }
+        return ProfileHistory(items: items, now: now)
     }
 }
 

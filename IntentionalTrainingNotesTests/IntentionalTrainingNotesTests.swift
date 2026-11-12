@@ -4752,6 +4752,53 @@ final class MonkeyTests: XCTestCase {
 }
 
 final class TrainingCalendarTests: XCTestCase {
+    @MainActor func testStampsMatchHomeEntriesInsteadOfCountingPosts() throws {
+        let ui = AppModel(live: true)
+        ui.quickTrainingLogBackendAvailable = true
+        let day = TrainingCalendar.calendar.startOfDay(for: Date())
+        let yesterday = try XCTUnwrap(TrainingCalendar.calendar.date(byAdding: .day, value: -1, to: day))
+        let session = Session(id: "confirmed", title: "Rolls", day: "Tue", date: 10, month: "Nov", time: "12:00", gym: "Gym", organizer: "me",
+                              people: [Attendee(id: "me", status: .going, attended: true)], startsAt: day)
+        // The same session can occur in more than one local collection.
+        ui.completedSessions = [session]
+        ui.upcoming = [session]
+        let post = Post(id: "shared", organizer: "me", title: "Rolls", gym: "Gym", date: "", ago: "",
+                        participants: ["me"], caption: "", likes: [], extraLikes: 0, comments: [],
+                        occurredAt: day, sessionID: session.id)
+        let duplicate = Post(id: "duplicate", organizer: "me", title: "Rolls", gym: "Gym", date: "", ago: "",
+                             participants: ["me"], caption: "", likes: [], extraLikes: 0, comments: [],
+                             occurredAt: day, sessionID: session.id)
+        let stale = Post(id: "stale", organizer: "me", title: "Old post", gym: "", date: "", ago: "",
+                         participants: ["me"], caption: "", likes: [], extraLikes: 0, comments: [], occurredAt: day)
+        ui.posts = [post, duplicate, stale]
+        ui.quickLogs = [QuickLog(id: "today", loggedOn: TrainingCalendar.key(day), loggedAt: day, timezone: "UTC"),
+                        QuickLog(id: "backdated", loggedOn: TrainingCalendar.key(yesterday), loggedAt: day, timezone: "Pacific/Kiritimati")]
+
+        func count(_ date: Date) -> Int {
+            ui.trainingStampHistory().items.filter { TrainingCalendar.calendar.isDate($0.day, inSameDayAs: date) }.count
+        }
+        XCTAssertEqual(ui.entryCount(day), 2)
+        XCTAssertEqual(count(day), ui.entryCount(day), "Sharing and duplicate posts must not add stamps")
+        XCTAssertEqual(count(yesterday), ui.entryCount(yesterday), "Backdated logs belong on the selected day")
+        XCTAssertEqual(ui.trainingStampHistory().items.first { $0.post.sessionID == session.id }?.post.id, post.id)
+
+        ui.posts = []
+        XCTAssertEqual(count(day), 2, "Unshared attendance counts even when its post is absent")
+        XCTAssertEqual(ui.trainingStampHistory().items.first { $0.post.sessionID == session.id }?.unsharedSessionID, session.id)
+        ui.quickLogs.removeAll { $0.id == "today" }
+        XCTAssertEqual(count(day), ui.entryCount(day), "Removal or Undo updates both views")
+        ui.completedSessions = []
+        ui.upcoming[0].people[0].attended = false
+        XCTAssertEqual(count(day), 0, "An open plan is not a confirmed entry")
+        ui.clearLiveData()
+        XCTAssertTrue(ui.trainingStampHistory().items.isEmpty)
+        ui.quickTrainingLogBackendAvailable = true
+        ui.quickLogs = [QuickLog(id: "first", loggedOn: TrainingCalendar.key(day), loggedAt: day, timezone: "UTC"),
+                        QuickLog(id: "second", loggedOn: TrainingCalendar.key(day), loggedAt: day, timezone: "UTC")]
+        XCTAssertEqual(count(day), 2, "Quick-log-only days get the same ×2 stamp as Home")
+        XCTAssertEqual(count(day), ui.entryCount(day))
+    }
+
     @MainActor func testDaySheetClassificationAndCountsDaysNotEntries() {
         let ui = AppModel(live: true)
         let day = TrainingCalendar.calendar.startOfDay(for: Date())
