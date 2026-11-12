@@ -1,5 +1,7 @@
 # Mat Monkey iOS
 
+**Training stamp counts:** Stats → Activity and Home’s quick training log both count quick logs plus confirmed attendance. Home’s current-week badge now includes confirmed sessions too. Sharing a post never adds another session, and backdated logs stamp the selected day. This client fix requires a new iOS build.
+
 **Product insights:** a private onboarding, weekly engagement and feature-adoption dashboard is available at [Mat Monkey Insights](https://mat-monkey-insights.maiphuongthuytien98.chatgpt.site/). The telemetry migrations and 180-day cleanup are deployed; opt-in client collection requires the updated iOS build. See [collection, metrics and rollout](docs/product-telemetry.md).
 
 Native SwiftUI app for planning training with partners, sharing completed sessions and maintaining weekly friendship streaks.
