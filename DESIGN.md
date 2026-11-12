@@ -2,7 +2,7 @@
 
 > **Source of truth.** Future Claude (and human) sessions should read this file first. When this file and any other doc disagree, this file wins; when this file and the token CSS disagree, the CSS in `design-system/tokens/` wins and this file should be updated.
 >
-> Version 1.6.0 · Last updated 2026-11-08
+> Version 1.7.0 · Last updated 2026-11-12
 
 ## Contents
 1. Product
@@ -661,6 +661,28 @@ Every member can have a **monkey**: a minimal two-color face that sits **right a
 - **Storage:** `profiles.monkey` holds `mood.fur.haircut` (null until built), changed only through the `set_monkey` command and returned in the snapshot like the rest of the profile. Extras live in `profiles.monkey_extras` as `head.eyes.mouth` with `none` for an empty spot (null when nothing is worn), set through `set_monkey`'s optional `extras`. Leaving `extras` out keeps the current extras, so older clients can't wipe them; removing the monkey removes them. Clients that don't know extras still draw the monkey.
 
 Native: `DesignSystem/Components/Display.swift` (`MMMonkey`, `MMMonkeyLook`, `mmMonkey`, `mmMonkeyText`), `Features/Profile/MonkeyScreens.swift`, profile setup in `MatMind/App/MatMindRoot.swift`. Backend: `supabase/migrations/20261104170000_monkey_avatars.sql`, `supabase/migrations/20261107040000_monkey_extras.sql`.
+
+### A month in review
+
+A look back at last month's training, told by the Silverback. It encourages, never scores: no comparisons with other people or with earlier months. Design canvas: Month in Review (Claude design artifact).
+
+- **When:** the review of the month just ended is ready at midnight on the 1st, in the member's timezone, every month, quiet or not. A sun-400 card sits first on Activity (above This week) for **two days**, the 1st and the 2nd, then leaves on its own: **A month in review** · **Your October, rolled up.** · "Eight cards and a few opinions from the Silverback." · inverse **Roll through it** · "Here until Monday night", with a tilted polaroid of a photo from the month when there is one. Nothing dismisses it and nothing brings it back.
+- **Push:** one at 10:00 AM local on the 1st, to every member with a device: **Your October, rolled up.** / "The Silverback kept notes all month. Take a look before it's gone on Tuesday." Push only (never in the Notifications list); tapping it opens the story, or says "That review has rolled off. The next one lands on the 1st." after the two days.
+- **Story:** eight full-screen cards with a segment bar, a share arrow (jumps to the last card) and Close. Tap the right side to go on, the left edge to go back. Flat grounds only: cover sun-400, sessions paper, days ink-900 (echoing the quick-log strip), partner mint-100, technique coral-100, photos paper-2, topic sun-100, share paper.
+  1. **Cover:** "Your October, rolled up." and the Silverback.
+  2. **Sessions you planned or joined:** every session that month you host or are going to, as a count with up to three ticket stubs.
+  3. **Days you trained:** days with a quick log, on a Monday-first month grid (coral-500 fills).
+  4. **Your most dedicated training partner:** whoever shared the most of those sessions (ties go to the most recent), as tied avatars, their name and monkey, and the streak belt when the streak is two weeks or more.
+  5. **What you landed most:** the top technique from Log techniques that month, with up to three more as white pills. Techniques are the member's own list, so the card never calls one a submission.
+  6. **Photos from the mat:** up to six polaroids of photos saved to that month's sessions.
+  7. **New on your mind:** one new topic from goals started and session goals set that month, with a note and a session goal quoted on white cards.
+  8. **Share:** the month as one sentence on a sun-400 card, each fact a tilted pill ("I showed up for 9 sessions, trained 14 days, mostly with Lena, landed Armbar ×11 and fell for Half guard sweeps."), three small polaroids and the lockup. Facts with no data drop out of the sentence. Primary **Share my October** exports a 1080×1920 image to the system share sheet. This sentence is the one place the app speaks as "I", because the member posts it as their own.
+- **Empty cards teach the feature.** A card with no data stays in the story: its headline says so ("Nothing logged. Yet.", "Still a mystery.", "9 sessions, zero evidence.", "A solo month.", "Nothing new written down. Yet."), the Silverback names what's missing, and the one primary button goes where that data is captured: **Log today's training**, **Log techniques**, **Add a photo to a session**, **Plan a training**, **Start a goal**, each with a one-line note. With no quick logs, the days grid outlines the days that had a planned session in dashed coral-300.
+- **The Silverback's lines** sit on a white card under each card, labelled "The Silverback", beside the official mark (as drawn: no moods, no props). They come from a fixed, reviewed library (`MonthReviewQuotes`), chosen by how much there is to say (none / a little / some / a lot) and filled with the member's numbers and names. A member sees the same line all month and never the same one two months running. A little sassy, never guilt, never "we", no emoji. Nothing is generated at runtime.
+- **The one model call** names the new topic. The app sends that month's goal titles, goal notes and session goals (and a few earlier titles for contrast) to the `month-review-topic` function, which returns a two-to-four-word topic or nothing. It runs once per member and month, the answer is kept on the device, and nothing is stored on the server. Offline or before the function ships, the card uses the newest goal or most repeated new session goal instead.
+- **Type:** review cards use poster numerals above the type scale (Bricolage 800 at 128pt for counts, 64–88pt for names and headlines, tracking −0.04 to −0.05em). They exist only on these cards.
+
+Native: `App/MonthReview.swift` (`MonthReviewPeriod`, `MonthReview`, `MonthReviewQuotes`), `Features/Review/MonthReviewScreen.swift`, the entry in `Features/Activity/ActivityScreen.swift`. Backend: `supabase/migrations/20261116120000_month_in_review.sql`, `supabase/functions/month-review-topic`. Rollout: `docs/month-in-review.md`.
 
 ### Home-screen widgets
 

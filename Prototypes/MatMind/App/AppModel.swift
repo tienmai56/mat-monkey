@@ -54,11 +54,14 @@ protocol AppRuntime: AnyObject {
     func publishGoal(_ goal: MatGoal) async -> String?
     /// Copies a link to a shared goal. Anyone with an account who opens it gets an invitation.
     func copyGoalLink(_ sharedID: String) async -> Bool
+    /// A month in review › New topic: names the one new thing in last month's goals and notes.
+    func monthReviewTopic(_ entries: [MonthReviewTopicEntry]) async -> MonthReviewTopicAnswer
     func scannerView(found: @escaping (String) -> Void) -> AnyView
     func exportView() -> AnyView
 }
 
 extension AppRuntime {
+    func monthReviewTopic(_ entries: [MonthReviewTopicEntry]) async -> MonthReviewTopicAnswer { .unavailable }
     func gymMates() async -> [Person]? { nil }
     func openMatBoard(city: String) async -> OpenMatBoard? { nil }
     func copyOpenMatLink(_ openMatID: String) async -> Bool { false }
@@ -245,6 +248,7 @@ final class AppModel {
         goals = []; sessionGoals = [:]; goalAccount = nil
         sharedGoals = []; sharedGoalIDs = [:]; goalRecipients = [:]; goalPublishes = [:]
         widgetQuickLogRequest = nil; widgetProfileSectionRequest = nil
+        monthReviewOpen = nil; monthReviewTopics = [:]; monthReviewTopicRequests = []
         sessionMediaAvailable = false
     }
 
@@ -490,6 +494,13 @@ final class AppModel {
     var widgetQuickLogRequest: UUID?
     /// Set by a Your rhythm widget tap; Profile switches to Progress and clears it.
     var widgetProfileSectionRequest: UUID?
+    /// A month in review: the story on show, opened from Activity or its push.
+    var monthReviewOpen: MonthReviewPeriod?
+    /// Period key → the topic service's answer ("" when it found nothing new). Missing until asked.
+    var monthReviewTopics: [String: String] = [:]
+    @ObservationIgnored var monthReviewTopicRequests: Set<String> = []
+    /// Prototype tools: show the Activity entry outside the first two days of a month.
+    var monthReviewPreview = false
     /// Prototype-only entry state; this is not a Google authentication session.
     var isSignedIn = false
 
@@ -2078,6 +2089,7 @@ final class AppModel {
 
     func reset() {
         if isLive { return }
+        monthReviewOpen = nil; monthReviewPreview = false
         resetPeopleLookup()
         resetSessionCreation()
         timers.forEach { $0.cancel() }
@@ -2138,6 +2150,7 @@ final class AppModel {
     enum Preset: String, CaseIterable, Identifiable {
         case welcome, activity, training, create, complete, friends, qr, profile, notifications
         case people, person, monkeyExtras, widgetAnnouncement, calendarStampAnnouncement, onboardingRollCall
+        case monthReview
         case empty, firstSession, awaitingPhoto, focusPlan, participantPhotos, invite, active, broken, scan, post
         var id: String { rawValue }
     }
@@ -2149,6 +2162,7 @@ final class AppModel {
         switch preset {
         case .welcome: break
         case .activity: setTab(.activity)
+        case .monthReview: setTab(.activity); monthReviewPreview = true
         case .training: setTab(.training)
         case .friends: setTab(.profile); go(.friends)
         case .profile: setTab(.profile)

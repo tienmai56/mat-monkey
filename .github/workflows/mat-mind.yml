@@ -178,6 +178,10 @@ jobs:
         env:
           PGPASSWORD: local-test-password
         run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f supabase/tests/telemetry.sql
+      - name: Month in review regression
+        env:
+          PGPASSWORD: local-test-password
+        run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f supabase/tests/month_in_review.sql
       - name: Validate username search and following
         env:
           PGPASSWORD: local-test-password
