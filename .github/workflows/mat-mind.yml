@@ -170,6 +170,10 @@ jobs:
         env:
           PGPASSWORD: local-test-password
         run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f supabase/tests/session_photo_comments.sql
+      - name: Validate open mat sharing and invitation access
+        env:
+          PGPASSWORD: local-test-password
+        run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f supabase/tests/open_mat_sharing.sql
       - name: Validate telemetry identity, privacy, and committed events
         env:
           PGPASSWORD: local-test-password

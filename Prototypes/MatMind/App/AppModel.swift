@@ -44,6 +44,7 @@ protocol AppRuntime: AnyObject {
     func connect(_ value: String) async -> String?
     func sessionInvitationURL(_ sessionID: String) async -> URL?
     func copySessionLink(_ sessionID: String) async
+    func copyOpenMatLink(_ openMatID: String) async -> Bool
     func saveFocus(_ sessionID: String, _ items: [TrainingFocus]) async -> Bool
     func saveFocusCompletion(_ sessionID: String, _ items: [TrainingFocus]) async -> Bool
     func editSession(_ sessionID: String, title: String, startsAt: Date, gym: String, note: String,
@@ -60,6 +61,7 @@ protocol AppRuntime: AnyObject {
 extension AppRuntime {
     func gymMates() async -> [Person]? { nil }
     func openMatBoard(city: String) async -> OpenMatBoard? { nil }
+    func copyOpenMatLink(_ openMatID: String) async -> Bool { false }
     func matchContacts(_ phones: [String]) async throws -> [ContactPhoneMatch] { [] }
     func contactDiscovery() async -> ContactDiscovery? { nil }
     func setContactDiscovery(_ enabled: Bool) async -> ContactDiscovery? { nil }

@@ -537,12 +537,18 @@ struct OpenMatDetailScreen: View {
             MMHeader(title: "", leading: {
                 MMIconButton("chevron-left", label: "Back") { mm.back() }
             }, trailing: {
-                if isOrganizer {
+                if isOrganizer || mat.status == .live {
                     Menu {
+                        if mat.status == .live {
+                            Button { Task { await mm.copyOpenMatLink(mat.id) } } label: { Label("Copy link", image: "link") }
+                                .disabled(mm.savingOpenMat)
+                        }
                         if mat.status == .sentBack {
                             Button { mm.go(.openMatFeedback(id: mat.id)) } label: { Label("View feedback", image: "message-circle") }
                         }
-                        Button(role: .destructive) { confirmUnpublish = true } label: { Label("Unpublish open mat", image: "trash-2") }
+                        if isOrganizer {
+                            Button(role: .destructive) { confirmUnpublish = true } label: { Label("Unpublish open mat", image: "trash-2") }
+                        }
                     } label: {
                         MMIcon("ellipsis", size: 20, color: MMColor.ink700)
                             .frame(width: MMLayout.tapTarget, height: MMLayout.tapTarget)

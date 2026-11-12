@@ -1308,6 +1308,13 @@ final class LiveMatMindRuntime: AppRuntime {
         guard let result = await model.perform(operation, ["token": destination.token]) else { return nil }
         if model.pendingLink == url { model.pendingLink = nil }
         sync()
+        if kind == "session", let id = result["open_mat_id"]?.string {
+            let owner = model.userID
+            await ui.loadOpenMats()
+            guard owner != nil, model.userID == owner else { return nil }
+            ui.go(.openMatDetail(id: id))
+            return nil
+        }
         if kind == "session", let id = result["id"]?.string { ui.go(.session(id: id)); return nil }
         if kind == "goal", let id = result["id"]?.string {
             // Your own link opens your goal; anyone else's opens the invitation.
@@ -1328,6 +1335,15 @@ final class LiveMatMindRuntime: AppRuntime {
         guard let url = await sessionInvitationURL(sessionID) else { return }
         UIPasteboard.general.url = url
         ui.showToast("Invite link copied", .success)
+    }
+    func copyOpenMatLink(_ openMatID: String) async -> Bool {
+        var payload: [String: Any] = ["id": openMatID]
+        if let day = ui.openMat(openMatID)?.nextOn { payload["occurs_on"] = day }
+        guard let owner = model.userID,
+              let result = await model.perform("open_mat_token", payload),
+              model.userID == owner, let token = result["token"]?.string else { return false }
+        UIPasteboard.general.url = model.link(kind: "session", token: token)
+        return true
     }
     func saveFocus(_ sessionID: String, _ items: [TrainingFocus]) async -> Bool {
         await saveFocus(sessionID, items, blocking: true)
