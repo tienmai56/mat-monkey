@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import ImageIO
 
 // Prototype-level patterns from `ui_kits/app/Shell.jsx`
 // (candidates for promotion into the design system).
@@ -11,6 +12,7 @@ struct MMScreen<Header: View, Content: View, Footer: View>: View {
     var background: Color = MMColor.bgApp
     /// Leaves room under the content for the 86pt tab bar.
     var tabPadding = false
+    var lazyContent = false
     @ViewBuilder var header: Header
     @ViewBuilder var content: Content
     @ViewBuilder var footer: Footer
@@ -19,7 +21,7 @@ struct MMScreen<Header: View, Content: View, Footer: View>: View {
         VStack(spacing: 0) {
             header
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) { content }
+                scrollingContent
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.bottom, tabPadding ? 104 : 0)
             }
@@ -42,12 +44,20 @@ struct MMScreen<Header: View, Content: View, Footer: View>: View {
         .background(background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
     }
+
+    @ViewBuilder private var scrollingContent: some View {
+        if lazyContent {
+            LazyVStack(alignment: .leading, spacing: 0) { content }
+        } else {
+            VStack(alignment: .leading, spacing: 0) { content }
+        }
+    }
 }
 
 extension MMScreen where Footer == EmptyView {
-    init(background: Color = MMColor.bgApp, tabPadding: Bool = false,
+    init(background: Color = MMColor.bgApp, tabPadding: Bool = false, lazyContent: Bool = false,
          @ViewBuilder header: () -> Header, @ViewBuilder content: () -> Content) {
-        self.init(background: background, tabPadding: tabPadding, header: header, content: content, footer: { EmptyView() })
+        self.init(background: background, tabPadding: tabPadding, lazyContent: lazyContent, header: header, content: content, footer: { EmptyView() })
     }
 }
 
@@ -334,35 +344,113 @@ extension EnvironmentValues {
 /// Live photos must be private local files. Bundled photos require explicit preview mode.
 struct MMPhoto: View {
     let source: String
-    @State private var videoPoster: UIImage?
+    var maxPixelSize = 1400
+    @State private var loaded: UIImage?
+    @State private var loadedSource: String?
     @Environment(\.allowsSamplePhotos) private var allowsSamplePhotos
-
-    static func image(source: String, allowsSamplePhotos: Bool) -> UIImage? {
-        if source.hasPrefix("/") {
-            guard let data = try? Data(contentsOf: URL(fileURLWithPath: source), options: .mappedIfSafe) else { return nil }
-            return UIImage(data: data)
-        }
-        return allowsSamplePhotos ? UIImage(named: source) : nil
-    }
 
     var body: some View {
         Group {
-            if SessionMedia.isVideo(source) {
-                if let videoPoster { Image(uiImage: videoPoster).resizable() }
-                else { MMColor.paper3 }
-            } else if let image = Self.image(source: source, allowsSamplePhotos: allowsSamplePhotos) {
-                Image(uiImage: image).resizable()
+            if loadedSource == source, let loaded {
+                Image(uiImage: loaded).resizable()
             } else {
-                Color.clear
+                MMColor.paper3
             }
         }
-        .task(id: source) {
-            guard SessionMedia.isVideo(source) else { return }
-            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: source)))
-            generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = CGSize(width: 600, height: 600)
-            if let frame = try? await generator.image(at: .zero) { videoPoster = UIImage(cgImage: frame.image) }
+        .task(id: "\(source)|\(maxPixelSize)|\(allowsSamplePhotos)") {
+            loaded = nil
+            loadedSource = nil
+            let image = await MMImageLoader.shared.image(source: source, maxPixelSize: maxPixelSize,
+                                                        allowsSamplePhotos: allowsSamplePhotos)
+            guard !Task.isCancelled else { return }
+            loadedSource = source
+            loaded = image
         }
+    }
+}
+
+/// Shared decoded thumbnails, including video posters. The serial worker bounds
+/// decode memory/CPU; repeated views of a source share one in-flight operation.
+actor MMImageLoader {
+    static let shared = MMImageLoader()
+    private let cache = NSCache<NSString, UIImage>()
+    private var pending: [String: Task<UIImage?, Never>] = [:]
+    private var cacheKeys: [String: Set<String>] = [:]
+    private var revokedSources: Set<String> = []
+    private let worker = DispatchQueue(label: "matmonkey.image-preparation", qos: .userInitiated)
+    private var generation = UUID()
+
+    init() {
+        cache.totalCostLimit = 48 * 1024 * 1024
+        cache.countLimit = 160
+    }
+
+    func removeAll() {
+        generation = UUID()
+        cache.removeAllObjects()
+        pending.removeAll()
+        cacheKeys.removeAll()
+        revokedSources.removeAll()
+    }
+
+    func revoke(sources: [String]) {
+        for source in sources {
+            revokedSources.insert(source)
+            for key in cacheKeys.removeValue(forKey: source) ?? [] {
+                cache.removeObject(forKey: key as NSString)
+                pending[key] = nil
+            }
+        }
+    }
+
+    func image(source: String, maxPixelSize: Int = 1400, allowsSamplePhotos: Bool = false) async -> UIImage? {
+        guard !revokedSources.contains(source), source.hasPrefix("/") || allowsSamplePhotos else { return nil }
+        let pixels = max(1, maxPixelSize)
+        let key = "\(source)|\(pixels)|\(allowsSamplePhotos)"
+        if let image = cache.object(forKey: key as NSString) { return image }
+        let epoch = generation
+        if let task = pending[key] {
+            let image = await task.value
+            return generation == epoch && !revokedSources.contains(source) ? image : nil
+        }
+        let worker = worker
+        let task = Task.detached(priority: .userInitiated) { () -> UIImage? in
+            if SessionMedia.isVideo(source) {
+                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: source)))
+                generator.appliesPreferredTrackTransform = true
+                generator.maximumSize = CGSize(width: CGFloat(pixels), height: CGFloat(pixels))
+                guard let frame = try? await generator.image(at: .zero) else { return nil }
+                return UIImage(cgImage: frame.image)
+            }
+            return await withCheckedContinuation { continuation in
+                worker.async {
+                    let image: UIImage? = autoreleasepool {
+                        if source.hasPrefix("/") {
+                            let options = [kCGImageSourceShouldCache: false] as CFDictionary
+                            guard let input = CGImageSourceCreateWithURL(URL(fileURLWithPath: source) as CFURL, options),
+                                  let thumbnail = CGImageSourceCreateThumbnailAtIndex(input, 0, [
+                                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                    kCGImageSourceCreateThumbnailWithTransform: true,
+                                    kCGImageSourceThumbnailMaxPixelSize: pixels,
+                                    kCGImageSourceShouldCacheImmediately: true
+                                  ] as CFDictionary) else { return nil }
+                            return UIImage(cgImage: thumbnail)
+                        }
+                        return allowsSamplePhotos ? UIImage(named: source) : nil
+                    }
+                    continuation.resume(returning: image)
+                }
+            }
+        }
+        cacheKeys[source, default: []].insert(key)
+        pending[key] = task
+        let image = await task.value
+        guard generation == epoch, !revokedSources.contains(source) else { return nil }
+        pending[key] = nil
+        if let image, let cg = image.cgImage {
+            cache.setObject(image, forKey: key as NSString, cost: cg.bytesPerRow * cg.height)
+        }
+        return image
     }
 }
 
@@ -400,12 +488,13 @@ struct MMSessionMediaTile: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Play video" + (duration.isEmpty ? "" : ", " + duration))
                 .task(id: source) {
+                    poster = nil
+                    duration = ""
                     let asset = AVURLAsset(url: URL(fileURLWithPath: source))
-                    let generator = AVAssetImageGenerator(asset: asset)
-                    generator.appliesPreferredTrackTransform = true
-                    generator.maximumSize = CGSize(width: 1200, height: 1200)
-                    if let frame = try? await generator.image(at: .zero) { poster = UIImage(cgImage: frame.image) }
-                    if let time = try? await asset.load(.duration), time.seconds.isFinite {
+                    let image = await MMImageLoader.shared.image(source: source, maxPixelSize: 1200)
+                    guard !Task.isCancelled else { return }
+                    poster = image
+                    if let time = try? await asset.load(.duration), !Task.isCancelled, time.seconds.isFinite {
                         let seconds = max(0, Int(time.seconds))
                         duration = String(format: "%d:%02d", seconds / 60, seconds % 60)
                     }
