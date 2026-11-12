@@ -111,7 +111,7 @@ struct StoryContent {
     static func loadPhoto(for post: Post, allowsSamplePhotos: Bool) async -> UIImage? {
         guard let source = post.gallery.first else { return nil }
         guard SessionMedia.isVideo(source) else {
-            return MMPhoto.image(source: source, allowsSamplePhotos: allowsSamplePhotos)
+            return await MMImageLoader.shared.image(source: source, allowsSamplePhotos: allowsSamplePhotos)
         }
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: source)))
         generator.appliesPreferredTrackTransform = true

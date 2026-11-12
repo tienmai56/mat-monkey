@@ -1756,12 +1756,16 @@ final class MatMindLiveUITests: XCTestCase {
         XCTAssertNil(reopened.goal(forSession: "session-1"))
     }
 
-    func testLivePhotoRenderingRejectsBundledSampleImages() throws {
+    @MainActor
+    func testLivePhotoRenderingRejectsBundledSampleImages() async throws {
+        let loader = MMImageLoader()
 #if DEBUG
-        XCTAssertNotNil(MMPhoto.image(source: "floor-drill", allowsSamplePhotos: true))
+        let sample = await loader.image(source: "floor-drill", allowsSamplePhotos: true)
+        XCTAssertNotNil(sample)
 #endif
         for name in ["floor-drill", "roll-gi", "portrait-gi", "team-lineup"] {
-            XCTAssertNil(MMPhoto.image(source: name, allowsSamplePhotos: false))
+            let image = await loader.image(source: name, allowsSamplePhotos: false)
+            XCTAssertNil(image)
         }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -1770,8 +1774,43 @@ final class MatMindLiveUITests: XCTestCase {
             context.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
         }.jpegData(compressionQuality: 0.8))
         try data.write(to: url)
-        XCTAssertNotNil(MMPhoto.image(source: url.path, allowsSamplePhotos: false))
-        XCTAssertNil(MMPhoto.image(source: url.path + ".missing", allowsSamplePhotos: false))
+        let local = await loader.image(source: url.path)
+        let missing = await loader.image(source: url.path + ".missing")
+        XCTAssertNotNil(local)
+        XCTAssertNil(missing)
+    }
+
+    @MainActor
+    func testImageLoaderDownsamplesSharesRequestsAndClearsDecodedCache() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let data = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 1600, height: 800), format: format).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1600, height: 800))
+        }.jpegData(compressionQuality: 0.8))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try data.write(to: url)
+        let loader = MMImageLoader()
+        async let first = loader.image(source: url.path, maxPixelSize: 256)
+        async let second = loader.image(source: url.path, maxPixelSize: 256)
+        let pair = await (first, second)
+        let thumbnail = try XCTUnwrap(pair.0)
+        XCTAssertTrue(thumbnail === pair.1, "Simultaneous consumers share the prepared image")
+        XCTAssertEqual(thumbnail.cgImage?.width, 256)
+        XCTAssertEqual(thumbnail.cgImage?.height, 128)
+        let larger = await loader.image(source: url.path, maxPixelSize: 800)
+        XCTAssertEqual(larger?.cgImage?.width, 800, "Avatar thumbnails don't limit feed image resolution")
+        await loader.revoke(sources: [url.path])
+        let revoked = await loader.image(source: url.path, maxPixelSize: 256)
+        XCTAssertNil(revoked, "Revoking access discards every cached size even while the file still exists")
+        try FileManager.default.removeItem(at: url)
+        await loader.removeAll()
+        let cleared = await loader.image(source: url.path, maxPixelSize: 256)
+        XCTAssertNil(cleared, "Clearing account media also discards prepared images")
+        try data.write(to: url)
+        let retried = await loader.image(source: url.path, maxPixelSize: 256)
+        XCTAssertNotNil(retried, "Failed loads must remain retryable")
     }
 
     func testLiveSnapshotMapsCurrentUserAndPreservesTagVisibility() throws {
@@ -2094,6 +2133,50 @@ final class MatMindLiveUITests: XCTestCase {
         XCTAssertEqual(peak, 4)
         XCTAssertEqual(requested.count, 6, "Overlapping refreshes share downloads")
         XCTAssertEqual(Set(requested).count, 6)
+        model.userID = nil
+        runtime.sync()
+    }
+
+    @MainActor
+    func testPhotoCompletionsPreserveCommentsAndLocalEditsAndGalleryOrder() async throws {
+        let model = SocialAppModel()
+        model.userID = "owner"
+        model.snapshot = try JSONDecoder().decode(SocialSnapshot.self, from: Data(#"""
+        {"profiles":[],"friendships":[],
+         "sessions":[{"id":"session","organizer":"owner","status":"planned","starts_at":"2030-11-01T10:00:00Z","media_ids":["second","first"]}],
+         "participants":[],"posts":[{"id":"post","author":"owner","session_id":"session","media_id":"second","media_ids":["second","first"]}],
+         "tags":[],"likes":[],"comments":[{"id":"comment","post_id":"post","author":"owner","body":"Good rounds"}],
+         "credits":[],"notifications":[],
+         "media":[{"id":"first","session_id":"session","object_key":"owner/first.jpg","state":"ready"},
+                  {"id":"second","session_id":"session","object_key":"owner/second.jpg","state":"ready"}]}
+        """#.utf8))
+        let started = expectation(description: "Both gallery downloads are suspended")
+        started.expectedFulfillmentCount = 2
+        var waiters: [CheckedContinuation<Void, Never>] = []
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui) { key, _ in
+            await withCheckedContinuation { continuation in
+                waiters.append(continuation)
+                started.fulfill()
+            }
+            return Data(key.utf8)
+        }
+        let loading = Task { await runtime.loadPhotos() }
+        await fulfillment(of: [started], timeout: 2)
+        let commentID = try XCTUnwrap(ui.posts.first?.comments.first?.id)
+        XCTAssertEqual(ui.posts.first?.expectedMediaCount, 2)
+        XCTAssertTrue(ui.posts.first?.gallery.isEmpty == true)
+        ui.posts[0].likes = ["local-like"]
+        ui.upcoming[0].title = "Local edit while photos arrive"
+        waiters.forEach { $0.resume() }
+        await loading.value
+        XCTAssertEqual(ui.posts[0].comments.first?.id, commentID)
+        XCTAssertEqual(ui.posts[0].likes, ["local-like"])
+        XCTAssertEqual(ui.upcoming[0].title, "Local edit while photos arrive")
+        let gallery = try ui.posts[0].gallery.map { try String(contentsOfFile: $0, encoding: .utf8) }
+        XCTAssertEqual(gallery, ["owner/second.jpg", "owner/first.jpg"])
+        XCTAssertEqual(ui.upcoming[0].photos, ui.posts[0].gallery)
+        XCTAssertFalse(ui.upcoming[0].mediaLoading)
         model.userID = nil
         runtime.sync()
     }

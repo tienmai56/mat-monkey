@@ -480,6 +480,7 @@ final class LiveMatMindRuntime: AppRuntime {
     /// Photos of people known only from a partner list (snapshot avatars are pruned to the snapshot).
     private var listAvatars: [String: String] = [:]
     private var photoOwner: String?
+    private var mediaSessionRows: [String: SocialRow] = [:]
     private let imageLoader: (String, String) async throws -> Data
     private var connecting = false
     private var publishKeys: [String: UUID] = [:]
@@ -558,8 +559,9 @@ final class LiveMatMindRuntime: AppRuntime {
             uploadedSessionPhotos = [:]
             presentedLogMatches = []
             photoOwner = model.userID
+            Task { await MMImageLoader.shared.removeAll() }
         }
-        guard let userID = model.userID else { ui.clearLiveData(); ui.isSignedIn = false; return }
+        guard let userID = model.userID else { mediaSessionRows = [:]; ui.clearLiveData(); ui.isSignedIn = false; return }
         ui.quickTrainingLogBackendAvailable = model.snapshot.quick_logs != nil && model.snapshot.training_days != nil
             && model.snapshot.log_matches != nil && model.snapshot.shared_session_ids != nil
         ui.participantPhotosAvailable = model.snapshot.participant_photos_available == true
@@ -610,7 +612,9 @@ final class LiveMatMindRuntime: AppRuntime {
             return rows
         }
         var seenSessions = Set<String>()
+        mediaSessionRows = [:]
         func sessionValue(_ row: SocialRow) -> Session {
+            mediaSessionRows[row.id] = row
             let date = row.date("starts_at") ?? Date()
             let content = SessionNoteCodec.decode(row.text("note"))
             let media = sessionMedia(row)
@@ -663,6 +667,7 @@ final class LiveMatMindRuntime: AppRuntime {
                         comments: model.snapshot.comments.filter { $0.text("post_id") == row.id && !deletingComments.contains($0.id) }.map { Comment(who: localID($0.text("author")), text: $0.text("body"), cloudID: $0.id, createdAt: $0.date("created_at")) },
                         focusItems: model.session(row.text("session_id")).map { SessionNoteCodec.decode($0.text("note")).focus } ?? [],
                         occurredAt: date, media: (row.values["media_ids"]?.strings ?? []).compactMap { photos[$0] },
+                        expectedMediaCount: row.values["media_ids"]?.strings.count ?? (row.text("media_id").isEmpty ? 0 : 1),
                         sessionID: row.text("session_id"), audience: PostAudience(rawValue: row.text("audience")) ?? .friends,
                         photoContributions: model.snapshot.media.filter {
                             $0.text("session_id") == row.text("session_id") && $0.flag("session_photo")
@@ -798,15 +803,28 @@ final class LiveMatMindRuntime: AppRuntime {
         let generation = photoGeneration
         let avatarKeys = Set(model.snapshot.profiles.map { $0.text("avatar_key") }.filter { !$0.isEmpty })
         let goalKeys = Set((model.snapshot.shared_goals ?? []).filter { $0.text("owner") != owner }.flatMap { $0.values["media"]?.strings ?? [] })
+        var revokedPaths: [String] = []
         for key in Array(avatarPhotos.keys) where !avatarKeys.contains(key) {
-            if let path = avatarPhotos.removeValue(forKey: key) { try? FileManager.default.removeItem(atPath: path) }
+            if let path = avatarPhotos.removeValue(forKey: key) {
+                revokedPaths.append(path)
+                try? FileManager.default.removeItem(atPath: path)
+            }
         }
         for key in Array(goalPhotos.keys) where !goalKeys.contains(key) {
-            if let path = goalPhotos.removeValue(forKey: key) { try? FileManager.default.removeItem(atPath: path) }
+            if let path = goalPhotos.removeValue(forKey: key) {
+                revokedPaths.append(path)
+                try? FileManager.default.removeItem(atPath: path)
+            }
         }
         let mediaIDs = Set(model.snapshot.media.map(\.id))
         for id in Array(photos.keys) where !mediaIDs.contains(id) {
-            if let path = photos.removeValue(forKey: id) { try? FileManager.default.removeItem(atPath: path) }
+            if let path = photos.removeValue(forKey: id) {
+                revokedPaths.append(path)
+                try? FileManager.default.removeItem(atPath: path)
+            }
+        }
+        if !revokedPaths.isEmpty {
+            Task { await MMImageLoader.shared.revoke(sources: revokedPaths) }
         }
         // Put Activity media and avatars ahead of reference media for shared goals.
         let feedRanks = Dictionary(model.snapshot.posts.enumerated().map {
@@ -865,17 +883,90 @@ final class LiveMatMindRuntime: AppRuntime {
             guard !Task.isCancelled, model.userID == owner, photoGeneration == generation, isVisible(request) else { return }
             let ext = URL(fileURLWithPath: request.key).pathExtension
             let path = FileManager.default.temporaryDirectory.appendingPathComponent("matmind-photo-\(UUID().uuidString).\(ext)")
-            try data.write(to: path, options: .atomic)
+            // Task closures on this runtime inherit MainActor. Explicitly move
+            // file I/O off it, then recheck access after that suspension too.
+            try await Task.detached(priority: .utility) {
+                try data.write(to: path, options: .atomic)
+            }.value
+            guard !Task.isCancelled, model.userID == owner, photoGeneration == generation, isVisible(request) else {
+                try? FileManager.default.removeItem(at: path)
+                return
+            }
             switch request.bucket {
             case "avatars": avatarPhotos[request.key] = path.path
             case "goal-media": goalPhotos[request.key] = path.path
             default: photos[request.id] = path.path
             }
             // Reveal every completed photo; a slow or failed neighbour must not hold it up.
-            sync()
+            applyDownloadedPhoto(request, path: path.path)
         } catch {
             // Leave the entry missing so the next refresh can retry it.
         }
+    }
+
+    /// Downloads change media only. In particular, preserve comment identities,
+    /// optimistic edits and the calendar/widget state while a batch arrives.
+    private func applyDownloadedPhoto(_ request: PhotoRequest, path: String) {
+        switch request.bucket {
+        case "avatars":
+            for row in model.snapshot.profiles where row.text("avatar_key") == request.key {
+                let id = localID(row.id)
+                if id == "me" { ui.me.photo = path }
+                else if ui.people[id] != nil { ui.people[id]?.photo = path }
+            }
+        case "goal-media":
+            // Only shared references depend on these downloads.
+            syncSharedGoals(model.userID ?? "")
+        default:
+            guard let row = model.snapshot.media.first(where: { $0.id == request.id }) else { return }
+            let sessionID = row.text("session_id")
+            func update(_ sessions: inout [Session]) {
+                for i in sessions.indices where sessions[i].id == sessionID {
+                    let media = sessionMediaForDownloadedPhoto(sessions[i])
+                    sessions[i] = media
+                }
+            }
+            update(&ui.upcoming)
+            update(&ui.completedSessions)
+            update(&ui.discoverableSessions)
+            if let session = ui.toComplete, session.id == sessionID {
+                ui.toComplete = sessionMediaForDownloadedPhoto(session)
+            }
+            for i in ui.trainingInvitations.indices {
+                if let session = ui.trainingInvitations[i].details, session.id == sessionID {
+                    ui.trainingInvitations[i].details = sessionMediaForDownloadedPhoto(session)
+                }
+            }
+            for i in ui.posts.indices {
+                guard let post = model.snapshot.posts.first(where: { $0.id == ui.posts[i].id }),
+                      post.text("session_id") == sessionID || post.text("media_id") == request.id else { continue }
+                ui.posts[i].photo = photos[post.text("media_id")]
+                ui.posts[i].media = (post.values["media_ids"]?.strings ?? []).compactMap { photos[$0] }
+                for j in ui.posts[i].photoContributions.indices {
+                    let id = ui.posts[i].photoContributions[j].id
+                    ui.posts[i].photoContributions[j].source = photos[id]
+                }
+            }
+        }
+    }
+
+    private func sessionMediaForDownloadedPhoto(_ session: Session) -> Session {
+        // Historical training rows may not live in snapshot.sessions; keep the
+        // already-resolved membership/order rather than rebuilding the session.
+        var result = session
+        if let row = mediaSessionRows[session.id] {
+            let media = sessionMedia(row)
+            result.photos = media.sources
+            result.mediaLoading = media.loading
+        } else if let slots = session.photoContributions {
+            result.photos = slots.compactMap { photos[$0.id] }
+            result.mediaLoading = slots.contains { photos[$0.id] == nil }
+        }
+        if var slots = result.photoContributions {
+            for i in slots.indices { slots[i].source = photos[slots[i].id] }
+            result.photoContributions = slots
+        }
+        return result
     }
 
     /// Goals shared with you (pending or accepted), and who your own shared goals went to.
