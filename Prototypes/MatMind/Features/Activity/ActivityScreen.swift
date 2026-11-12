@@ -15,7 +15,7 @@ struct ActivityScreen: View {
         let prompt = mm.quickTrainingLogEnabled ? nil : mm.activityPrompt(at: now)
         let openSessions = mm.openCrewSessions(at: now)
         let plans = mm.activityPlans(at: now)
-        return MMScreen(tabPadding: true) {
+        return MMScreen(tabPadding: true, lazyContent: true) {
             MMHeader(title: "Activity", large: true, leading: {
                 MMHeaderMark()
                     .onLongPressGesture { if !mm.isLive { mm.showDemoPanel = true } }
@@ -1001,8 +1001,17 @@ struct PostCard: View {
             .padding(.top, 2)
             .padding(.bottom, 12)
 
-            MMSessionGallery(sources: post.gallery, gym: post.gym,
-                             onPhotoTap: { mm.go(.post(id: post.id)) }, onPhotoDoubleTap: { doubleTap() })
+            ZStack(alignment: .top) {
+                // Give the empty gallery a real layout slot before files arrive.
+                if post.expectedMediaCount > 0 && post.gallery.isEmpty {
+                    MMColor.paper3
+                        .frame(height: 300 + (post.expectedMediaCount > 1 ? 52 : 0))
+                        .clipShape(RoundedRectangle(cornerRadius: MMRadius.md))
+                }
+                MMSessionGallery(sources: post.gallery, gym: post.gym,
+                                 onPhotoTap: { mm.go(.post(id: post.id)) }, onPhotoDoubleTap: { doubleTap() })
+                    .frame(minHeight: post.expectedMediaCount > 0 ? 300 + (post.expectedMediaCount > 1 ? 52 : 0) : 0, alignment: .top)
+            }
                 .overlay {
                     MMIcon("heart", size: 88, filled: true, color: .white)
                         .shadow(color: .black.opacity(0.2), radius: 8)

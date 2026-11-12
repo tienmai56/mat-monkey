@@ -637,7 +637,7 @@ struct MMAvatar: View {
         ZStack {
             Self.tints[hueIndex]
             if let photo {
-                MMPhoto(source: photo).scaledToFill()
+                MMPhoto(source: photo, maxPixelSize: 256).scaledToFill()
             } else {
                 Text(initials)
                     .font(MMFont.display((size * 0.38).rounded()))

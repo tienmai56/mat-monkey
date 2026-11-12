@@ -78,6 +78,8 @@ struct Post: Identifiable, Hashable {
 
     /// Ordered photos and videos. Older posts keep using `photo`.
     var media: [String] = []
+    /// Reserves the gallery's height before any private downloads have finished.
+    var expectedMediaCount: Int = 0
     var sessionID: String? = nil
     var audience: PostAudience = .friends
     var photoContributions: [SessionPhoto] = []
