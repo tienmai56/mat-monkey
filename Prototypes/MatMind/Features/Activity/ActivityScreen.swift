@@ -975,6 +975,7 @@ struct PostCard: View {
     @State private var commentsExpanded = false
     @State private var commentPreviewVisible = true
     @State private var commentText = ""
+    @State private var sendingComment = false
 
     var body: some View {
         let org = mm.person(post.organizer)
@@ -1146,7 +1147,7 @@ struct PostCard: View {
                     .mmFont(.body, 14)
                     .foregroundStyle(MMColor.textTertiary)
             }
-            CommentComposer(post: post, text: $commentText, onSend: sendComment)
+            CommentComposer(post: post, text: $commentText, sending: sendingComment, onSend: sendComment)
             Button("Hide comments") { toggleComments() }
                 .mmFont(.body, 13, .medium, lineHeight: 1)
                 .foregroundStyle(MMColor.textTertiary)
@@ -1171,9 +1172,16 @@ struct PostCard: View {
 
     private func sendComment() {
         let trimmed = commentText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, !sendingComment else { return }
         if let runtime = mm.runtime {
-            Task { if await runtime.perform("add_comment", ["post_id": post.id, "body": trimmed]) { commentText = "" } }
+            sendingComment = true
+            Task { @MainActor in
+                defer { sendingComment = false }
+                if await runtime.perform("add_comment", ["post_id": post.id, "body": trimmed]),
+                   commentText.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed {
+                    commentText = ""
+                }
+            }
         } else {
             withAnimation(MMMotion.easeOut(MMMotion.base)) { mm.comment(post.id, trimmed) }
             commentText = ""
