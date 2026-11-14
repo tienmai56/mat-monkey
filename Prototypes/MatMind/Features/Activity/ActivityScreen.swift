@@ -575,16 +575,10 @@ private struct FreeOpenMatsAddLink: View {
 
 /// No open mats near you yet: the Silverback's map, with Add under it.
 private struct FreeOpenMatsCard: View {
-    @Environment(AppModel.self) private var mm
-
     var body: some View {
         VStack(alignment: .leading, spacing: MMSpace.s4) {
-            Button { mm.go(.openMats) } label: {
-                OpenMatsMap(sign: "Add the first one near you")
-            }
-            .buttonStyle(MMPressStyle())
-            .accessibilityLabel("Open mats in town. None near you yet.")
-            .accessibilityHint("Opens open mats in town")
+            OpenMatsMap(sign: "Add the first one near you")
+                .allowsHitTesting(false)
             FreeOpenMatsFooter()
                 .padding(.horizontal, MMSpace.s3)
                 .padding(.bottom, MMSpace.s2)
