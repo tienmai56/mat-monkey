@@ -1182,11 +1182,21 @@ final class AppModel {
 
     func rsvp(_ sessionID: String, _ status: RSVP) {
         if isLive { send("set_rsvp", ["session_id": sessionID, "rsvp": status.rawValue]); return }
-        trainingInvitations.removeAll { $0.id == sessionID }
+        let acceptedSeries = findSession(sessionID).flatMap { session in
+            session.status(of: "me") == .invited && status == .going ? session.seriesID : nil
+        }
+        trainingInvitations.removeAll { invitation in
+            invitation.id == sessionID || (acceptedSeries != nil && invitation.details?.seriesID == acceptedSeries)
+        }
         // Joining a friend's open session from Activity makes it one of your plans.
         let opened = discoverableSessions.firstIndex { $0.id == sessionID }.map { discoverableSessions.remove(at: $0) }
         if let opened, status == .going { upcoming.append(opened) }
         updateSession(sessionID) { $0.set("me", status) }
+        if let acceptedSeries {
+            for i in upcoming.indices where upcoming[i].seriesID == acceptedSeries {
+                upcoming[i].set("me", .going)
+            }
+        }
         for i in notifications.indices where notifications[i].session == sessionID { notifications[i].unread = false }
         if status == .going {
             fresh = sessionID + "me"

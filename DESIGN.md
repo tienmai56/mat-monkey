@@ -392,9 +392,11 @@ opens a content-sized **Repeat training** sheet with **Doesn't repeat**, **Every
 week**, **Every 2 weeks**, and an optional inclusive end date (default no end date).
 Repeating uses one starting date; one-off plans retain multi-select. Hide Repeat
 under Already happened. The primary action says **Create recurring training** or
-**Send recurring invites to N**. Each date has its own RSVP and edits. Training's
-delete confirmation offers **Delete session** and, for a series, **Stop all future
-repeats**; stopping preserves past sessions. See `docs/recurring-training.md`.
+**Send recurring invites to N**. Each invitee receives one invitation for the
+series; accepting it joins every future date. A guest can still decline one date,
+and each date keeps its own edits. Training's delete confirmation offers **Delete
+session** and, for a series, **Stop all future repeats**; stopping preserves past
+sessions. See `docs/recurring-training.md`.
 
 ### Session focus outline
 

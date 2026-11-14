@@ -17,7 +17,7 @@ select public.command('create_recurring_session',current_setting('test.repeat_pa
 select public.command('create_recurring_session',current_setting('test.repeat_payload')::jsonb,:'attempt');
 select pg_temp.assert_true((select count(*)=5 from public.sessions where series_id=:'series'),'one month of weekly occurrences; retry creates no duplicates');
 select pg_temp.assert_true((select bool_and((starts_at at time zone timezone)::time='10:00'::time) from public.sessions where series_id=:'series'),'10 AM survives spring daylight saving');
-select pg_temp.assert_true((select count(*)=5 from public.session_participants p join public.sessions s on s.id=p.session_id where s.series_id=:'series' and p.user_id='00000000-0000-0000-0000-000000000092' and rsvp='invited'),'each occurrence invites the partner independently');
+select pg_temp.assert_true((select count(*)=5 from public.session_participants p join public.sessions s on s.id=p.session_id where s.series_id=:'series' and p.user_id='00000000-0000-0000-0000-000000000092' and rsvp='invited'),'each occurrence starts with a pending RSVP');
 select public.command('create_recurring_session',current_setting('test.repeat_payload')::jsonb||jsonb_build_object('interval_weeks',2,'ends_on',((now() at time zone 'America/Los_Angeles')::date+15)::text),gen_random_uuid())->>'series_id' as bounded \gset
 select pg_temp.assert_true((select count(*)=2 from public.sessions where series_id=:'bounded'),'fortnightly end date is inclusive');
 select set_config('test.series',:'series',true);
@@ -26,19 +26,22 @@ select pg_temp.assert_true(pg_temp.fails($q$select public.command('create_recurr
 select pg_temp.assert_true(pg_temp.fails($q$select public.command('create_recurring_session',current_setting('test.repeat_payload')::jsonb||'{"interval_weeks":0}',gen_random_uuid())$q$),'zero interval rejected');
 select pg_temp.assert_true(pg_temp.fails($q$select public.materialize_recurring_training()$q$),'members cannot invoke privileged worker');
 select pg_temp.assert_true(pg_temp.fails($q$select * from private.training_series$q$),'repeat templates stay private');
+select pg_temp.assert_true(pg_temp.fails($q$select * from private.training_series_acceptances$q$),'series acceptances stay private');
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000092',true);
 select pg_temp.assert_true((select count(*)=5 from jsonb_array_elements(private.invitation_previews()) preview
  where preview->>'series_id'=current_setting('test.series')),'pending invitation details identify recurring sessions');
 select pg_temp.assert_true(pg_temp.fails($q$select public.command('stop_recurring_session',jsonb_build_object('series_id',current_setting('test.series')),gen_random_uuid())$q$),'a guest cannot stop the series');
 select public.command('set_rsvp',jsonb_build_object('session_id',(select id from public.sessions where series_id=:'series' order by starts_at limit 1),'rsvp','going'),gen_random_uuid());
 reset role;
-select pg_temp.assert_true((select count(*)=5 from public.notifications n join public.sessions s on s.id=n.entity_id where s.series_id=:'series' and kind='invite'),'retries deduplicate invitations');
+select pg_temp.assert_true((select count(*)=1 from public.notifications n join public.sessions s on s.id=n.entity_id where s.series_id=:'series' and kind='invite' and recipient='00000000-0000-0000-0000-000000000092'),'one series creates one in-app invitation');
+select pg_temp.assert_true(not exists(select 1 from public.session_participants p join public.sessions s on s.id=p.session_id where s.series_id=:'series' and p.user_id='00000000-0000-0000-0000-000000000092' and p.rsvp<>'going'),'accepting one occurrence accepts every materialized date');
 -- A cron retry replenishes once; cancellations remain cancelled and RSVPs stay put.
 select public.materialize_recurring_training(now()+interval '22 days');
 select count(*) as before_retry from public.sessions where series_id=:'series' \gset
 select public.materialize_recurring_training(now()+interval '22 days');
 select pg_temp.assert_true((select count(*)=:before_retry from public.sessions where series_id=:'series'),'worker retries do not duplicate occurrences');
-select pg_temp.assert_true((select count(*)=1 from public.session_participants p join public.sessions s on s.id=p.session_id where s.series_id=:'series' and p.user_id='00000000-0000-0000-0000-000000000092' and rsvp='going'),'worker does not copy or reset RSVPs');
+select pg_temp.assert_true(not exists(select 1 from public.sessions s left join public.session_participants p on p.session_id=s.id and p.user_id='00000000-0000-0000-0000-000000000092' where s.series_id=:'series' and (p.user_id is null or p.rsvp<>'going')),'new occurrences inherit the series acceptance');
+select pg_temp.assert_true((select count(*)=1 from public.notifications n join public.sessions s on s.id=n.entity_id where s.series_id=:'series' and kind='invite' and recipient='00000000-0000-0000-0000-000000000092'),'replenishing the series sends no new invitation');
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000091',true);
 select public.command('cancel_session',jsonb_build_object('session_id',(select id from public.sessions where series_id=:'series' order by starts_at desc limit 1)),gen_random_uuid());

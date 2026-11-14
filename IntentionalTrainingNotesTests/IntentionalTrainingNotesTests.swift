@@ -2694,6 +2694,26 @@ final class SessionDaySelectionTests: XCTestCase {
 
 final class MultiDayScheduleTests: XCTestCase {
     @MainActor
+    func testAcceptingRecurringInvitationAcceptsAllFutureOccurrences() {
+        let ui = AppModel(live: false)
+        let start = Date().addingTimeInterval(86_400)
+        func occurrence(_ id: String, _ offset: TimeInterval) -> Session {
+            Session(id: id, title: "Partner drills", day: "Sat", date: 1, month: "Jan", time: "10:00 AM", gym: "Home gym",
+                    organizer: "friend", people: [Attendee(id: "friend", status: .going), Attendee(id: "me", status: .invited)],
+                    startsAt: start.addingTimeInterval(offset), seriesID: "series")
+        }
+        ui.upcoming = [occurrence("first", 0), occurrence("second", 7 * 86_400), occurrence("third", 14 * 86_400)]
+
+        ui.rsvp("first", .going)
+
+        XCTAssertTrue(ui.upcoming.allSatisfy { $0.status(of: "me") == .going })
+        XCTAssertTrue(ui.pendingTrainingInvitations.isEmpty)
+        ui.rsvp("second", .declined)
+        XCTAssertEqual(ui.findSession("second")?.status(of: "me"), .declined, "A later date can still be declined individually")
+        XCTAssertEqual(ui.findSession("third")?.status(of: "me"), .going)
+    }
+
+    @MainActor
     func testRecurringPreviewCreatesOneSeriesAndRetryDoesNotDuplicateDates() async throws {
         let ui = AppModel(live: false)
         let start = calendar.date(byAdding: .day, value: 1, to: Date())!

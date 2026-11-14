@@ -304,7 +304,7 @@ private struct SessionRepeatOptions: View {
                         .environment(\.timeZone, calendar.timeZone)
                         .tint(MMColor.accent)
                 }
-                Text("Each training has its own invitation and RSVP. You can delete one session or stop all future repeats from Training.")
+                Text("One invitation covers the series. Accepting joins every future training. You can decline or delete one date, or stop all future repeats from Training.")
                     .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
             }
             MMButton("Done", fullWidth: true) {
