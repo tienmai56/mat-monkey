@@ -9,6 +9,11 @@ Past training cannot repeat. The main action explicitly says recurring when enab
 Each occurrence is a normal session with its own invitation, RSVP, edits, focus
 checks and completion. The saved rule keeps the original local time and timezone
 across daylight saving changes. Editing one occurrence changes only that occurrence.
+Session details show a **Recurring training** row beneath the date and time for
+hosts, accepted guests and pending invitees. One-off sessions omit the row.
+Pending invites use `20261112032511_recurring_invitation_details.sql` to expose
+the series marker; the repeat template stays private. This migration was deployed
+on November 11, 2026 (Pacific). The label requires a new iOS build.
 Deleting one occurrence leaves the schedule running; Training's delete menu also
 offers **Stop all future repeats**. Stopping keeps past sessions and completed
 memories and cancels every future planned occurrence in that series.
@@ -45,6 +50,12 @@ independent RSVPs, deleting one occurrence, unfollowing, host-only cancellation
 and worker/template access. It is included in `scripts/test-database.sh`.
 `MultiDayScheduleTests` covers the calendar model, local-date encoding,
 multi-select restoration and preview creation/retry/stop behavior.
+
+The recurring-details update passed the disposable PostgreSQL regression suite.
+A hosted transaction verified pending-invite series markers, creation, retries,
+RSVPs, cancellation and DST, then rolled back all test data. Invitation-helper
+permissions and security advisories are unchanged. Native XCTest coverage includes
+pending-invitation series mapping; running it requires Xcode on macOS.
 
 Device checks: confirm the Repeat row has no enclosing card; the original field
 boxes remain. Select a day/time, enable a repeat, try an end date and submit.

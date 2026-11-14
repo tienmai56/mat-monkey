@@ -27,6 +27,8 @@ select pg_temp.assert_true(pg_temp.fails($q$select public.command('create_recurr
 select pg_temp.assert_true(pg_temp.fails($q$select public.materialize_recurring_training()$q$),'members cannot invoke privileged worker');
 select pg_temp.assert_true(pg_temp.fails($q$select * from private.training_series$q$),'repeat templates stay private');
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000092',true);
+select pg_temp.assert_true((select count(*)=5 from jsonb_array_elements(private.invitation_previews()) preview
+ where preview->>'series_id'=current_setting('test.series')),'pending invitation details identify recurring sessions');
 select pg_temp.assert_true(pg_temp.fails($q$select public.command('stop_recurring_session',jsonb_build_object('series_id',current_setting('test.series')),gen_random_uuid())$q$),'a guest cannot stop the series');
 select public.command('set_rsvp',jsonb_build_object('session_id',(select id from public.sessions where series_id=:'series' order by starts_at limit 1),'rsvp','going'),gen_random_uuid());
 reset role;
