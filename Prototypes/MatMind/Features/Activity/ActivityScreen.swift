@@ -90,12 +90,13 @@ struct ActivityScreen: View {
                     .padding(.bottom, 20)
             }
         }
+        .task(id: mm.quickLogAccount) { await mm.syncContactSuggestions() }
         .task(id: mm.me.gym) { await mm.loadFollowSuggestions() }
         .task(id: mm.me.gym) { await mm.loadOpenMats() }
     }
 }
 
-/// "Train with people you know": people at your gym, in your contacts (from Roll call) and
+/// "Train with people you know": people at your gym, matched from your contacts and
 /// who train with your training partners. It shows whenever someone qualifies. The x hides it
 /// at once, with Undo for five seconds; it comes back only when someone new qualifies.
 private struct FollowSuggestionsSection: View {
@@ -575,16 +576,10 @@ private struct FreeOpenMatsAddLink: View {
 
 /// No open mats near you yet: the Silverback's map, with Add under it.
 private struct FreeOpenMatsCard: View {
-    @Environment(AppModel.self) private var mm
-
     var body: some View {
         VStack(alignment: .leading, spacing: MMSpace.s4) {
-            Button { mm.go(.openMats) } label: {
-                OpenMatsMap(sign: "Add the first one near you")
-            }
-            .buttonStyle(MMPressStyle())
-            .accessibilityLabel("Open mats in town. None near you yet.")
-            .accessibilityHint("Opens open mats in town")
+            OpenMatsMap(sign: "Add the first one near you")
+                .allowsHitTesting(false)
             FreeOpenMatsFooter()
                 .padding(.horizontal, MMSpace.s3)
                 .padding(.bottom, MMSpace.s2)
@@ -981,6 +976,7 @@ struct PostCard: View {
     @State private var commentsExpanded = false
     @State private var commentPreviewVisible = true
     @State private var commentText = ""
+    @State private var sendingComment = false
 
     var body: some View {
         let org = mm.person(post.organizer)
@@ -1152,7 +1148,7 @@ struct PostCard: View {
                     .mmFont(.body, 14)
                     .foregroundStyle(MMColor.textTertiary)
             }
-            CommentComposer(post: post, text: $commentText, onSend: sendComment)
+            CommentComposer(post: post, text: $commentText, sending: sendingComment, onSend: sendComment)
             Button("Hide comments") { toggleComments() }
                 .mmFont(.body, 13, .medium, lineHeight: 1)
                 .foregroundStyle(MMColor.textTertiary)
@@ -1177,9 +1173,16 @@ struct PostCard: View {
 
     private func sendComment() {
         let trimmed = commentText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, !sendingComment else { return }
         if let runtime = mm.runtime {
-            Task { if await runtime.perform("add_comment", ["post_id": post.id, "body": trimmed]) { commentText = "" } }
+            sendingComment = true
+            Task { @MainActor in
+                defer { sendingComment = false }
+                if await runtime.perform("add_comment", ["post_id": post.id, "body": trimmed]),
+                   commentText.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed {
+                    commentText = ""
+                }
+            }
         } else {
             withAnimation(MMMotion.easeOut(MMMotion.base)) { mm.comment(post.id, trimmed) }
             commentText = ""

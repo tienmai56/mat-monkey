@@ -52,7 +52,7 @@ All events use schema version 1, a random unique `event_id`, UTC `occurred_at` a
 | quick_log_tapped | Frontend | Immediate Activity logging or opening the new-log sheet in Stats. Sheet appearance and save reuse the same event/attempt ID, preventing duplicate intent on a rerender. |
 | quick_log_created | Backend | Committed create_quick_log outbox; actual quick_log_id and creation_attempt_id. Optimistic UI is not a success. |
 | quick_log_failed | Backend/frontend | Backend save rejection or observable network failure; same attempt ID. Disabled invalid controls do not fabricate submissions. |
-| onboarding_step_viewed | Frontend | Profile setup, Roll call, widgets, stamps; deduplicated within a session. |
+| onboarding_step_viewed | Frontend | Profile setup, widgets and stamps; deduplicated within a session. |
 | onboarding_step_completed | Backend/frontend | Saved profile through the outbox; completing/dismissing optional introductions. Skipping an optional introduction counts as finishing it, not granting OS permission. |
 
 The Google OAuth flow uses ASWebAuthenticationSession and returns its code through the existing PKCE callback. The analytics attempt lives in the enclosing authenticate task. It is independent from the Google PKCE verifier; the verifier and tokens never enter telemetry. A process kill is an unobserved abandonment; the next fresh attempt has its own ID.

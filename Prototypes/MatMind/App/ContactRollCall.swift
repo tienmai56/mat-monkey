@@ -1,7 +1,7 @@
 import Contacts
 import Foundation
 
-// MARK: - Roll call: find training partners in your phone's contacts
+// MARK: - Contact suggestions
 
 /// "Let people with my number find me", as the server reports it.
 struct ContactDiscovery: Decodable, Equatable {
@@ -31,7 +31,7 @@ struct ContactPhoneMatch: Hashable {
     var person: Person
 }
 
-/// What Roll call found. Matches include existing training partners and exclude you.
+/// What private contact matching found. Matches include existing training partners and exclude you.
 struct RollCallResult: Equatable {
     var matches: [RollCallMatch]
 

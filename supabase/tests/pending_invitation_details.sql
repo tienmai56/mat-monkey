@@ -24,6 +24,7 @@ select pg_temp.assert_invitation(pg_temp.invite_details()->>'title'='Lunch rolls
 select pg_temp.assert_invitation(pg_temp.invite_details()->>'venue'='Tidewater BJJ','pending invitee reads gym');
 select pg_temp.assert_invitation((pg_temp.invite_details()->>'starts_at')::timestamptz='2099-01-01T18:00:00Z'::timestamptz,'pending invitee reads exact start');
 select pg_temp.assert_invitation(pg_temp.invite_details()->>'timezone'='America/Los_Angeles','timezone is preserved');
+select pg_temp.assert_invitation(pg_temp.invite_details() ? 'series_id' and pg_temp.invite_details()->>'series_id' is null,'one-off invitation has no recurring series');
 select pg_temp.assert_invitation(convert_from(decode(substr(pg_temp.invite_details()->>'note',18),'base64'),'UTF8')::jsonb->>'note'='Bring your gi','description is available');
 select pg_temp.assert_invitation(convert_from(decode(substr(pg_temp.invite_details()->>'note',18),'base64'),'UTF8')::jsonb#>>'{focus,0,children,0,title}'='Control the hip','nested focus details are available');
 select pg_temp.assert_invitation(jsonb_array_length(pg_temp.invite_details()->'participants')=3,'guest list is available');

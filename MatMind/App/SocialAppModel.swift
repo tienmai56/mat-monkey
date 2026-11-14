@@ -134,6 +134,19 @@ import SwiftData
             persistCache()
         } catch { if generation == epoch { fail(error) } }
     }
+    /// A comment only changes one thread. Avoid waiting for a full snapshot (and
+    /// fetching unrelated sessions, goals and notifications) after each send.
+    func addComment(postID: String, body: String) async -> Bool {
+        let generation = epoch
+        guard await perform("add_comment", ["post_id": postID, "body": body],
+                            blocking: false, refresh: false) != nil else { return false }
+        guard generation == epoch else { return false }
+        // A snapshot started before the save must not replace the updated thread.
+        refreshRequest?.task.cancel(); refreshRequest = nil
+        await hydratePost(postID)
+        return generation == epoch
+    }
+
     func loadPhotoComments(media: String, beforeTime: String, beforeID: String) async -> Int? {
         let generation = epoch
         do {
