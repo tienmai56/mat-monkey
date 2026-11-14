@@ -3091,6 +3091,16 @@ final class BackendSessionTests: XCTestCase {
         }
     }
 
+    func testAuthUserRestoresOnlyAConfirmedPhone() throws {
+        let confirmed = try JSONDecoder().decode(CloudUser.self,
+            from: Data(#"{"id":"owner","phone":"15550142233","phone_confirmed_at":"2026-11-12T10:00:00Z"}"#.utf8))
+        XCTAssertEqual(confirmed.confirmedE164Phone, "+15550142233")
+
+        let pending = try JSONDecoder().decode(CloudUser.self,
+            from: Data(#"{"id":"owner","phone":"15550142233","phone_confirmed_at":null}"#.utf8))
+        XCTAssertNil(pending.confirmedE164Phone)
+    }
+
     @MainActor
     func testRestoredAccountEmailIsPrivateAndClearedOnSignOut() async throws {
         let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data())
@@ -4727,6 +4737,7 @@ final class MonkeyTests: XCTestCase {
         let ui = liveWhatsNewModel(account: account, settingUp: true, calendarStampAnswered: false)
         ui.me.monkey = MMMonkeyLook(mood: .happy, head: .earguards, eyes: .specs)
         ui.onboardingRollCall = true
+        ui.beginOnboardingIntroductions()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
         let host = UIHostingController(rootView: MMAppShell().environment(ui).environment(\.scenePhase, .inactive))
@@ -4739,24 +4750,18 @@ final class MonkeyTests: XCTestCase {
             window.rootViewController = nil
             previousKeyWindow?.makeKey()
         }
-        let coverDeadline = Date().addingTimeInterval(5)
-        while host.presentedViewController == nil || host.presentedViewController?.isBeingPresented == true,
-              Date() < coverDeadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        try await Task.sleep(for: .milliseconds(500))
-        ui.beginOnboardingIntroductions()
         let widgetDeadline = Date().addingTimeInterval(5)
-        while host.presentedViewController?.presentedViewController == nil, Date() < widgetDeadline {
+        while host.presentedViewController == nil || host.presentedViewController?.isBeingPresented == true,
+              Date() < widgetDeadline {
             try await Task.sleep(for: .milliseconds(50))
         }
-        XCTAssertNotNil(host.presentedViewController?.presentedViewController, "Widget setup appears over Roll call")
+        XCTAssertNotNil(host.presentedViewController, "Widget setup appears directly after profile setup")
         try await Task.sleep(for: .milliseconds(500))
         // A widget swipe must lead to the stamp step through the real sheet dismissal callback.
         ui.onboardingIntroductionVisible = false
         let stampDeadline = Date().addingTimeInterval(5)
         while (ui.onboardingIntroduction != .stamps || !ui.onboardingIntroductionVisible
-               || host.presentedViewController?.presentedViewController == nil), Date() < stampDeadline {
+               || host.presentedViewController == nil), Date() < stampDeadline {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTAssertEqual(ui.onboardingIntroduction, .stamps)
@@ -4795,7 +4800,6 @@ final class MonkeyTests: XCTestCase {
         withWhatsNewAccount { account in
             let ui = liveWhatsNewModel(account: account, settingUp: true, calendarStampAnswered: false)
             ui.onboardingRollCall = true
-            ui.onboardingPhone = "+15550142233"
             ui.beginOnboardingIntroductions()
             XCTAssertEqual(ui.onboardingIntroduction, .widgets)
             XCTAssertTrue(ui.onboardingIntroductionVisible)
@@ -4803,14 +4807,12 @@ final class MonkeyTests: XCTestCase {
             XCTAssertTrue(ui.widgetPromptAnswered)
             XCTAssertEqual(ui.onboardingIntroduction, .stamps)
             ui.beginOnboardingIntroductions()
-            XCTAssertEqual(ui.onboardingIntroduction, .stamps, "A late Roll call result cannot restart widget setup")
+            XCTAssertEqual(ui.onboardingIntroduction, .stamps, "A repeated start cannot restart widget setup")
             XCTAssertTrue(ui.onboardingRollCall, "The stamp preview is still part of onboarding")
             XCTAssertFalse(ui.calendarStampPromptAnswered)
-            XCTAssertNotNil(ui.onboardingPhone, "Only the final step clears onboarding state")
             XCTAssertFalse(ui.dismissOnboardingIntroduction(showStamps: true))
             XCTAssertFalse(ui.onboardingRollCall)
             XCTAssertFalse(ui.onboardingIntroductionVisible)
-            XCTAssertNil(ui.onboardingPhone)
             XCTAssertTrue(ui.calendarStampPromptAnswered)
             XCTAssertEqual(ui.tab, .profile)
             XCTAssertNotNil(ui.profileActivityRequest)
@@ -6596,6 +6598,17 @@ final class FollowSuggestionTests: XCTestCase {
 
 final class RollCallTests: XCTestCase {
     @MainActor
+    func testOnboardingIntroductionsDoNotWaitForContactMatching() {
+        let ui = AppModel(live: false)
+        ui.isSignedIn = true
+        ui.onboardingRollCall = true
+
+        ui.beginOnboardingIntroductions()
+        XCTAssertTrue(ui.onboardingIntroductionVisible)
+        XCTAssertEqual(ui.onboardingIntroduction, .widgets)
+    }
+
+    @MainActor
     func testSearchFindsSavedNamesAndUsernames() {
         let dani = Person(id: "dani", name: "Daniela Ruiz", belt: .blue, stripes: 0, gym: "Northside", hue: .mint, username: "dani_rolls")
         let match = RollCallMatch(person: dani, contactName: "Coach Quỳnh/Lộc")
@@ -6698,23 +6711,15 @@ final class RollCallTests: XCTestCase {
     }
 
     @MainActor
-    func testOnboardingOpensRollCallWithTheSetupNumber() async throws {
+    func testOnboardingPresetStartsWithWidgetsInsteadOfRollCall() async throws {
         let ui = AppModel(live: false)
         ui.run(.onboardingRollCall)
-        XCTAssertEqual(ui.onboardingPhone, "+15550142233")
         try await Task.sleep(for: .seconds(1))
         XCTAssertTrue(ui.onboardingRollCall)
+        XCTAssertTrue(ui.onboardingIntroductionVisible)
+        XCTAssertEqual(ui.onboardingIntroduction, .widgets)
         ui.resetPeopleLookup()
         XCTAssertFalse(ui.onboardingRollCall)
-        XCTAssertNil(ui.onboardingPhone)
-    }
-
-    @MainActor
-    func testRollCallNamesCelebratePeople() {
-        XCTAssertEqual(RollCallScreen.names(["Dani"]), "Dani")
-        XCTAssertEqual(RollCallScreen.names(["Dani", "Marcus"]), "Dani & Marcus")
-        XCTAssertEqual(RollCallScreen.names(["Dani", "Marcus", "Priya"]), "Dani, Marcus & Priya")
-        XCTAssertEqual(RollCallScreen.names(["Dani", "Marcus", "Priya", "Jess", "Ali"]), "Dani, Marcus & 3 more")
     }
 
     // MARK: - Story share

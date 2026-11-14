@@ -114,6 +114,7 @@ struct MatMindRoot: View {
                 Task {
                     await ProductTelemetry.shared.lifecycle(active: true, screen: ui.isSignedIn ? (ui.tab == .profile ? "stats" : ui.tab.rawValue) : "welcome")
                     await model.backend.flushTelemetry()
+                    await ui.syncContactSuggestions()
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
@@ -159,10 +160,10 @@ struct MatMindRoot: View {
             .overlay {
                 if !restoringSession, let owner = model.userID,
                    model.snapshotOwner == owner, model.me == nil {
-                    LiveProfileSetup { phone in
-                        // Onboarding continues with Roll call: find your crew, then let them find you.
-                        ui.onboardingPhone = phone
+                    LiveProfileSetup {
+                        // Contacts are matched after the remaining introduction sheets.
                         ui.onboardingRollCall = true
+                        ui.beginOnboardingIntroductions()
                     }
                     .environment(model)
                 }
@@ -221,8 +222,8 @@ struct MatMindRoot: View {
 
 /// First-run profile: photo, name, phone, home gym and belt, then the member's monkey
 /// (meet → build → reveal). "Complete my profile" on the last step saves both. Stripes
-/// are edited later from Profile; the phone number is optional and stored privately.
-/// Saving opens Roll call, which prefills this number when the member confirms it.
+/// are edited later from Profile; the required phone number is stored privately.
+/// Supabase Auth must confirm the number by SMS before the member can leave Details.
 private struct LiveProfileSetup: View {
     private struct CountryCode: Hashable { let code: String; let name: String }
     private static let countryCodes = [
@@ -237,6 +238,11 @@ private struct LiveProfileSetup: View {
     @State private var name = ""
     @State private var countryCode = "+1"
     @State private var phone = ""
+    @State private var verificationCode = ""
+    @State private var verificationSentTo: String?
+    @State private var verifiedPhone: String?
+    @State private var phoneProblem: String?
+    @State private var phoneBusy = false
     @State private var gym = ""
     @State private var belt: BeltRank?
     @State private var pickedPhoto: PhotosPickerItem?
@@ -248,24 +254,26 @@ private struct LiveProfileSetup: View {
     @State private var step: Step = .details
     /// A random monkey is waiting before they build one, so skipping still leaves them with one.
     @State private var monkey = MMMonkeyLook.random()
-    /// Called once the profile is saved, with the optional number in E.164.
-    let onSaved: (String?) -> Void
+    /// Called once the verified profile is saved and ready for the final introductions.
+    let onSaved: () -> Void
 
-    init(onSaved: @escaping (String?) -> Void) { self.onSaved = onSaved }
+    init(onSaved: @escaping () -> Void) { self.onSaved = onSaved }
 
     private enum Step { case details, meet, build, reveal }
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var trimmedGym: String { gym.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var phoneDigits: String { phone.filter(\.isNumber) }
-    /// Optional, but if entered it must be E.164: country code + number, 7–15 digits in total (the server checks the same).
+    private var phoneNumber: String { countryCode + phoneDigits }
+    /// Required E.164: country code + number, 7–15 digits in total (the server checks the same).
     private var phoneValid: Bool {
-        if phoneDigits.isEmpty { return true }
+        guard !phoneDigits.isEmpty else { return false }
         let totalDigits = countryCode.filter(\.isNumber).count + phoneDigits.count
         return phoneDigits.count >= 6 && (7...15).contains(totalDigits)
     }
     private var canSave: Bool {
-        !trimmedName.isEmpty && !trimmedGym.isEmpty && belt != nil && phoneValid && !loadingPhoto && !saving && !app.busy
+        !trimmedName.isEmpty && !trimmedGym.isEmpty && belt != nil && phoneValid
+            && verifiedPhone == phoneNumber && !phoneBusy && !loadingPhoto && !saving && !app.busy
     }
 
     var body: some View {
@@ -301,7 +309,7 @@ private struct LiveProfileSetup: View {
                 MMButton("Sign out", variant: .ghost) {
                     Task { await app.logout() }
                 }
-                .disabled(saving || app.busy)
+                .disabled(phoneBusy || saving || app.busy)
                 .accessibilityIdentifier("profile-setup-sign-out")
             }
             .padding(.horizontal, MMLayout.gutter)
@@ -330,6 +338,7 @@ private struct LiveProfileSetup: View {
             loadingPhoto = item != nil
             Task { await loadPhoto(item, request: request) }
         }
+        .task { await restoreConfirmedPhone() }
     }
 
     private var gymField: some View {
@@ -374,10 +383,7 @@ private struct LiveProfileSetup: View {
 
     private var phoneField: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                fieldLabel("Phone number")
-                Text("Optional").mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
-            }
+            fieldLabel("Phone number", required: true)
             HStack(spacing: 8) {
                 Menu {
                     ForEach(Self.countryCodes, id: \.self) { country in
@@ -400,8 +406,37 @@ private struct LiveProfileSetup: View {
                     .textContentType(.telephoneNumber)
                     .accessibilityLabel("Phone number")
             }
-            Text("Private. Only you can see it. Next, you can confirm it so teammates find you.")
+            Text("Required and private. We'll text a code to confirm it's yours before setup finishes.")
                 .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
+            if verifiedPhone == phoneNumber, phoneValid {
+                HStack(spacing: 6) {
+                    MMIcon("circle-check", size: 16, weight: .bold, color: MMColor.mint700)
+                    Text("Number confirmed").mmFont(.body, 13, .semibold).foregroundStyle(MMColor.mint700)
+                }
+            } else if verificationSentTo == phoneNumber {
+                MMTextField(label: "Verification code", placeholder: "123456", text: $verificationCode,
+                            error: phoneProblem)
+                    .keyboardType(.numberPad)
+                    .textContentType(.oneTimeCode)
+                MMButton(phoneBusy ? "Confirming…" : "Confirm number", variant: .secondary, fullWidth: true) {
+                    confirmPhone()
+                }
+                .disabled(phoneBusy || verificationCode.filter(\.isNumber).count != 6)
+            } else {
+                MMButton(phoneBusy ? "Sending…" : "Text me a code", variant: .secondary, fullWidth: true) {
+                    sendPhoneCode()
+                }
+                .disabled(phoneBusy || !phoneValid)
+                if let phoneProblem {
+                    Text(phoneProblem).mmFont(.body, 13).foregroundStyle(MMColor.danger500)
+                }
+            }
+        }
+        .onChange(of: phoneNumber) { _, number in
+            guard number != verifiedPhone else { return }
+            verificationSentTo = nil
+            verificationCode = ""
+            phoneProblem = nil
         }
     }
 
@@ -450,14 +485,56 @@ private struct LiveProfileSetup: View {
         photoKey = UUID()
     }
 
+    private func sendPhoneCode() {
+        guard phoneValid else { return }
+        let number = phoneNumber
+        phoneBusy = true
+        phoneProblem = nil
+        Task {
+            defer { phoneBusy = false }
+            do {
+                try await app.backend.requestPhoneChange(number)
+                verificationSentTo = number
+            } catch {
+                phoneProblem = LiveMatMindRuntime.phoneProblem(error)
+            }
+        }
+    }
+
+    private func confirmPhone() {
+        guard verificationSentTo == phoneNumber else { return }
+        let number = phoneNumber
+        phoneBusy = true
+        phoneProblem = nil
+        Task {
+            defer { phoneBusy = false }
+            do {
+                try await app.backend.verifyPhoneChange(number, code: verificationCode.filter(\.isNumber))
+                verifiedPhone = number
+                verificationCode = ""
+            } catch {
+                phoneProblem = LiveMatMindRuntime.phoneProblem(error)
+            }
+        }
+    }
+
+    private func restoreConfirmedPhone() async {
+        guard phone.isEmpty, let confirmed = try? await app.backend.confirmedPhone() else { return }
+        guard phone.isEmpty,
+              let country = Self.countryCodes.sorted(by: { $0.code.count > $1.code.count })
+                .first(where: { confirmed.hasPrefix($0.code) }) else { return }
+        countryCode = country.code
+        phone = String(confirmed.dropFirst(country.code.count))
+        verifiedPhone = confirmed
+    }
+
     private func save() async {
         guard canSave, let belt, let userID = app.userID else { return }
         saving = true; defer { saving = false }
         var payload: [String: Any] = [
             "name": trimmedName, "gym": trimmedGym, "belt": belt.rawValue, "stripes": 0,
-            "timezone": TimeZone.current.identifier
+            "timezone": TimeZone.current.identifier, "phone": phoneNumber
         ]
-        if !phoneDigits.isEmpty { payload["phone"] = countryCode + phoneDigits }
         if let photo {
             let key = "\(userID.lowercased())/\(photoKey.uuidString.lowercased()).jpg"
             do { try await app.backend.upload(photo, objectKey: key, bucket: "avatars") }
@@ -471,9 +548,11 @@ private struct LiveProfileSetup: View {
             payload["avatar_key"] = key
         }
         guard await app.perform("save_profile", payload, refresh: false) != nil else { return }
+        // The database trigger owns this default; the direct call makes it visible before refresh.
+        _ = try? await app.backend.setContactDiscovery(true)
         // The profile exists now; if the monkey doesn't stick, Account still offers Build my monkey.
         if await app.perform("set_monkey", ["monkey": monkey.code, "extras": monkey.extrasCode]) == nil { await app.refresh(force: true) }
-        onSaved(phoneDigits.isEmpty ? nil : countryCode + phoneDigits)
+        onSaved()
     }
 }
 
@@ -1554,7 +1633,7 @@ final class LiveMatMindRuntime: AppRuntime {
         do { try await model.backend.verifyPhoneChange(phone, code: code); return nil }
         catch { return Self.phoneProblem(error) }
     }
-    private static func phoneProblem(_ error: Error) -> String {
+    static func phoneProblem(_ error: Error) -> String {
         guard let cloud = error as? CloudError else { return "Check your connection and try again." }
         switch cloud.code {
         case "otp_expired", "invalid_otp": return "That code didn't work. Check it, or send a new one."

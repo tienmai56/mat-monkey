@@ -90,12 +90,13 @@ struct ActivityScreen: View {
                     .padding(.bottom, 20)
             }
         }
+        .task(id: mm.quickLogAccount) { await mm.syncContactSuggestions() }
         .task(id: mm.me.gym) { await mm.loadFollowSuggestions() }
         .task(id: mm.me.gym) { await mm.loadOpenMats() }
     }
 }
 
-/// "Train with people you know": people at your gym, in your contacts (from Roll call) and
+/// "Train with people you know": people at your gym, matched from your contacts and
 /// who train with your training partners. It shows whenever someone qualifies. The x hides it
 /// at once, with Undo for five seconds; it comes back only when someone new qualifies.
 private struct FollowSuggestionsSection: View {

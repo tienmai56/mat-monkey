@@ -287,8 +287,6 @@ enum Route: Hashable {
     case person(id: String)
     /// Someone's full training partner list, opened from their profile.
     case partners(of: String)
-    /// Roll call: find training partners in your contacts, follow them, invite the rest.
-    case rollCall
     /// Free open mats: live ones near you and your own submissions.
     case openMats
     /// Add an open mat, or fix one that was sent back (`id`).

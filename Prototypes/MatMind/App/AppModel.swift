@@ -18,8 +18,8 @@ protocol AppRuntime: AnyObject {
     func gymMates() async -> [Person]?
     /// Free open mats for a city, plus your own submissions and, for admins, the review list.
     func openMatBoard(city: String) async -> OpenMatBoard?
-    /// Roll call: members whose confirmed number is among these E.164 numbers and who let
-    /// people with their number find them. Up to 1000 numbers per call.
+    /// Contact suggestions: members whose confirmed number is among these E.164 numbers and
+    /// who remain discoverable. Up to 1000 numbers per call.
     func matchContacts(_ phones: [String]) async throws -> [ContactPhoneMatch]
     func contactDiscovery() async -> ContactDiscovery?
     func setContactDiscovery(_ enabled: Bool) async -> ContactDiscovery?
@@ -264,9 +264,10 @@ final class AppModel {
     /// People who train with your training partners, with the partners you share.
     var circle: [CirclePerson] = []
     /// Activity's "Train with people you know": people at your home gym (from the server) and
-    /// members Roll call found in your contacts (kept on this device only).
+    /// members matched from the address book (kept on this device only).
     var gymMates: [Person] = []
     var contactSuggestions: [Person] = []
+    @ObservationIgnored private var contactSuggestionSyncing = false
     /// Who was suggested when you dismissed the card. nil until you dismiss it; a new face brings it back.
     private(set) var dismissedSuggestionIDs: Set<String>?
     @ObservationIgnored var gymMatesLoaded: (gym: String, at: Date)?
@@ -315,8 +316,7 @@ final class AppModel {
         onboardingIntroductionsStarted = false
     }
 
-    /// Roll call matches are an explicit lookup too: you have their number, so Follow uses their
-    /// username exactly like a username search would.
+    /// Contact matches use an explicit username when followed, just like username search.
     func rememberContactMatches(_ found: [Person]) {
         for p in found where p.id != "me" && !p.username.isEmpty { usernamePeople[p.id] = p }
         // Activity keeps suggesting the ones you haven't followed yet.
@@ -326,10 +326,10 @@ final class AppModel {
 
     /// "Let people with my number find me". nil until loaded.
     var contactDiscovery: ContactDiscovery?
-    /// New members meet Roll call right after "Complete my profile": find your crew, then
-    /// let teammates find you, then meet widgets and monkey stamps. Shown full screen over the app.
+    /// Profile onboarding stays active through the widget and monkey-stamp introductions.
+    /// Contact matching happens after these sheets finish and never adds another onboarding screen.
     var onboardingRollCall = false
-    /// The optional number from profile setup, prefilled when confirming it in onboarding.
+    /// Retained for older preview fixtures; live onboarding confirms and stores the number before this point.
     var onboardingPhone: String?
 
     enum OnboardingIntroduction: Equatable { case widgets, stamps }
@@ -344,7 +344,6 @@ final class AppModel {
 
     func beginOnboardingIntroductions() {
         guard isSignedIn, onboardingRollCall, !onboardingIntroductionsStarted else { return }
-        runtime?.track("onboarding_step_completed", screen: "roll_call", properties: ["step_id": "roll_call"])
         runtime?.track("onboarding_step_viewed", screen: "widgets", properties: ["step_id": "widgets"])
         onboardingIntroductionsStarted = true
         onboardingIntroductionAccount = quickLogAccount
@@ -392,6 +391,11 @@ final class AppModel {
         onboardingPhone = nil
         onboardingRollCall = false
         if showStamps { showActivityCalendar() }
+        // Let the final sheet finish dismissing before iOS presents Contacts permission.
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(450))
+            await self?.syncContactSuggestions(requestAccess: true)
+        }
     }
     var posts: [Post] = []
     var upcoming: [Session] = []
@@ -998,7 +1002,7 @@ final class AppModel {
         calendarStampPromptAnswered = UserDefaults.standard.bool(forKey: Self.calendarStampPromptKey(account))
         openMatsWaitlisted = UserDefaults.standard.bool(forKey: Self.openMatsWaitlistKey(account))
         loadFollowSuggestionState(account: account)
-        // Someone setting up meets extras in the builder and widgets after Roll call.
+        // Someone setting up meets extras in the builder, then widgets and stamps.
         // Suppress what's-new sheets while that onboarding flow is in progress.
         if settingUp { answerExtrasPrompt(); announcedThisLaunch = true }
     }
@@ -2192,14 +2196,14 @@ final class AppModel {
         case .post: setTab(.activity); go(.post(id: "p1"))
         case .people: setTab(.activity); go(.people)
         case .onboardingRollCall:
-            // A new member who just tapped Complete my profile, with a number from setup.
+            // A new member who just tapped Complete my profile.
             setTab(.activity)
             noteAnnouncementShown()
-            onboardingPhone = "+15550142233"
-            // Wait for the review panel to finish closing before covering the screen.
+            // Wait for the review panel to finish closing before presenting the sheet.
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(0.6))
                 onboardingRollCall = true
+                beginOnboardingIntroductions()
             }
         case .person: setTab(.activity); go(.people); go(.person(id: "rafa"))
         case .monkeyExtras:
@@ -2698,7 +2702,7 @@ extension AppModel {
 /// One person on Activity's "Train with people you know" card, with the single reason they're there.
 struct FollowSuggestion: Identifiable, Hashable {
     enum Reason: Hashable {
-        /// Roll call found them in your contacts.
+        /// Private matching found them in your contacts.
         case contact
         /// They train with these training partners of yours.
         case partners([String])
@@ -2711,7 +2715,7 @@ struct FollowSuggestion: Identifiable, Hashable {
     var id: String { person.id }
 }
 
-/// Device-only copy of a Roll call match, so Activity can still suggest it after a relaunch.
+/// Device-only copy of a contact match, so Activity can still suggest it after a relaunch.
 private struct StoredSuggestion: Codable {
     var id, name, username, belt, gym: String
     var stripes: Int
@@ -2737,6 +2741,28 @@ extension AppModel {
 
     private static func dismissedSuggestionsKey(_ account: String) -> String { "matmonkeys.followSuggestions.dismissed.\(account)" }
     private static func contactSuggestionsKey(_ account: String) -> String { "matmonkeys.followSuggestions.contacts.\(account)" }
+    private static func contactSuggestionSyncKey(_ account: String) -> String { "matmonkeys.followSuggestions.contactsSynced.\(account)" }
+    static let contactSuggestionRefresh: TimeInterval = 24 * 60 * 60
+
+    /// Keeps Activity's contact suggestions current without a separate matching screen.
+    /// The onboarding completion may ask for Contacts access once; ordinary home refreshes
+    /// only run when access already exists and are capped to once per day.
+    func syncContactSuggestions(requestAccess: Bool = false, now: Date = Date(), defaults: UserDefaults = .standard) async {
+        guard isLive, isSignedIn, runtime != nil, !onboardingRollCall,
+              !contactSuggestionSyncing, let account = quickLogAccount else { return }
+        guard requestAccess || ContactBook.isAuthorized else { return }
+        if let last = defaults.object(forKey: Self.contactSuggestionSyncKey(account)) as? Date,
+           now.timeIntervalSince(last) < Self.contactSuggestionRefresh { return }
+        contactSuggestionSyncing = true
+        defer { contactSuggestionSyncing = false }
+        do {
+            _ = try await runRollCall()
+            defaults.set(now, forKey: Self.contactSuggestionSyncKey(account))
+        } catch {
+            // Denied access and transient failures leave existing suggestions in place. A later
+            // app activation can retry after the member changes Contacts access in Settings.
+        }
+    }
 
     /// Everyone you could follow from Activity, one reason each, strongest first: people in
     /// your contacts, then people who train with your partners (most shared partners first),
@@ -2807,7 +2833,7 @@ extension AppModel {
 
     private func setGymMates(_ found: [Person], gym: String, at now: Date) {
         let mates = found.filter { $0.id != "me" && !$0.username.isEmpty }
-        // Follow uses their username, exactly like a username search or Roll call match.
+        // Follow uses their username, exactly like a username search or contact match.
         for p in mates where usernamePeople[p.id] == nil { usernamePeople[p.id] = p }
         gymMates = mates
         gymMatesLoaded = (gym, now)
