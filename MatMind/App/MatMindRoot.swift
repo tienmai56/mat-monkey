@@ -1564,10 +1564,15 @@ final class LiveMatMindRuntime: AppRuntime {
     }
     func monthReviewTopic(_ entries: [MonthReviewTopicEntry]) async -> MonthReviewTopicAnswer {
         // Unavailable on failure (offline, or before the function ships): the card keeps its on-device guess.
-        guard let owner = model.userID,
-              let topic = try? await model.backend.monthReviewTopic(entries.map(\.payload)),
-              model.userID == owner else { return .unavailable }
-        return topic.map(MonthReviewTopicAnswer.topic) ?? .none
+        guard let owner = model.userID else { return .unavailable }
+        do {
+            let topic = try await model.backend.monthReviewTopic(entries.map(\.payload))
+            guard model.userID == owner else { return .unavailable }
+            guard let topic else { return .none }
+            return .topic(topic)
+        } catch {
+            return .unavailable
+        }
     }
     func gymMates() async -> [Person]? {
         // nil on failure (or before the migration ships): the card just leaves gym mates out.
