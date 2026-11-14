@@ -1041,6 +1041,11 @@ final class LiveMatMindRuntime: AppRuntime {
         sync()
     }
     func perform(_ operation: String, _ payload: [String: Any]) async -> Bool {
+        if operation == "add_comment", let id = payload["post_id"] as? String, let body = payload["body"] as? String {
+            let saved = await model.addComment(postID: id, body: body)
+            sync()
+            return saved
+        }
         if operation == "sign_in_apple" { await authenticate(provider: "apple"); return model.userID != nil }
         if operation == "enable_notifications" { return await enableNotifications() == nil }
         if operation == "delete_account" {

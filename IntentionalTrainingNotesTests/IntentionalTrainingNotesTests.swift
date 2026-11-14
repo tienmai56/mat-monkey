@@ -3547,6 +3547,52 @@ final class BackendSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testCommentSendRefreshesOnlyItsPostWithoutGlobalSpinner() async throws {
+        let started = expectation(description: "Comment request in flight")
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(),
+                                         commentStarted: started, holdComments: true)
+        let credential = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
+        let (client, _) = try makeClient(credential: credential, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        model.userID = "owner"
+        model.snapshot.posts = [SocialRow(values: ["id": .string("post"), "author": .string("owner")])]
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
+        ui.runtime = runtime
+        runtime.sync()
+
+        let save = Task { await runtime.perform("add_comment", ["post_id": "post", "body": "Great rounds"]) }
+        await fulfillment(of: [started], timeout: 5)
+        XCTAssertFalse(model.busy)
+        XCTAssertFalse(ui.busy)
+        await fixture.releaseComments()
+        let saved = await save.value
+        XCTAssertTrue(saved)
+        XCTAssertEqual(ui.post("post")?.comments.map(\.text), ["Great rounds"])
+        XCTAssertEqual(ui.post("post")?.comments.first?.cloudID, "saved-comment")
+        let requests = await fixture.requests
+        XCTAssertEqual(requests.map { $0.url?.path }, ["/rest/v1/rpc/command", "/rest/v1/rpc/post_details"])
+        let detail = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(requests.last?.httpBody)) as? [String: String])
+        XCTAssertEqual(detail, ["post_id": "post"])
+    }
+
+    @MainActor
+    func testRejectedCommentDoesNotRefreshOrAddAnUnsavedRow() async throws {
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(), commentStatus: 403)
+        let credential = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
+        let (client, _) = try makeClient(credential: credential, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        model.userID = "owner"
+        let saved = await model.addComment(postID: "post", body: "Great rounds")
+        XCTAssertFalse(saved)
+        XCTAssertTrue(model.snapshot.comments.isEmpty)
+        XCTAssertNotNil(model.error)
+        XCTAssertFalse(model.busy)
+        let requests = await fixture.requests
+        XCTAssertEqual(requests.map { $0.url?.path }, ["/rest/v1/rpc/command"])
+    }
+
+    @MainActor
     func testLikeUpdatesUIBeforeNetworkCompletesWithoutSpinnerOrReload() async throws {
         let started = expectation(description: "Like request in flight")
         let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(), likeStarted: started, holdLikes: true)
@@ -3799,6 +3845,11 @@ private actor BackendHTTPFixture {
     private var holdLikes: Bool
     private var likeWaiters: [CheckedContinuation<Void, Never>] = []
     private var likedPosts: Set<String> = []
+    private let commentStarted: XCTestExpectation?
+    private let commentStatus: Int
+    private var holdComments: Bool
+    private var commentWaiters: [CheckedContinuation<Void, Never>] = []
+    private var savedComment: [String: String]?
     private let acknowledgementStarted: XCTestExpectation?
     private var holdAcknowledgements: Bool
     private var acknowledgementWaiters: [CheckedContinuation<Void, Never>] = []
@@ -3814,7 +3865,8 @@ private actor BackendHTTPFixture {
     init(failureStatus: Int, failureBody: Data, rejectFreshToken: Bool = false, refreshStatus: Int = 200, refreshBody: Data? = nil,
          snapshotError: URLError.Code? = nil, snapshotStarted: XCTestExpectation? = nil, holdSnapshots: Bool = false, loseCreateResponseAt: Int? = nil, rhythmRows: [RhythmSession] = [], usernameRows: [SocialRow] = [], followUsernameStatus: Int = 200,
          likeStarted: XCTestExpectation? = nil, holdLikes: Bool = false, likeStatus: Int = 200,
-         acknowledgementStarted: XCTestExpectation? = nil, openMatSharing: Bool = false) {
+         acknowledgementStarted: XCTestExpectation? = nil, openMatSharing: Bool = false,
+         commentStarted: XCTestExpectation? = nil, holdComments: Bool = false, commentStatus: Int = 200) {
         self.failureStatus = failureStatus
         self.failureBody = failureBody
         self.rejectFreshToken = rejectFreshToken
@@ -3833,6 +3885,16 @@ private actor BackendHTTPFixture {
         self.likeStatus = likeStatus
         self.acknowledgementStarted = acknowledgementStarted
         self.holdAcknowledgements = acknowledgementStarted != nil
+        self.commentStarted = commentStarted
+        self.holdComments = holdComments
+        self.commentStatus = commentStatus
+    }
+
+    func releaseComments() {
+        holdComments = false
+        let waiters = commentWaiters
+        commentWaiters = []
+        for waiter in waiters { waiter.resume() }
     }
 
     func releaseAcknowledgements() {
@@ -3891,6 +3953,12 @@ private actor BackendHTTPFixture {
         if request.url?.path == "/rest/v1/rpc/search_usernames" {
             return (200, try JSONEncoder().encode(usernameRows))
         }
+        if request.url?.path == "/rest/v1/rpc/post_details", let savedComment {
+            return (200, try JSONSerialization.data(withJSONObject: [
+                "posts": [["id": savedComment["post_id"]!, "author": "owner"]],
+                "comments": [savedComment]
+            ]))
+        }
         if openMatSharing, request.url?.path == "/rest/v1/rpc/open_mat_board" {
             return (200, Data(#"{"admin":false,"mine":[],"review":[],"live":[{"id":"shared-mat","created_by":"partner","creator_name":"Sam","title":"Holiday open mat","venue":"Gym","city":"San Francisco","weekday":6,"starts_minute":660,"ends_minute":780,"timezone":"America/Los_Angeles","style":"both","amenities":[],"status":"live","me_going":false,"going_ids":[],"going_count":0}]}"#.utf8))
         }
@@ -3905,6 +3973,16 @@ private actor BackendHTTPFixture {
            command["operation"] as? String == "save_profile" { profileSaved = true }
         if request.url?.path == "/rest/v1/rpc/command", let body = request.httpBody,
            let command = try JSONSerialization.jsonObject(with: body) as? [String: Any] {
+            if command["operation"] as? String == "add_comment", let payload = command["payload"] as? [String: String] {
+                if holdComments {
+                    commentStarted?.fulfill()
+                    await withCheckedContinuation { commentWaiters.append($0) }
+                }
+                if commentStatus != 200 { return (commentStatus, Data(#"{"message":"Comment could not be saved"}"#.utf8)) }
+                savedComment = ["id": "saved-comment", "post_id": payload["post_id"]!, "author": "owner",
+                                "body": payload["body"]!, "created_at": "2026-11-12T06:00:00Z"]
+                return (200, Data("{}".utf8))
+            }
             if command["operation"] as? String == "acknowledge_log_match" {
                 if holdAcknowledgements {
                     acknowledgementStarted?.fulfill()
