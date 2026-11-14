@@ -89,37 +89,12 @@ begin
 end $$;
 revoke all on function private.extend_training_series(uuid,timestamptz) from public,anon,authenticated;
 
--- Extend the existing RSVP branch without replacing the command's other operations.
+-- Extend only the participant update so environment-specific RSVP safeguards,
+-- discovery rules and notification-read behavior remain intact.
 do $migration$
 declare definition text:=pg_get_functiondef('public.command(text,jsonb,uuid)'::regprocedure);
- old_branch text:=$old$ if operation='set_rsvp' then
- if s.status<>'planned' or public.blocked(actor,s.organizer) then raise exception 'Session unavailable'; end if;
- if coalesce(payload->>'rsvp','') not in ('going','declined') then raise exception 'Invalid RSVP'; end if;
- if not exists(select 1 from public.session_participants where session_id=s.id and user_id=actor) then
- -- Feed discovery permits friends to join an upcoming link-visible plan only.
- if payload->>'rsvp'<>'going' or s.join_mode<>'link' or s.starts_at<=now() or not public.are_friends(actor,s.organizer) then raise exception 'Invitation required'; end if;
- insert into public.session_participants values(s.id,actor,'going',false);
- else
- if payload->>'rsvp'='declined' and exists(select 1 from public.session_participants where session_id=s.id and user_id=actor and attended) then
- update public.sessions set version=version+1 where id=s.id;
- end if;
- update public.session_participants set rsvp=payload->>'rsvp',attended=case when payload->>'rsvp'='declined' then false else attended end where session_id=s.id and user_id=actor;
- perform public.rebuild_credits(s.id);
- end if;
- perform public.emit_notification(s.organizer,actor,'joined',s.id,'responded to '||s.title,idempotency_key::text);
-$old$;
- new_branch text:=$new$ if operation='set_rsvp' then
- if s.status<>'planned' or public.blocked(actor,s.organizer) then raise exception 'Session unavailable'; end if;
- if coalesce(payload->>'rsvp','') not in ('going','declined') then raise exception 'Invalid RSVP'; end if;
- if not exists(select 1 from public.session_participants where session_id=s.id and user_id=actor) then
- -- Feed discovery permits friends to join an upcoming link-visible plan only.
- if payload->>'rsvp'<>'going' or s.join_mode<>'link' or s.starts_at<=now() or not public.are_friends(actor,s.organizer) then raise exception 'Invitation required'; end if;
- insert into public.session_participants values(s.id,actor,'going',false);
- else
- if payload->>'rsvp'='declined' and exists(select 1 from public.session_participants where session_id=s.id and user_id=actor and attended) then
- update public.sessions set version=version+1 where id=s.id;
- end if;
- if payload->>'rsvp'='going' and s.series_id is not null and exists(
+ old_update text:=$old$ update public.session_participants set rsvp=payload->>'rsvp',attended=case when payload->>'rsvp'='declined' then false else attended end where session_id=s.id and user_id=actor;$old$;
+ new_update text:=$new$ if payload->>'rsvp'='going' and s.series_id is not null and exists(
   select 1 from private.training_series r where r.id=s.series_id and (r.template->'invited') ? actor::text
  ) then
  perform pg_advisory_xact_lock(hashtextextended(s.series_id::text,0));
@@ -130,14 +105,13 @@ $old$;
   and (occurrence.id=s.id or (occurrence.status='planned' and occurrence.starts_at>now()));
  else
  update public.session_participants set rsvp=payload->>'rsvp',attended=case when payload->>'rsvp'='declined' then false else attended end where session_id=s.id and user_id=actor;
- end if;
- perform public.rebuild_credits(s.id);
- end if;
- perform public.emit_notification(s.organizer,actor,'joined',s.id,'responded to '||s.title,idempotency_key::text);
-$new$;
+ end if;$new$;
 begin
- if strpos(definition,old_branch)=0 or strpos(substr(definition,strpos(definition,old_branch)+1),old_branch)>0 then
+ if strpos(definition,'training_series_acceptances')>0 then
+  null;
+ elsif strpos(definition,old_update)=0 or strpos(substr(definition,strpos(definition,old_update)+1),old_update)>0 then
   raise exception 'RSVP command changed; review recurring invitation migration';
+ else
+  execute replace(definition,old_update,new_update);
  end if;
- execute replace(definition,old_branch,new_branch);
 end $migration$;
