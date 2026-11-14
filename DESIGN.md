@@ -537,6 +537,8 @@ Native: `Features/Goals/GoalsScreen.swift`, `Features/Goals/GoalSharing.swift`, 
 
 **Goal editor sheet:** the **Add a goal** / **Edit goal** header leads directly into **Goal** and **Break it down**, both using the `titleM` typography token (18pt Bricolage Grotesque). The goal field keeps its example placeholder; the parts section offers **Add a part**. Omit the introductory paragraph and the instructions about adding notes and attachments. Keep the sticky **Add goal** / **Save goal** action and the existing part editor controls.
 
+**Goal note sections:** all parts start expanded when a goal opens. Each part expands and collapses independently; adding a part opens it without closing other parts. Within each numbered note, leave `space-5` (12pt) above the attachment actions and `space-4` (8pt) below, retaining 44pt minimum tap targets and the horizontal-to-vertical fallback on narrow layouts.
+
 ### Share to your story
 
 People who trained in a published memory see a plain ink **outlined curved share arrow** (`share-2`) icon button (44pt, same weight as Comment, aria "Share to your story") beside the comment count in the post's Like · Comment row. It is deliberately quiet: no tint, label or pulse, so Like stays the only coral on the card. "On N profiles" sits in the post's date line.

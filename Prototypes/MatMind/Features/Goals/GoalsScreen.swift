@@ -639,7 +639,8 @@ struct GoalPartDraft: Identifiable, Equatable {
 struct GoalPartsEditor: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var parts: [GoalPartDraft]
-    @State private var openID: String?
+    /// Existing and newly added parts start open; collapsing one leaves the others alone.
+    @State private var collapsedIDs: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -656,9 +657,14 @@ struct GoalPartsEditor: View {
             }
             ForEach($parts) { $part in
                 let id = part.id
-                GoalPartCard(part: $part, isOpen: openID == id,
+                GoalPartCard(part: $part, isOpen: !collapsedIDs.contains(id),
                              canMoveUp: parts.first?.id != id, canMoveDown: parts.last?.id != id,
-                             onToggle: { animate { openID = openID == id ? nil : id } },
+                             onToggle: {
+                                 animate {
+                                     if collapsedIDs.contains(id) { collapsedIDs.remove(id) }
+                                     else { collapsedIDs.insert(id) }
+                                 }
+                             },
                              onRemove: { animate { parts.removeAll { $0.id == id } } },
                              onMove: { offset in move(id, by: offset) })
             }
@@ -675,7 +681,7 @@ struct GoalPartsEditor: View {
             .buttonStyle(MMPressStyle())
         }
         .onChange(of: parts.map(\.id), initial: true) { _, ids in
-            if !ids.contains(openID ?? "") { openID = ids.first }
+            collapsedIDs.formIntersection(ids)
         }
     }
 
@@ -684,7 +690,7 @@ struct GoalPartsEditor: View {
     }
     private func addPart() {
         let part = GoalPartDraft()
-        animate { parts.append(part); openID = part.id }
+        animate { parts.append(part) }
     }
     private func move(_ id: String, by offset: Int) {
         guard let index = parts.firstIndex(where: { $0.id == id }), parts.indices.contains(index + offset) else { return }
@@ -889,7 +895,8 @@ private struct GoalNoteRow: View {
                         attachmentActions
                     }
                 }
-                .padding(.vertical, MMSpace.s2)
+                .padding(.top, MMSpace.s5)
+                .padding(.bottom, MMSpace.s4)
                 if note.isLoadingMedia {
                     HStack(spacing: MMSpace.s4) {
                         if let mediaProgress {
