@@ -732,7 +732,8 @@ final class LiveMatMindRuntime: AppRuntime {
                 organizer: ui.trainingInvitations[i].organizer,
                 privacy: Privacy(rawValue: preview.text("join_mode")) ?? .friends,
                 people: participants.map { Attendee(id: localID($0.text("user_id")), status: RSVP(rawValue: $0.text("rsvp")) ?? .invited) },
-                note: content.note.isEmpty ? nil : content.note, focusItems: content.focus, startsAt: date)
+                note: content.note.isEmpty ? nil : content.note, focusItems: content.focus, startsAt: date,
+                seriesID: preview.text("series_id").isEmpty ? nil : preview.text("series_id"))
         }
         // Session-day reminders are push-only (the server hides them too).
         ui.notifications = model.snapshot.notifications.filter { $0.text("kind") != "session_today" }.map { row in

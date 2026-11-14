@@ -667,6 +667,7 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         XCTAssertEqual(details.startsAt, model.snapshot.invitation_previews?[0].date("starts_at"))
         XCTAssertEqual(details.note, "Bring your gi")
         XCTAssertEqual(details.focusItems, focus)
+        XCTAssertNil(details.seriesID, "Older previews and one-off invitations have no repeat indicator")
         XCTAssertEqual(details.people.map(\.id), ["host", "me", "guest"])
         XCTAssertEqual(details.status(of: "me"), .invited)
         XCTAssertEqual(ui.person("guest").name, "Alex")
@@ -677,6 +678,10 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         XCTAssertTrue(ui.activityPlans().isEmpty)
         XCTAssertTrue(ui.plannedSessions.isEmpty)
         XCTAssertEqual(ui.rhythmSessionDates, [])
+        model.snapshot.invitation_previews?[0].values["series_id"] = .string("weekly-series")
+        runtime.sync()
+        XCTAssertEqual(ui.pendingTrainingInvitations.first?.details?.seriesID, "weekly-series",
+                       "Pending invitees can see that a training repeats before accepting")
         model.snapshot.training_invitations = []
         model.snapshot.invitation_previews = []
         runtime.sync()
