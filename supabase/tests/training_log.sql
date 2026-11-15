@@ -33,6 +33,25 @@ do $$declare snap jsonb:=public.snapshot(); begin
   if sqlerrm='Invalid hit count accepted' then raise; end if;
  end;
 end$$;
+-- A second device may still hold legacy details after settings exist. Add them only to an
+-- untouched server log; once the server owns a value, stale recovery cannot overwrite it.
+select public.command('create_quick_log',jsonb_build_object('id','30000000-0000-0000-0000-000000000004','logged_on',current_date-30,'timezone','UTC'),gen_random_uuid());
+select public.command('migrate_quick_log_details','{"techniques":[{"id":"guillotine","name":"Guillotine"},{"id":"triangle","name":"Triangle"}],"logs":[{"id":"30000000-0000-0000-0000-000000000004","hits":[{"id":"triangle","name":"Triangle","count":5}]}]}',gen_random_uuid());
+do $$begin
+ if not (select techniques @> '[{"id":"triangle","name":"Triangle"}]'::jsonb from public.quick_log_settings) then raise exception 'Recovery did not append device-only technique'; end if;
+ if (select hits#>>'{0,count}' from public.quick_logs where id='30000000-0000-0000-0000-000000000004')<>'5' then raise exception 'Recovery did not fill untouched log'; end if;
+ if (select hits_updated_at from public.quick_logs where id='30000000-0000-0000-0000-000000000004') is null then raise exception 'Recovered log was not protected'; end if;
+end$$;
+select public.command('migrate_quick_log_details','{"techniques":[{"id":"triangle","name":"Triangle"}],"logs":[{"id":"30000000-0000-0000-0000-000000000004","hits":[{"id":"triangle","name":"Triangle","count":9}]}]}',gen_random_uuid());
+do $$begin
+ if (select hits#>>'{0,count}' from public.quick_logs where id='30000000-0000-0000-0000-000000000004')<>'5' then raise exception 'Stale recovery overwrote server count'; end if;
+end$$;
+select public.command('save_quick_log_hits','{"id":"30000000-0000-0000-0000-000000000004","hits":[]}',gen_random_uuid());
+select public.command('migrate_quick_log_details','{"techniques":[{"id":"triangle","name":"Triangle"}],"logs":[{"id":"30000000-0000-0000-0000-000000000004","hits":[{"id":"triangle","name":"Triangle","count":7}]}]}',gen_random_uuid());
+do $$begin
+ if (select hits from public.quick_logs where id='30000000-0000-0000-0000-000000000004')<>'[]'::jsonb then raise exception 'Recovery resurrected a cleared server count'; end if;
+end$$;
+select public.command('delete_quick_log','{"id":"30000000-0000-0000-0000-000000000004"}',gen_random_uuid());
 -- A same-day plan must have started; timezone cannot bypass the timestamp guard.
 reset role;
 insert into public.sessions(id,organizer,title,starts_at,timezone,venue) values
@@ -100,6 +119,7 @@ reset role;
 do $$begin
  if (select count(*) from public.quick_logs)<>2 then raise exception 'Undo lost merged log'; end if;
  if (select hits#>>'{0,count}' from public.quick_logs where id='30000000-0000-0000-0000-000000000001')<>'2' then raise exception 'Undo lost quick log hits'; end if;
+ if (select hits_updated_at from public.quick_logs where id='30000000-0000-0000-0000-000000000001') is null then raise exception 'Undo lost quick log detail ownership'; end if;
  if exists(select 1 from public.session_participants where attended) then raise exception 'Undo retained attendance'; end if;
 end$$;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',true);

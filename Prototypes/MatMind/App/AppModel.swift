@@ -435,8 +435,13 @@ final class AppModel {
     /// Server detail saves are serialized so a slower earlier tap cannot overwrite a later count.
     @ObservationIgnored private var quickLogTechniqueSave: Task<Void, Never>?
     @ObservationIgnored private(set) var quickLogHitSaves: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored private var quickLogMigration: Task<Bool, Never>?
+    @ObservationIgnored private(set) var quickLogMigration: Task<Bool, Never>?
     @ObservationIgnored private var quickLogNeedsMigration = false
+    /// Captured before any server snapshot can replace the legacy device-only cache.
+    @ObservationIgnored private var recoveryQuickLogTechniques: [QuickLogTechnique]?
+    @ObservationIgnored private var recoveryQuickLogHitsByID: [String: [QuickLogHit]] = [:]
+    @ObservationIgnored private var quickLogRecoveryPending = false
+    var preservingLegacyQuickLogDetails: Bool { quickLogRecoveryPending || quickLogMigration != nil }
     var activityQuickLogPromptID: String?
     /// Activity logs added during the current three-second Undo window, newest last.
     private var activityLogHistory: [String] = []
@@ -476,6 +481,9 @@ final class AppModel {
         quickLogHitSaves = [:]
         quickLogMigration?.cancel(); quickLogMigration = nil
         quickLogNeedsMigration = false
+        recoveryQuickLogTechniques = nil
+        recoveryQuickLogHitsByID = [:]
+        quickLogRecoveryPending = false
         activityQuickLogPromptID = nil
         dismissActivityTrainingUndo()
         quickTrainingLogBackendAvailable = false
@@ -2472,6 +2480,7 @@ extension AppModel {
     }
 
     private static func quickLogKey(_ account: String) -> String { "matmonkeys.quickLogTechniques.\(account)" }
+    private static func quickLogRecoveryKey(_ account: String) -> String { "matmonkeys.quickLogRecoveryMerge.v2.\(account)" }
 
     func loadQuickLogTechniques(account: String, defaults: UserDefaults = .standard) {
         guard quickLogAccount != account else { return }
@@ -2481,6 +2490,9 @@ extension AppModel {
             quickLogHitSaves = [:]
             quickLogMigration?.cancel(); quickLogMigration = nil
             quickLogNeedsMigration = false
+            recoveryQuickLogTechniques = nil
+            recoveryQuickLogHitsByID = [:]
+            quickLogRecoveryPending = false
             activityLogHistory = []
             trainingUndoQuickLogID = nil
             trainingGeneration = UUID()
@@ -2502,13 +2514,23 @@ extension AppModel {
                 quickLogHitsByID[canonical] = savedHits[id]
             }
         }
+        // Every install gets one additive recovery attempt. A current server value can block
+        // overwrites, but it must never prevent an untouched legacy log from filling its details.
+        quickLogRecoveryPending = stored != nil && !defaults.bool(forKey: Self.quickLogRecoveryKey(account))
+        recoveryQuickLogTechniques = quickLogRecoveryPending ? quickLogTechniques : nil
+        recoveryQuickLogHitsByID = quickLogRecoveryPending ? quickLogHitsByID : [:]
         if quickLogHitsByID != savedHits { persistQuickLogTechniques() }
     }
 
-    /// A nil list with an available server feature is the rollout signal: atomically migrate the
-    /// old device cache. Once a server row exists (including an intentionally empty list), it wins.
+    /// Merge a captured legacy cache before accepting the server snapshot. This also runs when a
+    /// server settings row already exists, because another device may have created it first.
     func applyServerQuickLogTechniques(_ techniques: [QuickLogTechnique]?, detailsAvailable: Bool) {
         guard detailsAvailable, quickLogAccount != nil else { return }
+        if quickLogRecoveryPending {
+            quickLogNeedsMigration = techniques == nil
+            migrateLocalQuickLogDetails()
+            return
+        }
         if let techniques {
             guard quickLogTechniqueSave == nil, quickLogMigration == nil else { return }
             quickLogNeedsMigration = false
@@ -2542,13 +2564,15 @@ extension AppModel {
     }
 
     private func migrateLocalQuickLogDetails() {
-        guard quickLogNeedsMigration, quickLogMigration == nil, isLive,
+        guard (quickLogNeedsMigration || quickLogRecoveryPending), quickLogMigration == nil, isLive,
               let runtime, let account = quickLogAccount else { return }
         let generation = trainingGeneration
-        let techniques = quickLogTechniques
+        let recovering = quickLogRecoveryPending
+        let techniques = recovering ? recoveryQuickLogTechniques ?? quickLogTechniques : quickLogTechniques
+        let hitsByID = recovering ? recoveryQuickLogHitsByID : quickLogHitsByID
         let logIDs = Set(quickLogs.map(\.id))
-        let logs: [[String: Any]] = quickLogHitsByID.keys.sorted().compactMap { id in
-            guard logIDs.contains(id), let hits = quickLogHitsByID[id] else { return nil }
+        let logs: [[String: Any]] = hitsByID.keys.sorted().compactMap { id in
+            guard logIDs.contains(id), let hits = hitsByID[id] else { return nil }
             return ["id": id, "hits": hitPayload(hits)]
         }
         quickLogMigration = Task { [weak self] in
@@ -2556,7 +2580,15 @@ extension AppModel {
                                               ["techniques": self?.techniquePayload(techniques) ?? [], "logs": logs])
             guard let self, generation == self.trainingGeneration, account == self.quickLogAccount else { return false }
             self.quickLogMigration = nil
-            if saved { self.quickLogNeedsMigration = false }
+            if saved {
+                self.quickLogNeedsMigration = false
+                if recovering {
+                    self.quickLogDefaults.set(true, forKey: Self.quickLogRecoveryKey(account))
+                    self.quickLogRecoveryPending = false
+                    self.recoveryQuickLogTechniques = nil
+                    self.recoveryQuickLogHitsByID = [:]
+                }
+            }
             else { self.persistQuickLogTechniques() }
             return saved
         }
@@ -2564,12 +2596,12 @@ extension AppModel {
 
     private func scheduleTechniqueSave() {
         guard quickLogTechniqueSave == nil, isLive, let runtime else { return }
-        if quickLogNeedsMigration { migrateLocalQuickLogDetails() }
+        if quickLogNeedsMigration || quickLogRecoveryPending { migrateLocalQuickLogDetails() }
         let migration = quickLogMigration
         let generation = trainingGeneration
         quickLogTechniqueSave = Task { [weak self] in
             guard let self else { return }
-            if await migration?.value == false || self.quickLogNeedsMigration {
+            if await migration?.value == false || self.quickLogNeedsMigration || self.quickLogRecoveryPending {
                 self.quickLogTechniqueSave = nil
                 return
             }
@@ -2590,7 +2622,7 @@ extension AppModel {
 
     private func scheduleHitSave(_ logID: String) {
         guard quickLogHitSaves[logID] == nil, isLive, let runtime else { return }
-        if quickLogNeedsMigration { migrateLocalQuickLogDetails() }
+        if quickLogNeedsMigration || quickLogRecoveryPending { migrateLocalQuickLogDetails() }
         let migration = quickLogMigration
         let generation = trainingGeneration
         quickLogHitSaves[logID] = Task { [weak self] in
@@ -2660,7 +2692,7 @@ extension AppModel {
         defer { if generation == trainingGeneration { savingTraining = false } }
         let log = QuickLog(id: attemptID ?? UUID().uuidString.lowercased(), loggedOn: TrainingCalendar.key(date), loggedAt: Date(), timezone: TimeZone.current.identifier, hits: hits)
         if let runtime {
-            if quickLogNeedsMigration { migrateLocalQuickLogDetails() }
+            if quickLogNeedsMigration || quickLogRecoveryPending { migrateLocalQuickLogDetails() }
             _ = await quickLogMigration?.value
             let saved = await runtime.perform("create_quick_log",
                                               createPayload(log, hits: hits, includeTechniques: !quickLogNeedsMigration))
@@ -2693,7 +2725,7 @@ extension AppModel {
             let generation = trainingGeneration
             quickLogSaves[log.id] = Task { [weak self] in
                 guard let self else { return false }
-                if self.quickLogNeedsMigration { self.migrateLocalQuickLogDetails() }
+                if self.quickLogNeedsMigration || self.quickLogRecoveryPending { self.migrateLocalQuickLogDetails() }
                 _ = await self.quickLogMigration?.value
                 let saved = await runtime.perform("create_quick_log",
                                                   self.createPayload(log, hits: [], includeTechniques: !self.quickLogNeedsMigration))

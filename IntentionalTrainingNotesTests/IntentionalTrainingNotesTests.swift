@@ -5628,6 +5628,53 @@ final class QuickLogTechniqueTests: XCTestCase {
         XCTAssertEqual(ui.quickLogHitsByID[logID], [QuickLogHit(id: "guillotine", name: "Guillotine", count: 2)])
     }
 
+    @MainActor func testExistingServerSettingsCannotEraseAnUnmergedDeviceCache() async throws {
+        let owner = UUID().uuidString.lowercased()
+        let storageKey = "matmonkeys.quickLogTechniques.\(owner)"
+        let recoveryKey = "matmonkeys.quickLogRecoveryMerge.v2.\(owner)"
+        let logID = UUID().uuidString.lowercased()
+        let cache: [String: Any] = [
+            "techniques": [["id": "guillotine", "name": "Guillotine"]],
+            "hitsByID": [logID: [["id": "guillotine", "name": "Guillotine", "count": 2]]]
+        ]
+        UserDefaults.standard.set(try JSONSerialization.data(withJSONObject: cache), forKey: storageKey)
+        defer {
+            UserDefaults.standard.removeObject(forKey: storageKey)
+            UserDefaults.standard.removeObject(forKey: recoveryKey)
+        }
+        let ui = AppModel(live: true), runtime = TrainingRuntimeStub()
+        ui.runtime = runtime
+        let log = QuickLog(id: logID, loggedOn: TrainingCalendar.key(Date()), loggedAt: Date(), timezone: "UTC")
+        ui.loadQuickLogTechniques(account: owner)
+        ui.quickLogs = [log]
+        XCTAssertTrue(ui.preservingLegacyQuickLogDetails)
+        ui.applyServerQuickLogs([log], serverDetailsAuthoritative: !ui.preservingLegacyQuickLogDetails)
+        XCTAssertEqual(ui.quickLogHitsByID[logID]?.first?.count, 2)
+
+        var migrationPayload: [String: Any] = [:]
+        var finish: CheckedContinuation<Bool, Never>?
+        let started = expectation(description: "Recovery merge started")
+        runtime.command = { operation, payload in
+            guard operation == "migrate_quick_log_details" else { return false }
+            migrationPayload = payload
+            started.fulfill()
+            return await withCheckedContinuation { finish = $0 }
+        }
+        ui.applyServerQuickLogTechniques([QuickLogTechnique(id: "armbar", name: "Armbar")], detailsAvailable: true)
+        await fulfillment(of: [started], timeout: 1)
+        XCTAssertEqual(ui.quickLogTechniques.map(\.name), ["Guillotine"], "Server settings wait for the recovery merge")
+        let logs = migrationPayload["logs"] as? [[String: Any]]
+        let hits = logs?.first?["hits"] as? [[String: Any]]
+        XCTAssertEqual(hits?.first?["name"] as? String, "Guillotine")
+        XCTAssertEqual(hits?.first?["count"] as? Int, 2)
+        let migration = try XCTUnwrap(ui.quickLogMigration)
+        finish?.resume(returning: true)
+        let migrated = await migration.value
+        XCTAssertTrue(migrated)
+        XCTAssertFalse(ui.preservingLegacyQuickLogDetails)
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: recoveryKey))
+    }
+
     @MainActor func testLaterCountEditsAreSerializedToTheServer() async throws {
         let ui = AppModel(live: true), runtime = TrainingRuntimeStub()
         ui.runtime = runtime
