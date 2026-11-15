@@ -117,7 +117,28 @@ fun SocialSnapshot.trainedDays(owner: String? = null, zone: ZoneId = ZoneId.syst
     return (days + quick_logs.orEmpty().map { it.text("logged_on") } + history).filter(String::isNotBlank).toSet()
 }
 
-fun SocialSnapshot.pendingInvitations(owner: String): List<JsonObject> = (training_invitations.orEmpty() + sessions.filter { s ->
-    s.text("organizer") != owner && s.text("status") == "planned" && participants.any { it.text("session_id") == s.id && it.text("user_id") == owner && it.text("rsvp") == "invited" }
-}.map { jsonObject("id" to it.id, "organizer" to it.text("organizer"), "organizer_name" to name(it.text("organizer"))) }).distinctBy { it.id }
+fun SocialSnapshot.pendingInvitations(owner: String): List<JsonObject> {
+    val existing = training_invitations.orEmpty().map { invitation ->
+        invitationPreview(invitation.id)?.let { JsonObject(invitation + it) } ?: invitation
+    }
+    val known = existing.map { it.id }.toSet()
+    val cached = sessions.filter { session ->
+        session.id !in known && session.text("organizer") != owner && session.text("status") == "planned" &&
+            participants.any { it.text("session_id") == session.id && it.text("user_id") == owner && it.text("rsvp") == "invited" }
+    }.map { session ->
+        jsonObject("id" to session.id, "organizer" to session.text("organizer"), "organizer_name" to name(session.text("organizer")),
+            "series_id" to session.text("series_id"), "starts_at" to session.text("starts_at"))
+    }
+    val acceptedSeries = sessions.filter { session ->
+        session.text("series_id").isNotBlank() && participants.any {
+            it.text("session_id") == session.id && it.text("user_id") == owner && it.text("rsvp") == "going"
+        }
+    }.map { it.text("series_id") }.toSet()
+    return (existing + cached).filter { invitation ->
+        invitation.text("series_id").let { it.isBlank() || it !in acceptedSeries }
+    }.groupBy { invitation -> invitation.text("series_id").ifBlank { invitation.id } }
+        .values.mapNotNull { invitations ->
+            invitations.minWithOrNull(compareBy<JsonObject> { it.instant("starts_at") ?: Instant.MAX }.thenBy { it.id })
+        }
+}
 fun SocialSnapshot.invitationPreview(id: String): JsonObject? = invitation_previews.orEmpty().firstOrNull { it.id == id } ?: sessions.firstOrNull { it.id == id }

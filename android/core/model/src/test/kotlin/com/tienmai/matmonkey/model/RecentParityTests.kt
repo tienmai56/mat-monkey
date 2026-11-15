@@ -27,6 +27,40 @@ class RecentParityTests {
         assertEquals(dates, draft.repeating(2).repeating(0).dates)
         assertEquals(1, draft.schedules(ZoneId.of("UTC")).size)
     }
+    @Test fun recurringInvitationsRenderOnceAndKeepTheEarliestOccurrence() {
+        val sessions = listOf(
+            jsonObject("id" to "first", "organizer" to "host", "status" to "planned", "series_id" to "weekly", "starts_at" to "2099-01-01T18:00:00Z"),
+            jsonObject("id" to "second", "organizer" to "host", "status" to "planned", "series_id" to "weekly", "starts_at" to "2099-01-08T18:00:00Z"),
+            jsonObject("id" to "one-off", "organizer" to "host", "status" to "planned", "starts_at" to "2099-01-02T18:00:00Z"),
+        )
+        val snapshot = SocialSnapshot(sessions = sessions, training_invitations = listOf(
+            jsonObject("id" to "second", "organizer" to "host"), jsonObject("id" to "first", "organizer" to "host"), jsonObject("id" to "one-off", "organizer" to "host")),
+            participants = sessions.map { jsonObject("session_id" to it.id, "user_id" to "me", "rsvp" to "invited") })
+        assertEquals(listOf("first", "one-off"), snapshot.pendingInvitations("me").map { it.id })
+        assertEquals("weekly", snapshot.pendingInvitations("me").first().text("series_id"))
+    }
+    @Test fun acceptingAnyOccurrenceHidesStaleRecurringInvitationCards() {
+        val sessions = listOf(
+            jsonObject("id" to "first", "organizer" to "host", "status" to "planned", "series_id" to "weekly", "starts_at" to "2099-01-01T18:00:00Z"),
+            jsonObject("id" to "second", "organizer" to "host", "status" to "planned", "series_id" to "weekly", "starts_at" to "2099-01-08T18:00:00Z"),
+        )
+        val snapshot = SocialSnapshot(sessions = sessions, training_invitations = listOf(jsonObject("id" to "first", "organizer" to "host")),
+            participants = listOf(jsonObject("session_id" to "first", "user_id" to "me", "rsvp" to "going")))
+        assertTrue(snapshot.pendingInvitations("me").isEmpty())
+    }
+    @Test fun serverQuickLogDetailsAreAuthoritativeIncludingEmptyValues() {
+        val unavailable = SocialSnapshot(quick_log_techniques = emptyList())
+        assertNull(unavailable.serverTechniques())
+        val snapshot = SocialSnapshot(quick_log_details_available = true,
+            quick_log_techniques = listOf(jsonObject("id" to "armbar", "name" to "Armbar"), jsonObject("id" to "", "name" to "Ignored")),
+            quick_logs = listOf(
+                jsonObject("id" to "LOG-A", "hits" to listOf(jsonObject("id" to "armbar", "name" to "Armbar", "count" to 2))),
+                jsonObject("id" to "LOG-B", "hits" to emptyList<JsonObject>())))
+        val details = snapshot.serverTechniques()!!
+        assertEquals(listOf(QuickTechnique("armbar", "Armbar")), details.techniques)
+        assertEquals(listOf(TechniqueHit("armbar", "Armbar", 2)), details.hitsByID["log-a"])
+        assertNull(details.hitsByID["log-b"])
+    }
     @Test fun repeatRejectsPastMultiStartAndEndBeforeStart() {
         assertTrue(runCatching { PlanDraft(past = true).repeating(1) }.isFailure)
         assertTrue(runCatching { PlanDraft(intervalWeeks = 1, dates = setOf("2026-11-12", "2026-11-13")).schedules(ZoneId.of("UTC")) }.isFailure)

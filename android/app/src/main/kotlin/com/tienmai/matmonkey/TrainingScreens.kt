@@ -26,6 +26,7 @@ import com.tienmai.matmonkey.design.*
 import com.tienmai.matmonkey.model.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import java.time.*
@@ -53,6 +54,10 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
 }
 @Composable fun TrainingScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, nav: NavHostController) {
     var past by rememberSaveable { mutableStateOf(false) }
+    val prepareIDs = snapshot.sessions.filter {
+        it.text("organizer") == owner && it.text("status") == "planned" && it.instant("starts_at")?.isAfter(Instant.now()) == true
+    }.sortedBy { it.text("starts_at") }.take(4).map { it.id }
+    LaunchedEffect(owner, prepareIDs) { prepareIDs.forEach(model::prepareSessionInvitation) }
     ScreenContent("Training", action = { IconButton(model::refresh) { MMIcon("repeat-2", "Refresh training") } }) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(!past, { past = false }, { Text("Upcoming") })
@@ -198,6 +203,8 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
 @Composable fun SessionScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, id: String, nav: NavHostController) {
     val session = snapshot.session(id)
     var cancel by remember { mutableStateOf(false) }
+    var preparingShare by rememberSaveable(id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val busy by model.busy.collectAsStateWithLifecycle()
     ScreenContent("Training", { nav.popBackStack() }) {
@@ -208,6 +215,9 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
             if (preview != null) {
                 Text(preview.text("title"), style = MaterialTheme.typography.headlineMedium)
                 Text(preview.text("venue")); Text(displayDate(preview.text("starts_at")))
+                if (preview.text("series_id").isNotBlank()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    MMIcon("repeat-2", null); Text("Recurring training", color = MMColor.textSecondary)
+                }
                 val note = SessionNoteCodec.decode(preview.text("note"))
                 if (note.note.isNotBlank()) Text(note.note)
                 FocusTree.rows(note.focus).forEach { (item, depth) -> Text(item.title, Modifier.padding(start = (depth * 16).dp)) }
@@ -219,7 +229,13 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
             return@ScreenContent
         }
         if (session == null) { MMEmpty("Training unavailable", "Refresh your training or ask the host for a new invitation.", action = "Refresh", onAction = model::refresh); return@ScreenContent }
+        LaunchedEffect(id, session.text("organizer"), session.text("status")) {
+            if (session.text("organizer") == owner && session.text("status") == "planned") model.prepareSessionInvitation(id)
+        }
         SessionTicket(session, snapshot) { }
+        if (session.text("series_id").isNotBlank()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            MMIcon("repeat-2", null); Text("Recurring training", color = MMColor.textSecondary)
+        }
         val content = SessionNoteCodec.decode(session.text("note"))
         if (content.note.isNotBlank()) Text(content.note)
         FocusTree.rows(content.focus).forEach { (item, depth) -> Row(Modifier.padding(start = (depth * 16).dp), verticalAlignment = Alignment.CenterVertically) {
@@ -244,10 +260,16 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
             if (organizer) {
                 MMButton("Edit training & guests", { nav.navigate(EditTraining(id)) }, Modifier.fillMaxWidth(), primary = false)
                 if (session.instant("starts_at")?.isAfter(Instant.now()) != true) MMButton("Complete & share", { nav.navigate(Complete(id)) }, Modifier.fillMaxWidth())
-                MMButton("Share invitation", { model.run {
-                    val token = model.command("session_token", jsonObject("session_id" to id), refresh = false).text("token")
-                    share(context, InvitationLinks.make(Invitation("session", token), BuildConfig.APP_LINK_HOST, BuildConfig.APP_LINKS_ENABLED))
-                } }, Modifier.fillMaxWidth(), enabled = !busy, primary = false)
+                MMButton(if (preparingShare) "Preparing share…" else "Share invitation", {
+                    if (!preparingShare) {
+                        preparingShare = true
+                        scope.launch {
+                            try { model.sessionInvitationURL(id, allowLegacy = true)?.let { share(context, it) } }
+                            catch (error: Exception) { model.error.value = (error as? com.tienmai.matmonkey.network.CloudError)?.message ?: "Couldn't prepare that invitation. Try again." }
+                            finally { preparingShare = false }
+                        }
+                    }
+                }, Modifier.fillMaxWidth(), enabled = !preparingShare, primary = false)
                 if (session.text("series_id").isNotBlank()) StopRepeatsButton(model, session.text("series_id"))
                 TextButton({ cancel = true }) { Text("Cancel training", color = MMColor.danger500) }
             } else {

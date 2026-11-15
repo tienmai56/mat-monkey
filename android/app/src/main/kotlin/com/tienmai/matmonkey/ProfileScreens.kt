@@ -44,6 +44,9 @@ import java.util.UUID
     var name by rememberSaveable { mutableStateOf(me?.text("name").orEmpty()) }
     var gym by rememberSaveable { mutableStateOf(me?.text("gym").orEmpty()) }
     var phone by rememberSaveable { mutableStateOf("") }
+    var verifiedPhone by rememberSaveable { mutableStateOf<String?>(null) }
+    var phoneCode by rememberSaveable { mutableStateOf("") }
+    var codeSentTo by rememberSaveable { mutableStateOf<String?>(null) }
     var belt by rememberSaveable { mutableStateOf(me?.text("belt") ?: "white") }
     var stripes by rememberSaveable { mutableIntStateOf(me?.number("stripes") ?: 0) }
     var mood by rememberSaveable { mutableStateOf(me?.text("monkey")?.split('.')?.getOrNull(0)?.ifBlank { null } ?: "happy") }
@@ -56,6 +59,9 @@ import java.util.UUID
     var photo by rememberSaveable { mutableStateOf<String?>(null) }
     var step by rememberSaveable { mutableIntStateOf(0) }
     val busy by model.busy.collectAsStateWithLifecycle()
+    LaunchedEffect(owner, setup) {
+        if (setup) runCatching { model.repository.backend.confirmedPhone() }.getOrNull()?.let { confirmed -> phone = confirmed; verifiedPhone = confirmed }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) model.run { photo = PhotoPipeline.import(context, uri, owner, square = true).absolutePath } }
     ScreenContent(if (setup) "Meet your crew" else if (monkeyOnly) "Your monkey" else "Edit profile", if (setup) null else onDone) {
         if ((!setup || step == 0) && !monkeyOnly) {
@@ -64,13 +70,33 @@ import java.util.UUID
             MMButton("Choose a profile photo", { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, primary = false)
             MMInput(name, { name = it }, "Your name")
             GymSearchField(gym, { gym = it }, snapshot.profiles.map { it.text("gym") }.filter { it.isNotBlank() }.distinct())
-            MMInput(phone, { phone = it }, "Phone (optional, e.g. +14155552671)")
+            if (setup) {
+                MMInput(phone, {
+                    phone = it.filterNot(Char::isWhitespace)
+                    if (phone != verifiedPhone) { codeSentTo = null; phoneCode = "" }
+                }, "Phone number, including country code")
+                Text("Required and private. We'll text a code to confirm it's yours before setup finishes.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+                if (verifiedPhone == phone && Regex("\\+[1-9][0-9]{6,14}").matches(phone)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        MMIcon("circle-check", null, tint = MMColor.mint700); Text("Number confirmed", color = MMColor.mint700)
+                    }
+                } else if (codeSentTo == phone) {
+                    MMInput(phoneCode, { phoneCode = it.filter(Char::isDigit).take(6) }, "Verification code")
+                    MMButton("Confirm number", { model.run {
+                        model.repository.backend.confirmPhoneCode(phone, phoneCode)
+                        verifiedPhone = phone; phoneCode = ""
+                    } }, Modifier.fillMaxWidth(), enabled = phoneCode.length == 6 && !busy, primary = false)
+                } else MMButton("Text me a code", { model.run {
+                    require(Regex("\\+[1-9][0-9]{6,14}").matches(phone)) { "Use a full international number, such as +14155552671." }
+                    model.repository.backend.sendPhoneCode(phone); codeSentTo = phone
+                } }, Modifier.fillMaxWidth(), enabled = Regex("\\+[1-9][0-9]{6,14}").matches(phone) && !busy, primary = false)
+            }
             Text("Your belt", style = MaterialTheme.typography.titleMedium)
             ChipChoices(listOf("white", "blue", "purple", "brown", "black", "coral", "red", "grey", "yellow", "orange", "green"), belt) { belt = it }
             Text("Stripes", style = MaterialTheme.typography.titleMedium)
             ChipChoices((0..4).map(Int::toString), stripes.toString()) { stripes = it.toInt() }
         }
-        if (setup && step == 0) MMButton("Meet your monkey", { step = 1 }, Modifier.fillMaxWidth(), enabled = name.isNotBlank() && name.length <= 120 && !busy)
+        if (setup && step == 0) MMButton("Meet your monkey", { step = 1 }, Modifier.fillMaxWidth(), enabled = name.isNotBlank() && name.length <= 120 && verifiedPhone == phone && !busy)
         else {
             Text("A little you. A little monkey.", style = MaterialTheme.typography.headlineMedium)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { MMMonkey("$mood.$fur.$hair", 160.dp, "$head.$eyes.$mouth") }
@@ -87,7 +113,7 @@ import java.util.UUID
             ChipChoices(MonkeyExtras.mouths, mouth) { mouth = it }
             if (setup) TextButton({ step = 0 }) { Text("Back to your details") }
             MMButton(if (setup) "That's my monkey" else if (monkeyOnly) "Save monkey" else "Save profile", { model.run {
-                require(phone.isBlank() || Regex("\\+[0-9]{7,15}").matches(phone)) { "Use an international phone number starting with +." }
+                if (setup) require(verifiedPhone == phone && Regex("\\+[1-9][0-9]{6,14}").matches(phone)) { "Confirm your phone number before finishing setup." }
                 if (!monkeyOnly) {
                 var avatar = me?.text("avatar_key")
                 photo?.let { path ->
@@ -95,7 +121,12 @@ import java.util.UUID
                     avatar = "$owner/${UUID.randomUUID()}.jpg"
                     model.repository.backend.upload(bytes, avatar!!, "avatars")
                 }
-                model.command("save_profile", jsonObject("name" to name.trim(), "gym" to gym.trim(), "phone" to phone, "belt" to belt, "stripes" to stripes, "timezone" to model.timezone, "avatar_key" to avatar), refresh = false)
+                val profile = jsonObject("name" to name.trim(), "gym" to gym.trim(), "belt" to belt, "stripes" to stripes, "timezone" to model.timezone, "avatar_key" to avatar)
+                model.command("save_profile", if (setup) JsonObject(profile + jsonObject("phone" to phone)) else profile, refresh = false)
+                if (setup) {
+                    model.contactDiscovery.value = model.repository.backend.rpc("set_contact_discovery", jsonObject("enabled" to true), owner).jsonObject
+                    model.contactDiscoveryLoaded.value = true
+                }
                 }
                 model.command("set_monkey", jsonObject("monkey" to "$mood.$fur.$hair", "extras" to "$head.$eyes.$mouth"))
                 if (setup) model.completedProfileSetup()

@@ -19,7 +19,9 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
-@Serializable data class CloudUser(val id: String, val email: String? = null)
+@Serializable data class CloudUser(val id: String, val email: String? = null, val phone: String? = null, val phone_confirmed_at: String? = null) {
+    val confirmedPhone: String? get() = phone?.filter(Char::isDigit)?.takeIf { !phone_confirmed_at.isNullOrBlank() && it.isNotEmpty() }?.let { "+$it" }
+}
 @Serializable data class CloudCredential(val access_token: String, val refresh_token: String, val user: CloudUser, val expires_at: Double? = null) {
     val accountEmail: String? get() = user.email ?: runCatching {
         wireJson.parseToJsonElement(String(Base64.getUrlDecoder().decode(access_token.split('.')[1]))).jsonObject.text("email").ifBlank { null }
@@ -58,6 +60,7 @@ class BackendClient(
     private val generation = AtomicLong()
     val identity: String? get() = credential?.user?.id
     val accountEmail: String? get() = credential?.accountEmail
+    suspend fun confirmedPhone(): String? = wireJson.decodeFromString<CloudUser>(request("auth/v1/user").decodeToString()).confirmedPhone
     suspend fun sendPhoneCode(phone: String) { request("auth/v1/user", jsonObject("phone" to phone), method = "PUT") }
     suspend fun confirmPhoneCode(phone: String, code: String) {
         val owner = identity ?: throw CloudError.expired()
@@ -104,7 +107,8 @@ class BackendClient(
         }
         return latest
     }
-    suspend fun rpc(name: String, body: JsonObject): JsonElement = wireJson.parseToJsonElement(request("rest/v1/rpc/$name", body).decodeToString())
+    suspend fun rpc(name: String, body: JsonObject, expectedOwner: String? = identity): JsonElement =
+        wireJson.parseToJsonElement(request("rest/v1/rpc/$name", body, expectedOwner = expectedOwner).decodeToString())
     suspend fun command(operation: String, payload: JsonObject, key: String = UUID.randomUUID().toString(), expectedOwner: String? = identity): JsonObject {
         if (identity == null || identity != expectedOwner) throw CloudError.expired()
         return wireJson.parseToJsonElement(request("rest/v1/rpc/command", jsonObject("operation" to operation, "payload" to payload, "idempotency_key" to key), expectedOwner = expectedOwner).decodeToString()).jsonObject

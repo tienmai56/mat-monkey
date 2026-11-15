@@ -16,6 +16,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.*
 
 @Composable fun ActivityFeedScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, jobs: List<PublishJob>, nav: NavHostController) {
+    ContactSuggestionSyncEffect(model, owner)
     val undo by model.undoLog.collectAsStateWithLifecycle()
     val undoTraining by model.undoTraining.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()

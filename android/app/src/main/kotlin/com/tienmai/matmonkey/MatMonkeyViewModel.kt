@@ -43,6 +43,11 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     val ready = MutableStateFlow(false)
     val notificationTap = MutableStateFlow<Pair<String, String>?>(null)
     val widgetRequest = MutableStateFlow<Triple<String, String?, String?>?>(null)
+    private val invitationLinks = SessionInvitationLinkCache()
+    val contactDiscovery = MutableStateFlow<JsonObject?>(null)
+    val contactDiscoveryLoaded = MutableStateFlow(false)
+    val requestContactPermission = MutableStateFlow(false)
+    private val contactSyncLock = Mutex()
     fun widget(intent: android.content.Intent) {
         val action = intent.action ?: return
         if (action in setOf("com.tienmai.matmonkey.WIDGET_LOG", "com.tienmai.matmonkey.WIDGET_OPEN", "com.tienmai.matmonkey.WIDGET_STATS", "com.tienmai.matmonkey.WIDGET_PLAN")) {
@@ -98,6 +103,39 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Optional on legacy/offline backends. */ }
     }
+    suspend fun loadContactDiscovery(force: Boolean = false) {
+        val uid = owner.value ?: return
+        if (contactDiscoveryLoaded.value && !force) return
+        try {
+            val value = repository.backend.rpc("contact_discovery", jsonObject(), uid).jsonObject
+            if (owner.value == uid) { contactDiscovery.value = value; contactDiscoveryLoaded.value = true }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) {
+            if (owner.value == uid) contactDiscoveryLoaded.value = true
+        }
+    }
+    suspend fun syncContactSuggestions(context: Context, force: Boolean = false) {
+        val uid = owner.value ?: return
+        if (!contactSyncLock.tryLock()) return
+        try {
+            if (context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+            val preferences = app.getSharedPreferences("contact-sync", Context.MODE_PRIVATE)
+            val last = preferences.getLong("$uid:last", 0L)
+            if (!force && System.currentTimeMillis() - last < 86_400_000L) return
+            val local = readRollCallContacts(context)
+            if (owner.value != uid) return
+            require(local.size <= 5000) { "Mat Monkey can check up to 5,000 contact numbers per day." }
+            val found = mutableListOf<JsonObject>()
+            for (batch in local.map { it.phone }.distinct().chunked(1000)) {
+                if (owner.value != uid) return
+                found += repository.backend.rpc("match_contacts", jsonObject("phones" to batch), uid).jsonArray.map { it.jsonObject }
+                if (owner.value != uid) return
+            }
+            saveContactSuggestions(found.distinctBy { it.id }, uid)
+            if (owner.value == uid) preferences.edit().putLong("$uid:last", System.currentTimeMillis()).apply()
+        } finally {
+            contactSyncLock.unlock()
+        }
+    }
     suspend fun saveContactSuggestions(rows: List<JsonObject>, uid: String) {
         if (owner.value != uid) return
         repository.saveDraft("contact-suggestions", JsonArray(rows).toString())
@@ -135,8 +173,40 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     }
     val techniques = MutableStateFlow(PrivateTechniques())
     val techniqueLog = MutableStateFlow<String?>(null)
-    suspend fun saveTechniques(value: PrivateTechniques) {
-        repository.saveDraft("private-techniques", wireJson.encodeToString(PrivateTechniques.serializer(), value)); techniques.value = value
+    private fun techniquePayload(values: List<QuickTechnique>) = JsonArray(values.map { jsonObject("id" to it.id, "name" to it.name) })
+    private fun hitPayload(values: List<TechniqueHit>) = JsonArray(values.filter { it.count > 0 }.map { jsonObject("id" to it.id, "name" to it.name, "count" to it.count) })
+    suspend fun saveTechniques(value: PrivateTechniques, logID: String) {
+        val uid = owner.value ?: return
+        snapshot.value?.let { syncQuickLogDetails(it, uid) }
+        if (snapshot.value?.quick_log_details_available == true) {
+            repository.command("save_quick_log_techniques", jsonObject("techniques" to techniquePayload(value.techniques)), "quick-techniques")
+            repository.command("save_quick_log_hits", jsonObject("id" to logID, "hits" to hitPayload(value.hitsByID[logID.lowercase()].orEmpty())), "quick-hits:$logID")
+            repository.refresh()
+        }
+        val resolved = repository.snapshot.value?.serverTechniques() ?: value
+        repository.saveDraft("private-techniques", wireJson.encodeToString(PrivateTechniques.serializer(), resolved)); techniques.value = resolved
+    }
+    private var quickDetailsSync: Job? = null
+    private val quickDetailsLock = Mutex()
+    private suspend fun syncQuickLogDetails(value: SocialSnapshot, uid: String) = quickDetailsLock.withLock {
+        if (value.quick_log_details_available != true || owner.value != uid) return
+        val local = repository.draft("private-techniques")?.let { runCatching { wireJson.decodeFromString<PrivateTechniques>(it) }.getOrNull() } ?: techniques.value
+        if (repository.draft("quick-log-recovery-v1") == null) {
+            val liveIDs = value.quick_logs.orEmpty().map { it.id.lowercase() }.toSet()
+            val logs = JsonArray(local.hitsByID.mapNotNull { (id, hits) ->
+                id.lowercase().takeIf { it in liveIDs && runCatching { UUID.fromString(it) }.isSuccess }
+                    ?.let { jsonObject("id" to it, "hits" to hitPayload(hits)) }
+            })
+            repository.command("migrate_quick_log_details", jsonObject("techniques" to techniquePayload(local.techniques), "logs" to logs), "quick-log-recovery-v1")
+            if (owner.value != uid) return
+            repository.saveDraft("quick-log-recovery-v1", "done")
+            repository.refresh()
+        }
+        val resolved = repository.snapshot.value?.serverTechniques() ?: return
+        if (owner.value == uid) {
+            techniques.value = resolved
+            repository.saveDraft("private-techniques", wireJson.encodeToString(PrivateTechniques.serializer(), resolved))
+        }
     }
     val goals = MutableStateFlow<List<LocalGoal>>(emptyList())
     val showOnboardingContacts = MutableStateFlow(false)
@@ -189,7 +259,16 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         undoTraining.value = null; activityUndo.added(id, android.os.SystemClock.elapsedRealtime()); undoLog.value = id; expireActivityUndo(id)
         logSaves[id] = background {
             try {
-                repository.command("create_quick_log", jsonObject("id" to id, "logged_on" to day.toString(), "timezone" to timezone), "quick:$id")
+                snapshot.value?.let { syncQuickLogDetails(it, uid) }
+                if (owner.value != uid) return@background
+                val fields = mutableMapOf<String, JsonElement>(
+                    "id" to JsonPrimitive(id), "logged_on" to JsonPrimitive(day.toString()), "timezone" to JsonPrimitive(timezone)
+                )
+                if (snapshot.value?.quick_log_details_available == true) {
+                    fields["hits"] = JsonArray(emptyList())
+                    fields["techniques"] = techniquePayload(techniques.value.techniques)
+                }
+                repository.command("create_quick_log", JsonObject(fields), "quick:$id")
                 repository.refresh()
             } catch (e: Exception) {
                 repository.hideLog(id); undoLog.value = activityUndo.removed(id, android.os.SystemClock.elapsedRealtime())
@@ -221,24 +300,35 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         background { command("undo_training_done", jsonObject("action_id" to id)); TrainingWidgets.update(app) }
     }
     fun checkAnnouncement(snapshot: SocialSnapshot, uid: String) {
+        if (!contactDiscoveryLoaded.value) return
         val answered = listOf("stamps", "monkey", "extras", "widget").filter { announcements.getBoolean(AnnouncementPolicy.preferenceKey(uid, it), false) }.toSet()
         val hasWidget = runCatching { TrainingWidgets.hasRhythm(app) }.getOrNull()
-        val next = AnnouncementPolicy.next(uid, repository.snapshotOwner.value, snapshot.person(uid), answered, snapshot.quick_logs != null, hasWidget, announcementShown)
+        val needsPhone = contactDiscovery.value?.flag("phone_confirmed") == false && !announcements.getBoolean("$uid:phone", false)
+        val next = if (needsPhone && !announcementShown) "phone" else AnnouncementPolicy.next(uid, repository.snapshotOwner.value, snapshot.person(uid), answered, snapshot.quick_logs != null, hasWidget, announcementShown)
         if (showOnboardingContacts.value || busy.value || techniqueLog.value != null || announcement.value != null) return
         if (next != null) { announcementShown = true; announcement.value = next }
+        else if (contactDiscovery.value?.flag("phone_confirmed") == true && !announcements.getBoolean("$uid:contacts-permission", false)) requestContactPermission.value = true
     }
     val showStatsProgress = MutableStateFlow(false)
     val showStatsActivity = MutableStateFlow(false)
     private var onboardingIntroductions = false
     val isOnboardingIntroduction get() = onboardingIntroductions
     fun answerAnnouncement(kind: String) {
-        owner.value?.let { announcements.edit().putBoolean(AnnouncementPolicy.preferenceKey(it, kind), true).apply() }
+        owner.value?.let { uid -> announcements.edit().putBoolean(if (kind == "phone") "$uid:phone" else AnnouncementPolicy.preferenceKey(uid, kind), true).apply() }
         announcement.value = if (onboardingIntroductions && kind == "widget") "stamps" else null
-        if (kind == "stamps") onboardingIntroductions = false
+        if (kind == "stamps") { onboardingIntroductions = false; requestContactPermission.value = true }
     }
-    fun completedProfileSetup() { showOnboardingContacts.value = true; announcementShown = true; answerAnnouncement("monkey"); answerAnnouncement("extras") }
+    fun completedProfileSetup() { showOnboardingContacts.value = false; announcementShown = true; answerAnnouncement("monkey"); answerAnnouncement("extras"); onboardingIntroductions = true; announcement.value = "widget" }
     fun finishContactOnboarding() { showOnboardingContacts.value = false; onboardingIntroductions = true; announcement.value = "widget" }
-    suspend fun loadGoals() { techniques.value = repository.draft("private-techniques")?.let { runCatching { wireJson.decodeFromString<PrivateTechniques>(it) }.getOrNull() } ?: PrivateTechniques(); goals.value = repository.draft("local-goals")?.let { runCatching { wireJson.decodeFromString<List<LocalGoal>>(it) }.getOrNull() }.orEmpty() }
+    fun finishContactPermissionPrompt() {
+        owner.value?.let { announcements.edit().putBoolean("$it:contacts-permission", true).apply() }
+        requestContactPermission.value = false
+    }
+    suspend fun loadGoals() {
+        val local = repository.draft("private-techniques")?.let { runCatching { wireJson.decodeFromString<PrivateTechniques>(it) }.getOrNull() } ?: PrivateTechniques()
+        techniques.value = snapshot.value?.serverTechniques() ?: local
+        goals.value = repository.draft("local-goals")?.let { runCatching { wireJson.decodeFromString<List<LocalGoal>>(it) }.getOrNull() }.orEmpty()
+    }
     suspend fun saveGoals(value: List<LocalGoal>) {
         val uid = owner.value ?: return
         val durable = withContext(Dispatchers.IO) {
@@ -262,12 +352,72 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         if (runCatching { UUID.fromString(id) }.isSuccess) notificationTap.value = kind to id
     }
     val linkVersion = MutableStateFlow(0)
+    suspend fun sessionInvitationURL(id: String, allowLegacy: Boolean = false): String? {
+        val uid = owner.value ?: return null
+        fun eligible(): Boolean = snapshot.value?.session(id)?.let { it.text("organizer") == uid && it.text("status") == "planned" } == true
+        if (!eligible()) return null
+        val url = invitationLinks.url(id, uid) {
+            val result = try {
+                repository.command("prepare_session_token", jsonObject("session_id" to id), "prepare-session:$id")
+            } catch (error: CloudError) {
+                if (!allowLegacy) return@url null
+                if (!error.message.orEmpty().contains("unknown command", ignoreCase = true)) throw error
+                repository.command("session_token", jsonObject("session_id" to id), "legacy-session-share:$id:${UUID.randomUUID()}")
+            }
+            if (owner.value != uid) return@url null
+            val token = result.text("token")
+            val expires = runCatching { Instant.parse(result.text("expires_at")) }.getOrNull() ?: Instant.now().plusSeconds(300)
+            if (token.isBlank()) null else SessionInvitationLinkCache.Link(
+                InvitationLinks.make(Invitation("session", token), BuildConfig.APP_LINK_HOST, BuildConfig.APP_LINKS_ENABLED), expires
+            )
+        }
+        return url?.takeIf { owner.value == uid && eligible() }
+    }
+    fun prepareSessionInvitation(id: String) { viewModelScope.launch { runCatching { sessionInvitationURL(id) } } }
+    fun addComment(post: String, body: String, intent: String, complete: (Result<String>) -> Unit) {
+        val uid = owner.value ?: return complete(Result.failure(CloudError.expired()))
+        val localID = "local-$intent"
+        repository.optimisticComment(jsonObject("id" to localID, "client_id" to localID, "post_id" to post, "author" to uid,
+            "body" to body, "created_at" to Instant.now().toString(), "pending" to true))
+        viewModelScope.launch {
+            val savedID = try {
+                val saved = repository.command("add_comment", jsonObject("post_id" to post, "body" to body), "comment:$intent")
+                if (owner.value != uid) throw CloudError.expired()
+                saved.text("id").ifBlank { localID }
+            } catch (e: CancellationException) { repository.removeComment(localID); throw e }
+            catch (e: Exception) { repository.removeComment(localID); complete(Result.failure(e)); handle(e); return@launch }
+            repository.commitComment(localID, savedID)
+            complete(Result.success(savedID))
+            var hydrated = false
+            try { repository.hydratePost(post); hydrated = true }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* The accepted local row remains until a later refresh returns its server echo. */ }
+            finally { if (hydrated) repository.finishComment(localID) }
+        }
+    }
     val jobs = owner.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else app.database.dao().jobs(id) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    init { viewModelScope.launch { owner.collect { uid ->
-        openMatRequest++; openMatBoard.value = null; openMatError.value = null; openMatGym = null; openMatCity = null; clearActivityUndo();
-        onboardingIntroductions = false; gymMates.value = emptyList(); contactSuggestions.value = emptyList(); suggestionsLoaded = null; announcement.value = null; showStatsActivity.value = false; showStatsProgress.value = false
-        if (uid == null) { showOnboardingContacts.value = false; announcement.value = null }
-    } }; viewModelScope.launch { snapshot.collect { if (it != null && repository.snapshotOwner.value == owner.value) ready.value = true; TrainingWidgets.update(app) } }; viewModelScope.launch { try { repository.restore() } catch (e: Exception) { handle(e) } finally { ready.value = true } } }
+    init {
+        viewModelScope.launch { owner.collect { uid ->
+            openMatRequest++; openMatBoard.value = null; openMatError.value = null; openMatGym = null; openMatCity = null; clearActivityUndo()
+            onboardingIntroductions = false; gymMates.value = emptyList(); contactSuggestions.value = emptyList(); suggestionsLoaded = null
+            announcementShown = false; announcement.value = null; showStatsActivity.value = false; showStatsProgress.value = false
+            contactDiscovery.value = null; contactDiscoveryLoaded.value = false; requestContactPermission.value = false
+            quickDetailsSync?.cancel(); invitationLinks.reset(uid)
+            if (uid == null) { showOnboardingContacts.value = false; announcement.value = null }
+            else viewModelScope.launch { loadContactDiscovery() }
+        } }
+        viewModelScope.launch { snapshot.collect { value ->
+            if (value != null && repository.snapshotOwner.value == owner.value) {
+                ready.value = true
+                val uid = owner.value
+                if (uid != null && quickDetailsSync?.isActive != true) {
+                    quickDetailsSync = viewModelScope.launch { try { syncQuickLogDetails(value, uid) } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Keep the local recovery copy; a later snapshot or edit retries. */ } }
+                }
+            }
+            TrainingWidgets.update(app)
+        } }
+        viewModelScope.launch { try { repository.restore() } catch (e: Exception) { handle(e) } finally { ready.value = true } }
+    }
     fun run(action: suspend () -> Unit) {
         if (busy.value) return
         viewModelScope.launch {

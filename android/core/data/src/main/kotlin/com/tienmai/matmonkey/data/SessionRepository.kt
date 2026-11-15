@@ -12,12 +12,13 @@ import java.time.Instant
 import java.util.UUID
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.ConcurrentHashMap
 
 /** A single account owns every observable result. Epoch changes invalidate work in flight. */
 class SessionRepository(val backend: BackendClient, private val dao: LocalDao, private val secure: PendingLinkStore) {
     private val generation = AtomicLong()
     private val refreshLock = Mutex()
-    private val commandLock = Mutex()
+    private val commandLocks = ConcurrentHashMap<String, Mutex>()
     private val state = MutableStateFlow<SocialSnapshot?>(null)
     val snapshot = state.asStateFlow()
     val snapshotOwner = MutableStateFlow<String?>(null)
@@ -25,6 +26,7 @@ class SessionRepository(val backend: BackendClient, private val dao: LocalDao, p
     private val focusOverrides = mutableMapOf<String, String>()
     private val localLogs = mutableMapOf<String, JsonObject>()
     private val deletedLogs = mutableSetOf<String>()
+    private val localComments = mutableMapOf<String, JsonObject>()
     private fun reconcile(value: SocialSnapshot): SocialSnapshot {
         val uid = owner.value ?: return value
         var likes = value.likes
@@ -37,7 +39,21 @@ class SessionRepository(val backend: BackendClient, private val dao: LocalDao, p
             val hidden = synchronized(localLogs) { value.quick_logs.orEmpty().count { it.id in deletedLogs && it.text("logged_on") == row.text("day") } }
             JsonObject(row + jsonObject("quick_log_count" to (row.number("quick_log_count") - hidden).coerceAtLeast(0)))
         }
-        return value.copy(likes = likes, quick_logs = logs, training_days = days, sessions = value.sessions.map { row -> synchronized(focusOverrides) { focusOverrides[row.id]?.let { JsonObject(row + jsonObject("note" to it)) } ?: row } })
+        var comments = value.comments
+        synchronized(localComments) {
+            val acknowledged = mutableListOf<String>()
+            localComments.forEach { (key, local) ->
+                val clientID = local.text("client_id").ifBlank { local.id }
+                val server = comments.firstOrNull { it.id == local.id && it.text("client_id").isBlank() }
+                comments = comments.filterNot { it.id == local.id || it.id == clientID || it.text("client_id") == clientID }
+                comments += server?.let {
+                    if (!local.flag("pending")) acknowledged += key
+                    JsonObject(local + it + jsonObject("client_id" to clientID))
+                } ?: local
+            }
+            acknowledged.forEach(localComments::remove)
+        }
+        return value.copy(likes = likes, comments = comments, quick_logs = logs, training_days = days, sessions = value.sessions.map { row -> synchronized(focusOverrides) { focusOverrides[row.id]?.let { JsonObject(row + jsonObject("note" to it)) } ?: row } })
     }
     fun optimisticLike(post: String, liked: Boolean) { synchronized(likeOverrides) { likeOverrides[post] = liked }; state.value = state.value?.let(::reconcile) }
     fun finishLike(post: String) { synchronized(likeOverrides) { likeOverrides.remove(post) } }
@@ -46,6 +62,22 @@ class SessionRepository(val backend: BackendClient, private val dao: LocalDao, p
     fun finishLog(id: String, clearDeletion: Boolean = true) { synchronized(localLogs) { localLogs.remove(id); if (clearDeletion) deletedLogs.remove(id) } }
     fun optimisticFocus(id: String, note: String) { synchronized(focusOverrides) { focusOverrides[id] = note }; state.value = state.value?.let(::reconcile) }
     fun finishFocus(id: String) { synchronized(focusOverrides) { focusOverrides.remove(id) } }
+    fun optimisticComment(row: JsonObject) {
+        val clientID = row.text("client_id").ifBlank { row.id }
+        synchronized(localComments) { localComments[clientID] = row }
+        state.value = state.value?.let(::reconcile)
+    }
+    fun commitComment(localID: String, savedID: String) {
+        synchronized(localComments) {
+            localComments[localID]?.let { row -> localComments[localID] = JsonObject(row + jsonObject("id" to savedID.ifBlank { localID }, "client_id" to localID, "pending" to false)) }
+        }
+        state.value = state.value?.let(::reconcile)
+    }
+    fun finishComment(id: String) { synchronized(localComments) { localComments.remove(id) } }
+    fun removeComment(id: String) {
+        synchronized(localComments) { localComments.remove(id) }
+        state.value = state.value?.let { it.copy(comments = it.comments.filterNot { row -> row.id == id || row.text("client_id") == id }) }
+    }
     private val ownerState = MutableStateFlow(backend.identity)
     val owner = ownerState.asStateFlow()
     private val offlineState = MutableStateFlow(false)
@@ -70,17 +102,21 @@ class SessionRepository(val backend: BackendClient, private val dao: LocalDao, p
         }
     }
     /** Reuse a durable key only for identical payloads of the same logical action. */
-    suspend fun command(operation: String, payload: JsonObject, intent: String = UUID.randomUUID().toString()): JsonObject = commandLock.withLock {
-        val owner = backend.identity ?: throw CloudError.expired(); val epoch = generation.get()
-        val canonical = canonical(payload)
-        val hash = sha256("$operation:$canonical".toByteArray())
-        val previous = dao.intent(owner, intent)
-        val key = if (previous?.requestHash == hash) previous.key else UUID.randomUUID().toString()
-        dao.saveIntent(CommandIntent(owner, intent, key, hash))
-        if (epoch != generation.get() || backend.identity != owner) throw CloudError.expired()
-        val result = backend.command(operation, payload, key, expectedOwner = owner)
-        if (epoch != generation.get() || backend.identity != owner) throw CloudError.expired()
-        result
+    suspend fun command(operation: String, payload: JsonObject, intent: String = UUID.randomUUID().toString()): JsonObject {
+        val lockOwner = backend.identity ?: throw CloudError.expired()
+        return commandLocks.getOrPut("$lockOwner:$intent") { Mutex() }.withLock {
+            val owner = backend.identity?.takeIf { it == lockOwner } ?: throw CloudError.expired()
+            val epoch = generation.get()
+            val canonical = canonical(payload)
+            val hash = sha256("$operation:$canonical".toByteArray())
+            val previous = dao.intent(owner, intent)
+            val key = if (previous?.requestHash == hash) previous.key else UUID.randomUUID().toString()
+            dao.saveIntent(CommandIntent(owner, intent, key, hash))
+            if (epoch != generation.get() || backend.identity != owner) throw CloudError.expired()
+            val result = backend.command(operation, payload, key, expectedOwner = owner)
+            if (epoch != generation.get() || backend.identity != owner) throw CloudError.expired()
+            result
+        }
     }
     suspend fun moreFeed() = refreshLock.withLock {
         val epoch = generation.get(); val old = state.value ?: return@withLock
@@ -116,7 +152,11 @@ class SessionRepository(val backend: BackendClient, private val dao: LocalDao, p
         val sessions = rows("posts").map { it.text("session_id") }.filter(String::isNotBlank).toSet()
         val replacedMedia = old.media.filter { it.text("session_id") in sessions }.map { it.id }.toSet()
         val posts = rows("posts").map { it.id }.toSet()
-        return old.copy(posts = merged(old.posts, rows("posts")), profiles = merged(old.profiles, rows("profiles")), media = merged(old.media.filterNot { it.id in replacedMedia }, rows("media")), comments = merged(old.comments.filterNot { it.text("post_id") in posts }, rows("comments")), likes = merged(old.likes.filterNot { it.text("post_id") in posts }, rows("likes")), tags = merged(old.tags.filterNot { it.text("post_id") in posts }, rows("participants")), photo_comments = merged(old.photo_comments.filterNot { it.text("media_id") in replacedMedia }, rows("photo_comments")))
+        val comments = rows("comments").map { server ->
+            old.comments.firstOrNull { it.id == server.id && it.text("client_id").isNotBlank() }
+                ?.let { local -> JsonObject(server + jsonObject("client_id" to local.text("client_id"))) } ?: server
+        }
+        return old.copy(posts = merged(old.posts, rows("posts")), profiles = merged(old.profiles, rows("profiles")), media = merged(old.media.filterNot { it.id in replacedMedia }, rows("media")), comments = merged(old.comments.filterNot { it.text("post_id") in posts }, comments), likes = merged(old.likes.filterNot { it.text("post_id") in posts }, rows("likes")), tags = merged(old.tags.filterNot { it.text("post_id") in posts }, rows("participants")), photo_comments = merged(old.photo_comments.filterNot { it.text("media_id") in replacedMedia }, rows("photo_comments")))
     }
     suspend fun loadPhotoComments(media: String, before: JsonObject? = null): Int = refreshLock.withLock {
         val epoch = generation.get()
@@ -145,7 +185,7 @@ class SessionRepository(val backend: BackendClient, private val dao: LocalDao, p
     }
     suspend fun clearSession(delete: Boolean = false, beforeSignOut: suspend () -> Unit = {}) {
         val previous = backend.identity
-        generation.incrementAndGet(); state.value = null; snapshotOwner.value = null; synchronized(likeOverrides) { likeOverrides.clear() }; synchronized(focusOverrides) { focusOverrides.clear() }; synchronized(localLogs) { localLogs.clear(); deletedLogs.clear() }; ownerState.value = null; offlineState.value = false
+        generation.incrementAndGet(); state.value = null; snapshotOwner.value = null; synchronized(likeOverrides) { likeOverrides.clear() }; synchronized(focusOverrides) { focusOverrides.clear() }; synchronized(localLogs) { localLogs.clear(); deletedLogs.clear() }; synchronized(localComments) { localComments.clear() }; ownerState.value = null; offlineState.value = false
         try { beforeSignOut(); if (delete) backend.deleteAccount() else backend.signOut() }
         catch (error: Exception) { if (delete) { ownerState.value = backend.identity; throw error } }
         finally { previous?.let { dao.clearAccount(it); if (delete && backend.identity == null) dao.clearPrivateData(it) } }

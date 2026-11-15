@@ -39,6 +39,27 @@ class SessionRepositoryTests {
             assertTrue(persisted.posts.isEmpty()); assertTrue(persisted.media.isEmpty()); assertTrue(persisted.photo_comments.isEmpty())
         }
     }
+    @Test fun optimisticCommentKeepsItsComposeIdentityThroughHydration() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val base = SocialSnapshot(posts = listOf(jsonObject("id" to "post", "session_id" to "session")))
+            val repo = SessionRepository(BackendClient(BackendConfiguration(server.url("/").toString(), "public"), MemoryCredentialStore(credential())), Dao(), Links())
+            server.enqueue(response(base)); repo.restore()
+            val local = jsonObject("id" to "local-intent", "client_id" to "local-intent", "post_id" to "post", "author" to "me", "body" to "Fast", "pending" to true)
+            repo.optimisticComment(local)
+            assertTrue(repo.snapshot.value!!.comments.single().flag("pending"))
+            server.enqueue(response(base)); repo.refresh()
+            assertEquals("local-intent", repo.snapshot.value!!.comments.single().text("client_id"))
+            repo.commitComment("local-intent", "server-comment")
+            assertEquals("local-intent", repo.snapshot.value!!.comments.single().text("client_id"))
+            server.enqueue(MockResponse().setBody("""{"posts":[{"id":"post","session_id":"session"}],"comments":[{"id":"server-comment","post_id":"post","author":"me","body":"Fast"}]}"""))
+            repo.hydratePost("post")
+            val hydrated = repo.snapshot.value!!.comments.single()
+            assertEquals("server-comment", hydrated.id); assertEquals("local-intent", hydrated.text("client_id"))
+            repo.removeComment("local-intent")
+            assertTrue(repo.snapshot.value!!.comments.isEmpty())
+        }
+    }
     private class Dao : LocalDao {
         var privateDataCleared = false
         val snapshots = mutableMapOf<String, SnapshotCache>()

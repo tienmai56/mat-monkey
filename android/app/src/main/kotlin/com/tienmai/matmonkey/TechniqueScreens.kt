@@ -47,7 +47,7 @@ import java.time.LocalDate
             MMButton("Save techniques", { model.run {
                 require(model.snapshot.value?.quick_logs.orEmpty().any { it.id == selected }) { "This log was removed. Choose another training log." }
                 val hits = rows.mapNotNull { row -> (counts[row.id] ?: 0).takeIf { it > 0 }?.let { TechniqueHit(row.id, row.name, it) } }
-                model.saveTechniques(stored.copy(techniques = rows, hitsByID = stored.hitsByID + (selected.lowercase() to hits)))
+                model.saveTechniques(stored.copy(techniques = rows, hitsByID = stored.hitsByID + (selected.lowercase() to hits)), selected)
                 model.techniqueLog.value = null
             } }, Modifier.fillMaxWidth())
         }

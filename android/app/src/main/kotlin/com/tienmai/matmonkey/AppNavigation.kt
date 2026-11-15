@@ -81,9 +81,7 @@ import kotlinx.serialization.Serializable
     val tap by model.notificationTap.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val widget by model.widgetRequest.collectAsStateWithLifecycle()
-    val onboardingContacts by model.showOnboardingContacts.collectAsStateWithLifecycle()
     LaunchedEffect(owner) { PushCoordinator.register(context); model.loadGoals() }
-    LaunchedEffect(onboardingContacts) { if (onboardingContacts) { nav.navigate(RollCall) } }
     LaunchedEffect(widget, owner) {
         widget?.let { (action, id, requestedOwner) ->
             model.widgetRequest.value = null

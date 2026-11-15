@@ -17,15 +17,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tienmai.matmonkey.design.*
 import com.tienmai.matmonkey.model.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import java.util.Locale
 
-private suspend fun readRollCallContacts(context: Context): List<RollCallContact> = withContext(Dispatchers.IO) {
+internal suspend fun readRollCallContacts(context: Context): List<RollCallContact> = withContext(Dispatchers.IO) {
     val rows = mutableListOf<RollCallContact>()
     context.contentResolver.query(Phone.CONTENT_URI, arrayOf(Phone.CONTACT_ID, Phone.DISPLAY_NAME, Phone.NUMBER), null, null, Phone.DISPLAY_NAME + " ASC")?.use { cursor ->
         while (cursor.moveToNext()) {
@@ -34,6 +37,33 @@ private suspend fun readRollCallContacts(context: Context): List<RollCallContact
         }
     }
     rows.distinctBy { it.phone }
+}
+
+@Composable fun ContactSuggestionSyncEffect(model: MatMonkeyViewModel, owner: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val request by model.requestContactPermission.collectAsStateWithLifecycle()
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        model.finishContactPermissionPrompt()
+        if (granted) scope.launch { runCatching { model.syncContactSuggestions(context, force = true) } }
+    }
+    LaunchedEffect(owner) {
+        model.loadContactDiscovery()
+        model.snapshot.value?.let { model.checkAnnouncement(it, owner) }
+        if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) runCatching { model.syncContactSuggestions(context) }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            scope.launch { runCatching { model.syncContactSuggestions(context) } }
+        }
+    }
+    LaunchedEffect(request, owner) {
+        if (!request) return@LaunchedEffect
+        if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            model.finishContactPermissionPrompt()
+            runCatching { model.syncContactSuggestions(context, force = true) }
+        } else launcher.launch(Manifest.permission.READ_CONTACTS)
+    }
 }
 
 @Composable fun RollCallScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, back: () -> Unit) {
@@ -55,7 +85,7 @@ private suspend fun readRollCallContacts(context: Context): List<RollCallContact
             // The server accepts 1,000 per request, 5,000 per member per day.
             require(local.size <= 5000) { "Choose a smaller address book to check up to 5,000 numbers per day." }
             for (batch in local.map { it.phone }.distinct().chunked(1000)) {
-                val result = model.repository.backend.rpc("match_contacts", jsonObject("phones" to batch)).jsonArray.map { it.jsonObject }
+                val result = model.repository.backend.rpc("match_contacts", jsonObject("phones" to batch), owner).jsonArray.map { it.jsonObject }
                 if (model.owner.value != owner) return@run
                 found += result
             }
@@ -128,19 +158,18 @@ private suspend fun readRollCallContacts(context: Context): List<RollCallContact
     }
 }
 
-@Composable fun ContactDiscoverySetting(model: MatMonkeyViewModel) {
+@Composable fun ContactDiscoverySetting(model: MatMonkeyViewModel, prompt: Boolean = false) {
     val owner by model.owner.collectAsStateWithLifecycle()
-    var state by remember(owner) { mutableStateOf<JsonObject?>(null) }
+    val sharedState by model.contactDiscovery.collectAsStateWithLifecycle()
+    var state by remember(owner) { mutableStateOf<JsonObject?>(sharedState) }
     var phone by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
     var sent by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var unavailable by remember(owner) { mutableStateOf(false) }
-    LaunchedEffect(owner) {
-        val uid = owner ?: return@LaunchedEffect
-        try { val value = model.repository.backend.rpc("contact_discovery", jsonObject()).jsonObject; if (model.owner.value == uid) state = value }
-        catch (_: Exception) { unavailable = true }
-    }
+    LaunchedEffect(owner) { model.loadContactDiscovery(force = true); state = model.contactDiscovery.value; unavailable = model.contactDiscovery.value == null }
+    LaunchedEffect(sharedState) { if (sharedState != null) { state = sharedState; unavailable = false } }
+    LaunchedEffect(state, prompt) { if (prompt && state?.flag("phone_confirmed") == false) editing = true }
     MMCard {
         Row(Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
@@ -149,7 +178,11 @@ private suspend fun readRollCallContacts(context: Context): List<RollCallContact
             }
             Switch(state?.flag("discoverable") == true, { enabled ->
                 if (enabled && state?.flag("phone_confirmed") != true) editing = true
-                else model.run { state = model.repository.backend.rpc("set_contact_discovery", jsonObject("enabled" to enabled)).jsonObject }
+                else model.run {
+                    val uid = owner ?: return@run
+                    state = model.repository.backend.rpc("set_contact_discovery", jsonObject("enabled" to enabled), uid).jsonObject
+                    if (model.owner.value == uid) model.contactDiscovery.value = state
+                }
             }, enabled = !unavailable && state != null)
         }
         if (unavailable) Text("Contact matching isn't available on this backend yet.", style = MaterialTheme.typography.bodySmall)
@@ -162,8 +195,11 @@ private suspend fun readRollCallContacts(context: Context): List<RollCallContact
             if (sent) {
                 MMInput(code, { code = it }, "SMS verification code")
                 MMButton("Confirm & let partners find me", { model.run {
+                    val uid = owner ?: return@run
                     model.repository.backend.confirmPhoneCode(phone, code)
-                    state = model.repository.backend.rpc("set_contact_discovery", jsonObject("enabled" to true)).jsonObject
+                    state = model.repository.backend.rpc("set_contact_discovery", jsonObject("enabled" to true), uid).jsonObject
+                    if (model.owner.value != uid) return@run
+                    model.contactDiscovery.value = state; model.answerAnnouncement("phone")
                     editing = false; phone = ""; code = ""
                 } }, enabled = code.length >= 6)
             }

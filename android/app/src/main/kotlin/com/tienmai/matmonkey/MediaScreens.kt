@@ -23,7 +23,7 @@ import kotlinx.serialization.json.*
 import java.io.File
 import java.util.UUID
 
-@Composable fun MediaPicker(model: MatMonkeyViewModel, owner: String, paths: List<String>, onChange: (List<String>) -> Unit, singlePhoto: Boolean = false, maxItems: Int = SessionMedia.maxItems, onMediaError: ((String?) -> Unit)? = null, prepareGoalVideo: Boolean = false) {
+@Composable fun MediaPicker(model: MatMonkeyViewModel, owner: String, paths: List<String>, onChange: (List<String>) -> Unit, singlePhoto: Boolean = false, maxItems: Int = SessionMedia.maxItems, onMediaError: ((String?) -> Unit)? = null, prepareGoalVideo: Boolean = false, compactAction: Boolean = false) {
     val context = LocalContext.current
     var importJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     DisposableEffect(owner) { onDispose { importJob?.cancel() } }
@@ -92,7 +92,13 @@ import java.util.UUID
         }
     }
     preparing?.let { Text("Preparing video… $it%", style = MaterialTheme.typography.bodySmall) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (compactAction && !singlePhoto) {
+        TextButton({ multiple.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }, enabled = paths.size < maxItems) {
+            MMIcon("image-plus", null)
+            Spacer(Modifier.width(8.dp))
+            Text("Photo / video")
+        }
+    } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         MMButton(if (singlePhoto) "Choose photo" else "Add photos or videos", {
             if (singlePhoto) single.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             else multiple.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))

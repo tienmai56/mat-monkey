@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -60,43 +61,82 @@ import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun GoalEditor(model: MatMonkeyViewModel, owner: String, goal: LocalGoal, update: (LocalGoal) -> Unit, save: () -> Unit, back: () -> Unit) {
+    val uriHandler = LocalUriHandler.current
     var removePart by remember { mutableStateOf<String?>(null) }
     var focusNote by remember { mutableStateOf<String?>(null) }
     var delete by remember { mutableStateOf(false) }
+    var editingParts by remember(goal.id) { mutableStateOf(goal.parts.filter { it.title.isBlank() }.mapTo(mutableSetOf()) { it.id }.toSet()) }
     fun changePart(part: GoalPart) = update(goal.copy(parts = goal.parts.map { if (it.id == part.id) part else it }))
     ScreenContent("Your goal", back) {
         MMInput(goal.title, { update(goal.copy(title = it)) }, "What are you working on?")
         Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             goal.parts.forEach { part -> key(part.id) {
+                val editing = part.id in editingParts
+                var menu by remember(part.id) { mutableStateOf(false) }
                 MMCard {
-                    Row {
-                        MMInput(part.title, { changePart(part.copy(title = it)) }, "Objective", Modifier.weight(1f))
-                        IconButton({ removePart = part.id }) { MMIcon("trash-2", "Remove goal part") }
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        if (editing) MMInput(part.title, { changePart(part.copy(title = it)) }, "Objective", Modifier.weight(1f))
+                        else Text(part.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                        Box {
+                            IconButton({ menu = true }) { MMIcon("ellipsis", "Goal part actions") }
+                            DropdownMenu(menu, { menu = false }) {
+                                DropdownMenuItem({ Text("Edit part") }, {
+                                    menu = false
+                                    editingParts = editingParts + part.id
+                                })
+                                DropdownMenuItem({ Text("Delete part", color = MMColor.danger500) }, {
+                                    menu = false
+                                    removePart = part.id
+                                })
+                            }
+                        }
                     }
                     Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        part.noteItems.forEach { note -> key(note.id) {
+                        part.noteItems.forEachIndexed { index, note -> key(note.id) {
                             val requester = remember { FocusRequester() }
                             var mediaError by remember(note.id) { mutableStateOf<String?>(null) }
                             LaunchedEffect(focusNote == note.id) { if (focusNote == note.id) { delay(220); requester.requestFocus(); focusNote = null } }
                             fun change(value: GoalNote) = changePart(part.copy(noteItems = part.noteItems.map { if (it.id == value.id) value else it }))
-                            MMInput(note.text, { change(note.copy(text = it)) }, "Note", Modifier.focusRequester(requester), singleLine = false)
-                            note.links.forEachIndexed { index, link ->
-                                Row {
-                                    MMInput(link, { text -> change(note.copy(links = note.links.toMutableList().apply { set(index, text) })) }, "Reference link", Modifier.weight(1f))
-                                    IconButton({ change(note.copy(links = note.links.filterIndexed { i, _ -> i != index })) }) { MMIcon("x", "Remove reference link") }
+                            val hasSavedContent = note.text.isNotBlank() || note.links.any(String::isNotBlank) || note.photos.isNotEmpty() || note.videos.isNotEmpty()
+                            if (editing || hasSavedContent) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("${index + 1}.", color = MMColor.ink900, style = MaterialTheme.typography.titleSmall)
+                                    if (editing) MMInput(note.text, { change(note.copy(text = it)) }, "Note", Modifier.weight(1f).focusRequester(requester), singleLine = false)
+                                    else Text(note.text, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                                }
+                                if (editing) {
+                                    note.links.forEachIndexed { linkIndex, link ->
+                                        Row {
+                                            MMInput(link, { text -> change(note.copy(links = note.links.toMutableList().apply { set(linkIndex, text) })) }, "Reference link", Modifier.weight(1f))
+                                            IconButton({ change(note.copy(links = note.links.filterIndexed { i, _ -> i != linkIndex })) }) { MMIcon("x", "Remove reference link") }
+                                        }
+                                    }
+                                    TextButton({ change(note.copy(links = note.links + "https://")) }) { Text("Link") }
+                                    MediaPicker(model, owner, note.photos + note.videos, { paths -> change(note.copy(photos = paths.filterNot(SessionMedia::isVideo), videos = paths.filter(SessionMedia::isVideo))) }, maxItems = 20, prepareGoalVideo = true, onMediaError = { mediaError = it }, compactAction = true)
+                                    mediaError?.let { Text(it, color = MMColor.danger500, style = MaterialTheme.typography.bodySmall) }
+                                    TextButton({ changePart(part.copy(noteItems = part.noteItems.filterNot { it.id == note.id })) }) { Text("Remove note") }
+                                } else {
+                                    note.links.filter(String::isNotBlank).forEach { link -> TextButton({ runCatching { uriHandler.openUri(link) } }) { Text(link) } }
+                                    note.photos.forEach { LocalPhoto(it) }
+                                    note.videos.forEach { LocalVideoAttachment(it) }
                                 }
                             }
-                            TextButton({ change(note.copy(links = note.links + "https://")) }) { Text("Add a link") }
-                            MediaPicker(model, owner, note.photos + note.videos, { paths -> change(note.copy(photos = paths.filterNot(SessionMedia::isVideo), videos = paths.filter(SessionMedia::isVideo))) }, maxItems = 20, prepareGoalVideo = true, onMediaError = { mediaError = it })
-                            mediaError?.let { Text(it, color = MMColor.danger500, style = MaterialTheme.typography.bodySmall) }
-                            TextButton({ changePart(part.copy(noteItems = part.noteItems.filterNot { it.id == note.id })) }) { Text("Remove note") }
                         } }
                     }
-                    TextButton({ val note = GoalNote(); changePart(part.copy(noteItems = part.noteItems + note)); focusNote = note.id }) { Text("Add a note") }
+                    if (editing) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton({ val note = GoalNote(); changePart(part.copy(noteItems = part.noteItems + note)); focusNote = note.id }) { Text("Add note") }
+                            TextButton({ editingParts = editingParts - part.id }) { Text("Done") }
+                        }
+                    }
                 }
             } }
         }
-        MMButton("Add a part", { update(goal.copy(parts = goal.parts + GoalPart())) }, primary = false)
+        MMButton("Add a part", {
+            val part = GoalPart()
+            update(goal.copy(parts = goal.parts + part))
+            editingParts = editingParts + part.id
+        }, primary = false)
         MMButton("Save goal", {
             val links = goal.parts.flatMap { it.noteItems }.flatMap { it.links }
             if (links.any { !it.startsWith("https://") || runCatching { java.net.URI(it).host }.getOrNull().isNullOrBlank() }) model.error.value = "Use full HTTPS links for your references."

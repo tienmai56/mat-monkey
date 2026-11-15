@@ -151,6 +151,14 @@ class BackendClientTests {
         try { api.confirmPhoneCode("+14155552671", "123456"); fail("Expected account guard") } catch (e: CloudError) { assertTrue(e.sessionExpired) }
         assertEquals("me", api.identity)
     }
+    @Test fun confirmedPhoneComesFromTheCurrentAuthenticatedUser() = runBlocking {
+        assertNull(CloudUser("me", phone = "+14155552671").confirmedPhone)
+        val api = client(MemoryCredentialStore(credential()))
+        server.enqueue(response("""{"id":"me","phone":"+1 (415) 555-2671","phone_confirmed_at":"2026-11-15T00:00:00Z"}"""))
+        assertEquals("+14155552671", api.confirmedPhone())
+        val request = server.takeRequest()
+        assertEquals("/auth/v1/user", request.path); assertEquals("Bearer valid", request.getHeader("Authorization"))
+    }
     @Test fun rhythmQueryUsesAcceptedParticipationAndStablePagination() {
         val path = BackendClient.rhythmPath("me", Instant.parse("2026-08-01T00:00:00Z"), Instant.parse("2026-11-08T00:00:00Z"), 200)
         val url = ("https://local/" + path).toHttpUrl()

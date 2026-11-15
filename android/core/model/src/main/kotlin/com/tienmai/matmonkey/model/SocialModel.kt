@@ -36,6 +36,8 @@ data class SocialSnapshot(
     val session_photo_comments_available: Boolean? = null,
     val photo_comments: List<JsonObject> = emptyList(),
     val quick_logs: List<JsonObject>? = null,
+    val quick_log_details_available: Boolean? = null,
+    val quick_log_techniques: List<JsonObject>? = null,
     val log_matches: List<JsonObject>? = null,
     val training_days: List<JsonObject>? = null,
     val shared_session_ids: List<String>? = null,
@@ -69,6 +71,33 @@ data class SocialSnapshot(
     fun connectionIDs(owner: String): List<String> = (friendIDs(owner) + inviteeIDs(owner)).distinct()
     fun friendIDs(owner: String): List<String> = friendships.filter { it.flag("active") }.map { if (it.text("a") == owner) it.text("b") else it.text("a") }
 }
+
+fun JsonObject.techniqueHits(): List<TechniqueHit> = (get("hits") as? JsonArray).orEmpty().mapNotNull { value ->
+    val row = value as? JsonObject ?: return@mapNotNull null
+    val id = row.text("id").trim()
+    val name = row.text("name").trim()
+    val count = row.number("count")
+    if (id.isEmpty() || name.isEmpty() || count <= 0) null else TechniqueHit(id, name, count)
+}
+
+/** Server values are authoritative once the capability flag is present. */
+fun SocialSnapshot.serverTechniques(): PrivateTechniques? {
+    if (quick_log_details_available != true || quick_log_techniques == null) return null
+    val list = quick_log_techniques.mapNotNull { row ->
+        val id = row.text("id").trim()
+        val name = row.text("name").trim()
+        if (id.isEmpty() || name.isEmpty()) null else QuickTechnique(id, name)
+    }
+    val hits = quick_logs.orEmpty().associateNotNull { row ->
+        val id = row.id.lowercase()
+        val value = row.techniqueHits()
+        if (id.isEmpty() || value.isEmpty()) null else id to value
+    }
+    return PrivateTechniques(list, hits)
+}
+
+private inline fun <T, K, V> Iterable<T>.associateNotNull(transform: (T) -> Pair<K, V>?) =
+    buildMap { for (value in this@associateNotNull) transform(value)?.let { put(it.first, it.second) } }
 
 @Serializable
 data class TrainingFocus(val id: String = UUID.randomUUID().toString().uppercase(), val title: String = "", val children: List<TrainingFocus> = emptyList(), val goalID: String? = null, val isCompleted: Boolean = false)
