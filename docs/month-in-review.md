@@ -28,9 +28,9 @@ eight-card story that ends in a shareable image. Design details live in
    fills in cleanly.
 5. **One model call names the new topic.** The app posts that month's goal and
    session-goal text to the `month-review-topic` edge function, which asks
-   Claude for a two-to-four-word topic (or null) and returns it. The app asks
-   once per account and month and keeps the answer in `UserDefaults`. If the
-   call fails, the card uses an on-device guess.
+   Claude Haiku through OpenRouter for a two-to-four-word topic (or null) and
+   returns it. The app asks once per account and month and keeps the answer in
+   `UserDefaults`. If the call fails, the card uses an on-device guess.
 
 ## Deploy
 
@@ -38,7 +38,7 @@ eight-card story that ends in a shareable image. Design details live in
 2. Check the job exists:
    `select jobname, schedule from cron.job where jobname='month-reviews';`
 3. Set the function's secret, then deploy it:
-   `supabase secrets set ANTHROPIC_API_KEY=...` and
+   `supabase secrets set OPENROUTER_API_KEY=...` and
    `supabase functions deploy month-review-topic`.
 4. Ship the app build. Older builds receive the push and open the app normally,
    without the card.
@@ -49,8 +49,9 @@ guess until the function is live.
 ## Privacy
 
 - Goal titles, goal notes and session goals leave the device only for the
-  topic call, are sent to Anthropic's API by the function, and are not stored
-  by the function. Entries are capped at 40 lines of 400 characters.
+  topic call, are sent through OpenRouter to Anthropic by the function, and
+  are not stored by the function. Entries are capped at 40 lines of 400
+  characters. Review both providers' data-handling terms before wide release.
 - The function requires a signed-in member but has no per-member rate limit.
   Add one before a wide release if abuse is a concern.
 
@@ -61,4 +62,7 @@ guess until the function is live.
 - `IntentionalTrainingNotesTests/MonthReviewTests.swift`: the two-day window,
   each card's counts, the topic guess, and every line in the quote library.
 - Prototype: **MatMindPrototype** scheme › long-press the Silverback on
-  Activity › States › **A month in review · entry on Activity**.
+  Activity › States › **A month in review · entry on Activity**. That
+  preset now loads a date-relative sample month with seven sessions, twelve
+  training days, technique hits, four photographed sessions, a top partner,
+  and a new half-guard goal. It is preview-only and never writes to Supabase.

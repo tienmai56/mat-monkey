@@ -3,19 +3,36 @@
 // studying. Everything else in the review (counts, partner, commentary) is fixed
 // logic on the device. Nothing here is stored: text comes in, one topic goes out.
 // Caller authentication is checked against Auth. Never accept a user ID in input.
-import Anthropic from 'npm:@anthropic-ai/sdk';
-import { zodOutputFormat } from 'npm:@anthropic-ai/sdk/helpers/zod';
 import { z } from 'npm:zod';
 
 const maxEntries = 40;
 const maxEntryLength = 400;
 const kinds = ['goal', 'note', 'session_goal'] as const;
+const openRouterURL = 'https://openrouter.ai/api/v1/chat/completions';
+const openRouterModel = 'anthropic/claude-haiku-5.5';
 
 const Topic = z.object({
   // Null when the entries don't point at one clear topic. A wrong topic on a card
   // people share is worse than the "nothing new yet" card.
   topic: z.string().nullable(),
 });
+
+const topicResponseFormat = {
+  name: 'month_review_topic',
+  strict: true,
+  schema: {
+    type: 'object',
+    properties: {
+      topic: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+    },
+    required: ['topic'],
+    additionalProperties: false,
+  },
+} as const;
+
+type OpenRouterResponse = {
+  choices?: Array<{ message?: { content?: string | null } }>;
+};
 
 const system = `You label what a Brazilian Jiu-Jitsu student started studying in one month.
 You get short entries they wrote that month: goal titles, goal notes and session goals.
@@ -67,28 +84,37 @@ Deno.serve(async (request: Request) => {
 
   const lines = entries.map((entry) => `- [${entry.earlier ? 'earlier' : 'this month'}, ${entry.kind.replace('_', ' ')}] ${entry.text}`);
   try {
-    // Reads ANTHROPIC_API_KEY from the function's secrets.
-    const client = new Anthropic();
-    const response = await client.beta.messages.create({
-      model: 'claude-opus-5-5',
-      // Room for the model's thinking as well as the one-line answer.
-      max_tokens: 4096,
-      // A one-line label: the lowest effort is plenty.
-      output_config: { effort: 'low', format: zodOutputFormat(Topic) },
-      // If a safety classifier declines, the API retries on its default fallback model.
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      system,
-      messages: [{ role: 'user', content: `Entries:\n${lines.join('\n')}` }],
+    const apiKey = Deno.env.get('OPENROUTER_API_KEY');
+    if (!apiKey) throw new Error('OPENROUTER_API_KEY is not configured');
+    const response = await fetch(openRouterURL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        'X-OpenRouter-Title': 'Mat Mind Month Review',
+      },
+      body: JSON.stringify({
+        model: openRouterModel,
+        // Keep the thinking budget bounded for this short classification task.
+        max_tokens: 1024,
+        reasoning: { effort: 'low' },
+        response_format: { type: 'json_schema', json_schema: topicResponseFormat },
+        provider: { require_parameters: true },
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: `Entries:\n${lines.join('\n')}` },
+        ],
+      }),
     });
-    if (response.stop_reason !== 'end_turn') return Response.json({ topic: null });
-    const text = response.content.flatMap((block) => block.type === 'text' ? [block.text] : []).join('');
+    if (!response.ok) throw new Error(`OpenRouter request failed (${response.status})`);
+    const completion = await response.json() as OpenRouterResponse;
+    const text = completion.choices?.[0]?.message?.content;
+    if (typeof text !== 'string') return Response.json({ topic: null });
     const parsed = Topic.safeParse(JSON.parse(text));
     return Response.json({ topic: parsed.success ? cleanTopic(parsed.data.topic) : null });
   } catch (error) {
     // The app falls back to its on-device guess, so a failure here is never shown.
-    const status = error instanceof Anthropic.APIError ? error.status : undefined;
-    console.error('month-review-topic failed', status ?? String(error));
+    console.error('month-review-topic failed', error instanceof Error ? error.message : String(error));
     return new Response('Topic unavailable', { status: 502 });
   }
 });

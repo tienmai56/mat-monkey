@@ -10,7 +10,9 @@ import UIKit
 /// Sits at the top of Activity for the first two days of a month, then leaves on its own.
 struct MonthReviewEntryCard: View {
     @Environment(AppModel.self) private var mm
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let period: MonthReviewPeriod
+    @State private var monkeyAppeared = false
 
     var body: some View {
         let photo = mm.monthReview(for: period).photos.first
@@ -23,19 +25,17 @@ struct MonthReviewEntryCard: View {
                     .mmFont(.display, 30, tracking: -0.035, lineHeight: 1)
                     .foregroundStyle(MMColor.ink900)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Eight cards and a few opinions from the Silverback.")
-                    .mmFont(.body, 14)
-                    .foregroundStyle(MMColor.ink800)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.trailing, photo == nil ? 0 : 104)
-            HStack(spacing: 10) {
-                MMButton("Roll through it", variant: .inverse) { mm.openMonthReview() }
+            HStack(alignment: .bottom, spacing: 12) {
+                MMButton("See it before it's gone", variant: .inverse) { mm.openMonthReview() }
                 Spacer(minLength: 0)
-                Text("Here until \(period.lastDayName) night")
-                    .mmFont(.body, 13, .semibold)
-                    .foregroundStyle(MMColor.ink800)
-                    .multilineTextAlignment(.trailing)
+                MMMonkey(look: mm.me.monkey ?? MMMonkeyLook(mood: .grin), size: 68, label: "Your monkey")
+                    .scaleEffect(monkeyAppeared || reduceMotion ? 1 : 0.55)
+                    .rotationEffect(.degrees(monkeyAppeared || reduceMotion ? 7 : -12), anchor: .bottom)
+                    .offset(y: monkeyAppeared || reduceMotion ? 4 : 20)
+                    .opacity(monkeyAppeared || reduceMotion ? 1 : 0)
+                    .animation(reduceMotion ? nil : MMMotion.bounce(MMMotion.slow).delay(0.12), value: monkeyAppeared)
             }
         }
         .padding(18)
@@ -50,6 +50,7 @@ struct MonthReviewEntryCard: View {
         }
         .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(MMColor.sun400))
         .accessibilityIdentifier("activity-month-review")
+        .onAppear { monkeyAppeared = true }
         // Ask for the topic while the card is on screen, so it's ready when the story opens.
         .task(id: period.key) { await mm.loadMonthReviewTopic(period) }
     }
@@ -686,12 +687,12 @@ struct MonthReviewSentenceCard: View {
         var trailing = ""
     }
 
-    /// "I showed up for [9 sessions], trained [14 days], mostly with [Lena], landed
+    /// "I showed up for [9 Jiu-jitsu sessions], trained [14 days], mostly with [Lena], landed
     /// [Armbar ×11] and fell for [Half guard sweeps]." Missing facts drop out.
     private var pieces: [Piece] {
         var facts: [(lead: String, value: String, fill: Color, ink: Color)] = []
         if review.sessionCount > 0 {
-            facts.append(("showed up for", MonthReviewQuotes.count(review.sessionCount, "session"), MMColor.ink900, MMColor.paper))
+            facts.append(("showed up for", MonthReviewQuotes.count(review.sessionCount, "Jiu-jitsu session"), MMColor.ink900, MMColor.paper))
         }
         if review.dayCount > 0 {
             facts.append(("trained", MonthReviewQuotes.count(review.dayCount, "day"), MMColor.white, MMColor.ink900))

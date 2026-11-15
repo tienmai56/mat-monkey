@@ -167,13 +167,35 @@ final class MonthReviewTests: XCTestCase {
     func testEmptyCardsOfferTheFeatureThatFillsThem() {
         let empty = review()
         XCTAssertEqual(MonthReviewQuotes.action(for: .days, review: empty), .logToday)
-        XCTAssertEqual(MonthReviewQuotes.action(for: .technique, review: empty), .logTechniques)
+        XCTAssertNil(MonthReviewQuotes.action(for: .technique, review: empty))
+        XCTAssertEqual(MonthReviewQuotes.lines(for: .technique, review: empty), [
+            "I know you landed something. In Activity, log the day and tap Log techniques. Let me brag."
+        ])
         XCTAssertEqual(MonthReviewQuotes.action(for: .photos, review: empty), .planTraining)
         XCTAssertEqual(MonthReviewQuotes.action(for: .topic, review: empty), .addGoal)
         let unphotographed = review(sessions: [session("a", date(10, 3))])
         XCTAssertEqual(MonthReviewQuotes.action(for: .photos, review: unphotographed), .addPhoto)
         XCTAssertNil(MonthReviewQuotes.action(for: .sessions, review: unphotographed))
     }
+
+#if DEBUG
+    @MainActor func testMonthReviewPresetSeedsEveryDataDrivenCard() throws {
+        let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 15, hour: 12))!
+        let model = AppModel.monthReviewMock(now: now)
+        let period = try XCTUnwrap(model.monthReviewPeriod(at: now))
+        let seeded = model.monthReview(for: period)
+
+        XCTAssertEqual(model.tab, .activity)
+        XCTAssertEqual(seeded.sessionCount, 7)
+        XCTAssertEqual(seeded.dayCount, 12)
+        XCTAssertEqual(seeded.partner?.name, "Sarah")
+        XCTAssertEqual(seeded.topTechnique, MonthReview.Technique(name: "Armbar", count: 9))
+        XCTAssertEqual(seeded.photoSessionCount, 4)
+        XCTAssertEqual(seeded.topic, "Half guard offense")
+        XCTAssertFalse(seeded.topicEntries.isEmpty)
+        XCTAssertNil(model.runtime, "the seed must remain a local preview")
+    }
+#endif
 
     func testALineHoldsForTheMonthAndChangesTheNext() {
         let r = review()

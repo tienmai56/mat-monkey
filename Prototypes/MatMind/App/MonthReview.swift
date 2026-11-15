@@ -298,13 +298,12 @@ enum MonthReviewCard: String, CaseIterable, Identifiable {
 
 /// Where a card with nothing to show sends you.
 enum MonthReviewAction: Equatable {
-    case planTraining, logToday, logTechniques, addPhoto, addGoal
+    case planTraining, logToday, addPhoto, addGoal
 
     var title: String {
         switch self {
         case .planTraining: "Plan a training"
         case .logToday: "Log today's training"
-        case .logTechniques: "Log techniques"
         case .addPhoto: "Add a photo to a session"
         case .addGoal: "Start a goal"
         }
@@ -312,7 +311,7 @@ enum MonthReviewAction: Equatable {
 
     var icon: String? {
         switch self {
-        case .logTechniques, .addGoal: return "plus"
+        case .addGoal: return "plus"
         case .addPhoto: return "camera"
         case .planTraining, .logToday: return nil
         }
@@ -322,7 +321,6 @@ enum MonthReviewAction: Equatable {
         switch self {
         case .planTraining: "Rolls are better with friends."
         case .logToday: "One tap on Activity. Private to you."
-        case .logTechniques: "Subs, sweeps, passes. It saves as you tap."
         case .addPhoto: "Past sessions still take photos."
         case .addGoal: "Goals and their notes stay on this device."
         }
@@ -409,9 +407,7 @@ enum MonthReviewQuotes {
     ]
 
     static let techniqueNone = [
-        "Either you hit nothing all month, or you hit plenty and told no one. My money's on the second. Count them next time.",
-        "No techniques logged. I refuse to believe you landed nothing. Tap them in after your next log.",
-        "Your hit list is empty. Not because you missed, because nobody wrote it down. Easy fix.",
+        "I know you landed something. In Activity, log the day and tap Log techniques. Let me brag.",
     ]
     static let techniqueOnce = [
         "One {move} on the record. Everybody's highlight reel starts with one clip.",
@@ -506,7 +502,7 @@ enum MonthReviewQuotes {
         case .sessions: return r.sessionCount == 0 ? .planTraining : nil
         case .days: return r.dayCount == 0 ? .logToday : nil
         case .partner: return r.partner == nil ? .planTraining : nil
-        case .technique: return r.topTechnique == nil ? .logTechniques : nil
+        case .technique: return nil
         case .photos:
             guard r.photos.isEmpty else { return nil }
             return r.sessionCount > 0 ? .addPhoto : .planTraining
@@ -626,9 +622,6 @@ extension AppModel {
         case .logToday:
             setTab(.activity)
             showToast("Tap today on This week. That's the whole log.")
-        case .logTechniques:
-            setTab(.activity)
-            showToast("Log a day, then tap Log techniques.")
         case .addPhoto:
             setTab(.training)
             showToast("Open a past session to add its photo.")

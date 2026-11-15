@@ -159,6 +159,32 @@ final class AppModel {
         return model
     }
 
+    static func monthReviewMock(now: Date = Date()) -> AppModel {
+        let model = AppModel(live: false)
+        model.loadMonthReviewMock(now: now)
+        return model
+    }
+
+    /// Loads a complete Month Review without writing to a live account or Supabase.
+    func loadMonthReviewMock(now: Date = Date()) {
+        guard !isLive, runtime == nil else { return }
+        reset()
+        let sample = SeedData.monthReview(now: now)
+        upcoming = []
+        completedSessions = sample.sessions
+        toComplete = nil
+        quickLogs = sample.quickLogs
+        quickLogHitsByID = sample.hitsByID
+        goals = sample.goals
+        sessionGoals = [:]
+        notifications = []
+        posts = []
+        monkeyPromptAnswered = true
+        isSignedIn = true
+        monthReviewPreview = true
+        setTab(.activity)
+    }
+
     /// UI-only fixtures can never replace or use a live account/runtime.
     func loadQuickLogMock(_ scenario: QuickLogMockScenario, now: Date = Date()) {
         guard !isLive, runtime == nil else { return }
@@ -2283,6 +2309,12 @@ final class AppModel {
 
     func run(_ preset: Preset) {
         if isLive { return }
+#if DEBUG || MAT_MIND_PROTOTYPE
+        if preset == .monthReview {
+            loadMonthReviewMock()
+            return
+        }
+#endif
         reset()
         isSignedIn = preset != .welcome
         switch preset {
