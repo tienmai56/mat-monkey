@@ -24,9 +24,12 @@ command retains its explicit rotation behavior for older clients.
 
 ## Rollout and validation
 
-Apply `20261115013510_prepare_session_invitations.sql` before shipping the new iOS
-build. This code change does not deploy the migration or build the installed app.
-Without the migration, preparation fails quietly and tapping Share offers retry.
+`20261115013510_prepare_session_invitations.sql` was deployed to production
+(Mat Mind, `cmiqavyrazypmulrfezj`) on November 14, 2026 (Pacific), recorded as
+`20261115054138_prepare_session_invitations`. The production smoke test passed
+with temporary fixtures rolled back: active-link reuse, expiry, revocation, host
+authorization, cancelled sessions and unchanged privacy/attendance. A new iOS
+build is still required to deliver early preparation and loading feedback.
 
 The SQL regression is included in the database CI and local test script. Native
 cache tests are in `SessionInvitationLinkCacheTests` in the existing app test target.
