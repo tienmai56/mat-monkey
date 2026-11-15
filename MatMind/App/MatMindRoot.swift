@@ -609,6 +609,16 @@ final class LiveMatMindRuntime: AppRuntime {
                stripes: row.number("stripes"), gym: row.text("gym"), hue: .mint, photo: avatarPhotos[row.text("avatar_key")], username: row.text("username"),
                monkey: MMMonkeyLook(code: row.text("monkey"), extras: row.text("monkey_extras")))
     }
+    private func quickLogHits(_ row: SocialRow) -> [QuickLogHit] {
+        guard case .array(let values)? = row.values["hits"] else { return [] }
+        return values.compactMap { value in
+            guard case .object(let item) = value,
+                  let id = item["id"]?.string, let name = item["name"]?.string,
+                  case .number(let number)? = item["count"], number > 0,
+                  number.rounded() == number else { return nil }
+            return QuickLogHit(id: id, name: name, count: Int(number))
+        }
+    }
     func sync(now: Date = Date()) {
         ui.calendarSnapshotReady = false
         if ui.calendarSync.accountID != model.userID {
@@ -725,10 +735,17 @@ final class LiveMatMindRuntime: AppRuntime {
         ui.upcoming = sessions.filter { plannedIDs.contains($0.id) && ($0.organizer == "me" || $0.status(of: "me") != nil) }
         ui.sessionMediaAvailable = model.snapshot.session_media_available == true
         ui.sharedSessionIDs = Set((model.snapshot.shared_session_ids ?? []) + model.snapshot.posts.map { $0.text("session_id") })
+        let quickLogDetailsAvailable = model.snapshot.quick_log_details_available == true
+        let serverTechniques = model.snapshot.quick_log_techniques?.compactMap { row -> QuickLogTechnique? in
+            let id = row.text("id"), name = row.text("name")
+            return id.isEmpty || name.isEmpty ? nil : QuickLogTechnique(id: id, name: name)
+        }
         ui.applyServerQuickLogs((model.snapshot.quick_logs ?? []).compactMap { row in
             guard let at = row.date("logged_at") else { return nil }
-            return QuickLog(id: row.id, loggedOn: row.text("logged_on"), loggedAt: at, timezone: row.text("timezone"))
-        })
+            return QuickLog(id: row.id, loggedOn: row.text("logged_on"), loggedAt: at,
+                            timezone: row.text("timezone"), hits: quickLogHits(row))
+        }, serverDetailsAuthoritative: quickLogDetailsAvailable && model.snapshot.quick_log_techniques != nil)
+        ui.applyServerQuickLogTechniques(serverTechniques, detailsAvailable: quickLogDetailsAvailable)
         ui.completedSessions = sessions.filter { completedIDs.contains($0.id) }
         let rhythm = model.snapshot.rhythm_sessions ?? model.snapshot.sessions.compactMap { row -> RhythmSession? in
             guard let start = row.date("starts_at") else { return nil }
@@ -1174,7 +1191,8 @@ final class LiveMatMindRuntime: AppRuntime {
             ?? UUID()
         // A quick log is already on the card (or about to be), so its save neither locks the app nor
         // reloads everything; one reload follows a burst of taps.
-        let quickLog = ["create_quick_log", "delete_quick_log"].contains(operation)
+        let quickLog = ["create_quick_log", "delete_quick_log", "save_quick_log_hits",
+                        "save_quick_log_techniques", "migrate_quick_log_details"].contains(operation)
         // Acknowledging a suggestion is bookkeeping. It can be triggered by Undo's
         // follow-up sync and must never turn that local action into a global spinner.
         let acknowledgingMatch = operation == "acknowledge_log_match"

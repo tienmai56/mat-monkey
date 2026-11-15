@@ -5481,6 +5481,10 @@ final class QuickLogTechniqueTests: XCTestCase {
             let serverID = UUID(uuidString: id)!.uuidString.lowercased()
             if operation == "create_quick_log" {
                 XCTAssertEqual(id, serverID, "Local hit keys must use Postgres's UUID representation")
+                let hits = payload["hits"] as? [[String: Any]]
+                XCTAssertEqual(hits?.first?["id"] as? String, "heel-hook")
+                XCTAssertEqual(hits?.first?["count"] as? Int, 3, "Counts are created atomically with the server log")
+                XCTAssertEqual((payload["techniques"] as? [[String: Any]])?.count, 3)
                 ui.quickLogs = [QuickLog(id: serverID, loggedOn: payload["logged_on"] as! String,
                                         loggedAt: Date(), timezone: payload["timezone"] as! String)]
                 return true
@@ -5500,6 +5504,57 @@ final class QuickLogTechniqueTests: XCTestCase {
         await ui.undoTrainingToast(toast.id)
         XCTAssertTrue(ui.quickLogs.isEmpty)
         XCTAssertTrue(ui.quickLogHitsByID.isEmpty)
+    }
+
+    @MainActor func testServerSnapshotRestoresCustomTechniqueAndCountsOnAnotherInstall() throws {
+        let owner = UUID().uuidString.lowercased()
+        defer { UserDefaults.standard.removeObject(forKey: "matmonkeys.quickLogTechniques.\(owner)") }
+        let model = SocialAppModel()
+        model.userID = owner
+        let logID = UUID().uuidString.lowercased()
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        model.snapshot.quick_log_details_available = true
+        model.snapshot.quick_log_techniques = [SocialRow(values: ["id": .string("guillotine"), "name": .string("Guillotine")])]
+        model.snapshot.quick_logs = [SocialRow(values: [
+            "id": .string(logID), "logged_on": .string(TrainingCalendar.key(Date())),
+            "logged_at": .string(stamp), "timezone": .string("UTC"),
+            "hits": .array([.object(["id": .string("guillotine"), "name": .string("Guillotine"), "count": .number(2)])])
+        ])]
+        model.snapshot.training_days = []; model.snapshot.log_matches = []; model.snapshot.shared_session_ids = []
+        let ui = AppModel(live: true)
+        LiveMatMindRuntime(model: model, ui: ui).sync()
+        XCTAssertEqual(ui.quickLogTechniques, [QuickLogTechnique(id: "guillotine", name: "Guillotine")])
+        XCTAssertEqual(ui.quickLogHitsByID[logID], [QuickLogHit(id: "guillotine", name: "Guillotine", count: 2)])
+    }
+
+    @MainActor func testLaterCountEditsAreSerializedToTheServer() async throws {
+        let ui = AppModel(live: true), runtime = TrainingRuntimeStub()
+        ui.runtime = runtime
+        ui.quickTrainingLogBackendAvailable = true
+        let log = QuickLog(id: UUID().uuidString.lowercased(), loggedOn: TrainingCalendar.key(Date()),
+                           loggedAt: Date(), timezone: "UTC")
+        ui.quickLogs = [log]
+        var savedCounts: [Int] = []
+        var finishFirst: CheckedContinuation<Bool, Never>?
+        let firstStarted = expectation(description: "First count save started")
+        runtime.command = { operation, payload in
+            guard operation == "save_quick_log_hits" else { return false }
+            let hits = payload["hits"] as? [[String: Any]] ?? []
+            savedCounts.append(hits.first?["count"] as? Int ?? 0)
+            if savedCounts.count == 1 {
+                firstStarted.fulfill()
+                return await withCheckedContinuation { finishFirst = $0 }
+            }
+            return true
+        }
+        ui.setQuickLogHits(log.id, counts: ["heel-hook": 2])
+        let save = try XCTUnwrap(ui.quickLogHitSaves[log.id])
+        await fulfillment(of: [firstStarted], timeout: 1)
+        ui.setQuickLogHits(log.id, counts: ["heel-hook": 3])
+        finishFirst?.resume(returning: true)
+        await save.value
+        XCTAssertEqual(savedCounts, [2, 3], "A slow earlier save cannot overwrite the latest count")
+        XCTAssertNil(ui.quickLogHitSaves[log.id])
     }
 
     @MainActor func testLiveSnapshotRecoversAndPersistsLegacyUppercaseHitKeys() throws {
