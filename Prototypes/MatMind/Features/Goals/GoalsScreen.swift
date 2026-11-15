@@ -849,7 +849,7 @@ private struct GoalNoteRow: View {
             Text("\(number)").mmFont(.body, 11, .bold)
                 .foregroundStyle(MMColor.white)
                 .frame(width: 20, height: 20)
-                .background(Circle().fill(linkFocused ? MMColor.accent : MMColor.ink900))
+                .background(Circle().fill(MMColor.ink900))
                 .padding(.top, 16)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
