@@ -35,6 +35,8 @@ select pg_temp.assert_true((select preview->>'id'=(select id::text from public.s
  where preview->>'series_id'=current_setting('test.series')),'the series invitation opens its earliest occurrence');
 select pg_temp.assert_true(pg_temp.fails($q$select public.command('stop_recurring_session',jsonb_build_object('series_id',current_setting('test.series')),gen_random_uuid())$q$),'a guest cannot stop the series');
 select public.command('set_rsvp',jsonb_build_object('session_id',(select id from public.sessions where series_id=:'series' order by starts_at limit 1),'rsvp','going'),gen_random_uuid());
+select pg_temp.assert_true((select count(*)=0 from jsonb_array_elements(private.invitation_previews()) preview
+ where preview->>'series_id'=current_setting('test.series')),'an accepted recurring series has no pending invitation card');
 reset role;
 select pg_temp.assert_true((select count(*)=1 from public.notifications n join public.sessions s on s.id=n.entity_id where s.series_id=:'series' and kind='invite' and recipient='00000000-0000-0000-0000-000000000092'),'one series creates one in-app invitation');
 select pg_temp.assert_true(not exists(select 1 from public.session_participants p join public.sessions s on s.id=p.session_id where s.series_id=:'series' and p.user_id='00000000-0000-0000-0000-000000000092' and p.rsvp<>'going'),'accepting one occurrence accepts every materialized date');

@@ -645,12 +645,13 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         XCTAssertEqual(ui.pendingTrainingInvitations.map(\.id), ["repeat-0", "one-off"],
                        "A recurring series has one actionable invitation card")
 
-        ui.trainingInvitations = []
         ui.upcoming = occurrences.map { session in
             var accepted = session
             accepted.set("me", .going)
             return accepted
         }
+        XCTAssertTrue(ui.pendingTrainingInvitations.isEmpty,
+                      "A stale occurrence-level invite cannot survive a series acceptance")
         XCTAssertEqual(ui.joinedInvitations(at: now).map(\.id), ["repeat-0"],
                        "Accepting the series keeps one invitation entry while all dates are joined")
     }

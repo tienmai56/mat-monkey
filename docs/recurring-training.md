@@ -25,7 +25,8 @@ memories and cancels every future planned occurrence in that series.
 
 Apply `supabase/migrations/20261111051307_recurring_training.sql` and
 `supabase/migrations/20261116120001_recurring_training_invitations.sql`, then
-`supabase/migrations/20261116120002_recurring_training_invite_projection.sql` before
+`supabase/migrations/20261116120002_recurring_training_invite_projection.sql` and
+`supabase/migrations/20261116120003_hide_accepted_recurring_invites.sql` before
 shipping the updated iOS app. These changes include the migrations; merging does
 not deploy them. With `pg_cron` enabled, the first migration installs the hourly
 `recurring-training` job. Check that job exists and succeeds before shipping. If

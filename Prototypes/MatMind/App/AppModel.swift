@@ -279,10 +279,14 @@ final class AppModel {
         let candidates = trainingInvitations + upcoming.filter { $0.status(of: "me") == .invited && !existing.contains($0.id) }
             .map { TrainingInvitation(id: $0.id, organizer: $0.organizer, title: $0.title, gym: $0.gym,
                                       seriesID: $0.seriesID, details: $0) }
+        let acceptedSeries = Set(upcoming.compactMap { session in
+            session.status(of: "me") == .going ? session.seriesID : nil
+        })
         var order: [String] = []
         var invitationBySeries: [String: TrainingInvitation] = [:]
         for invitation in candidates {
             let key = invitation.seriesID ?? invitation.details?.seriesID ?? invitation.id
+            guard !acceptedSeries.contains(key) else { continue }
             guard let current = invitationBySeries[key] else {
                 order.append(key)
                 invitationBySeries[key] = invitation
