@@ -805,17 +805,20 @@ private struct GoalNoteAttachmentLabel: View {
     let icon: String
     var isActive = false
 
+    private var foreground: Color {
+        if !isEnabled { return MMColor.textDisabled }
+        return isActive ? MMColor.coral700 : MMColor.textTertiary
+    }
+
     var body: some View {
         HStack(spacing: MMSpace.s3) {
-            MMIcon(icon, size: 16, color: isEnabled ? MMColor.coral700 : MMColor.textDisabled)
+            MMIcon(icon, size: 16)
             Text(title)
-                .mmFont(.body, 13, .semibold)
-                .foregroundStyle(isEnabled ? (isActive ? MMColor.coral700 : MMColor.textPrimary) : MMColor.textDisabled)
+                .mmFont(.body, 13, .medium)
         }
-        .padding(.horizontal, MMSpace.s5)
-        .frame(minHeight: MMLayout.tapTarget)
-        .background(Capsule().fill(isEnabled && isActive ? MMColor.accentTint : MMColor.surfaceSunken))
-        .contentShape(Capsule())
+        .foregroundStyle(foreground)
+        .frame(minWidth: MMLayout.tapTarget, minHeight: MMLayout.tapTarget, alignment: .leading)
+        .contentShape(Rectangle())
         .fixedSize(horizontal: true, vertical: false)
     }
 }
@@ -888,7 +891,7 @@ private struct GoalNoteRow: View {
                 }
                 if !note.photos.isEmpty || !note.videos.isEmpty { mediaStrip }
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: MMSpace.s4) {
+                    HStack(spacing: MMSpace.s6) {
                         attachmentActions
                     }
                     VStack(alignment: .leading, spacing: MMSpace.s4) {
@@ -945,7 +948,7 @@ private struct GoalNoteRow: View {
             editingLink.toggle()
             if editingLink { linkFocused = true }
         } label: {
-            GoalNoteAttachmentLabel(title: "Add a link", icon: "link", isActive: editingLink)
+            GoalNoteAttachmentLabel(title: "Link", icon: "link", isActive: editingLink)
         }
         .buttonStyle(MMPressStyle())
         .accessibilityLabel("Add a link to note \(number)")

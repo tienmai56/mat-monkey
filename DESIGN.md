@@ -538,7 +538,7 @@ Native: `Features/Goals/GoalsScreen.swift`, `Features/Goals/GoalSharing.swift`, 
 
 **Goal editor sheet:** the **Add a goal** / **Edit goal** header leads directly into **Goal** and **Break it down**, both using the `titleM` typography token (18pt Bricolage Grotesque). The goal field keeps its example placeholder; the parts section offers **Add a part**. Omit the introductory paragraph and the instructions about adding notes and attachments. Keep the sticky **Add goal** / **Save goal** action and the existing part editor controls.
 
-**Goal note sections:** all parts start expanded when a goal opens. Each part expands and collapses independently; adding a part opens it without closing other parts. Within each numbered note, leave `space-5` (12pt) above the attachment actions and `space-4` (8pt) below, retaining 44pt minimum tap targets and the horizontal-to-vertical fallback on narrow layouts.
+**Goal note sections:** all parts start expanded when a goal opens. Each part expands and collapses independently; adding a part opens it without closing other parts. Each numbered note offers quiet **Link** and **Photo/video** text actions: 13pt medium Archivo labels, 16pt Lucide icons, text-tertiary color, and no filled background or horizontal padding. The link action turns coral-700 while its editor is open; disabled actions use text-disabled. Separate the actions by `space-6` (16pt), with `space-5` (12pt) above the row and `space-4` (8pt) below. Retain 44pt minimum tap areas, descriptive accessibility labels, and the horizontal-to-vertical fallback on narrow layouts.
 
 ### Share to your story
 
