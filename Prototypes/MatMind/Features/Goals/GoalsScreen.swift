@@ -925,10 +925,16 @@ private struct GoalNoteRow: View {
         .padding(.bottom, 12)
         .onChange(of: picked) { _, items in load(items) }
         .onDisappear { mediaTask?.cancel() }
-        .confirmationDialog("Delete note \(number)?", isPresented: $confirmRemove, titleVisibility: .visible) {
-            Button("Delete note", role: .destructive, action: onRemove)
-            Button("Keep it", role: .cancel) {}
-        } message: { Text("Its references go with it.") }
+        .mmSheet(isPresented: $confirmRemove, title: "Delete note \(number)?",
+                 description: "Its references go with it.") {
+            VStack(spacing: 12) {
+                MMButton("Delete note", variant: .danger, iconLeft: "trash-2", fullWidth: true) {
+                    confirmRemove = false
+                    onRemove()
+                }
+                MMButton("Keep it", variant: .secondary, fullWidth: true) { confirmRemove = false }
+            }
+        }
         .fullScreenCover(item: $viewingPhoto) { target in
             GoalPhotoViewer(note: $note, startIndex: target.index)
         }
