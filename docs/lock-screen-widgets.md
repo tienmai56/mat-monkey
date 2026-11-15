@@ -20,14 +20,15 @@ The onboarding widget instructions now include the Lock Screen route.
 
 | Widget | Display | Tap |
 | --- | --- | --- |
-| Your rhythm | Quick log count this month | Stats → Progress |
+| Your rhythm | Days trained this month | Stats → Progress |
 | Next session | Day/time, or Now/Cancelled; rectangles also show the title | Session details |
 | No upcoming session | Nothing planned yet / Plan a training | Plan a training |
 | Signed out / missing snapshot | Sign in | App home/sign-in |
 
 Existing providers handle day/month rollover and session start/end boundaries.
-Your rhythm counts only quick logs, with each log counting once. Planned and
-attended sessions do not contribute; accounts without Quick Log show zero.
+Your rhythm counts days with at least one quick log this month. Multiple logs
+on the same date count as one trained day. Planned and attended sessions do not
+contribute; accounts without Quick Log show zero.
 Rectangles replace their secondary line with **As of …** when data is stale;
 circles show **Cached** (or **Cancelled**). Inline stale data has a cloud-off
 glyph. VoiceOver includes the stale timestamp in all three layouts. Session

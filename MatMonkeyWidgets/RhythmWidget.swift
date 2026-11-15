@@ -80,8 +80,8 @@ struct RhythmWidgetView: View {
     private var accessory: some View {
         if signedIn, let snapshot = entry.snapshot {
             let summary = RhythmSummary(entries: snapshot.rhythm?.entries ?? [:], now: entry.date)
-            let count = "\(summary.sessionsThisMonth)"
-            let title = "\(count) \(WidgetWording.sessions(summary.sessionsThisMonth)) this month"
+            let count = "\(summary.daysThisMonth)"
+            let title = "\(count) \(WidgetWording.days(summary.daysThisMonth)) trained this month"
             let stale = WidgetStale.caption(updatedAt: snapshot.updatedAt, now: entry.date)
             AccessoryWidgetContent(
                 title: title, detail: stale ?? "Your rhythm", icon: stale == nil ? "calendar" : "cloud-off",
@@ -159,12 +159,12 @@ struct RhythmWidgetView: View {
                     .foregroundStyle(palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("\(s.sessionsThisMonth)")
+                Text("\(s.daysThisMonth)")
                     .font(WidgetFont.display(large ? 44 : 34)).tracking(-1.3)
                     .foregroundStyle(palette.ink)
                     .contentTransition(.numericText())
                     .widgetAccentable()
-                Text(WidgetWording.sessions(s.sessionsThisMonth))
+                Text("\(WidgetWording.days(s.daysThisMonth)) trained")
                     .font(WidgetFont.display(large ? 17 : 13)).tracking(-0.2)
                     .foregroundStyle(palette.ink)
                 Text("this month")
@@ -191,11 +191,11 @@ struct RhythmWidgetView: View {
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("\(s.sessionsThisMonth)")
+                    Text("\(s.daysThisMonth)")
                         .font(WidgetFont.display(large ? 44 : 38)).tracking(-1.5)
                         .contentTransition(.numericText())
                         .widgetAccentable()
-                    Text(WidgetWording.sessions(s.sessionsThisMonth))
+                    Text("\(WidgetWording.days(s.daysThisMonth)) trained")
                         .font(WidgetFont.display(large ? 19 : 16)).tracking(-0.24)
                 }
                 .foregroundStyle(palette.ink)
@@ -239,7 +239,7 @@ struct RhythmWidgetView: View {
         let trained = WidgetCalendar.weeks(weeks, endingAt: now, calendar: calendar).joined()
             .filter { calendar.startOfDay(for: $0) <= calendar.startOfDay(for: now) && (entries[WidgetCalendar.key($0, calendar: calendar)] ?? 0) > 0 }.count
         let today = s.today == 0 ? "Nothing logged today yet." : s.today == 1 ? "Trained today." : "Trained \(s.today) times today."
-        return "Your rhythm. \(s.sessionsThisMonth) \(WidgetWording.sessions(s.sessionsThisMonth)) this month, on \(s.daysThisMonth) \(WidgetWording.days(s.daysThisMonth)). \(trained) trained days in the last \(weeks) weeks. \(today)"
+        return "Your rhythm. \(s.daysThisMonth) \(WidgetWording.days(s.daysThisMonth)) trained this month. \(trained) trained days in the last \(weeks) weeks. \(today)"
     }
 }
 
