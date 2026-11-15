@@ -514,6 +514,9 @@ struct SessionDetailScreen: View {
                 VStack(spacing: 0) {
                     infoRow(icon: "map-pin", text: s.gym, divider: true)
                     infoRow(icon: "clock", text: "\(s.day), \(s.month) \(s.date) · \(s.time)", divider: true)
+                    if s.seriesID != nil {
+                        infoRow(icon: "repeat-2", text: "Recurring training", divider: true)
+                    }
                     infoRow(icon: s.privacy == .link ? "globe" : "lock",
                             text: s.privacy == .link ? "Anyone with the link (Mat Monkey account required)" : "Friends only",
                             divider: false)

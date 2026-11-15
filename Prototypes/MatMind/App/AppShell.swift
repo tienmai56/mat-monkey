@@ -21,11 +21,11 @@ struct MMAppShell: View {
             }
         }
         .modifier(ShellToast())
-        // New members meet Roll call, widgets, then monkey stamps after profile setup.
-        .fullScreenCover(isPresented: $mm.onboardingRollCall) {
-            RollCallScreen(onboarding: true)
-                .onAppear { mm.runtime?.track("onboarding_step_viewed", screen: "roll_call", properties: ["step_id": "roll_call"]) }
+        .modifier(ProfileOnboardingPresentation())
+        .fullScreenCover(item: $mm.monthReviewOpen) { period in
+            MonthReviewStory(period: period)
                 .environment(mm)
+                .environment(\.allowsSamplePhotos, !mm.isLive)
                 .modifier(ShellToast())
         }
 #if DEBUG || MAT_MIND_PROTOTYPE
@@ -53,12 +53,53 @@ struct MMAppShell: View {
         case .people: PeopleSearchScreen()
         case let .person(id): PersonProfileScreen(id: id)
         case let .partners(id): PartnersListScreen(id: id)
-        case .rollCall: RollCallScreen()
         case .openMats: OpenMatsScreen()
         case let .openMat(id): OpenMatFormScreen(id: id)
         case .openMatReview: OpenMatReviewScreen()
         case let .openMatDetail(id): OpenMatDetailScreen(id: id)
         case let .openMatFeedback(id): OpenMatFeedbackScreen(id: id)
+        }
+    }
+}
+
+/// Profile setup flows directly into widgets and monkey stamps. Contact matching runs
+/// afterward in the background and feeds Activity's existing suggestion card.
+private struct ProfileOnboardingPresentation: ViewModifier {
+    @Environment(AppModel.self) private var mm
+    @State private var showStampsAfterIntroduction = false
+
+    func body(content: Content) -> some View {
+        @Bindable var mm = mm
+        content
+            .sheet(isPresented: $mm.onboardingIntroductionVisible, onDismiss: {
+                let showStamps = showStampsAfterIntroduction
+                showStampsAfterIntroduction = false
+                let account = mm.quickLogAccount
+                guard mm.dismissOnboardingIntroduction(showStamps: showStamps) else { return }
+                Task { @MainActor in
+                    do { try await Task.sleep(for: .seconds(0.35)) } catch { return }
+                    mm.resumeOnboardingIntroduction(account: account)
+                }
+            }) {
+                ProfileOnboardingIntroduction(onShowStamps: {
+                    showStampsAfterIntroduction = true
+                    mm.onboardingIntroductionVisible = false
+                }, onLater: { mm.onboardingIntroductionVisible = false })
+            }
+    }
+}
+
+private struct ProfileOnboardingIntroduction: View {
+    @Environment(AppModel.self) private var mm
+    var onShowStamps: () -> Void
+    var onLater: () -> Void
+
+    var body: some View {
+        switch mm.onboardingIntroduction {
+        case .widgets:
+            WidgetPromptSheet(onDone: { mm.continueOnboardingAfterWidgets() })
+        case .stamps:
+            CalendarStampPromptSheet(onboarding: true, onShowCalendar: onShowStamps, onLater: onLater)
         }
     }
 }

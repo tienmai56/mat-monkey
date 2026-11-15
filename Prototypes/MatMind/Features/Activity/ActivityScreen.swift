@@ -24,6 +24,13 @@ struct ActivityScreen: View {
                 MMHeaderActions()
             })
         } content: {
+            // Last month's review: here on the 1st and 2nd, then it leaves on its own.
+            if let period = mm.monthReviewPeriod(at: now) {
+                MonthReviewEntryCard(period: period)
+                    .padding(.horizontal, MMSpace.s6)
+                    .padding(.top, MMSpace.s2)
+                    .padding(.bottom, MMSpace.s6)
+            }
             if mm.quickTrainingLogEnabled {
                 TrainingWeekCard(anchor: now, isActivity: true)
                     .accessibilityIdentifier("activity-training-calendar")
@@ -83,12 +90,13 @@ struct ActivityScreen: View {
                     .padding(.bottom, 20)
             }
         }
+        .task(id: mm.quickLogAccount) { await mm.syncContactSuggestions() }
         .task(id: mm.me.gym) { await mm.loadFollowSuggestions() }
         .task(id: mm.me.gym) { await mm.loadOpenMats() }
     }
 }
 
-/// "Train with people you know": people at your gym, in your contacts (from Roll call) and
+/// "Train with people you know": people at your gym, matched from your contacts and
 /// who train with your training partners. It shows whenever someone qualifies. The x hides it
 /// at once, with Undo for five seconds; it comes back only when someone new qualifies.
 private struct FollowSuggestionsSection: View {
@@ -568,16 +576,10 @@ private struct FreeOpenMatsAddLink: View {
 
 /// No open mats near you yet: the Silverback's map, with Add under it.
 private struct FreeOpenMatsCard: View {
-    @Environment(AppModel.self) private var mm
-
     var body: some View {
         VStack(alignment: .leading, spacing: MMSpace.s4) {
-            Button { mm.go(.openMats) } label: {
-                OpenMatsMap(sign: "Add the first one near you")
-            }
-            .buttonStyle(MMPressStyle())
-            .accessibilityLabel("Open mats in town. None near you yet.")
-            .accessibilityHint("Opens open mats in town")
+            OpenMatsMap(sign: "Add the first one near you")
+                .allowsHitTesting(false)
             FreeOpenMatsFooter()
                 .padding(.horizontal, MMSpace.s3)
                 .padding(.bottom, MMSpace.s2)
@@ -2435,3 +2437,4 @@ private struct TrainingPop: ViewModifier {
         }
     }
 }
+

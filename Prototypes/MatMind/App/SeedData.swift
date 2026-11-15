@@ -55,7 +55,7 @@ enum SeedData {
 
     static let following: Set<String> = ["nina"]
 
-    /// Activity suggestions: one member Roll call found in your contacts, and teammates who
+    /// Activity suggestions: one member matched from your contacts, and teammates who
     /// list your gym but aren't in your circle yet.
     static let contactSuggestions: [Person] = ["dev"].compactMap { people[$0] }
 

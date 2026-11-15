@@ -624,6 +624,39 @@ final class IntentionalTrainingNotesTests: XCTestCase {
     }
 
     @MainActor
+    func testRecurringInvitationAppearsOnceBeforeAndAfterAccepting() {
+        let ui = AppModel(live: false)
+        let now = Date()
+        let occurrences = (0 ..< 5).map { offset in
+            Session(id: "repeat-\(offset)", title: "Weekly rolls", day: "Sat", date: offset + 1,
+                    month: "Jan", time: "10:00 AM", gym: "Harbor Jiu-Jitsu", organizer: "jamie",
+                    people: [Attendee(id: "jamie", status: .going), Attendee(id: "me", status: .invited)],
+                    startsAt: now.addingTimeInterval(Double(offset + 1) * 86_400), seriesID: "weekly-series")
+        }
+        let oneOff = Session(id: "one-off", title: "Open mat", day: "Sun", date: 7, month: "Jan",
+                             time: "12:00 PM", gym: "Harbor Jiu-Jitsu", organizer: "sarah",
+                             people: [Attendee(id: "sarah", status: .going), Attendee(id: "me", status: .invited)],
+                             startsAt: now.addingTimeInterval(43_200))
+        ui.trainingInvitations = occurrences.reversed().map {
+            TrainingInvitation(id: $0.id, organizer: $0.organizer, title: $0.title, gym: $0.gym,
+                               seriesID: $0.seriesID, details: $0)
+        } + [TrainingInvitation(id: oneOff.id, organizer: oneOff.organizer, title: oneOff.title,
+                                gym: oneOff.gym, details: oneOff)]
+        XCTAssertEqual(ui.pendingTrainingInvitations.map(\.id), ["repeat-0", "one-off"],
+                       "A recurring series has one actionable invitation card")
+
+        ui.upcoming = occurrences.map { session in
+            var accepted = session
+            accepted.set("me", .going)
+            return accepted
+        }
+        XCTAssertTrue(ui.pendingTrainingInvitations.isEmpty,
+                      "A stale occurrence-level invite cannot survive a series acceptance")
+        XCTAssertEqual(ui.joinedInvitations(at: now).map(\.id), ["repeat-0"],
+                       "Accepting the series keeps one invitation entry while all dates are joined")
+    }
+
+    @MainActor
     func testOlderInvitationPreviewAddsOnlyTitleAndVenue() throws {
         let model = SocialAppModel()
         model.userID = "owner"
@@ -667,6 +700,7 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         XCTAssertEqual(details.startsAt, model.snapshot.invitation_previews?[0].date("starts_at"))
         XCTAssertEqual(details.note, "Bring your gi")
         XCTAssertEqual(details.focusItems, focus)
+        XCTAssertNil(details.seriesID, "Older previews and one-off invitations have no repeat indicator")
         XCTAssertEqual(details.people.map(\.id), ["host", "me", "guest"])
         XCTAssertEqual(details.status(of: "me"), .invited)
         XCTAssertEqual(ui.person("guest").name, "Alex")
@@ -677,10 +711,35 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         XCTAssertTrue(ui.activityPlans().isEmpty)
         XCTAssertTrue(ui.plannedSessions.isEmpty)
         XCTAssertEqual(ui.rhythmSessionDates, [])
+        model.snapshot.invitation_previews?[0].values["series_id"] = .string("weekly-series")
+        runtime.sync()
+        XCTAssertEqual(ui.pendingTrainingInvitations.first?.details?.seriesID, "weekly-series",
+                       "Pending invitees can see that a training repeats before accepting")
         model.snapshot.training_invitations = []
         model.snapshot.invitation_previews = []
         runtime.sync()
         XCTAssertTrue(ui.pendingTrainingInvitations.isEmpty, "Revoked or declined invitations lose their details on refresh")
+    }
+
+    @MainActor
+    func testLiveRecurringSnapshotProjectsOnePendingInvitation() throws {
+        let model = SocialAppModel()
+        model.userID = "owner"
+        model.snapshot = try JSONDecoder().decode(SocialSnapshot.self, from: Data(#"""
+        {"profiles":[],"friendships":[],"posts":[],"tags":[],"likes":[],"comments":[],"credits":[],"media":[],"notifications":[],
+         "training_invitations":[{"id":"first","organizer":"host","organizer_name":"Sarah"},{"id":"second","organizer":"host","organizer_name":"Sarah"}],
+         "invitation_previews":[{"id":"first","title":"Weekly rolls","venue":"Tidewater BJJ","starts_at":"2099-01-01T18:00:00Z",
+           "timezone":"UTC","join_mode":"friends","series_id":"weekly-series","participants":[]}],
+         "sessions":[
+           {"id":"first","organizer":"host","title":"Weekly rolls","venue":"Tidewater BJJ","starts_at":"2099-01-01T18:00:00Z","status":"planned","join_mode":"friends","series_id":"weekly-series"},
+           {"id":"second","organizer":"host","title":"Weekly rolls","venue":"Tidewater BJJ","starts_at":"2099-01-08T18:00:00Z","status":"planned","join_mode":"friends","series_id":"weekly-series"}],
+         "participants":[{"session_id":"first","user_id":"owner","rsvp":"invited"},{"session_id":"second","user_id":"owner","rsvp":"invited"}]}
+        """#.utf8))
+        let ui = AppModel(live: true)
+        LiveMatMindRuntime(model: model, ui: ui).sync()
+        XCTAssertEqual(ui.pendingTrainingInvitations.map(\.id), ["first"])
+        XCTAssertEqual(ui.pendingTrainingInvitations.first?.seriesID, "weekly-series")
+        XCTAssertEqual(ui.pendingTrainingInvitations.first?.details?.title, "Weekly rolls")
     }
 
     @MainActor
@@ -2689,6 +2748,26 @@ final class SessionDaySelectionTests: XCTestCase {
 
 final class MultiDayScheduleTests: XCTestCase {
     @MainActor
+    func testAcceptingRecurringInvitationAcceptsAllFutureOccurrences() {
+        let ui = AppModel(live: false)
+        let start = Date().addingTimeInterval(86_400)
+        func occurrence(_ id: String, _ offset: TimeInterval) -> Session {
+            Session(id: id, title: "Partner drills", day: "Sat", date: 1, month: "Jan", time: "10:00 AM", gym: "Home gym",
+                    organizer: "friend", people: [Attendee(id: "friend", status: .going), Attendee(id: "me", status: .invited)],
+                    startsAt: start.addingTimeInterval(offset), seriesID: "series")
+        }
+        ui.upcoming = [occurrence("first", 0), occurrence("second", 7 * 86_400), occurrence("third", 14 * 86_400)]
+
+        ui.rsvp("first", .going)
+
+        XCTAssertTrue(ui.upcoming.allSatisfy { $0.status(of: "me") == .going })
+        XCTAssertTrue(ui.pendingTrainingInvitations.isEmpty)
+        ui.rsvp("second", .declined)
+        XCTAssertEqual(ui.findSession("second")?.status(of: "me"), .declined, "A later date can still be declined individually")
+        XCTAssertEqual(ui.findSession("third")?.status(of: "me"), .going)
+    }
+
+    @MainActor
     func testRecurringPreviewCreatesOneSeriesAndRetryDoesNotDuplicateDates() async throws {
         let ui = AppModel(live: false)
         let start = calendar.date(byAdding: .day, value: 1, to: Date())!
@@ -3064,6 +3143,16 @@ final class BackendSessionTests: XCTestCase {
             credential.access_token = token
             XCTAssertNil(credential.accountEmail, "Unavailable emails stay empty without breaking the saved sign-in")
         }
+    }
+
+    func testAuthUserRestoresOnlyAConfirmedPhone() throws {
+        let confirmed = try JSONDecoder().decode(CloudUser.self,
+            from: Data(#"{"id":"owner","phone":"15550142233","phone_confirmed_at":"2026-11-12T10:00:00Z"}"#.utf8))
+        XCTAssertEqual(confirmed.confirmedE164Phone, "+15550142233")
+
+        let pending = try JSONDecoder().decode(CloudUser.self,
+            from: Data(#"{"id":"owner","phone":"15550142233","phone_confirmed_at":null}"#.utf8))
+        XCTAssertNil(pending.confirmedE164Phone)
     }
 
     @MainActor
@@ -4803,6 +4892,7 @@ final class MonkeyTests: XCTestCase {
         let ui = liveWhatsNewModel(account: account, settingUp: true, calendarStampAnswered: false)
         ui.me.monkey = MMMonkeyLook(mood: .happy, head: .earguards, eyes: .specs)
         ui.onboardingRollCall = true
+        ui.beginOnboardingIntroductions()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
         let host = UIHostingController(rootView: MMAppShell().environment(ui).environment(\.scenePhase, .inactive))
@@ -4815,24 +4905,18 @@ final class MonkeyTests: XCTestCase {
             window.rootViewController = nil
             previousKeyWindow?.makeKey()
         }
-        let coverDeadline = Date().addingTimeInterval(5)
-        while host.presentedViewController == nil || host.presentedViewController?.isBeingPresented == true,
-              Date() < coverDeadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        try await Task.sleep(for: .milliseconds(500))
-        ui.beginOnboardingIntroductions()
         let widgetDeadline = Date().addingTimeInterval(5)
-        while host.presentedViewController?.presentedViewController == nil, Date() < widgetDeadline {
+        while host.presentedViewController == nil || host.presentedViewController?.isBeingPresented == true,
+              Date() < widgetDeadline {
             try await Task.sleep(for: .milliseconds(50))
         }
-        XCTAssertNotNil(host.presentedViewController?.presentedViewController, "Widget setup appears over Roll call")
+        XCTAssertNotNil(host.presentedViewController, "Widget setup appears directly after profile setup")
         try await Task.sleep(for: .milliseconds(500))
         // A widget swipe must lead to the stamp step through the real sheet dismissal callback.
         ui.onboardingIntroductionVisible = false
         let stampDeadline = Date().addingTimeInterval(5)
         while (ui.onboardingIntroduction != .stamps || !ui.onboardingIntroductionVisible
-               || host.presentedViewController?.presentedViewController == nil), Date() < stampDeadline {
+               || host.presentedViewController == nil), Date() < stampDeadline {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTAssertEqual(ui.onboardingIntroduction, .stamps)
@@ -4871,7 +4955,6 @@ final class MonkeyTests: XCTestCase {
         withWhatsNewAccount { account in
             let ui = liveWhatsNewModel(account: account, settingUp: true, calendarStampAnswered: false)
             ui.onboardingRollCall = true
-            ui.onboardingPhone = "+15550142233"
             ui.beginOnboardingIntroductions()
             XCTAssertEqual(ui.onboardingIntroduction, .widgets)
             XCTAssertTrue(ui.onboardingIntroductionVisible)
@@ -4879,14 +4962,12 @@ final class MonkeyTests: XCTestCase {
             XCTAssertTrue(ui.widgetPromptAnswered)
             XCTAssertEqual(ui.onboardingIntroduction, .stamps)
             ui.beginOnboardingIntroductions()
-            XCTAssertEqual(ui.onboardingIntroduction, .stamps, "A late Roll call result cannot restart widget setup")
+            XCTAssertEqual(ui.onboardingIntroduction, .stamps, "A repeated start cannot restart widget setup")
             XCTAssertTrue(ui.onboardingRollCall, "The stamp preview is still part of onboarding")
             XCTAssertFalse(ui.calendarStampPromptAnswered)
-            XCTAssertNotNil(ui.onboardingPhone, "Only the final step clears onboarding state")
             XCTAssertFalse(ui.dismissOnboardingIntroduction(showStamps: true))
             XCTAssertFalse(ui.onboardingRollCall)
             XCTAssertFalse(ui.onboardingIntroductionVisible)
-            XCTAssertNil(ui.onboardingPhone)
             XCTAssertTrue(ui.calendarStampPromptAnswered)
             XCTAssertEqual(ui.tab, .profile)
             XCTAssertNotNil(ui.profileActivityRequest)
@@ -6672,6 +6753,17 @@ final class FollowSuggestionTests: XCTestCase {
 
 final class RollCallTests: XCTestCase {
     @MainActor
+    func testOnboardingIntroductionsDoNotWaitForContactMatching() {
+        let ui = AppModel(live: false)
+        ui.isSignedIn = true
+        ui.onboardingRollCall = true
+
+        ui.beginOnboardingIntroductions()
+        XCTAssertTrue(ui.onboardingIntroductionVisible)
+        XCTAssertEqual(ui.onboardingIntroduction, .widgets)
+    }
+
+    @MainActor
     func testSearchFindsSavedNamesAndUsernames() {
         let dani = Person(id: "dani", name: "Daniela Ruiz", belt: .blue, stripes: 0, gym: "Northside", hue: .mint, username: "dani_rolls")
         let match = RollCallMatch(person: dani, contactName: "Coach Quỳnh/Lộc")
@@ -6774,23 +6866,15 @@ final class RollCallTests: XCTestCase {
     }
 
     @MainActor
-    func testOnboardingOpensRollCallWithTheSetupNumber() async throws {
+    func testOnboardingPresetStartsWithWidgetsInsteadOfRollCall() async throws {
         let ui = AppModel(live: false)
         ui.run(.onboardingRollCall)
-        XCTAssertEqual(ui.onboardingPhone, "+15550142233")
         try await Task.sleep(for: .seconds(1))
         XCTAssertTrue(ui.onboardingRollCall)
+        XCTAssertTrue(ui.onboardingIntroductionVisible)
+        XCTAssertEqual(ui.onboardingIntroduction, .widgets)
         ui.resetPeopleLookup()
         XCTAssertFalse(ui.onboardingRollCall)
-        XCTAssertNil(ui.onboardingPhone)
-    }
-
-    @MainActor
-    func testRollCallNamesCelebratePeople() {
-        XCTAssertEqual(RollCallScreen.names(["Dani"]), "Dani")
-        XCTAssertEqual(RollCallScreen.names(["Dani", "Marcus"]), "Dani & Marcus")
-        XCTAssertEqual(RollCallScreen.names(["Dani", "Marcus", "Priya"]), "Dani, Marcus & Priya")
-        XCTAssertEqual(RollCallScreen.names(["Dani", "Marcus", "Priya", "Jess", "Ali"]), "Dani, Marcus & 3 more")
     }
 
     // MARK: - Story share
@@ -7249,3 +7333,4 @@ final class OpenMatTests: XCTestCase {
         XCTAssertTrue(ui.openMatBoard.alerts, "City open mat alerts are on by default")
     }
 }
+

@@ -19,8 +19,8 @@ protocol AppRuntime: AnyObject {
     func gymMates() async -> [Person]?
     /// Free open mats for a city, plus your own submissions and, for admins, the review list.
     func openMatBoard(city: String) async -> OpenMatBoard?
-    /// Roll call: members whose confirmed number is among these E.164 numbers and who let
-    /// people with their number find them. Up to 1000 numbers per call.
+    /// Contact suggestions: members whose confirmed number is among these E.164 numbers and
+    /// who remain discoverable. Up to 1000 numbers per call.
     func matchContacts(_ phones: [String]) async throws -> [ContactPhoneMatch]
     func contactDiscovery() async -> ContactDiscovery?
     func setContactDiscovery(_ enabled: Bool) async -> ContactDiscovery?
@@ -55,6 +55,8 @@ protocol AppRuntime: AnyObject {
     func publishGoal(_ goal: MatGoal) async -> String?
     /// Copies a link to a shared goal. Anyone with an account who opens it gets an invitation.
     func copyGoalLink(_ sharedID: String) async -> Bool
+    /// A month in review › New topic: names the one new thing in last month's goals and notes.
+    func monthReviewTopic(_ entries: [MonthReviewTopicEntry]) async -> MonthReviewTopicAnswer
     func scannerView(found: @escaping (String) -> Void) -> AnyView
     func exportView() -> AnyView
 }
@@ -63,6 +65,7 @@ extension AppRuntime {
     func submitComment(_ postID: String, text: String) -> CommentSubmission? {
         CommentSubmission(id: UUID(), save: Task { await perform("add_comment", ["post_id": postID, "body": text]) })
     }
+    func monthReviewTopic(_ entries: [MonthReviewTopicEntry]) async -> MonthReviewTopicAnswer { .unavailable }
     func gymMates() async -> [Person]? { nil }
     func openMatBoard(city: String) async -> OpenMatBoard? { nil }
     func copyOpenMatLink(_ openMatID: String) async -> Bool { false }
@@ -249,6 +252,7 @@ final class AppModel {
         goals = []; sessionGoals = [:]; goalAccount = nil
         sharedGoals = []; sharedGoalIDs = [:]; goalRecipients = [:]; goalPublishes = [:]
         widgetQuickLogRequest = nil; widgetProfileSectionRequest = nil
+        monthReviewOpen = nil; monthReviewTopics = [:]; monthReviewTopicRequests = []
         sessionMediaAvailable = false
     }
 
@@ -264,9 +268,10 @@ final class AppModel {
     /// People who train with your training partners, with the partners you share.
     var circle: [CirclePerson] = []
     /// Activity's "Train with people you know": people at your home gym (from the server) and
-    /// members Roll call found in your contacts (kept on this device only).
+    /// members matched from the address book (kept on this device only).
     var gymMates: [Person] = []
     var contactSuggestions: [Person] = []
+    @ObservationIgnored private var contactSuggestionSyncing = false
     /// Who was suggested when you dismissed the card. nil until you dismiss it; a new face brings it back.
     private(set) var dismissedSuggestionIDs: Set<String>?
     @ObservationIgnored var gymMatesLoaded: (gym: String, at: Date)?
@@ -275,8 +280,27 @@ final class AppModel {
     var trainingInvitations: [TrainingInvitation] = []
     var pendingTrainingInvitations: [TrainingInvitation] {
         let existing = Set(trainingInvitations.map(\.id))
-        return trainingInvitations + upcoming.filter { $0.status(of: "me") == .invited && !existing.contains($0.id) }
-            .map { TrainingInvitation(id: $0.id, organizer: $0.organizer, title: $0.title, gym: $0.gym, details: $0) }
+        let candidates = trainingInvitations + upcoming.filter { $0.status(of: "me") == .invited && !existing.contains($0.id) }
+            .map { TrainingInvitation(id: $0.id, organizer: $0.organizer, title: $0.title, gym: $0.gym,
+                                      seriesID: $0.seriesID, details: $0) }
+        let acceptedSeries = Set(upcoming.compactMap { session in
+            session.status(of: "me") == .going ? session.seriesID : nil
+        })
+        var order: [String] = []
+        var invitationBySeries: [String: TrainingInvitation] = [:]
+        for invitation in candidates {
+            let key = invitation.seriesID ?? invitation.details?.seriesID ?? invitation.id
+            guard !acceptedSeries.contains(key) else { continue }
+            guard let current = invitationBySeries[key] else {
+                order.append(key)
+                invitationBySeries[key] = invitation
+                continue
+            }
+            if (invitation.details?.startsAt ?? .distantFuture) < (current.details?.startsAt ?? .distantFuture) {
+                invitationBySeries[key] = invitation
+            }
+        }
+        return order.compactMap { invitationBySeries[$0] }
     }
     /// Sessions someone else invited you to (or added you to) that you're going to, soonest first.
     func joinedInvitations(at now: Date = Date()) -> [Session] {
@@ -287,11 +311,14 @@ final class AppModel {
         invitationSessions(.declined, at: now)
     }
     private func invitationSessions(_ status: RSVP, at now: Date) -> [Session] {
-        upcoming.filter { $0.organizer != "me" && $0.status(of: "me") == status && !isCompleted($0) && startDate(of: $0) > now }
+        let sessions = upcoming.filter { $0.organizer != "me" && $0.status(of: "me") == status && !isCompleted($0) && startDate(of: $0) > now }
             .sorted {
                 let first = startDate(of: $0), second = startDate(of: $1)
                 return first == second ? $0.id < $1.id : first < second
             }
+        guard status == .going else { return sessions }
+        var seen: Set<String> = []
+        return sessions.filter { seen.insert($0.seriesID ?? $0.id).inserted }
     }
     var feedPosts: [Post] {
         posts.filter { $0.organizer == "me" || following.contains($0.organizer) || $0.participants.contains("me") || $0.participants.contains { following.contains($0) } }
@@ -315,8 +342,7 @@ final class AppModel {
         onboardingIntroductionsStarted = false
     }
 
-    /// Roll call matches are an explicit lookup too: you have their number, so Follow uses their
-    /// username exactly like a username search would.
+    /// Contact matches use an explicit username when followed, just like username search.
     func rememberContactMatches(_ found: [Person]) {
         for p in found where p.id != "me" && !p.username.isEmpty { usernamePeople[p.id] = p }
         // Activity keeps suggesting the ones you haven't followed yet.
@@ -326,10 +352,10 @@ final class AppModel {
 
     /// "Let people with my number find me". nil until loaded.
     var contactDiscovery: ContactDiscovery?
-    /// New members meet Roll call right after "Complete my profile": find your crew, then
-    /// let teammates find you, then meet widgets and monkey stamps. Shown full screen over the app.
+    /// Profile onboarding stays active through the widget and monkey-stamp introductions.
+    /// Contact matching happens after these sheets finish and never adds another onboarding screen.
     var onboardingRollCall = false
-    /// The optional number from profile setup, prefilled when confirming it in onboarding.
+    /// Retained for older preview fixtures; live onboarding confirms and stores the number before this point.
     var onboardingPhone: String?
 
     enum OnboardingIntroduction: Equatable { case widgets, stamps }
@@ -344,7 +370,6 @@ final class AppModel {
 
     func beginOnboardingIntroductions() {
         guard isSignedIn, onboardingRollCall, !onboardingIntroductionsStarted else { return }
-        runtime?.track("onboarding_step_completed", screen: "roll_call", properties: ["step_id": "roll_call"])
         runtime?.track("onboarding_step_viewed", screen: "widgets", properties: ["step_id": "widgets"])
         onboardingIntroductionsStarted = true
         onboardingIntroductionAccount = quickLogAccount
@@ -392,6 +417,11 @@ final class AppModel {
         onboardingPhone = nil
         onboardingRollCall = false
         if showStamps { showActivityCalendar() }
+        // Let the final sheet finish dismissing before iOS presents Contacts permission.
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(450))
+            await self?.syncContactSuggestions(requestAccess: true)
+        }
     }
     var posts: [Post] = []
     var upcoming: [Session] = []
@@ -494,6 +524,13 @@ final class AppModel {
     var widgetQuickLogRequest: UUID?
     /// Set by a Your rhythm widget tap; Profile switches to Progress and clears it.
     var widgetProfileSectionRequest: UUID?
+    /// A month in review: the story on show, opened from Activity or its push.
+    var monthReviewOpen: MonthReviewPeriod?
+    /// Period key → the topic service's answer ("" when it found nothing new). Missing until asked.
+    var monthReviewTopics: [String: String] = [:]
+    @ObservationIgnored var monthReviewTopicRequests: Set<String> = []
+    /// Prototype tools: show the Activity entry outside the first two days of a month.
+    var monthReviewPreview = false
     /// Prototype-only entry state; this is not a Google authentication session.
     var isSignedIn = false
 
@@ -991,7 +1028,7 @@ final class AppModel {
         calendarStampPromptAnswered = UserDefaults.standard.bool(forKey: Self.calendarStampPromptKey(account))
         openMatsWaitlisted = UserDefaults.standard.bool(forKey: Self.openMatsWaitlistKey(account))
         loadFollowSuggestionState(account: account)
-        // Someone setting up meets extras in the builder and widgets after Roll call.
+        // Someone setting up meets extras in the builder, then widgets and stamps.
         // Suppress what's-new sheets while that onboarding flow is in progress.
         if settingUp { answerExtrasPrompt(); announcedThisLaunch = true }
     }
@@ -1190,11 +1227,21 @@ final class AppModel {
 
     func rsvp(_ sessionID: String, _ status: RSVP) {
         if isLive { send("set_rsvp", ["session_id": sessionID, "rsvp": status.rawValue]); return }
-        trainingInvitations.removeAll { $0.id == sessionID }
+        let acceptedSeries = findSession(sessionID).flatMap { session in
+            session.status(of: "me") == .invited && status == .going ? session.seriesID : nil
+        }
+        trainingInvitations.removeAll { invitation in
+            invitation.id == sessionID || (acceptedSeries != nil && invitation.details?.seriesID == acceptedSeries)
+        }
         // Joining a friend's open session from Activity makes it one of your plans.
         let opened = discoverableSessions.firstIndex { $0.id == sessionID }.map { discoverableSessions.remove(at: $0) }
         if let opened, status == .going { upcoming.append(opened) }
         updateSession(sessionID) { $0.set("me", status) }
+        if let acceptedSeries {
+            for i in upcoming.indices where upcoming[i].seriesID == acceptedSeries {
+                upcoming[i].set("me", .going)
+            }
+        }
         for i in notifications.indices where notifications[i].session == sessionID { notifications[i].unread = false }
         if status == .going {
             fresh = sessionID + "me"
@@ -2097,6 +2144,7 @@ final class AppModel {
 
     func reset() {
         if isLive { return }
+        monthReviewOpen = nil; monthReviewPreview = false
         resetPeopleLookup()
         resetSessionCreation()
         timers.forEach { $0.cancel() }
@@ -2157,6 +2205,7 @@ final class AppModel {
     enum Preset: String, CaseIterable, Identifiable {
         case welcome, activity, training, create, complete, friends, qr, profile, notifications
         case people, person, monkeyExtras, widgetAnnouncement, calendarStampAnnouncement, onboardingRollCall
+        case monthReview
         case empty, firstSession, awaitingPhoto, focusPlan, participantPhotos, invite, active, broken, scan, post
         var id: String { rawValue }
     }
@@ -2168,6 +2217,7 @@ final class AppModel {
         switch preset {
         case .welcome: break
         case .activity: setTab(.activity)
+        case .monthReview: setTab(.activity); monthReviewPreview = true
         case .training: setTab(.training)
         case .friends: setTab(.profile); go(.friends)
         case .profile: setTab(.profile)
@@ -2187,14 +2237,14 @@ final class AppModel {
         case .post: setTab(.activity); go(.post(id: "p1"))
         case .people: setTab(.activity); go(.people)
         case .onboardingRollCall:
-            // A new member who just tapped Complete my profile, with a number from setup.
+            // A new member who just tapped Complete my profile.
             setTab(.activity)
             noteAnnouncementShown()
-            onboardingPhone = "+15550142233"
-            // Wait for the review panel to finish closing before covering the screen.
+            // Wait for the review panel to finish closing before presenting the sheet.
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(0.6))
                 onboardingRollCall = true
+                beginOnboardingIntroductions()
             }
         case .person: setTab(.activity); go(.people); go(.person(id: "rafa"))
         case .monkeyExtras:
@@ -2693,7 +2743,7 @@ extension AppModel {
 /// One person on Activity's "Train with people you know" card, with the single reason they're there.
 struct FollowSuggestion: Identifiable, Hashable {
     enum Reason: Hashable {
-        /// Roll call found them in your contacts.
+        /// Private matching found them in your contacts.
         case contact
         /// They train with these training partners of yours.
         case partners([String])
@@ -2706,7 +2756,7 @@ struct FollowSuggestion: Identifiable, Hashable {
     var id: String { person.id }
 }
 
-/// Device-only copy of a Roll call match, so Activity can still suggest it after a relaunch.
+/// Device-only copy of a contact match, so Activity can still suggest it after a relaunch.
 private struct StoredSuggestion: Codable {
     var id, name, username, belt, gym: String
     var stripes: Int
@@ -2732,6 +2782,28 @@ extension AppModel {
 
     private static func dismissedSuggestionsKey(_ account: String) -> String { "matmonkeys.followSuggestions.dismissed.\(account)" }
     private static func contactSuggestionsKey(_ account: String) -> String { "matmonkeys.followSuggestions.contacts.\(account)" }
+    private static func contactSuggestionSyncKey(_ account: String) -> String { "matmonkeys.followSuggestions.contactsSynced.\(account)" }
+    static let contactSuggestionRefresh: TimeInterval = 24 * 60 * 60
+
+    /// Keeps Activity's contact suggestions current without a separate matching screen.
+    /// The onboarding completion may ask for Contacts access once; ordinary home refreshes
+    /// only run when access already exists and are capped to once per day.
+    func syncContactSuggestions(requestAccess: Bool = false, now: Date = Date(), defaults: UserDefaults = .standard) async {
+        guard isLive, isSignedIn, runtime != nil, !onboardingRollCall,
+              !contactSuggestionSyncing, let account = quickLogAccount else { return }
+        guard requestAccess || ContactBook.isAuthorized else { return }
+        if let last = defaults.object(forKey: Self.contactSuggestionSyncKey(account)) as? Date,
+           now.timeIntervalSince(last) < Self.contactSuggestionRefresh { return }
+        contactSuggestionSyncing = true
+        defer { contactSuggestionSyncing = false }
+        do {
+            _ = try await runRollCall()
+            defaults.set(now, forKey: Self.contactSuggestionSyncKey(account))
+        } catch {
+            // Denied access and transient failures leave existing suggestions in place. A later
+            // app activation can retry after the member changes Contacts access in Settings.
+        }
+    }
 
     /// Everyone you could follow from Activity, one reason each, strongest first: people in
     /// your contacts, then people who train with your partners (most shared partners first),
@@ -2802,7 +2874,7 @@ extension AppModel {
 
     private func setGymMates(_ found: [Person], gym: String, at now: Date) {
         let mates = found.filter { $0.id != "me" && !$0.username.isEmpty }
-        // Follow uses their username, exactly like a username search or Roll call match.
+        // Follow uses their username, exactly like a username search or contact match.
         for p in mates where usernamePeople[p.id] == nil { usernamePeople[p.id] = p }
         gymMates = mates
         gymMatesLoaded = (gym, now)
@@ -2831,3 +2903,4 @@ extension AppModel {
         UserDefaults.standard.set(data, forKey: Self.contactSuggestionsKey(account))
     }
 }
+

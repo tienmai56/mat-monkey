@@ -51,7 +51,10 @@
          </BuildableReference>
       </BuildableProductRunnable>
       <CommandLineArguments>
-         <CommandLineArgument argument="--training-invitation-mock" isEnabled="YES"/>
+         <CommandLineArgument
+            argument = "--training-invitation-mock"
+            isEnabled = "YES">
+         </CommandLineArgument>
       </CommandLineArguments>
    </LaunchAction>
    <ProfileAction

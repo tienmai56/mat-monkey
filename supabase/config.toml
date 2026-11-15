@@ -12,3 +12,5 @@ additional_redirect_urls = ["matmind://auth"]
 verify_jwt = false
 [functions.delete-account]
 verify_jwt = false
+[functions.month-review-topic]
+verify_jwt = false

@@ -45,6 +45,14 @@ struct CloudCredential: Codable, Equatable, Sendable {
 struct CloudUser: Codable, Equatable, Sendable {
     var id: String
     var email: String? = nil
+    var phone: String? = nil
+    var phone_confirmed_at: String? = nil
+
+    var confirmedE164Phone: String? {
+        guard phone_confirmed_at != nil, let phone else { return nil }
+        let digits = phone.filter(\.isNumber)
+        return digits.isEmpty ? nil : "+" + digits
+    }
 }
 struct SocialRow: Codable, Identifiable, Equatable {
     var values: [String: ArchiveValue]
@@ -334,12 +342,19 @@ actor BackendClient {
     func openMatBoard(city: String) async throws -> OpenMatBoardRows {
         try JSONDecoder().decode(OpenMatBoardRows.self, from: await request(path:"rest/v1/rpc/open_mat_board", body:["city":city]))
     }
+    /// A month in review › New topic. Sends last month's goal and session-goal lines;
+    /// returns the one new topic, or nil when there isn't a clear one. Nothing is stored.
+    func monthReviewTopic(_ entries: [[String: Any]]) async throws -> String? {
+        let data = try await request(path: "functions/v1/month-review-topic", body: ["entries": entries])
+        let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return object?["topic"] as? String
+    }
     func gymMates() async throws -> [SocialRow] {
         try JSONDecoder().decode([SocialRow].self, from: await request(path:"rest/v1/rpc/gym_mates", body:[:]))
     }
 
-    /// Roll call: members whose confirmed number is among these E.164 numbers and who let
-    /// people with their number find them. Nothing sent here is stored.
+    /// Contact suggestions: members whose confirmed number is among these E.164 numbers and
+    /// who remain discoverable. Nothing sent here is stored.
     func matchContacts(_ phones: [String]) async throws -> [SocialRow] {
         try JSONDecoder().decode([SocialRow].self, from: await request(path:"rest/v1/rpc/match_contacts", body:["phones":phones]))
     }
@@ -352,6 +367,11 @@ actor BackendClient {
     /// Supabase Auth texts a code to confirm a new number for the signed-in account.
     func requestPhoneChange(_ phone: String) async throws {
         _ = try await request(path:"auth/v1/user", body:["phone":phone], method:"PUT")
+    }
+    /// Restores a phone that was confirmed before profile setup was interrupted.
+    func confirmedPhone() async throws -> String? {
+        let data = try await request(path:"auth/v1/user", body:nil)
+        return try JSONDecoder().decode(CloudUser.self, from: data).confirmedE164Phone
     }
     /// Confirms the texted code. A fresh session in the response replaces the saved one.
     func verifyPhoneChange(_ phone: String, code: String) async throws {
