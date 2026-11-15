@@ -156,6 +156,7 @@ struct CompleteScreen: View {
                             }
                     }
                     .buttonStyle(MMPressStyle(scale: 0.96))
+                    .accessibilityLabel("Recent photo \((mm.cameraRoll.firstIndex(of: name) ?? 0) + 1)")
                 }
             }
         }

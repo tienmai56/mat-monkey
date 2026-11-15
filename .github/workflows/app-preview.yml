@@ -1,0 +1,48 @@
+name: App Store preview video
+# Records the App Store app preview from the sample-data prototype app.
+# Run it from Actions › App Store preview video › Run workflow, then download
+# the mat-monkey-app-preview artifact. See docs/app-store-preview.md.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/magical-fermi-a3om9v]
+    paths:
+      - .github/workflows/app-preview.yml
+      - MatMonkeyAppPreviewUITests/**
+      - Prototypes/MatMind/**
+      - scripts/record-app-preview.sh
+      - scripts/encode-app-preview.sh
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  record:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ffmpeg
+        run: brew install ffmpeg
+      - name: Record and encode the app preview
+        run: scripts/record-app-preview.sh "$RUNNER_TEMP/app-preview"
+      - name: Export step screenshots
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/app-preview/AppPreviewTour.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/app-preview/AppPreviewTour.xcresult" \
+              --output-path "$RUNNER_TEMP/app-preview/steps" || true
+          fi
+          rm -rf "$RUNNER_TEMP/app-preview/DerivedData"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mat-monkey-app-preview
+          path: |
+            ${{ runner.temp }}/app-preview/mat-monkey-app-preview.mp4
+            ${{ runner.temp }}/app-preview/raw-recording.mov
+            ${{ runner.temp }}/app-preview/app-preview-test.log
+            ${{ runner.temp }}/app-preview/steps
+          if-no-files-found: warn
+          retention-days: 14

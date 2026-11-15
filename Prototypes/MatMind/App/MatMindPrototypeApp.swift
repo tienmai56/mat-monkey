@@ -20,7 +20,10 @@ struct MatMindPrototypeApp: App {
         invitationMock = invite
         checklistReview = ProcessInfo.processInfo.arguments.contains("--session-checklist-review")
         goalNotesReview = ProcessInfo.processInfo.arguments.contains("--goal-notes-review")
-        let preview = invite ? AppModel.trainingInvitationMock() : mock ? AppModel.quickTrainingLogMock() : AppModel(live: false)
+        // `--app-preview`: the App Store preview recording (see docs/app-store-preview.md).
+        let tour = ProcessInfo.processInfo.arguments.contains("--app-preview")
+        let preview = invite ? AppModel.trainingInvitationMock() : mock ? AppModel.quickTrainingLogMock()
+            : tour ? AppModel.appPreviewTour() : AppModel(live: false)
         preview.loadQuickLogTechniques(account: "preview")
         if ProcessInfo.processInfo.arguments.contains("--calendar-stamp-review") {
             preview.run(.calendarStampAnnouncement)

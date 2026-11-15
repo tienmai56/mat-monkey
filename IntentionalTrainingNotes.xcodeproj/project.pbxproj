@@ -164,6 +164,13 @@
 			remoteGlobalIDString = 574944474554000000000001;
 			remoteInfo = MatMonkeyWidgets;
 		};
+		41505052455649455700000B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 111111111111111111111200 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 4D4D50524F544F0000000004;
+			remoteInfo = MatMindPrototype;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -316,6 +323,7 @@
 		FA00FA00FA00FA00FA000021 /* PlannedSessionCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlannedSessionCard.swift; path = IntentionalTrainingNotes/Features/Home/PlannedSessionCard.swift; sourceTree = SOURCE_ROOT; };
 		FA00FA00FA00FA00FA000102 /* Prototypes/MatMind/PreviewAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Prototypes/MatMind/PreviewAssets.xcassets; sourceTree = SOURCE_ROOT; };
 		FBD748A9B80AF0639DDEF66B /* NotebookMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NotebookMigration.swift; path = IntentionalTrainingNotes/Core/Persistence/NotebookMigration.swift; sourceTree = SOURCE_ROOT; };
+		415050524556494557000002 /* MatMonkeyAppPreviewUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MatMonkeyAppPreviewUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -340,6 +348,11 @@
 				574944474554000000000004 /* Exceptions for "MatMonkeyWidgets" folder in "MatMonkeyWidgets" target */,
 			);
 			path = MatMonkeyWidgets;
+			sourceTree = "<group>";
+		};
+		415050524556494557000003 /* MatMonkeyAppPreviewUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = MatMonkeyAppPreviewUITests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -373,6 +386,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		415050524556494557000006 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -385,6 +405,7 @@
 				111111111111111111111120 /* IntentionalTrainingNotesTests */,
 				4D4D50524F544F0000000003 /* Prototypes */,
 				574944474554000000000003 /* MatMonkeyWidgets */,
+				415050524556494557000003 /* MatMonkeyAppPreviewUITests */,
 				111111111111111111111130 /* Products */,
 				1BA7460FA449B381FB01E1E4 /* Core */,
 				CFDB4B1D89C8D1D15216BF65 /* Shared */,
@@ -426,6 +447,7 @@
 				111111111111111111111012 /* IntentionalTrainingNotesTests.xctest */,
 				4D4D50524F544F0000000001 /* MatMindPrototype.app */,
 				574944474554000000000002 /* MatMonkeyWidgets.appex */,
+				415050524556494557000002 /* MatMonkeyAppPreviewUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -829,6 +851,29 @@
 			productReference = 574944474554000000000002 /* MatMonkeyWidgets.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		415050524556494557000001 /* MatMonkeyAppPreviewUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 415050524556494557000008 /* Build configuration list for PBXNativeTarget "MatMonkeyAppPreviewUITests" */;
+			buildPhases = (
+				415050524556494557000005 /* Sources */,
+				415050524556494557000006 /* Frameworks */,
+				415050524556494557000007 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				41505052455649455700000C /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				415050524556494557000003 /* MatMonkeyAppPreviewUITests */,
+			);
+			name = MatMonkeyAppPreviewUITests;
+			packageProductDependencies = (
+			);
+			productName = MatMonkeyAppPreviewUITests;
+			productReference = 415050524556494557000002 /* MatMonkeyAppPreviewUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -851,6 +896,10 @@
 					574944474554000000000001 = {
 						CreatedOnToolsVersion = 26.0;
 					};
+					415050524556494557000001 = {
+						CreatedOnToolsVersion = 26.0;
+						TestTargetID = 4D4D50524F544F0000000004;
+					};
 				};
 			};
 			buildConfigurationList = 111111111111111111111600 /* Build configuration list for PBXProject "IntentionalTrainingNotes" */;
@@ -872,6 +921,7 @@
 				111111111111111111111202 /* IntentionalTrainingNotesTests */,
 				4D4D50524F544F0000000004 /* MatMindPrototype */,
 				574944474554000000000001 /* MatMonkeyWidgets */,
+				415050524556494557000001 /* MatMonkeyAppPreviewUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -924,6 +974,13 @@
 				57494447455400000000002A /* Prototypes/MatMind/Resources/Fonts/Archivo-SemiBold.ttf in Resources */,
 				57494447455400000000002B /* Prototypes/MatMind/Resources/Fonts/Archivo-Bold.ttf in Resources */,
 				57494447455400000000002C /* Prototypes/MatMind/Resources/Fonts/BricolageGrotesque-ExtraBold.ttf in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		415050524556494557000007 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1075,6 +1132,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		415050524556494557000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -1087,6 +1151,11 @@
 			isa = PBXTargetDependency;
 			target = 574944474554000000000001 /* MatMonkeyWidgets */;
 			targetProxy = 57494447455400000000000D /* PBXContainerItemProxy */;
+		};
+		41505052455649455700000C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 4D4D50524F544F0000000004 /* MatMindPrototype */;
+			targetProxy = 41505052455649455700000B /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -1363,6 +1432,42 @@
 			};
 			name = Release;
 		};
+		415050524556494557000009 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.tienmai.intentionaltrainingnotes.matmind.apppreview;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = MatMindPrototype;
+			};
+			name = Debug;
+		};
+		41505052455649455700000A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.tienmai.intentionaltrainingnotes.matmind.apppreview;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = MatMindPrototype;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1407,6 +1512,15 @@
 			buildConfigurations = (
 				574944474554000000000009 /* Debug */,
 				57494447455400000000000A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		415050524556494557000008 /* Build configuration list for PBXNativeTarget "MatMonkeyAppPreviewUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				415050524556494557000009 /* Debug */,
+				41505052455649455700000A /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
