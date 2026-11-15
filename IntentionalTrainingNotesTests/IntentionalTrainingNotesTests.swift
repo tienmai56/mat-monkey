@@ -2993,6 +2993,19 @@ final class AppleCloudSignInTests: XCTestCase {
         XCTAssertEqual(NativeCloudSignIn.appleSignInError(error) as? CloudSignInError, .cancelled)
     }
 
+    func testInterruptedAppleAccountSetupRequestsAnotherAttemptWithoutLeakingFrameworkError() {
+        let error = NSError(domain: ASAuthorizationError.errorDomain, code: ASAuthorizationError.Code.unknown.rawValue)
+        XCTAssertTrue(NativeCloudSignIn.shouldRetryAppleSignIn(error, afterAppBackgrounded: true, retryCount: 0))
+        XCTAssertFalse(NativeCloudSignIn.shouldRetryAppleSignIn(error, afterAppBackgrounded: false, retryCount: 0))
+        XCTAssertFalse(NativeCloudSignIn.shouldRetryAppleSignIn(error, afterAppBackgrounded: true, retryCount: 1))
+        let failed = NSError(domain: ASAuthorizationError.errorDomain, code: ASAuthorizationError.Code.failed.rawValue)
+        XCTAssertFalse(NativeCloudSignIn.shouldRetryAppleSignIn(failed, afterAppBackgrounded: true, retryCount: 0))
+        let normalized = NativeCloudSignIn.appleSignInError(error)
+        XCTAssertEqual(normalized as? CloudSignInError, .appleInterrupted)
+        XCTAssertEqual(normalized.localizedDescription, "Apple couldn’t finish sign-in. Tap Continue with Apple and try once more.")
+        XCTAssertEqual(ProductTelemetry.errorCode(normalized), "provider_interrupted")
+    }
+
     func testAppleFailuresAndUnrelatedErrorCodesAreNotHiddenAsCancellation() {
         let failures = [
             NSError(domain: ASAuthorizationError.errorDomain, code: ASAuthorizationError.Code.failed.rawValue),

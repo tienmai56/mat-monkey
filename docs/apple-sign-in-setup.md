@@ -18,6 +18,7 @@ This integration uses native identity tokens. A Services ID, web callback URL an
 
 - Run the IntentionalTrainingNotes scheme. Google and Apple must both be visible; tapping either disables both until that attempt completes.
 - Complete Apple consent on an iPhone signed in to an Apple Account. The simulator also requires its own Apple Account; a physical device is the final signing/consent check.
+- Repeat on an Apple Account that asks for its password in Settings. Returning to Mat Monkey must keep the original presentation window attached and automatically retry once if iOS ends the request with authorization error 1000. A second failure asks the member to tap **Continue with Apple** again without exposing the framework error.
 - Test Share My Email and Hide My Email with accounts that have not yet authorized the app. Finish the existing profile setup form; it collects the display name instead of depending on Apple's one-time full-name response.
 - Cancel Apple's sheet: remain on Welcome without an error alert, with both buttons usable again. Genuine authorization errors remain visible.
 - Sign out, sign in again, and relaunch to verify Keychain restoration. Open an invitation while signed out and verify it continues after Apple sign-in/profile setup.

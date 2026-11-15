@@ -133,12 +133,13 @@ struct CloudError: LocalizedError {
 }
 
 enum CloudSignInError: LocalizedError, Equatable {
-    case googleUnavailable, appleUnavailable, cancelled, invalidCallback, providerRejected
+    case googleUnavailable, appleUnavailable, appleInterrupted, cancelled, invalidCallback, providerRejected
 
     var errorDescription: String? {
         switch self {
         case .googleUnavailable: "Google sign-in is currently unavailable. Please try again later."
         case .appleUnavailable: "Apple sign-in is currently unavailable. Please try again later."
+        case .appleInterrupted: "Apple couldn’t finish sign-in. Tap Continue with Apple and try once more."
         case .cancelled: "Sign-in was cancelled."
         case .invalidCallback: "Couldn’t finish Google sign-in. Please try again."
         case .providerRejected: "Google couldn’t complete sign-in. Please try again."
@@ -494,14 +495,26 @@ actor BackendClient {
 @MainActor final class NativeCloudSignIn: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding, ASWebAuthenticationPresentationContextProviding {
     private var continuation: CheckedContinuation<(String,String),Error>?
     private var nonce = ""
+    // Keep the window and controller alive while Apple's sheet sends the app to
+    // Settings. Looking up the key window during the return transition can fail,
+    // and a newly-created detached UIWindow makes AuthenticationServices abort
+    // the otherwise valid request with ASAuthorizationError.unknown (1000).
+    private var appleAnchor: ASPresentationAnchor?
+    private var appleController: ASAuthorizationController?
+    private var appleRequestEnteredBackground = false
+    private var appleRetryCount = 0
     private var web: ASWebAuthenticationSession?
     func apple() async throws -> (String,String) {
-        nonce = UUID().uuidString + UUID().uuidString
-        let hash = SHA256.hash(data:Data(nonce.utf8)).map { String(format:"%02x",$0) }.joined()
+        guard let anchor = Self.currentPresentationAnchor() else {
+            throw CloudError(message:"Couldn’t open Apple sign-in. Please try again.")
+        }
+        appleAnchor = anchor
+        appleRequestEnteredBackground = false
+        appleRetryCount = 0
+        NotificationCenter.default.addObserver(self, selector:#selector(appDidEnterBackgroundDuringAppleSignIn), name:UIApplication.didEnterBackgroundNotification, object:nil)
         return try await withCheckedThrowingContinuation { continuation in
             self.continuation = continuation
-            let request = ASAuthorizationAppleIDProvider().createRequest(); request.requestedScopes = [.fullName,.email]; request.nonce = hash
-            let controller = ASAuthorizationController(authorizationRequests:[request]); controller.delegate = self; controller.presentationContextProvider = self; controller.performRequests()
+            startAppleAuthorization()
         }
     }
     func google(configuration: BackendConfiguration) async throws -> (String,String) {
@@ -529,22 +542,84 @@ actor BackendClient {
         }
     }
     func authorizationController(controller: ASAuthorizationController,didCompleteWithAuthorization authorization: ASAuthorization) {
-        guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential, let token = credential.identityToken, let string = String(data:token,encoding:.utf8) else { continuation?.resume(throwing:CloudError(message:"Missing Apple identity token.")); continuation = nil; return }
-        continuation?.resume(returning:(string,nonce)); continuation = nil
+        guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential, let token = credential.identityToken, let string = String(data:token,encoding:.utf8) else { finishApple(.failure(CloudError(message:"Missing Apple identity token."))); return }
+        finishApple(.success((string,nonce)))
     }
     func authorizationController(controller: ASAuthorizationController,didCompleteWithError error: Error) {
-        continuation?.resume(throwing: Self.appleSignInError(error)); continuation = nil
+        if Self.shouldRetryAppleSignIn(error, afterAppBackgrounded: appleRequestEnteredBackground, retryCount: appleRetryCount) {
+            appleRetryCount += 1
+            appleRequestEnteredBackground = false
+            appleController = nil
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for:.milliseconds(300))
+                for _ in 0..<20 {
+                    guard let self, self.continuation != nil else { return }
+                    if UIApplication.shared.applicationState == .active,
+                       let anchor = Self.currentPresentationAnchor() {
+                        self.appleAnchor = anchor
+                        self.startAppleAuthorization()
+                        return
+                    }
+                    try? await Task.sleep(for:.milliseconds(100))
+                }
+                self?.finishApple(.failure(CloudSignInError.appleInterrupted))
+            }
+            return
+        }
+        finishApple(.failure(Self.appleSignInError(error)))
+    }
+    static func shouldRetryAppleSignIn(_ error: Error, afterAppBackgrounded: Bool, retryCount: Int) -> Bool {
+        let failure = error as NSError
+        return afterAppBackgrounded && retryCount == 0
+            && failure.domain == ASAuthorizationError.errorDomain
+            && failure.code == ASAuthorizationError.Code.unknown.rawValue
     }
     static func appleSignInError(_ error: Error) -> Error {
         let failure = error as NSError
-        if failure.domain == ASAuthorizationError.errorDomain && failure.code == ASAuthorizationError.Code.canceled.rawValue {
-            return CloudSignInError.cancelled
+        if failure.domain == ASAuthorizationError.errorDomain {
+            if failure.code == ASAuthorizationError.Code.canceled.rawValue {
+                return CloudSignInError.cancelled
+            }
+            if failure.code == ASAuthorizationError.Code.unknown.rawValue {
+                return CloudSignInError.appleInterrupted
+            }
         }
         return error
     }
-    func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor { anchor() }
-    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { anchor() }
-    private func anchor() -> ASPresentationAnchor { UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow) ?? ASPresentationAnchor() }
+    func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+        appleAnchor ?? Self.currentPresentationAnchor() ?? ASPresentationAnchor()
+    }
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        Self.currentPresentationAnchor() ?? ASPresentationAnchor()
+    }
+    private func finishApple(_ result: Result<(String,String),Error>) {
+        let pending = continuation
+        continuation = nil
+        appleController = nil
+        appleAnchor = nil
+        NotificationCenter.default.removeObserver(self, name:UIApplication.didEnterBackgroundNotification, object:nil)
+        pending?.resume(with: result)
+    }
+    @objc private func appDidEnterBackgroundDuringAppleSignIn() {
+        if continuation != nil { appleRequestEnteredBackground = true }
+    }
+    private func startAppleAuthorization() {
+        nonce = UUID().uuidString + UUID().uuidString
+        let hash = SHA256.hash(data:Data(nonce.utf8)).map { String(format:"%02x",$0) }.joined()
+        let request = ASAuthorizationAppleIDProvider().createRequest(); request.requestedScopes = [.fullName,.email]; request.nonce = hash
+        let controller = ASAuthorizationController(authorizationRequests:[request]); controller.delegate = self; controller.presentationContextProvider = self
+        appleController = controller
+        controller.performRequests()
+    }
+    private static func currentPresentationAnchor() -> ASPresentationAnchor? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let active = scenes.filter { $0.activationState == .foregroundActive }
+        let candidates = active.isEmpty ? scenes : active
+        return candidates.lazy.compactMap { scene in
+            scene.windows.first(where: \.isKeyWindow)
+                ?? scene.windows.first(where: { !$0.isHidden && $0.alpha > 0 && $0.windowLevel == .normal })
+        }.first
+    }
 }
 
 /// Enable HTTPS generation only after the host's association file and fallback
@@ -742,7 +817,8 @@ actor ProductTelemetry {
     }
     static func errorCode(_ error: Error) -> String {
         if error as? CloudSignInError == .cancelled { return "cancelled" }
-        if error as? CloudSignInError == .googleUnavailable { return "provider_unavailable" }
+        if error as? CloudSignInError == .googleUnavailable || error as? CloudSignInError == .appleUnavailable { return "provider_unavailable" }
+        if error as? CloudSignInError == .appleInterrupted { return "provider_interrupted" }
         if error as? CloudSignInError == .invalidCallback { return "invalid_callback" }
         let ns = error as NSError
         if ns.domain == NSURLErrorDomain { return "network" }
