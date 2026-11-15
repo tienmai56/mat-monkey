@@ -664,15 +664,13 @@ struct GoalPartsEditor: View {
             ForEach($parts) { $part in
                 let id = part.id
                 GoalPartCard(part: $part, isOpen: !collapsedIDs.contains(id),
-                             canMoveUp: parts.first?.id != id, canMoveDown: parts.last?.id != id,
                              onToggle: {
                                  animate {
                                      if collapsedIDs.contains(id) { collapsedIDs.remove(id) }
                                      else { collapsedIDs.insert(id) }
                                  }
                              },
-                             onRemove: { animate { parts.removeAll { $0.id == id } } },
-                             onMove: { offset in move(id, by: offset) })
+                             onRemove: { animate { parts.removeAll { $0.id == id } } })
             }
             Button(action: addPart) {
                 HStack(spacing: 8) {
@@ -698,92 +696,121 @@ struct GoalPartsEditor: View {
         let part = GoalPartDraft()
         animate { parts.append(part) }
     }
-    private func move(_ id: String, by offset: Int) {
-        guard let index = parts.firstIndex(where: { $0.id == id }), parts.indices.contains(index + offset) else { return }
-        animate { parts.swapAt(index, index + offset) }
-    }
 }
 
 private struct GoalPartCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var part: GoalPartDraft
     let isOpen: Bool
-    let canMoveUp: Bool
-    let canMoveDown: Bool
     let onToggle: () -> Void
     let onRemove: () -> Void
-    let onMove: (Int) -> Void
     @FocusState private var nameFocused: Bool
     @FocusState private var focusedNoteID: String?
     @State private var pendingNoteFocusID: String?
+    @State private var isEditing = false
     @State private var confirmRemove = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if isOpen {
                 HStack(spacing: 0) {
-                    TextField("Objective", text: $part.title)
-                        .focused($nameFocused)
+                    Group {
+                        if isEditing {
+                            TextField("Objective", text: $part.title).focused($nameFocused)
+                        } else {
+                            Text(part.displayName)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
                         .mmFont(.display, 17, lineHeight: 1.2)
                         .foregroundStyle(MMColor.textPrimary).tint(MMColor.accent)
                         .accessibilityLabel("Objective")
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     MMIconButton("chevron-down", label: "Close part", action: onToggle)
                         .rotationEffect(.degrees(180))
-                    MMIconButton("trash-2", label: "Remove part") { requestRemove() }
-                        .disabled(part.isLoadingMedia)
+                    noteMenu
                 }
                 ForEach($part.noteItems) { $note in
                     let noteID = note.id
                     let number = (part.noteItems.firstIndex { $0.id == note.id } ?? 0) + 1
-                    GoalNoteRow(note: $note, number: number, textFocus: $focusedNoteID) {
-                        part.noteItems.removeAll { $0.id == noteID }
-                    }
-                    .transition(reduceMotion ? .identity : .asymmetric(
-                        insertion: .opacity.combined(with: .offset(y: -MMSpace.s4)),
-                        removal: .opacity
-                    ))
-                }
-                GoalTextAction(title: "Add a note", icon: "plus", action: addNote)
-                    .padding(.leading, 28).frame(minHeight: MMLayout.tapTarget)
-            } else {
-                Button(action: onToggle) {
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(part.displayName).mmFont(.display, 16, lineHeight: 1.25)
-                                .foregroundStyle(MMColor.textPrimary)
-                            Text(part.contentsSummary).mmFont(.body, 13)
-                                .foregroundStyle(MMColor.textTertiary)
+                    if isEditing || !note.isBlank {
+                        GoalNoteRow(note: $note, number: number, textFocus: $focusedNoteID, isEditing: $isEditing) {
+                            part.noteItems.removeAll { $0.id == noteID }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        MMIcon("chevron-down", size: 20, color: MMColor.ink500)
+                        .transition(reduceMotion ? .identity : .asymmetric(
+                            insertion: .opacity.combined(with: .offset(y: -MMSpace.s4)),
+                            removal: .opacity
+                        ))
                     }
-                    .frame(minHeight: MMLayout.tapTarget).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                if isEditing {
+                    HStack {
+                        GoalTextAction(title: "Add a note", icon: "plus", action: addNote)
+                        Spacer()
+                        GoalTextAction(title: "Done", icon: "check") {
+                            isEditing = false
+                            focusedNoteID = nil
+                            nameFocused = false
+                        }
+                        .disabled(part.isLoadingMedia)
+                    }
+                    .padding(.leading, 28).frame(minHeight: MMLayout.tapTarget)
+                }
+            } else {
+                HStack(spacing: 0) {
+                    Button(action: onToggle) {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(part.displayName).mmFont(.display, 16, lineHeight: 1.25)
+                                    .foregroundStyle(MMColor.textPrimary)
+                                Text(part.contentsSummary).mmFont(.body, 13)
+                                    .foregroundStyle(MMColor.textTertiary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            MMIcon("chevron-down", size: 20, color: MMColor.ink500)
+                        }
+                        .frame(minHeight: MMLayout.tapTarget).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    noteMenu
+                }
             }
         }
         .padding(16).mmCardSurface(radius: MMRadius.lg)
-        .contextMenu {
-            if canMoveUp { Button("Move up") { onMove(-1) } }
-            if canMoveDown { Button("Move down") { onMove(1) } }
-            Button(role: .destructive, action: requestRemove) { Label("Remove part", image: "trash-2") }
-                .disabled(part.isLoadingMedia)
-        }
-        .mmSheet(isPresented: $confirmRemove, title: "Remove \(part.displayName)?",
-                 description: "Its notes and references go with it.") {
+        .mmSheet(isPresented: $confirmRemove, title: "Delete \(part.displayName)?",
+                 description: "Its numbered entries and references go with it.") {
             VStack(spacing: 12) {
-                MMButton("Remove part", variant: .danger, iconLeft: "trash-2", fullWidth: true) {
+                MMButton("Delete note", variant: .danger, iconLeft: "trash-2", fullWidth: true) {
                     confirmRemove = false
                     onRemove()
                 }
                 MMButton("Keep it", variant: .secondary, fullWidth: true) { confirmRemove = false }
             }
         }
-        .onAppear { if isOpen && part.isBlank { nameFocused = true } }
+        .onAppear {
+            if part.isBlank { isEditing = true; nameFocused = true }
+        }
         .onChange(of: isOpen) { _, open in
             if !open { pendingNoteFocusID = nil }
         }
         .onDisappear { pendingNoteFocusID = nil }
+    }
+
+    private var noteMenu: some View {
+        Menu {
+            Button {
+                isEditing = true
+                if !isOpen { onToggle() }
+            } label: { Label("Edit note", image: "pencil") }
+            Button(role: .destructive, action: requestRemove) {
+                Label("Delete note", image: "trash-2")
+            }
+            .disabled(part.isLoadingMedia)
+        } label: {
+            MMIcon("ellipsis", size: 18, color: MMColor.textTertiary)
+                .frame(width: MMLayout.tapTarget, height: MMLayout.tapTarget)
+        }
+        .accessibilityLabel("Options for \(part.displayName)")
     }
 
     private func addNote() {
@@ -833,6 +860,7 @@ private struct GoalNoteRow: View {
     @Binding var note: GoalNoteDraft
     let number: Int
     let textFocus: FocusState<String?>.Binding
+    @Binding var isEditing: Bool
     let onRemove: () -> Void
     @State private var editingLink = false
     @State private var linkDraft = ""
@@ -860,22 +888,26 @@ private struct GoalNoteRow: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: 0) {
-                    TextField("What detail do you want to remember?", text: $note.text, axis: .vertical)
-                        .focused(textFocus, equals: note.id).lineLimit(2...12)
+                    Group {
+                        if isEditing {
+                            TextField("What detail do you want to remember?", text: $note.text, axis: .vertical)
+                                .focused(textFocus, equals: note.id).lineLimit(2...12)
+                        } else if !note.text.isEmpty {
+                            Text(note.text)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                         .mmFont(.body, 15, lineHeight: 1.45)
                         .foregroundStyle(MMColor.textPrimary).tint(MMColor.accent)
                         .accessibilityLabel("Note \(number)")
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 14)
-                    Menu {
-                        Button(role: .destructive) {
+                    if isEditing {
+                        MMIconButton("trash-2", label: "Delete entry \(number)") {
                             if note.isBlank { onRemove() } else { confirmRemove = true }
-                        } label: { Label("Delete note", image: "trash-2") }
+                        }
                         .disabled(note.isLoadingMedia)
-                    } label: {
-                        MMIcon("ellipsis", size: 18, color: MMColor.textTertiary)
-                            .frame(width: MMLayout.tapTarget, height: MMLayout.tapTarget)
                     }
-                    .accessibilityLabel("Options for note \(number)")
                 }
                 ForEach(Array(note.links.enumerated()), id: \.offset) { index, link in
                     HStack(spacing: 0) {
@@ -892,20 +924,24 @@ private struct GoalNoteRow: View {
                             }
                             .accessibilityLabel(link)
                         }
-                        MMIconButton("x", label: "Remove link") { note.links.remove(at: index) }
+                        if isEditing {
+                            MMIconButton("x", label: "Remove link") { note.links.remove(at: index) }
+                        }
                     }
                 }
                 if !note.photos.isEmpty || !note.videos.isEmpty { mediaStrip }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: MMSpace.s6) {
-                        attachmentActions
+                if isEditing {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: MMSpace.s6) {
+                            attachmentActions
+                        }
+                        VStack(alignment: .leading, spacing: MMSpace.s4) {
+                            attachmentActions
+                        }
                     }
-                    VStack(alignment: .leading, spacing: MMSpace.s4) {
-                        attachmentActions
-                    }
+                    .padding(.top, MMSpace.s5)
+                    .padding(.bottom, MMSpace.s4)
                 }
-                .padding(.top, MMSpace.s5)
-                .padding(.bottom, MMSpace.s4)
                 if note.isLoadingMedia {
                     HStack(spacing: MMSpace.s4) {
                         if let mediaProgress {
@@ -925,14 +961,25 @@ private struct GoalNoteRow: View {
                         .foregroundStyle(MMColor.danger500)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if editingLink { linkField }
+                if isEditing && editingLink { linkField }
             }
         }
         .padding(.bottom, 12)
+        .onChange(of: isEditing) { _, editing in
+            guard !editing else { return }
+            if editingLink && !linkDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                commitLink()
+                if editingLink { isEditing = true }
+            } else {
+                editingLink = false
+                linkError = nil
+            }
+            linkFocused = false
+        }
         .onChange(of: picked) { _, items in load(items) }
         .onDisappear { mediaTask?.cancel() }
-        .confirmationDialog("Delete note \(number)?", isPresented: $confirmRemove, titleVisibility: .visible) {
-            Button("Delete note", role: .destructive, action: onRemove)
+        .confirmationDialog("Delete entry \(number)?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Delete entry", role: .destructive, action: onRemove)
             Button("Keep it", role: .cancel) {}
         } message: { Text("Its references go with it.") }
         .fullScreenCover(item: $viewingPhoto) { target in
