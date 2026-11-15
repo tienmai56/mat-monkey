@@ -24,7 +24,8 @@ memories and cancels every future planned occurrence in that series.
 ## Rollout
 
 Apply `supabase/migrations/20261111051307_recurring_training.sql` and
-`supabase/migrations/20261116120001_recurring_training_invitations.sql` before
+`supabase/migrations/20261116120001_recurring_training_invitations.sql`, then
+`supabase/migrations/20261116120002_recurring_training_invite_projection.sql` before
 shipping the updated iOS app. These changes include the migrations; merging does
 not deploy them. With `pg_cron` enabled, the first migration installs the hourly
 `recurring-training` job. Check that job exists and succeeds before shipping. If
@@ -50,7 +51,7 @@ ongoing repeat rules per host.
 ## Validation
 
 `supabase/tests/recurring_training.sql` covers repeat/end-date validation,
-weekly/fortnightly generation, DST, retry, one invitation per series, acceptance
+weekly/fortnightly generation, DST, retry, one notification and one invite card per series, acceptance
 inheritance, per-date declines, deleting one occurrence, unfollowing, host-only
 cancellation and worker/template access. It is included in `scripts/test-database.sh`.
 `MultiDayScheduleTests` covers the calendar model, local-date encoding,

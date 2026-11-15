@@ -276,8 +276,23 @@ final class AppModel {
     var trainingInvitations: [TrainingInvitation] = []
     var pendingTrainingInvitations: [TrainingInvitation] {
         let existing = Set(trainingInvitations.map(\.id))
-        return trainingInvitations + upcoming.filter { $0.status(of: "me") == .invited && !existing.contains($0.id) }
-            .map { TrainingInvitation(id: $0.id, organizer: $0.organizer, title: $0.title, gym: $0.gym, details: $0) }
+        let candidates = trainingInvitations + upcoming.filter { $0.status(of: "me") == .invited && !existing.contains($0.id) }
+            .map { TrainingInvitation(id: $0.id, organizer: $0.organizer, title: $0.title, gym: $0.gym,
+                                      seriesID: $0.seriesID, details: $0) }
+        var order: [String] = []
+        var invitationBySeries: [String: TrainingInvitation] = [:]
+        for invitation in candidates {
+            let key = invitation.seriesID ?? invitation.details?.seriesID ?? invitation.id
+            guard let current = invitationBySeries[key] else {
+                order.append(key)
+                invitationBySeries[key] = invitation
+                continue
+            }
+            if (invitation.details?.startsAt ?? .distantFuture) < (current.details?.startsAt ?? .distantFuture) {
+                invitationBySeries[key] = invitation
+            }
+        }
+        return order.compactMap { invitationBySeries[$0] }
     }
     /// Sessions someone else invited you to (or added you to) that you're going to, soonest first.
     func joinedInvitations(at now: Date = Date()) -> [Session] {
@@ -288,11 +303,14 @@ final class AppModel {
         invitationSessions(.declined, at: now)
     }
     private func invitationSessions(_ status: RSVP, at now: Date) -> [Session] {
-        upcoming.filter { $0.organizer != "me" && $0.status(of: "me") == status && !isCompleted($0) && startDate(of: $0) > now }
+        let sessions = upcoming.filter { $0.organizer != "me" && $0.status(of: "me") == status && !isCompleted($0) && startDate(of: $0) > now }
             .sorted {
                 let first = startDate(of: $0), second = startDate(of: $1)
                 return first == second ? $0.id < $1.id : first < second
             }
+        guard status == .going else { return sessions }
+        var seen: Set<String> = []
+        return sessions.filter { seen.insert($0.seriesID ?? $0.id).inserted }
     }
     var feedPosts: [Post] {
         posts.filter { $0.organizer == "me" || following.contains($0.organizer) || $0.participants.contains("me") || $0.participants.contains { following.contains($0) } }

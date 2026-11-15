@@ -780,21 +780,29 @@ final class LiveMatMindRuntime: AppRuntime {
             if ui.people[host] == nil {
                 ui.people[host] = Person(id: host, name: row.text("organizer_name"), belt: .white, stripes: 0, gym: "", hue: .coral)
             }
-            return TrainingInvitation(id: row.text("id"), organizer: host)
+            let seriesID = row.text("series_id")
+            return TrainingInvitation(id: row.text("id"), organizer: host,
+                                      seriesID: seriesID.isEmpty ? nil : seriesID)
         }
         // Invitation details stay separate from accepted plans and training history.
         let previews = Dictionary((model.snapshot.invitation_previews ?? []).map { ($0.text("id"), $0) }, uniquingKeysWith: { first, _ in first })
         // Old caches may still contain invited sessions; render only their invitation.
         for row in model.snapshot.sessions where row.text("organizer") != userID && model.attendees(row.id).contains(where: { $0.text("user_id") == userID && $0.text("rsvp") == "invited" }) {
-            if !ui.trainingInvitations.contains(where: { $0.id == row.id }) {
-                ui.trainingInvitations.append(TrainingInvitation(id: row.id, organizer: localID(row.text("organizer"))))
+            let seriesID = row.text("series_id")
+            if let existing = ui.trainingInvitations.firstIndex(where: { $0.id == row.id }) {
+                if !seriesID.isEmpty { ui.trainingInvitations[existing].seriesID = seriesID }
+            } else {
+                ui.trainingInvitations.append(TrainingInvitation(id: row.id, organizer: localID(row.text("organizer")),
+                                                                 seriesID: seriesID.isEmpty ? nil : seriesID))
             }
         }
         for i in ui.trainingInvitations.indices {
             guard let preview = previews[ui.trainingInvitations[i].id] else { continue }
             let title = preview.text("title"), venue = preview.text("venue")
+            let seriesID = preview.text("series_id")
             ui.trainingInvitations[i].title = title.isEmpty ? nil : title
             ui.trainingInvitations[i].gym = venue.isEmpty ? nil : venue
+            ui.trainingInvitations[i].seriesID = seriesID.isEmpty ? nil : seriesID
             guard let date = preview.date("starts_at"),
                   let value = preview.values["participants"], let data = try? JSONEncoder().encode(value),
                   let participants = try? JSONDecoder().decode([SocialRow].self, from: data) else { continue }
@@ -812,7 +820,7 @@ final class LiveMatMindRuntime: AppRuntime {
                 privacy: Privacy(rawValue: preview.text("join_mode")) ?? .friends,
                 people: participants.map { Attendee(id: localID($0.text("user_id")), status: RSVP(rawValue: $0.text("rsvp")) ?? .invited) },
                 note: content.note.isEmpty ? nil : content.note, focusItems: content.focus, startsAt: date,
-                seriesID: preview.text("series_id").isEmpty ? nil : preview.text("series_id"))
+                seriesID: seriesID.isEmpty ? nil : seriesID)
         }
         // Session-day reminders are push-only (the server hides them too).
         ui.notifications = model.snapshot.notifications.filter { $0.text("kind") != "session_today" }.map { row in

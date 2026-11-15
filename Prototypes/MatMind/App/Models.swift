@@ -195,6 +195,8 @@ struct TrainingInvitation: Identifiable, Hashable {
     let organizer: String
     var title: String? = nil
     var gym: String? = nil
+    /// Shared by every occurrence represented by this one recurring invitation.
+    var seriesID: String? = nil
     var details: Session? = nil
 }
 

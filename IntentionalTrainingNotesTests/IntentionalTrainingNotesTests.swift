@@ -624,6 +624,38 @@ final class IntentionalTrainingNotesTests: XCTestCase {
     }
 
     @MainActor
+    func testRecurringInvitationAppearsOnceBeforeAndAfterAccepting() {
+        let ui = AppModel(live: false)
+        let now = Date()
+        let occurrences = (0 ..< 5).map { offset in
+            Session(id: "repeat-\(offset)", title: "Weekly rolls", day: "Sat", date: offset + 1,
+                    month: "Jan", time: "10:00 AM", gym: "Harbor Jiu-Jitsu", organizer: "jamie",
+                    people: [Attendee(id: "jamie", status: .going), Attendee(id: "me", status: .invited)],
+                    startsAt: now.addingTimeInterval(Double(offset + 1) * 86_400), seriesID: "weekly-series")
+        }
+        let oneOff = Session(id: "one-off", title: "Open mat", day: "Sun", date: 7, month: "Jan",
+                             time: "12:00 PM", gym: "Harbor Jiu-Jitsu", organizer: "sarah",
+                             people: [Attendee(id: "sarah", status: .going), Attendee(id: "me", status: .invited)],
+                             startsAt: now.addingTimeInterval(43_200))
+        ui.trainingInvitations = occurrences.reversed().map {
+            TrainingInvitation(id: $0.id, organizer: $0.organizer, title: $0.title, gym: $0.gym,
+                               seriesID: $0.seriesID, details: $0)
+        } + [TrainingInvitation(id: oneOff.id, organizer: oneOff.organizer, title: oneOff.title,
+                                gym: oneOff.gym, details: oneOff)]
+        XCTAssertEqual(ui.pendingTrainingInvitations.map(\.id), ["repeat-0", "one-off"],
+                       "A recurring series has one actionable invitation card")
+
+        ui.trainingInvitations = []
+        ui.upcoming = occurrences.map { session in
+            var accepted = session
+            accepted.set("me", .going)
+            return accepted
+        }
+        XCTAssertEqual(ui.joinedInvitations(at: now).map(\.id), ["repeat-0"],
+                       "Accepting the series keeps one invitation entry while all dates are joined")
+    }
+
+    @MainActor
     func testOlderInvitationPreviewAddsOnlyTitleAndVenue() throws {
         let model = SocialAppModel()
         model.userID = "owner"
@@ -686,6 +718,27 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         model.snapshot.invitation_previews = []
         runtime.sync()
         XCTAssertTrue(ui.pendingTrainingInvitations.isEmpty, "Revoked or declined invitations lose their details on refresh")
+    }
+
+    @MainActor
+    func testLiveRecurringSnapshotProjectsOnePendingInvitation() throws {
+        let model = SocialAppModel()
+        model.userID = "owner"
+        model.snapshot = try JSONDecoder().decode(SocialSnapshot.self, from: Data(#"""
+        {"profiles":[],"friendships":[],"posts":[],"tags":[],"likes":[],"comments":[],"credits":[],"media":[],"notifications":[],
+         "training_invitations":[{"id":"first","organizer":"host","organizer_name":"Sarah"},{"id":"second","organizer":"host","organizer_name":"Sarah"}],
+         "invitation_previews":[{"id":"first","title":"Weekly rolls","venue":"Tidewater BJJ","starts_at":"2099-01-01T18:00:00Z",
+           "timezone":"UTC","join_mode":"friends","series_id":"weekly-series","participants":[]}],
+         "sessions":[
+           {"id":"first","organizer":"host","title":"Weekly rolls","venue":"Tidewater BJJ","starts_at":"2099-01-01T18:00:00Z","status":"planned","join_mode":"friends","series_id":"weekly-series"},
+           {"id":"second","organizer":"host","title":"Weekly rolls","venue":"Tidewater BJJ","starts_at":"2099-01-08T18:00:00Z","status":"planned","join_mode":"friends","series_id":"weekly-series"}],
+         "participants":[{"session_id":"first","user_id":"owner","rsvp":"invited"},{"session_id":"second","user_id":"owner","rsvp":"invited"}]}
+        """#.utf8))
+        let ui = AppModel(live: true)
+        LiveMatMindRuntime(model: model, ui: ui).sync()
+        XCTAssertEqual(ui.pendingTrainingInvitations.map(\.id), ["first"])
+        XCTAssertEqual(ui.pendingTrainingInvitations.first?.seriesID, "weekly-series")
+        XCTAssertEqual(ui.pendingTrainingInvitations.first?.details?.title, "Weekly rolls")
     }
 
     @MainActor
