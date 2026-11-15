@@ -762,7 +762,8 @@ final class LiveMatMindRuntime: AppRuntime {
             guard let at = row.date("logged_at") else { return nil }
             return QuickLog(id: row.id, loggedOn: row.text("logged_on"), loggedAt: at,
                             timezone: row.text("timezone"), hits: quickLogHits(row))
-        }, serverDetailsAuthoritative: quickLogDetailsAvailable && model.snapshot.quick_log_techniques != nil)
+        }, serverDetailsAuthoritative: quickLogDetailsAvailable && model.snapshot.quick_log_techniques != nil
+            && !ui.preservingLegacyQuickLogDetails)
         ui.applyServerQuickLogTechniques(serverTechniques, detailsAvailable: quickLogDetailsAvailable)
         ui.completedSessions = sessions.filter { completedIDs.contains($0.id) }
         let rhythm = model.snapshot.rhythm_sessions ?? model.snapshot.sessions.compactMap { row -> RhythmSession? in

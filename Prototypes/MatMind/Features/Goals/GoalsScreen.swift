@@ -174,7 +174,9 @@ struct GoalDetailScreen: View {
                     .foregroundStyle(MMColor.ink900)
                     .tint(MMColor.accent)
                     .accessibilityLabel("Goal name")
-                Text(plan(goal)).mmFont(.body, 13, .medium).foregroundStyle(MMColor.textTertiary)
+                if let plan = plan(goal) {
+                    Text(plan).mmFont(.body, 13, .medium).foregroundStyle(MMColor.textTertiary)
+                }
             }
             .padding(.horizontal, 20)
             .padding(.top, 2)
@@ -328,8 +330,8 @@ struct GoalDetailScreen: View {
         }
     }
 
-    private func plan(_ goal: MatGoal) -> String {
-        guard let s = mm.nextSession(forGoal: goal.id) else { return "Not planned yet" }
+    private func plan(_ goal: MatGoal) -> String? {
+        guard let s = mm.nextSession(forGoal: goal.id) else { return nil }
         let others = s.going.filter { $0 != "me" }.map { mm.person($0).name }
         return others.isEmpty ? "Next: \(s.title), \(s.day)" : "Next: \(s.day) with \(mmNames(others))"
     }
@@ -430,7 +432,9 @@ struct WorkingOnGoalCard: View {
             if photos > 0 {
                 metaItem("image", photos == 1 ? "1 photo" : "\(photos) photos")
             }
-            Text(plan).mmFont(.body, 12, .medium, lineHeight: 1.3).foregroundStyle(MMColor.textTertiary).lineLimit(1)
+            if let plan {
+                Text(plan).mmFont(.body, 12, .medium, lineHeight: 1.3).foregroundStyle(MMColor.textTertiary).lineLimit(1)
+            }
         }
     }
 
@@ -442,8 +446,8 @@ struct WorkingOnGoalCard: View {
     }
 
     /// People first: "On Sat with Sarah", not a count.
-    private var plan: String {
-        guard let s = mm.nextSession(forGoal: goal.id) else { return "Not planned yet" }
+    private var plan: String? {
+        guard let s = mm.nextSession(forGoal: goal.id) else { return nil }
         let others = s.going.filter { $0 != "me" }.map { mm.person($0).name }
         return others.isEmpty ? "On \(s.day)" : "On \(s.day) with \(mmNames(others))"
     }
@@ -645,10 +649,12 @@ struct GoalPartsEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Break it down")
-                    .mmText(.titleM)
-                    .foregroundStyle(MMColor.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
+                if parts.isEmpty {
+                    Text("Break it down")
+                        .mmText(.titleM)
+                        .foregroundStyle(MMColor.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 Spacer()
                 if !parts.isEmpty {
                     Text(parts.count == 1 ? "1 part" : "\(parts.count) parts")
