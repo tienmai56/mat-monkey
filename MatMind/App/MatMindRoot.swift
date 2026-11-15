@@ -599,13 +599,17 @@ final class LiveMatMindRuntime: AppRuntime {
     /// One quiet reload after a burst of quick logs, instead of a full reload per tap.
     private var quickLogRefresh: Task<Void, Never>?
     private var presentedLogMatches: Set<String> = []
+    private let invitationLinks = SessionInvitationLinkCache()
     var busy: Bool { model.busy }
 
     init(model: SocialAppModel, ui: AppModel, imageLoader: ((String, String) async throws -> Data)? = nil) {
         self.model = model
         self.ui = ui
         self.imageLoader = imageLoader ?? { key, bucket in try await model.backend.image(key: key, bucket: bucket) }
-        model.beforeSignOut = { [weak ui] in await ui?.calendarSync.signOut() }
+        model.beforeSignOut = { [weak self, weak ui] in
+            self?.invitationLinks.reset(owner: nil)
+            await ui?.calendarSync.signOut()
+        }
     }
     private func localID(_ id: String) -> String { id == model.userID ? "me" : id }
     private func cloudID(_ id: String) -> String { id == "me" ? model.userID ?? "" : id }
@@ -629,6 +633,7 @@ final class LiveMatMindRuntime: AppRuntime {
         }
     }
     func sync(now: Date = Date()) {
+        invitationLinks.reset(owner: model.userID)
         ui.calendarSnapshotReady = false
         if ui.calendarSync.accountID != model.userID {
             let previous = ui.calendarSync
@@ -1525,8 +1530,33 @@ final class LiveMatMindRuntime: AppRuntime {
         return result["id"]?.string
     }
     func sessionInvitationURL(_ sessionID: String) async -> URL? {
-        guard let result = await model.perform("session_token", ["session_id": sessionID]), let token = result["token"]?.string else { return nil }
-        return model.link(kind: "session", token: token)
+        let owner = model.userID
+        let url = await invitationURL(sessionID)
+        if url == nil, owner != nil, model.userID == owner, !Task.isCancelled {
+            ui.showToast("Couldn't prepare the invitation. Try again.")
+        }
+        return url
+    }
+    func prepareSessionInvitation(_ sessionID: String) async {
+        _ = await invitationURL(sessionID)
+    }
+    private func invitationURL(_ sessionID: String) async -> URL? {
+        guard let owner = model.userID,
+              let session = ui.findSession(sessionID), session.organizer == "me", !ui.isCompleted(session) else { return nil }
+        let url = await invitationLinks.url(for: sessionID, owner: owner) { [self] in
+            // No global spinner or snapshot refresh for an invitation capability.
+            // Background failures stay quiet; the explicit Share action offers retry.
+            guard let result = try? await model.backend.command("prepare_session_token", payload: ["session_id": sessionID]),
+                  model.userID == owner, let token = result["token"]?.string,
+                  let expiration = result["expires_at"]?.string else { return nil }
+            let clock = ISO8601DateFormatter()
+            clock.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            guard let expiresAt = clock.date(from: expiration) ?? ISO8601DateFormatter().date(from: expiration) else { return nil }
+            return SessionInvitationLinkCache.Link(url: model.link(kind: "session", token: token), expiresAt: expiresAt)
+        }
+        guard model.userID == owner, let current = ui.findSession(sessionID),
+              current.organizer == "me", !ui.isCompleted(current) else { return nil }
+        return url
     }
     func copySessionLink(_ sessionID: String) async {
         guard let url = await sessionInvitationURL(sessionID) else { return }

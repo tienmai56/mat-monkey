@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		53484152454C494E4B000001 /* SessionInvitationLinkCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53484152454C494E4B000002 /* SessionInvitationLinkCache.swift */; };
 		01A049C2A1DE317C6E2DBB0B /* SpeechRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 033943B6A8C0B326294C38AA /* SpeechRecognizer.swift */; };
 		01B84C0DA344D2644DC4C29B /* Bounty.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0234C4F8FEEA9BBC16BFD3B /* Bounty.swift */; };
 		09CFF7D809FA5BB1F920C67C /* Prototypes/MatMind/Resources/Fonts/Archivo-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = C755D63629D9085C443F6B20 /* Prototypes/MatMind/Resources/Fonts/Archivo-SemiBold.ttf */; };
@@ -180,6 +181,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		53484152454C494E4B000002 /* SessionInvitationLinkCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/App/SessionInvitationLinkCache.swift; sourceTree = SOURCE_ROOT; };
 		00D9410DAE471A52E02E873C /* Formatters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Formatters.swift; path = IntentionalTrainingNotes/Core/Foundation/Formatters.swift; sourceTree = SOURCE_ROOT; };
 		01874984A7A67C246DE559D8 /* AppTypography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppTypography.swift; path = IntentionalTrainingNotes/Core/DesignSystem/AppTypography.swift; sourceTree = SOURCE_ROOT; };
 		033943B6A8C0B326294C38AA /* SpeechRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SpeechRecognizer.swift; path = IntentionalTrainingNotes/Core/Services/SpeechRecognizer.swift; sourceTree = SOURCE_ROOT; };
@@ -606,6 +608,7 @@
 			isa = PBXGroup;
 			children = (
 				F6F3AF58A9C8BAFFE9919648 /* Prototypes/MatMind/App/AppModel.swift */,
+				53484152454C494E4B000002 /* SessionInvitationLinkCache.swift */,
 				8182F59E074E8D8CFAB263CA /* Prototypes/MatMind/App/AppShell.swift */,
 				DEE9B88C33A25FA4D029D153 /* Prototypes/MatMind/App/ComponentGallery.swift */,
 				CBF3A4A0210818A1E7017D69 /* Prototypes/MatMind/App/DemoPanel.swift */,
@@ -935,6 +938,7 @@
 				574944474554000000000014 /* MatMonkeyWidgets/Shared/WidgetLinks.swift in Sources */,
 				574944474554000000000015 /* Prototypes/MatMind/App/WidgetBridge.swift in Sources */,
 				1842720BC5932ACE459210FB /* Prototypes/MatMind/App/AppModel.swift in Sources */,
+				53484152454C494E4B000001 /* SessionInvitationLinkCache.swift in Sources */,
 				60B79A8025ECF713E69E4B68 /* Prototypes/MatMind/App/AppShell.swift in Sources */,
 				DA38EE2FD93B0A143C11A5B6 /* Prototypes/MatMind/App/ComponentGallery.swift in Sources */,
 				CD7589E04BF5DFE71060FB40 /* Prototypes/MatMind/App/DemoPanel.swift in Sources */,

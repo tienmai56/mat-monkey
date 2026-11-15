@@ -7447,3 +7447,70 @@ final class OpenMatTests: XCTestCase {
     }
 }
 
+
+final class SessionInvitationLinkCacheTests: XCTestCase {
+    @MainActor func testReusesPreparedLinkAndRefreshesBeforeExpiry() async throws {
+        var now = Date()
+        let cache = SessionInvitationLinkCache(now: { now })
+        let url = try XCTUnwrap(URL(string: "https://mymatmonkey.com/session/test"))
+        var calls = 0
+        let fetch: @MainActor () async -> SessionInvitationLinkCache.Link? = {
+            calls += 1
+            return .init(url: url, expiresAt: now.addingTimeInterval(120))
+        }
+        let prepared = await cache.url(for: "session", owner: "host", fetch: fetch)
+        let shared = await cache.url(for: "session", owner: "host", fetch: fetch)
+        XCTAssertEqual(prepared, url)
+        XCTAssertEqual(shared, url)
+        XCTAssertEqual(calls, 1)
+        now = now.addingTimeInterval(61)
+        _ = await cache.url(for: "session", owner: "host", fetch: fetch)
+        XCTAssertEqual(calls, 2, "Refresh before the server's expiration, without extending it locally")
+    }
+
+    @MainActor func testPreparationAndTapShareOneRequest() async throws {
+        let cache = SessionInvitationLinkCache()
+        let url = try XCTUnwrap(URL(string: "https://mymatmonkey.com/session/test"))
+        var calls = 0
+        var release: CheckedContinuation<SessionInvitationLinkCache.Link?, Never>?
+        let fetch: @MainActor () async -> SessionInvitationLinkCache.Link? = {
+            calls += 1
+            return await withCheckedContinuation { release = $0 }
+        }
+        let preparation = Task { await cache.url(for: "session", owner: "host", fetch: fetch) }
+        while release == nil { await Task.yield() }
+        let tap = Task { await cache.url(for: "session", owner: "host", fetch: fetch) }
+        await Task.yield()
+        release?.resume(returning: .init(url: url, expiresAt: Date().addingTimeInterval(3600)))
+        let prepared = await preparation.value
+        let shared = await tap.value
+        XCTAssertEqual(prepared, url)
+        XCTAssertEqual(shared, url)
+        XCTAssertEqual(calls, 1)
+    }
+
+    @MainActor func testFailureRetriesAndSignOutDiscardsPendingResult() async throws {
+        let cache = SessionInvitationLinkCache()
+        let failed = await cache.url(for: "session", owner: "host") { nil }
+        XCTAssertNil(failed)
+        let url = try XCTUnwrap(URL(string: "https://mymatmonkey.com/session/test"))
+        var release: CheckedContinuation<SessionInvitationLinkCache.Link?, Never>?
+        let preparation = Task {
+            await cache.url(for: "session", owner: "host") {
+                await withCheckedContinuation { release = $0 }
+            }
+        }
+        while release == nil { await Task.yield() }
+        cache.reset(owner: nil)
+        release?.resume(returning: .init(url: url, expiresAt: Date().addingTimeInterval(3600)))
+        let stale = await preparation.value
+        XCTAssertNil(stale, "An old account's request must never return a shareable URL after sign-out")
+        var calls = 0
+        let retried = await cache.url(for: "session", owner: "other") {
+            calls += 1
+            return .init(url: url, expiresAt: Date().addingTimeInterval(3600))
+        }
+        XCTAssertEqual(retried, url)
+        XCTAssertEqual(calls, 1)
+    }
+}
