@@ -44,6 +44,7 @@ protocol AppRuntime: AnyObject {
     func friendCode() async -> String?
     func connect(_ value: String) async -> String?
     func sessionInvitationURL(_ sessionID: String) async -> URL?
+    func prepareSessionInvitation(_ sessionID: String) async
     func copySessionLink(_ sessionID: String) async
     func copyOpenMatLink(_ openMatID: String) async -> Bool
     func saveFocus(_ sessionID: String, _ items: [TrainingFocus]) async -> Bool
@@ -62,6 +63,7 @@ protocol AppRuntime: AnyObject {
 }
 
 extension AppRuntime {
+    func prepareSessionInvitation(_ sessionID: String) async {}
     func submitComment(_ postID: String, text: String) -> CommentSubmission? {
         CommentSubmission(id: UUID(), save: Task { await perform("add_comment", ["post_id": postID, "body": text]) })
     }
@@ -909,6 +911,11 @@ final class AppModel {
 
     func sessionInvitationURL(_ id: String) async -> URL? {
         await runtime?.sessionInvitationURL(id)
+    }
+
+    func prepareSessionInvitation(_ id: String) async {
+        guard isLive, let session = findSession(id), session.organizer == "me", !isCompleted(session) else { return }
+        await runtime?.prepareSessionInvitation(id)
     }
 
     // MARK: Feedback
