@@ -695,6 +695,7 @@ final class LiveMatMindRuntime: AppRuntime {
         if model.snapshotOwner == userID {
             if (model.me?.text("name") ?? "").isEmpty { track("onboarding_step_viewed", screen: "profile_setup", properties: ["step_id": "profile_setup"]) }
             ui.loadMonkeyPrompt(account: userID, settingUp: (model.me?.text("name") ?? "").isEmpty)
+            Task { await ui.loadContactDiscovery(account: userID) }
         }
         ui.me = model.me.map(person) ?? Person(id: "me", name: "", belt: .white, stripes: 0, gym: "", hue: .coral)
         // Account email belongs only to you, never to the shared partner profiles.

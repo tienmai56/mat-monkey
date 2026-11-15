@@ -246,6 +246,7 @@ final class AppModel {
         editingMonkey = false; monkeyPromptVisible = false; monkeyPromptAnswered = true; monkeyAccount = nil
         extrasPromptVisible = false; extrasPromptAnswered = true; monkeyEditorStartsOnExtras = false
         widgetPromptVisible = false; widgetPromptAnswered = true; hasRhythmWidget = nil; announcedThisLaunch = false
+        phoneDiscoveryPromptVisible = false; phoneDiscoveryPromptAnswered = true
         calendarStampPromptVisible = false; calendarStampPromptAnswered = true; profileActivityRequest = nil
         openMatsWaitlisted = false; savingOpenMatsWaitlist = false; openMatsConfirmationVisible = false
         openMatBoard = OpenMatBoard(); openMatCity = nil; openMatCityGym = nil; savingOpenMat = false; openMatPreviewSeeded = false
@@ -337,7 +338,10 @@ final class AppModel {
     func resetPeopleLookup() {
         usernamePeople = [:]; pendingFollows = []; followGeneration = UUID()
         gymMates = []; gymMatesLoaded = nil
-        contactDiscovery = nil; onboardingRollCall = false; onboardingPhone = nil
+        contactDiscovery = nil; contactDiscoveryChecked = false; contactDiscoverySyncing = false
+        contactDiscoveryGeneration = UUID()
+        phoneDiscoveryPromptVisible = false; phoneDiscoveryPromptAnswered = true
+        onboardingRollCall = false; onboardingPhone = nil
         onboardingIntroductionVisible = false; onboardingIntroduction = .widgets; onboardingIntroductionAccount = nil
         onboardingIntroductionsStarted = false
     }
@@ -352,6 +356,11 @@ final class AppModel {
 
     /// "Let people with my number find me". nil until loaded.
     var contactDiscovery: ContactDiscovery?
+    /// The account check finished, even if the network could not return a status. What's-new
+    /// prompts wait for this so the phone invitation always gets first choice.
+    var contactDiscoveryChecked = false
+    @ObservationIgnored var contactDiscoverySyncing = false
+    @ObservationIgnored var contactDiscoveryGeneration = UUID()
     /// Profile onboarding stays active through the widget and monkey-stamp introductions.
     /// Contact matching happens after these sheets finish and never adds another onboarding screen.
     var onboardingRollCall = false
@@ -946,6 +955,9 @@ final class AppModel {
 
     // MARK: What's new
 
+    /// Existing members without an Auth-confirmed number get this once on Activity.
+    var phoneDiscoveryPromptVisible = false
+    private(set) var phoneDiscoveryPromptAnswered = true
     var calendarStampPromptVisible = false
     private(set) var calendarStampPromptAnswered = true
     /// Open Stats → Activity after the introduction closes. Never changes training history.
@@ -955,12 +967,39 @@ final class AppModel {
         !calendarStampPromptAnswered
     }
 
-    /// Introduce Stats → Activity monkey stamps before older announcements, once per account.
-    var shouldAnnounceCalendarStamp: Bool {
-        isSignedIn && !me.name.isEmpty && calendarStampAnnouncementPending && !announcedThisLaunch
+    private var phoneDiscoveryAnnouncementPending: Bool {
+        isLive && contactDiscoveryChecked && contactDiscovery?.phoneConfirmed == false
+            && !phoneDiscoveryPromptAnswered
+    }
+
+    private var contactDiscoveryReadyForAnnouncements: Bool {
+        !isLive || contactDiscoveryChecked
+    }
+
+    /// Confirmed new members skip this; existing members can answer once or keep Account
+    /// as the permanent way to add a number later.
+    var shouldAskForPhoneDiscovery: Bool {
+        isSignedIn && !me.name.isEmpty && phoneDiscoveryAnnouncementPending && !announcedThisLaunch
             && path.isEmpty && tab == .activity && !busy && !onboardingRollCall && !showDemoPanel
             && !editingMonkey && !monkeyPromptVisible && !extrasPromptVisible && !widgetPromptVisible
+            && !calendarStampPromptVisible && widgetQuickLogRequest == nil
+    }
+
+    /// Introduce Stats → Activity monkey stamps before older announcements, once per account.
+    var shouldAnnounceCalendarStamp: Bool {
+        isSignedIn && !me.name.isEmpty && contactDiscoveryReadyForAnnouncements
+            && !phoneDiscoveryAnnouncementPending && calendarStampAnnouncementPending && !announcedThisLaunch
+            && path.isEmpty && tab == .activity && !busy && !onboardingRollCall && !showDemoPanel
+            && !editingMonkey && !phoneDiscoveryPromptVisible && !monkeyPromptVisible && !extrasPromptVisible && !widgetPromptVisible
             && widgetQuickLogRequest == nil
+    }
+
+    /// Maybe later, a swipe, or a successful confirmation all retire this invitation.
+    func answerPhoneDiscoveryPrompt() {
+        phoneDiscoveryPromptAnswered = true
+        if isLive, let monkeyAccount {
+            UserDefaults.standard.set(true, forKey: Self.phoneDiscoveryPromptKey(monkeyAccount))
+        }
     }
 
     func answerCalendarStampPrompt() {
@@ -993,6 +1032,7 @@ final class AppModel {
     var shouldAskForMonkey: Bool {
         isSignedIn && !me.name.isEmpty && me.monkey == nil && !monkeyPromptAnswered
             && path.isEmpty && tab == .activity && !editingMonkey && !announcedThisLaunch
+            && contactDiscoveryReadyForAnnouncements && !phoneDiscoveryAnnouncementPending
             && !calendarStampAnnouncementPending
     }
 
@@ -1002,6 +1042,7 @@ final class AppModel {
         isSignedIn && !me.name.isEmpty && me.monkey?.hasExtras == false && !extrasPromptAnswered
             && path.isEmpty && tab == .activity && !editingMonkey && !monkeyPromptVisible
             && !announcedThisLaunch
+            && contactDiscoveryReadyForAnnouncements && !phoneDiscoveryAnnouncementPending
             && !calendarStampAnnouncementPending
     }
 
@@ -1010,6 +1051,7 @@ final class AppModel {
     var shouldAnnounceWidget: Bool {
         isSignedIn && !me.name.isEmpty && !widgetPromptAnswered && quickTrainingLogEnabled
             && hasRhythmWidget == false && !announcedThisLaunch
+            && contactDiscoveryReadyForAnnouncements && !phoneDiscoveryAnnouncementPending
             && (me.monkey != nil || monkeyPromptAnswered)
             && (me.monkey?.hasExtras != false || extrasPromptAnswered)
             && path.isEmpty && tab == .activity && !editingMonkey && !onboardingRollCall
@@ -1024,6 +1066,7 @@ final class AppModel {
     private static func extrasPromptKey(_ account: String) -> String { "matmonkeys.extrasPrompt.v2.\(account)" }
     private static func widgetPromptKey(_ account: String) -> String { "matmonkeys.widgetPrompt.\(account)" }
     private static func calendarStampPromptKey(_ account: String) -> String { "matmonkeys.profileStampPrompt.v1.\(account)" }
+    private static func phoneDiscoveryPromptKey(_ account: String) -> String { "matmonkeys.phoneDiscoveryPrompt.v1.\(account)" }
     private static func openMatsWaitlistKey(_ account: String) -> String { "matmonkeys.openMatsWaitlist.\(account)" }
 
     /// Installed app: reads whether the signed-in account already answered the invitations.
@@ -1036,6 +1079,7 @@ final class AppModel {
         extrasPromptAnswered = UserDefaults.standard.bool(forKey: Self.extrasPromptKey(account))
         widgetPromptAnswered = UserDefaults.standard.bool(forKey: Self.widgetPromptKey(account))
         calendarStampPromptAnswered = UserDefaults.standard.bool(forKey: Self.calendarStampPromptKey(account))
+        phoneDiscoveryPromptAnswered = UserDefaults.standard.bool(forKey: Self.phoneDiscoveryPromptKey(account))
         openMatsWaitlisted = UserDefaults.standard.bool(forKey: Self.openMatsWaitlistKey(account))
         loadFollowSuggestionState(account: account)
         // Someone setting up meets extras in the builder, then widgets and stamps.
@@ -2205,6 +2249,8 @@ final class AppModel {
         widgetPromptAnswered = true
         hasRhythmWidget = nil
         announcedThisLaunch = false
+        phoneDiscoveryPromptVisible = false
+        phoneDiscoveryPromptAnswered = true
         calendarStampPromptVisible = false
         calendarStampPromptAnswered = true
         profileActivityRequest = nil

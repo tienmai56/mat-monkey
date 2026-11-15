@@ -4627,6 +4627,48 @@ final class MonkeyTests: XCTestCase {
         XCTAssertTrue(skipped.shouldAnnounceWidget, "Maybe later on the monkey still hears about the widget")
     }
 
+    func testExistingMemberWithoutConfirmedPhoneGetsPhoneInvitationFirst() {
+        withWhatsNewAccount { account in
+            let ui = liveWhatsNewModel(account: account, calendarStampAnswered: false)
+            ui.contactDiscovery = .unconfirmed
+
+            XCTAssertTrue(ui.shouldAskForPhoneDiscovery)
+            XCTAssertFalse(ui.shouldAnnounceCalendarStamp, "The phone invitation comes before older announcements")
+            XCTAssertFalse(ui.shouldAnnounceWidget)
+            ui.noteAnnouncementShown()
+            XCTAssertFalse(ui.shouldAskForPhoneDiscovery, "What's-new sheets still show only once per launch")
+        }
+    }
+
+    func testPhoneInvitationAnswerIsAccountScopedAndConfirmedMembersSkipIt() {
+        withWhatsNewAccount { account in
+            let ui = liveWhatsNewModel(account: account)
+            ui.contactDiscovery = .unconfirmed
+            XCTAssertTrue(ui.shouldAskForPhoneDiscovery)
+            ui.answerPhoneDiscoveryPrompt()
+
+            let nextLaunch = liveWhatsNewModel(account: account)
+            nextLaunch.contactDiscovery = .unconfirmed
+            XCTAssertFalse(nextLaunch.shouldAskForPhoneDiscovery, "Maybe later or a swipe is remembered")
+
+            let other = liveWhatsNewModel(account: account + "-other", calendarStampAnswered: false)
+            other.contactDiscovery = .unconfirmed
+            XCTAssertTrue(other.shouldAskForPhoneDiscovery, "A different account gets its own invitation")
+            other.contactDiscovery = ContactDiscovery(phoneConfirmed: true, phoneHint: "4567", discoverable: true)
+            XCTAssertFalse(other.shouldAskForPhoneDiscovery, "A confirmed number needs no invitation")
+        }
+    }
+
+    func testWhatsNewWaitsForPhoneStatusBeforeChoosingAnAnnouncement() {
+        withWhatsNewAccount { account in
+            let ui = liveWhatsNewModel(account: account)
+            ui.contactDiscovery = nil
+            ui.contactDiscoveryChecked = false
+            XCTAssertFalse(ui.shouldAskForPhoneDiscovery)
+            XCTAssertFalse(ui.shouldAnnounceWidget, "A slower status request cannot let a lower-priority sheet win")
+        }
+    }
+
     func testWidgetAnnouncementDoesNotAppearOverOnboarding() {
         let ui = AppModel(live: false)
         ui.run(.widgetAnnouncement)
@@ -5056,6 +5098,9 @@ final class MonkeyTests: XCTestCase {
         ui.quickTrainingLogBackendAvailable = true
         ui.hasRhythmWidget = false
         ui.loadMonkeyPrompt(account: account, settingUp: settingUp)
+        // Existing announcement tests isolate their feature from the phone invitation.
+        ui.contactDiscovery = ContactDiscovery(phoneConfirmed: true, phoneHint: "1234", discoverable: true)
+        ui.contactDiscoveryChecked = true
         // Existing announcement tests isolate the older flows; calendar tests opt in above.
         if calendarStampAnswered { ui.answerCalendarStampPrompt() }
         return ui
@@ -5064,7 +5109,7 @@ final class MonkeyTests: XCTestCase {
     private func withWhatsNewAccount(_ body: (String) -> Void) {
         let account = "whats-new-test-\(UUID().uuidString)"
         defer {
-            for prefix in ["monkeyPrompt", "extrasPrompt", "extrasPrompt.v2", "widgetPrompt", "calendarStampPrompt.v1", "profileStampPrompt.v1"] {
+            for prefix in ["monkeyPrompt", "extrasPrompt", "extrasPrompt.v2", "widgetPrompt", "calendarStampPrompt.v1", "profileStampPrompt.v1", "phoneDiscoveryPrompt.v1"] {
                 UserDefaults.standard.removeObject(forKey: "matmonkeys.\(prefix).\(account)")
             }
         }

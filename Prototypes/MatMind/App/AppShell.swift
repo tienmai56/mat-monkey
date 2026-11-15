@@ -107,7 +107,8 @@ private struct ProfileOnboardingIntroduction: View {
 /// Members who joined before monkeys get one invitation on Activity once the feed is up,
 /// and members whose monkey predates extras get one new-gear sheet the same way;
 /// the builder opens over whatever screen is showing and closes back onto it.
-/// The Stats Activity stamp introduction takes priority; older invitations wait for later launches.
+/// Existing members without a confirmed phone come first, then the Stats Activity stamp introduction;
+/// older invitations wait for later launches.
 /// One of these sheets per launch, so they never stack.
 private struct MonkeyPresentation: ViewModifier {
     @Environment(AppModel.self) private var mm
@@ -115,6 +116,7 @@ private struct MonkeyPresentation: ViewModifier {
     @State private var buildAfterPrompt = false
     @State private var tryOnAfterPrompt = false
     @State private var showCalendarAfterPrompt = false
+    @State private var phoneDiscoveryAccount: String?
     @State private var calendarStampAccount: String?
     // The installed app uses UIKit's SceneDelegate + UIHostingController. Its SwiftUI
     // scenePhase may remain inactive, so use UIApplication for presentation readiness.
@@ -129,6 +131,25 @@ private struct MonkeyPresentation: ViewModifier {
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
                 applicationActive = false
+            }
+            .task(id: mm.shouldAskForPhoneDiscovery && applicationActive) {
+                guard mm.shouldAskForPhoneDiscovery, applicationActive else { return }
+                do { try await Task.sleep(for: .seconds(1.2)) } catch { return }
+                guard mm.shouldAskForPhoneDiscovery, applicationActive else { return }
+                phoneDiscoveryAccount = mm.quickLogAccount
+                mm.phoneDiscoveryPromptVisible = true
+            }
+            .sheet(isPresented: $mm.phoneDiscoveryPromptVisible, onDismiss: {
+                // Both Maybe later and a swipe retire this invitation. A successful
+                // confirmation also comes through here after discovery is switched on.
+                guard mm.isSignedIn, mm.quickLogAccount == phoneDiscoveryAccount else { return }
+                mm.answerPhoneDiscoveryPrompt()
+            }) {
+                PhoneDiscoveryPromptSheet(
+                    onDone: { mm.phoneDiscoveryPromptVisible = false },
+                    onLater: { mm.phoneDiscoveryPromptVisible = false }
+                )
+                .onAppear { mm.noteAnnouncementShown() }
             }
             .task(id: mm.shouldAnnounceCalendarStamp && applicationActive) {
                 guard mm.shouldAnnounceCalendarStamp, applicationActive else { return }
