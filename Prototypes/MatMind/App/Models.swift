@@ -46,8 +46,13 @@ struct Friendship: Identifiable, Hashable {
     }
 }
 
+struct CommentSubmission {
+    let id: UUID
+    let save: Task<Bool, Never>
+}
+
 struct Comment: Identifiable, Hashable {
-    let id = UUID()
+    var id = UUID()
     var who: String
     var text: String
     var fresh = false
@@ -55,6 +60,7 @@ struct Comment: Identifiable, Hashable {
     var cloudID: String?
     /// The recorded posting time; nil for older comments without a timestamp.
     var createdAt: Date? = nil
+    var sending = false
 }
 
 struct Post: Identifiable, Hashable {
@@ -820,3 +826,4 @@ enum SessionMedia {
         sources.count <= limit && Set(sources).count == sources.count
     }
 }
+

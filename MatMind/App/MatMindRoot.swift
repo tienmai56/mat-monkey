@@ -587,6 +587,15 @@ final class LiveMatMindRuntime: AppRuntime {
     private var deletingPosts: Set<String> = []
     /// Comments deleted on this device whose delete is still in flight, hidden the same way.
     private var deletingComments: Set<String> = []
+    private struct PendingComment {
+        let postID: String
+        let owner: String
+        let comment: Comment
+        let knownIDs: Set<String>
+        var saved = false
+    }
+    private var pendingComments: [PendingComment] = []
+    private var commentIDs: [String: UUID] = [:]
     /// One quiet reload after a burst of quick logs, instead of a full reload per tap.
     private var quickLogRefresh: Task<Void, Never>?
     private var presentedLogMatches: Set<String> = []
@@ -655,6 +664,9 @@ final class LiveMatMindRuntime: AppRuntime {
             mediaKeys = [:]; mediaPhotos = [:]; publishKeys = [:]; publishRequests = [:]
             uploadedSessionPhotos = [:]
             presentedLogMatches = []
+            pendingComments = []
+            commentIDs = [:]
+            ui.failedCommentDrafts = [:]
             photoOwner = model.userID
             Task { await MMImageLoader.shared.removeAll() }
         }
@@ -768,7 +780,7 @@ final class LiveMatMindRuntime: AppRuntime {
                         date: dateText(date, "EEE, MMM d"), ago: RelativeDateTimeFormatter().localizedString(for: row.date("published_at") ?? date, relativeTo: Date()),
                         photo: photos[row.text("media_id")], participants: model.snapshot.tags.filter { $0.text("post_id") == row.id && $0.flag("visible") }.map { localID($0.text("user_id")) },
                         caption: row.text("caption"), likes: model.snapshot.likes.filter { $0.text("post_id") == row.id }.map { localID($0.text("user_id")) }, extraLikes: 0,
-                        comments: model.snapshot.comments.filter { $0.text("post_id") == row.id && !deletingComments.contains($0.id) }.map { Comment(who: localID($0.text("author")), text: $0.text("body"), cloudID: $0.id, createdAt: $0.date("created_at")) },
+                        comments: postComments(row.id),
                         focusItems: model.session(row.text("session_id")).map { SessionNoteCodec.decode($0.text("note")).focus } ?? [],
                         occurredAt: date, media: (row.values["media_ids"]?.strings ?? []).compactMap { photos[$0] },
                         expectedMediaCount: row.values["media_ids"]?.strings.count ?? (row.text("media_id").isEmpty ? 0 : 1),
@@ -1152,6 +1164,71 @@ final class LiveMatMindRuntime: AppRuntime {
     func setLike(_ postID: String, liked: Bool) {
         model.setLike(postID, liked: liked)
         sync()
+    }
+    /// Publish in the button handler, before scheduling any network work.
+    func submitComment(_ postID: String, text: String) -> CommentSubmission? {
+        if photoOwner != model.userID { sync() }
+        guard let owner = model.userID,
+              model.snapshot.posts.contains(where: { $0.id == postID }),
+              !pendingComments.contains(where: { $0.postID == postID && $0.comment.text == text && !$0.saved }) else { return nil }
+        let comment = Comment(who: "me", text: text, createdAt: Date(), sending: true)
+        pendingComments.append(PendingComment(postID: postID, owner: owner, comment: comment,
+                                             knownIDs: Set(model.snapshot.comments.map(\.id))))
+        syncComments(postID)
+        let save = Task { [self] in
+            let saved = await model.addComment(postID: postID, body: text)
+            guard model.userID == owner,
+                  let index = pendingComments.firstIndex(where: { $0.comment.id == comment.id }) else { return false }
+            if saved {
+                pendingComments[index].saved = true
+            } else {
+                pendingComments.remove(at: index)
+                ui.failedCommentDrafts[postID] = text
+            }
+            syncComments(postID)
+            return saved
+        }
+        return CommentSubmission(id: comment.id, save: save)
+    }
+
+    private func syncComments(_ postID: String) {
+        guard model.snapshot.posts.contains(where: { $0.id == postID }) else {
+            ui.posts.removeAll { $0.id == postID }
+            return
+        }
+        let comments = postComments(postID)
+        if let index = ui.posts.firstIndex(where: { $0.id == postID }) {
+            ui.posts[index].comments = comments
+        }
+    }
+
+    private func postComments(_ postID: String) -> [Comment] {
+        let rows = model.snapshot.comments.filter { $0.text("post_id") == postID && !deletingComments.contains($0.id) }
+        var unmatched: [Comment] = []
+        var confirmed: Set<UUID> = []
+        var matchedRows: Set<String> = []
+        for pending in pendingComments where pending.postID == postID && pending.owner == model.userID {
+            // The existing command returns no comment ID. Match only new rows by
+            // this author, consuming each once even for repeated identical text.
+            if let row = rows.first(where: { !pending.knownIDs.contains($0.id) && !matchedRows.contains($0.id)
+                && (commentIDs[$0.id] == nil || commentIDs[$0.id] == pending.comment.id)
+                && $0.text("author") == pending.owner && $0.text("body") == pending.comment.text }) {
+                commentIDs[row.id] = pending.comment.id
+                matchedRows.insert(row.id)
+                if pending.saved { confirmed.insert(pending.comment.id) }
+            } else {
+                var comment = pending.comment
+                comment.sending = !pending.saved
+                unmatched.append(comment)
+            }
+        }
+        pendingComments.removeAll { confirmed.contains($0.comment.id) }
+        return rows.map { row in
+            let id = commentIDs[row.id] ?? UUID(uuidString: row.id) ?? UUID()
+            commentIDs[row.id] = id
+            return Comment(id: id, who: localID(row.text("author")), text: row.text("body"),
+                           cloudID: row.id, createdAt: row.date("created_at"))
+        } + unmatched
     }
     func perform(_ operation: String, _ payload: [String: Any]) async -> Bool {
         if operation == "add_comment", let id = payload["post_id"] as? String, let body = payload["body"] as? String {
@@ -1679,3 +1756,4 @@ final class LiveMatMindRuntime: AppRuntime {
         AnyView(NavigationStack { PreviousTrainingDataScreen(model: model.archive, exportOnly: true) })
     }
 }
+
