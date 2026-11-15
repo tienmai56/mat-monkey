@@ -11,6 +11,7 @@ protocol AppRuntime: AnyObject {
     func signOut() async
     func perform(_ operation: String, _ payload: [String: Any]) async -> Bool
     func setLike(_ postID: String, liked: Bool)
+    func submitComment(_ postID: String, text: String) -> CommentSubmission?
     /// Someone's training partners, or nil when you can't see their list.
     func partners(of personID: String) async -> [Person]?
     func searchUsernames(_ query: String) async throws -> [Person]
@@ -59,6 +60,9 @@ protocol AppRuntime: AnyObject {
 }
 
 extension AppRuntime {
+    func submitComment(_ postID: String, text: String) -> CommentSubmission? {
+        CommentSubmission(id: UUID(), save: Task { await perform("add_comment", ["post_id": postID, "body": text]) })
+    }
     func gymMates() async -> [Person]? { nil }
     func openMatBoard(city: String) async -> OpenMatBoard? { nil }
     func copyOpenMatLink(_ openMatID: String) async -> Bool { false }
@@ -1098,9 +1102,24 @@ final class AppModel {
         }
     }
 
+    var failedCommentDrafts: [String: String] = [:]
+
+    func submitComment(_ id: String, _ text: String) -> CommentSubmission? {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return nil }
+        if isLive {
+            guard let submission = runtime?.submitComment(id, text: body) else { return nil }
+            failedCommentDrafts[id] = nil
+            return submission
+        }
+        failedCommentDrafts[id] = nil
+        let comment = Comment(who: "me", text: body, createdAt: Date())
+        updatePost(id) { $0.comments.append(comment) }
+        return CommentSubmission(id: comment.id, save: Task { true })
+    }
+
     func comment(_ id: String, _ text: String) {
-        if isLive { send("add_comment", ["post_id": id, "body": text]); return }
-        updatePost(id) { $0.comments.append(Comment(who: "me", text: text, fresh: true, createdAt: Date())) }
+        _ = submitComment(id, text)
     }
 
     /// Your own comments, and any comment on a post you organized, can be deleted.

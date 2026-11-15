@@ -1147,6 +1147,9 @@ struct PostCard: View {
                     .foregroundStyle(MMColor.textTertiary)
             }
             CommentComposer(post: post, text: $commentText, sending: sendingComment, onSend: sendComment)
+                .onAppear {
+                    if commentText.isEmpty { commentText = mm.failedCommentDrafts[post.id] ?? "" }
+                }
             Button("Hide comments") { toggleComments() }
                 .mmFont(.body, 13, .medium, lineHeight: 1)
                 .foregroundStyle(MMColor.textTertiary)
@@ -1172,18 +1175,14 @@ struct PostCard: View {
     private func sendComment() {
         let trimmed = commentText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !sendingComment else { return }
-        if let runtime = mm.runtime {
-            sendingComment = true
-            Task { @MainActor in
-                defer { sendingComment = false }
-                if await runtime.perform("add_comment", ["post_id": post.id, "body": trimmed]),
-                   commentText.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed {
-                    commentText = ""
-                }
+        guard let submission = mm.submitComment(post.id, trimmed) else { return }
+        commentText = ""
+        sendingComment = true
+        Task { @MainActor in
+            defer { sendingComment = false }
+            if !(await submission.save.value), commentText.isEmpty {
+                commentText = trimmed
             }
-        } else {
-            withAnimation(MMMotion.easeOut(MMMotion.base)) { mm.comment(post.id, trimmed) }
-            commentText = ""
         }
     }
 
@@ -1417,6 +1416,9 @@ struct PostDetailScreen: View {
                 .padding(.horizontal, 12)
             } footer: {
                 CommentComposer(post: post, text: $text, autoFocus: focusComment, sending: sending) { send(post) }
+                    .onAppear {
+                        if text.isEmpty { text = mm.failedCommentDrafts[post.id] ?? "" }
+                    }
             }
             .modifier(PostOptionsModifier(postID: post.id, isPresented: $showMenu))
             .onChange(of: postedCommentID) { _, commentID in
@@ -1431,19 +1433,15 @@ struct PostDetailScreen: View {
     private func send(_ post: Post) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !sending else { return }
+        guard let submission = mm.submitComment(post.id, trimmed) else { return }
+        text = ""
+        postedCommentID = submission.id
         sending = true
         Task { @MainActor in
             defer { sending = false }
-            if let runtime = mm.runtime {
-                guard await runtime.perform("add_comment", ["post_id": post.id, "body": trimmed]) else { return }
-            } else {
-                mm.comment(post.id, trimmed)
+            if !(await submission.save.value), text.isEmpty {
+                text = trimmed
             }
-            // The runtime has synced the saved comment before returning success.
-            // Target the row itself so it sits above the composer and keyboard.
-            postedCommentID = mm.post(post.id)?.comments.last(where: { $0.who == "me" && $0.text == trimmed })?.id
-            if text.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed { text = "" }
-            mm.showToast("Comment posted", .success)
         }
     }
 }
@@ -1617,7 +1615,7 @@ private struct CommentRow: View {
     @State private var confirmingDelete = false
 
     /// Live comments need their cloud ID before they can be reported or deleted.
-    private var actionable: Bool { postID != nil && (!mm.isLive || comment.cloudID != nil) }
+    private var actionable: Bool { !comment.sending && postID != nil && (!mm.isLive || comment.cloudID != nil) }
 
     /// Someone else's comment that can be reported.
     private var reportable: Bool { actionable && comment.who != "me" }
@@ -1632,7 +1630,9 @@ private struct CommentRow: View {
         var name = MMRun.person(person, 13, .bold)
         name.monkeySize = 16
         var runs = [name]
-        if let createdAt = comment.createdAt {
+        if comment.sending {
+            runs.append(.body(" · Sending…", 12, color: MMColor.textTertiary))
+        } else if let createdAt = comment.createdAt {
             let time = createdAt.formatted(.relative(presentation: .numeric, unitsStyle: .narrow))
             runs.append(.body(" · \(time)", 12, color: MMColor.textTertiary))
         }
