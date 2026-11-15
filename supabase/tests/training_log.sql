@@ -10,6 +10,7 @@ select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002'
 set local role authenticated;
 do $$begin
  if has_table_privilege('authenticated','public.quick_logs','INSERT')
+ or has_table_privilege('authenticated','public.quick_log_settings','INSERT')
  or has_table_privilege('authenticated','public.training_actions','SELECT')
  or has_function_privilege('authenticated','private.training_command(text,jsonb)','EXECUTE')
  or has_table_privilege('anon','public.quick_logs','SELECT') then
@@ -17,6 +18,21 @@ do $$begin
  end if;
 end$$;
 select public.command('create_quick_log',jsonb_build_object('id','30000000-0000-0000-0000-000000000001','logged_on',current_date,'timezone','UTC'),gen_random_uuid());
+do $$begin
+ if exists(select 1 from public.quick_log_settings) then raise exception 'Legacy quick log blocked device-cache migration'; end if;
+end$$;
+select public.command('save_quick_log_techniques','{"techniques":[{"id":"guillotine","name":"Guillotine"}]}',gen_random_uuid());
+select public.command('save_quick_log_hits','{"id":"30000000-0000-0000-0000-000000000001","hits":[{"id":"guillotine","name":"Guillotine","count":2}]}',gen_random_uuid());
+do $$declare snap jsonb:=public.snapshot(); begin
+ if snap->'quick_log_techniques' <> '[{"id":"guillotine","name":"Guillotine"}]'::jsonb then raise exception 'Technique list did not reach snapshot'; end if;
+ if snap#>>'{quick_logs,0,hits,0,count}' <> '2' then raise exception 'Quick log hits did not reach snapshot'; end if;
+ begin
+  perform public.command('save_quick_log_hits','{"id":"30000000-0000-0000-0000-000000000001","hits":[{"id":"guillotine","name":"Guillotine","count":-1}]}',gen_random_uuid());
+  raise exception 'Invalid hit count accepted';
+ exception when others then
+  if sqlerrm='Invalid hit count accepted' then raise; end if;
+ end;
+end$$;
 -- A same-day plan must have started; timezone cannot bypass the timestamp guard.
 reset role;
 insert into public.sessions(id,organizer,title,starts_at,timezone,venue) values
@@ -65,6 +81,7 @@ select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001'
 set local role authenticated;
 do $$begin
  if exists(select 1 from public.quick_logs) then raise exception 'Quick logs leaked to host'; end if;
+ if exists(select 1 from public.quick_log_settings) then raise exception 'Quick log settings leaked to host'; end if;
 end$$;
 select public.command('mark_training_done','{"session_id":"20000000-0000-0000-0000-000000000001","action_id":"40000000-0000-0000-0000-000000000002"}',gen_random_uuid());
 do $$begin
@@ -82,6 +99,7 @@ select public.command('undo_training_done','{"action_id":"40000000-0000-0000-000
 reset role;
 do $$begin
  if (select count(*) from public.quick_logs)<>2 then raise exception 'Undo lost merged log'; end if;
+ if (select hits#>>'{0,count}' from public.quick_logs where id='30000000-0000-0000-0000-000000000001')<>'2' then raise exception 'Undo lost quick log hits'; end if;
  if exists(select 1 from public.session_participants where attended) then raise exception 'Undo retained attendance'; end if;
 end$$;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',true);
@@ -92,7 +110,7 @@ select public.command('prepare_media','{"session_id":"20000000-0000-0000-0000-00
 insert into storage.objects(bucket_id,name) select 'session-photos',object_key from public.media_assets where id=:'completed_media';
 select public.command('save_session_photo',jsonb_build_object('session_id','20000000-0000-0000-0000-000000000001','media_id',:'completed_media'),gen_random_uuid());
 do $$declare snap jsonb:=public.snapshot(); begin
- if not (snap ?& array['quick_logs','training_days','log_matches','shared_session_ids']) then raise exception 'Live feature snapshot fields missing'; end if;
+ if not (snap ?& array['quick_logs','quick_log_details_available','quick_log_techniques','training_days','log_matches','shared_session_ids']) then raise exception 'Live feature snapshot fields missing'; end if;
  if not exists(select 1 from public.media_assets where state='ready') then raise exception 'Completed session photo was not saved'; end if;
 end$$;
 select public.command('complete_and_publish','{"session_id":"20000000-0000-0000-0000-000000000001","caption":"Good rolls","attendees":["10000000-0000-0000-0000-000000000001","10000000-0000-0000-0000-000000000002"]}',gen_random_uuid());

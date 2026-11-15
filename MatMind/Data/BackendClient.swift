@@ -76,6 +76,10 @@ struct SocialSnapshot: Codable, Equatable {
     var session_photo_comments_available: Bool? = nil
     var photo_comments: [SocialRow]? = nil
     var quick_logs: [SocialRow]? = nil
+    /// Optional rollout fields. A present `available` flag with nil techniques means
+    /// this account has not migrated its device cache to the server yet.
+    var quick_log_details_available: Bool? = nil
+    var quick_log_techniques: [SocialRow]? = nil
     var log_matches: [SocialRow]? = nil
     var training_days: [SocialRow]? = nil
     var shared_session_ids: [String]? = nil

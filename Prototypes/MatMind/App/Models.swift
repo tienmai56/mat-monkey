@@ -720,6 +720,8 @@ struct QuickLog: Identifiable, Hashable {
     var loggedOn: String
     var loggedAt: Date
     var timezone: String
+    /// Server-backed private details. Older snapshots decode as an empty list.
+    var hits: [QuickLogHit] = []
 
     /// Postgres serializes UUIDs in lowercase; local details use the same key.
     /// Keep non-UUID preview identifiers unchanged.
