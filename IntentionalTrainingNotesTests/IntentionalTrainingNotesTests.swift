@@ -3663,15 +3663,33 @@ final class BackendSessionTests: XCTestCase {
         ui.runtime = runtime
         runtime.sync()
 
-        let save = Task { await runtime.perform("add_comment", ["post_id": "post", "body": "Great rounds"]) }
+        ui.calendarSnapshotReady = true
+        let submission = try XCTUnwrap(ui.submitComment("post", " Great rounds "))
+        XCTAssertTrue(ui.calendarSnapshotReady, "Sending updates only the thread, without rebuilding calendar state")
+        XCTAssertEqual(ui.post("post")?.comments.map(\.text), ["Great rounds"], "The row appears in the tap, before yielding")
+        XCTAssertEqual(ui.post("post")?.comments.first?.id, submission.id)
+        XCTAssertEqual(ui.post("post")?.comments.first?.sending, true)
+        XCTAssertNil(ui.post("post")?.comments.first?.cloudID)
+        XCTAssertNil(ui.submitComment("post", "Great rounds"), "A repeated tap must not create another request")
         await fulfillment(of: [started], timeout: 5)
         XCTAssertFalse(model.busy)
         XCTAssertFalse(ui.busy)
+        runtime.sync()
+        XCTAssertEqual(ui.post("post")?.comments.first?.id, submission.id, "An unrelated sync retains the optimistic row")
+        model.snapshot.comments = [SocialRow(values: ["id": .string("saved-comment"), "post_id": .string("post"),
+            "author": .string("owner"), "body": .string("Great rounds")])]
+        runtime.sync()
+        XCTAssertEqual(ui.post("post")?.comments.count, 1, "A read that sees the saved row must not duplicate it")
+        XCTAssertEqual(ui.post("post")?.comments.first?.id, submission.id)
         await fixture.releaseComments()
-        let saved = await save.value
+        let saved = await submission.save.value
         XCTAssertTrue(saved)
         XCTAssertEqual(ui.post("post")?.comments.map(\.text), ["Great rounds"])
         XCTAssertEqual(ui.post("post")?.comments.first?.cloudID, "saved-comment")
+        XCTAssertEqual(ui.post("post")?.comments.first?.sending, false)
+        XCTAssertEqual(ui.post("post")?.comments.first?.id, submission.id, "Confirmation must reuse the same row")
+        runtime.sync()
+        XCTAssertEqual(ui.post("post")?.comments.first?.id, submission.id, "Later syncs must not recreate comment rows")
         let requests = await fixture.requests
         XCTAssertEqual(requests.map { $0.url?.path }, ["/rest/v1/rpc/command", "/rest/v1/rpc/post_details"])
         let detail = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(requests.last?.httpBody)) as? [String: String])
@@ -3692,6 +3710,83 @@ final class BackendSessionTests: XCTestCase {
         XCTAssertFalse(model.busy)
         let requests = await fixture.requests
         XCTAssertEqual(requests.map { $0.url?.path }, ["/rest/v1/rpc/command"])
+    }
+
+    @MainActor
+    func testOptimisticCommentFailureRemovesRowAndKeepsRecoverableDraft() async throws {
+        let started = expectation(description: "Rejected comment in flight")
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(),
+                                         commentStarted: started, holdComments: true, commentStatus: 403)
+        let credential = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
+        let (client, _) = try makeClient(credential: credential, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        model.userID = "owner"
+        model.snapshot.posts = [SocialRow(values: ["id": .string("post"), "author": .string("owner")])]
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
+        ui.runtime = runtime
+        runtime.sync()
+        let submission = try XCTUnwrap(ui.submitComment("post", "Keep this draft"))
+        XCTAssertEqual(ui.post("post")?.comments.count, 1)
+        await fulfillment(of: [started], timeout: 5)
+        await fixture.releaseComments()
+        let saved = await submission.save.value
+        XCTAssertFalse(saved)
+        XCTAssertEqual(ui.post("post")?.comments.count, 0)
+        XCTAssertEqual(ui.failedCommentDrafts["post"], "Keep this draft", "Failure survives leaving the composer")
+        XCTAssertNotNil(model.error)
+        runtime.sync()
+        XCTAssertEqual(ui.post("post")?.comments.count, 0)
+    }
+
+    @MainActor
+    func testSavedCommentSurvivesFailedConfirmationReadAndReconcilesLater() async throws {
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(), commentDetailsStatus: 503)
+        let credential = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
+        let (client, _) = try makeClient(credential: credential, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        model.userID = "owner"
+        model.snapshot.posts = [SocialRow(values: ["id": .string("post"), "author": .string("owner")])]
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
+        ui.runtime = runtime
+        runtime.sync()
+        let submission = try XCTUnwrap(ui.submitComment("post", "Great rounds"))
+        let saved = await submission.save.value
+        XCTAssertTrue(saved, "A successful write must not become a retry when the follow-up read fails")
+        XCTAssertEqual(ui.post("post")?.comments.map(\.id), [submission.id])
+        XCTAssertEqual(ui.post("post")?.comments.first?.sending, false)
+        XCTAssertTrue(ui.failedCommentDrafts.isEmpty)
+        await fixture.setCommentDetailsStatus(200)
+        await model.hydratePost("post")
+        runtime.sync()
+        XCTAssertEqual(ui.post("post")?.comments.map(\.id), [submission.id])
+        XCTAssertEqual(ui.post("post")?.comments.first?.cloudID, "saved-comment")
+    }
+
+    @MainActor
+    func testPendingCommentCannotReturnAfterSignOut() async throws {
+        let started = expectation(description: "Comment in flight during sign-out")
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(),
+                                         commentStarted: started, holdComments: true, commentStatus: 403)
+        let credential = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
+        let (client, _) = try makeClient(credential: credential, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        model.userID = "owner"
+        model.snapshot.posts = [SocialRow(values: ["id": .string("post"), "author": .string("owner")])]
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
+        ui.runtime = runtime
+        runtime.sync()
+        let submission = try XCTUnwrap(ui.submitComment("post", "Private draft"))
+        await fulfillment(of: [started], timeout: 5)
+        model.userID = nil
+        runtime.sync()
+        await fixture.releaseComments()
+        let saved = await submission.save.value
+        XCTAssertFalse(saved)
+        XCTAssertTrue(ui.posts.isEmpty)
+        XCTAssertTrue(ui.failedCommentDrafts.isEmpty)
     }
 
     @MainActor
@@ -3952,6 +4047,7 @@ private actor BackendHTTPFixture {
     private var holdComments: Bool
     private var commentWaiters: [CheckedContinuation<Void, Never>] = []
     private var savedComment: [String: String]?
+    private var commentDetailsStatus: Int
     private let acknowledgementStarted: XCTestExpectation?
     private var holdAcknowledgements: Bool
     private var acknowledgementWaiters: [CheckedContinuation<Void, Never>] = []
@@ -3968,7 +4064,8 @@ private actor BackendHTTPFixture {
          snapshotError: URLError.Code? = nil, snapshotStarted: XCTestExpectation? = nil, holdSnapshots: Bool = false, loseCreateResponseAt: Int? = nil, rhythmRows: [RhythmSession] = [], usernameRows: [SocialRow] = [], followUsernameStatus: Int = 200,
          likeStarted: XCTestExpectation? = nil, holdLikes: Bool = false, likeStatus: Int = 200,
          acknowledgementStarted: XCTestExpectation? = nil, openMatSharing: Bool = false,
-         commentStarted: XCTestExpectation? = nil, holdComments: Bool = false, commentStatus: Int = 200) {
+         commentStarted: XCTestExpectation? = nil, holdComments: Bool = false, commentStatus: Int = 200,
+         commentDetailsStatus: Int = 200) {
         self.failureStatus = failureStatus
         self.failureBody = failureBody
         self.rejectFreshToken = rejectFreshToken
@@ -3990,7 +4087,10 @@ private actor BackendHTTPFixture {
         self.commentStarted = commentStarted
         self.holdComments = holdComments
         self.commentStatus = commentStatus
+        self.commentDetailsStatus = commentDetailsStatus
     }
+
+    func setCommentDetailsStatus(_ status: Int) { commentDetailsStatus = status }
 
     func releaseComments() {
         holdComments = false
@@ -4056,6 +4156,7 @@ private actor BackendHTTPFixture {
             return (200, try JSONEncoder().encode(usernameRows))
         }
         if request.url?.path == "/rest/v1/rpc/post_details", let savedComment {
+            if commentDetailsStatus != 200 { return (commentDetailsStatus, Data(#"{"message":"Thread unavailable"}"#.utf8)) }
             return (200, try JSONSerialization.data(withJSONObject: [
                 "posts": [["id": savedComment["post_id"]!, "author": "owner"]],
                 "comments": [savedComment]
@@ -7245,3 +7346,4 @@ final class OpenMatTests: XCTestCase {
         XCTAssertTrue(ui.openMatBoard.alerts, "City open mat alerts are on by default")
     }
 }
+
