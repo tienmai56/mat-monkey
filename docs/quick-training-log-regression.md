@@ -48,7 +48,7 @@ Use explicit UI preview mode for sample records; use two test accounts for live 
 
 ## Verification
 
-Local checks validate the diff and icon assets; native builds and tests require macOS/Xcode. Xcode build, archive and XCTest are checked by the PR's existing GitHub Actions workflow before merge. Migration `20261116130000_sync_quick_log_details.sql` adds owner-private server storage for the technique list and per-log hit snapshots while preserving the existing command dispatcher, RLS boundary, matched-log Undo, and date-based stamps.
+Local checks validate the diff and icon assets; native builds and tests require macOS/Xcode. Xcode build, archive and XCTest are checked by the PR's existing GitHub Actions workflow before merge. Migration `20261116130000_sync_quick_log_details.sql` adds owner-private server storage; `20261116140000_recovery_safe_quick_log_merge.sql` lets each install add recoverable legacy details without overwriting a server-created, edited or cleared count. Both preserve the dispatcher, RLS boundary, matched-log Undo and date-based stamps.
 
 ## Technique sheet
 
@@ -58,5 +58,5 @@ Local checks validate the diff and icon assets; native builds and tests require 
 - Edit → remove → Undo restores the technique’s position and draft count. Remove every technique, close and reopen: the list stays empty with Add technique available. Removing a technique never changes already saved logs.
 - Close the sheet after adding/removing without saving reps: the latest list still appears next time. Repeat on an older date and relaunch the preview: latest edits win. Daily counts start fresh, and older-week entries display saved name/count snapshots.
 - Save failure retains draft counts and offers retry without adding an entry. Undoing a saved log removes its rep details but keeps list edits. Switching accounts during a save cannot copy reps, list state, Undo or success feedback into the next account.
-- **Storage boundary:** live-account technique preferences and per-log rep details are stored on the server behind owner-only RLS and validated command writes. The account-scoped device copy remains an offline cache and is migrated atomically the first time the upgraded backend is seen. The preview remains local-only.
+- **Storage boundary:** live-account technique preferences and per-log rep details are stored on the server behind owner-only RLS and validated command writes. Each install keeps its account-scoped offline cache until one additive recovery merge succeeds. Missing device-only details can fill untouched server logs even when another device created settings first; later server edits and explicit clears always win. The preview remains local-only.
 - Check a narrow phone, a long technique list, keyboard focus/scrolling, large Dynamic Type, VoiceOver control labels and Reduce Motion. The sheet grows as content is added and scrolls at the system height limit; scroll to Save log with the keyboard open.
