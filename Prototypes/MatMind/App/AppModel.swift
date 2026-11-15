@@ -492,6 +492,7 @@ final class AppModel {
     var trainingUndoToastID: UUID?
     var trainingUndoSessionID: String?
     private(set) var savingTraining = false
+    private var removingQuickLogDays: Set<String> = []
     private var trainingGeneration = UUID()
     /// Live quick logs saved (or still saving) on this device that no snapshot has returned yet.
     /// A snapshot replaces the list, so these stay on screen until the server sends them back.
@@ -528,7 +529,7 @@ final class AppModel {
         savingTraining = false
         trainingUndo = nil; trainingUndoToastID = nil; trainingUndoSessionID = nil
         localQuickLogs = [:]; quickLogSaves = [:]; trainingUndoQuickLogID = nil
-        deletedQuickLogIDs = []; quickLogDeletes = [:]
+        deletedQuickLogIDs = []; quickLogDeletes = [:]; removingQuickLogDays = []
     }
 
     /// Full 17-week read, separate from the bounded Training list. nil uses the loaded session page.
@@ -2583,7 +2584,7 @@ extension AppModel {
             trainingGeneration = UUID()
             savingTraining = false
             trainingUndo = nil; trainingUndoToastID = nil; trainingUndoSessionID = nil
-            deletedQuickLogIDs = []; quickLogDeletes = [:]
+            deletedQuickLogIDs = []; quickLogDeletes = [:]; removingQuickLogDays = []
         }
         quickLogAccount = account
         quickLogDefaults = defaults
@@ -2938,7 +2939,8 @@ extension AppModel {
         return true
     }
     func canRemoveQuickLog(on date: Date) -> Bool {
-        trainingTap(date) != .disabled && !dayLogs(date).isEmpty
+        quickTrainingLogEnabled && trainingTap(date) != .disabled
+            && !removingQuickLogDays.contains(TrainingCalendar.key(date)) && !dayLogs(date).isEmpty
     }
     /// The strip removes one private log, never a planned session or confirmed attendance.
     @discardableResult func removeLatestQuickLog(on date: Date, inline: Bool = false) async -> Bool {
@@ -2947,8 +2949,9 @@ extension AppModel {
                   $0.loggedAt == $1.loggedAt ? $0.id < $1.id : $0.loggedAt < $1.loggedAt
               }) else { return false }
         let generation = trainingGeneration
-        savingTraining = true
-        defer { if generation == trainingGeneration { savingTraining = false } }
+        let day = TrainingCalendar.key(date)
+        removingQuickLogDays.insert(day)
+        defer { if generation == trainingGeneration { removingQuickLogDays.remove(day) } }
         let saved = await deleteQuickLog(log.id)
         guard generation == trainingGeneration else { return false }
         guard saved else { showToast("Couldn't remove the quick log. Try again.", .danger, inline: inline); return false }

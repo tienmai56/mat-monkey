@@ -2142,7 +2142,7 @@ struct TrainingWeekCard: View {
                         if count > 0 {
                             Button { Task { await mm.removeLatestQuickLog(on: date, inline: true) } } label: {
                                 TrainingCountBadge(count: count)
-                                    .frame(width: 24, height: 24).contentShape(Circle())
+                                    .frame(width: 44, height: 44).contentShape(Circle())
                             }
                             .buttonStyle(.plain)
                             .disabled(!removable)
@@ -2150,7 +2150,7 @@ struct TrainingWeekCard: View {
                                 ? "Remove one quick log from \(date.formatted(.dateTime.month(.wide).day()))"
                                 : "Training on \(date.formatted(.dateTime.month(.wide).day()))")
                             .accessibilityValue("\(count) training \(count == 1 ? "session" : "sessions")")
-                            .offset(x: 6, y: -6)
+                            .offset(x: 16, y: -16)
                         }
                     }
                     .overlay(alignment: count > 0 ? .bottomTrailing : .topTrailing) {

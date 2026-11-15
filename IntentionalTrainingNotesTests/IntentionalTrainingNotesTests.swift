@@ -6134,26 +6134,36 @@ extension TrainingCalendarTests {
         ui.runtime = runtime
         ui.quickTrainingLogBackendAvailable = true
         let day = Date()
+        let otherDay = TrainingCalendar.calendar.date(byAdding: .day, value: -1, to: day)!
+        let earlier = QuickLog(id: "earlier", loggedOn: TrainingCalendar.key(day), loggedAt: day.addingTimeInterval(-60), timezone: TimeZone.current.identifier)
         let log = QuickLog(id: "log", loggedOn: TrainingCalendar.key(day), loggedAt: day, timezone: TimeZone.current.identifier)
-        ui.quickLogs = [log]
+        let other = QuickLog(id: "other", loggedOn: TrainingCalendar.key(otherDay), loggedAt: otherDay, timezone: TimeZone.current.identifier)
+        ui.quickLogs = [earlier, log, other]
         let started = expectation(description: "Removal started")
         var resume: CheckedContinuation<Bool, Never>?
         var requests = 0
-        runtime.command = { operation, _ in
+        runtime.command = { operation, payload in
             XCTAssertEqual(operation, "delete_quick_log")
+            if payload["id"] as? String == other.id { return true }
             requests += 1; started.fulfill()
             return await withCheckedContinuation { resume = $0 }
         }
         let first = Task { await ui.removeLatestQuickLog(on: day) }
         await fulfillment(of: [started], timeout: 1)
+        XCTAssertFalse(ui.busy, "A slow removal must not lock the app")
+        XCTAssertFalse(ui.canRemoveQuickLog(on: day), "The remaining log cannot be removed until this request settles")
+        XCTAssertTrue(ui.canRemoveQuickLog(on: otherDay))
         let duplicate = await ui.removeLatestQuickLog(on: day)
         XCTAssertFalse(duplicate)
         XCTAssertEqual(requests, 1)
+        let otherRemoved = await ui.removeLatestQuickLog(on: otherDay)
+        XCTAssertTrue(otherRemoved, "Other days stay usable while a delete is stalled")
         resume?.resume(returning: false)
         let removed = await first.value
         XCTAssertFalse(removed)
-        XCTAssertEqual(ui.quickLogs, [log])
-        XCTAssertEqual(ui.entryCount(day), 1)
+        XCTAssertEqual(ui.quickLogs, [earlier, log])
+        XCTAssertEqual(ui.entryCount(day), 2)
+        XCTAssertTrue(ui.canRemoveQuickLog(on: day), "Failure restores removal for retry")
         XCTAssertFalse(ui.savingTraining)
     }
 }
