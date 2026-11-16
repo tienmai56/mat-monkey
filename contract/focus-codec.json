@@ -1,0 +1,31 @@
+[
+  {
+    "encoded": "matmind-focus-v1:eyJmb2N1cyI6W3siY2hpbGRyZW4iOlt7ImNoaWxkcmVuIjpbXSwiaWQiOiIyMjIyMjIyMi0yMjIyLTIyMjItMjIyMi0yMjIyMjIyMjIyMjIiLCJpc0NvbXBsZXRlZCI6ZmFsc2UsInRpdGxlIjoiV2luIHRoZSB1bmRlcmhvb2sifV0sImlkIjoiMTExMTExMTEtMTExMS0xMTExLTExMTEtMTExMTExMTExMTExIiwiaXNDb21wbGV0ZWQiOmZhbHNlLCJ0aXRsZSI6IktuZWUtY3V0IGVudHJ5In1dLCJub3RlIjoiR29vZCByb2xscyDwn5iAIn0=",
+    "note": "Good rolls 😀",
+    "focus": [
+      {
+        "children": [
+          {
+            "children": [],
+            "id": "22222222-2222-2222-2222-222222222222",
+            "title": "Win the underhook",
+            "isCompleted": false
+          }
+        ],
+        "id": "11111111-1111-1111-1111-111111111111",
+        "title": "Knee-cut entry",
+        "isCompleted": false
+      }
+    ]
+  },
+  {
+    "encoded": "A plain note",
+    "note": "A plain note",
+    "focus": []
+  },
+  {
+    "encoded": "matmind-focus-v1:not-base64",
+    "note": "matmind-focus-v1:not-base64",
+    "focus": []
+  }
+]

@@ -1,0 +1,206 @@
+{
+  "ios_cutoff": "44249eaafab7b8847f3b981e8f215a6b5d105e42",
+  "android_source_commit": "9f39ac1b039a9510ab6c42421a13dd0f5b04859a",
+  "generated_at_utc": "2026-11-09T01:10:38.156229+00:00",
+  "apk": {
+    "file": "Mat-Monkey-staging-44249eaa.apk",
+    "apk_sha256": "42ec0a63524ea1bfea8010f54474b25b3d68e1e59ce81909a38aa26a09784434",
+    "bytes": 47222222,
+    "elf64_alignment": [
+      {
+        "library": "lib/arm64-v8a/libandroidx.graphics.path.so",
+        "load_alignments": [
+          16384,
+          16384,
+          16384
+        ]
+      },
+      {
+        "library": "lib/x86_64/libandroidx.graphics.path.so",
+        "load_alignments": [
+          16384,
+          16384,
+          16384
+        ]
+      }
+    ],
+    "package": "com.tienmai.matmonkey.staging.debug",
+    "version": "0.1.0 (1)",
+    "min_sdk": 29,
+    "target_sdk": 36,
+    "signature_verified": true,
+    "zip_16kb_verified": true,
+    "signing_key_preserved": true,
+    "certificate_sha1": "86:EB:3F:E4:55:7A:C1:49:47:D0:63:CD:66:CC:82:95:6C:F0:69:E7",
+    "certificate_sha256": "E8:20:E7:A7:63:D9:6C:BD:52:E2:DA:2F:86:5F:6C:1E:AE:0A:2C:31:EA:16:C6:3D:0D:DF:4B:E2:2D:2A:F6:0E"
+  },
+  "jvm_tests": {
+    "model": {
+      "tests": 57,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "network": {
+      "tests": 21,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "data": {
+      "tests": 11,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "jvm_total": 89,
+  "app_unit_tests": "NO-SOURCE; excluded",
+  "instrumentation": {
+    "tests": 11,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "cases": [
+      "testContactSuggestionsSurviveSignOutButNotAccountDeletion",
+      "testOpenMatsAlwaysShowsComingSoonWithoutNotificationAction",
+      "testOversizedGoalVideoIsCompressedWithoutTruncation",
+      "testPhotoAuthorAndCommentAreAboveThePhotograph",
+      "testProfileMonthPagingAndLargeText",
+      "testRhythmIsReadOnly",
+      "testSavedDateIsRevealedAndCannotBeDeselected",
+      "testStampIntroductionOpensCalendarAtLargeText",
+      "testSuggestionFollowKeepsFollowingState",
+      "testUpcomingCarouselOffersAccessibleNextSession",
+      "testVideoThumbnailDecodesARealClip"
+    ]
+  },
+  "device": {
+    "api": 29,
+    "abi": "x86_64",
+    "acceleration": "software; no KVM",
+    "screen": "390x844, density 160",
+    "font_scales": [
+      1,
+      1.3
+    ]
+  },
+  "lint": {
+    "errors": 0,
+    "warnings": 20,
+    "categories": {
+      "UnusedAttribute": 1,
+      "GradleDependency": 1,
+      "ModifierParameter": 1,
+      "ObsoleteSdkInt": 1,
+      "IconLauncherShape": 1,
+      "UseKtx": 12,
+      "HardcodedText": 3
+    }
+  },
+  "notification_worker_mocked_tests": 28,
+  "staging": {
+    "ios_cutoff": "44249eaafab7b8847f3b981e8f215a6b5d105e42",
+    "checked_at_utc": "2026-11-09T00:26:00Z",
+    "authorization": "Routine existing staging project changes preapproved by the explicitly invoked ios-to-android-sync workflow",
+    "migrations": [
+      {
+        "source": "supabase/migrations/20261108140000_gym_mate_suggestions.sql",
+        "name": "android_sync_gym_mate_suggestions",
+        "remote_version": "20261108225606",
+        "sha256": "d035b492a6fc68bdd1583be56aff6bf22487bd6c20cc7ea82e067972b9fef9d0",
+        "md5": "5475fa728715ad45d0253d334698034d",
+        "action": "reused; deployed source MD5 matched"
+      },
+      {
+        "source": "supabase/migrations/20261108192748_participant_photo_comments.sql",
+        "name": "android_sync_participant_photo_comments",
+        "remote_version": "20261108225617",
+        "sha256": "d16057b4a3295285f8cc30ffeb70186da4c144e7b708c8bbf329ed9c354e2135",
+        "md5": "62f9bfbc5cf7614408bff782e80a71bb",
+        "action": "reused; deployed source MD5 matched"
+      },
+      {
+        "source": "supabase/migrations/20261108205225_session_photo_comments_and_audience.sql",
+        "name": "android_sync_session_photo_comments_and_audience",
+        "remote_version": "20261109002008",
+        "sha256": "29f12dd4e6acc10a62eab04fdad0f84e1b7bbfaf2b132e43d6ca1a2735ee5646",
+        "md5": "a4e1d139e9277dbb82a78a7ab277c15a",
+        "action": "applied after isolated regression tests"
+      }
+    ],
+    "notification_worker": {
+      "previous_version": 2,
+      "deployed_version": 3,
+      "status": "ACTIVE",
+      "verify_jwt": false,
+      "authentication": "existing x-worker-secret guard retained",
+      "source_sha256": "a049e1597bba6f0bc839a0b1b90af0b12ba5da89a79e977c4411cf7138fe5d59",
+      "changes": [
+        "Recheck session-day eligibility after cancellations or RSVP changes",
+        "Use normal FCM priority and a quiet Android session_reminders channel"
+      ],
+      "mocked_tests_passed": 28,
+      "remote_source_verified": true,
+      "live_provider_delivery_tested": false
+    },
+    "local_postgres_17_suites": [
+      "gym_mates",
+      "participant_photos",
+      "session_photo_comments",
+      "session_day_reminders"
+    ],
+    "live_photo_discussion_regressions": "full source suite passed with psql variables converted to transaction-local settings; rollback",
+    "synthetic_users_remaining": 0,
+    "synthetic_sessions_remaining": 0,
+    "security_advisors": {
+      "errors": 0,
+      "warning_findings": 11,
+      "info_findings": 8,
+      "changed_from_pre_migration": false,
+      "remediation": [
+        "https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable",
+        "https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy"
+      ]
+    },
+    "production_modified": false,
+    "performance_advisors": {
+      "errors": 0,
+      "auth_rls_initplan_warnings": 8,
+      "new_photo_table_findings": 0,
+      "note": "No pre-migration performance comparison was collected; existing recommendations are not claimed resolved."
+    }
+  },
+  "screenshots": [
+    "open-mats-coming-soon.png",
+    "editing-calendar.png",
+    "goal-video-thumbnail.png",
+    "upcoming-carousel.png",
+    "read-only-rhythm.png",
+    "upcoming-after-swipe.png",
+    "profile-calendar-large-text.png",
+    "follow-suggestion.png",
+    "stamp-introduction-actions.png",
+    "stamp-introduction.png",
+    "photo-discussion-order.png",
+    "profile-calendar-previous-month.png"
+  ],
+  "strict_dependency_verification": true,
+  "dependencies_added_this_pass": false,
+  "policy_urls": {
+    "privacy": "https://mymatmonkey.com/privacy",
+    "terms": null,
+    "publishing_enabled_for_new_accounts": false
+  },
+  "remaining_acceptance": [
+    "Google OAuth sign-in on a Google Play emulator/device with the package/certificate registered",
+    "Full signed-in UI acceptance for photo upload/retry and audience switching across accounts",
+    "Actual eligible Lock Screen widget host; API 29 has no such host",
+    "Live geocoder, contacts/camera/notification permission and lifecycle checks on a recent device",
+    "FCM delivery and staging SMS provider availability",
+    "Terms/community guidelines URL, policy acceptance, and verified website App Links"
+  ],
+  "pull_request": "https://github.com/tienmai56/Calculated-Reps/pull/147",
+  "draft": true,
+  "production_modified": false
+}

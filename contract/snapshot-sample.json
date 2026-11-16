@@ -1,0 +1,18 @@
+{
+  "server_time": "2026-11-05T12:00:00Z",
+  "profiles": [
+    {
+      "id": "me",
+      "name": "Training partner",
+      "belt": "blue",
+      "stripes": 1,
+      "monkey": "happy.ink-900.tuft",
+      "future_column": "accepted"
+    }
+  ],
+  "sessions": [],
+  "posts": [],
+  "training_invitations": [],
+  "activity_sessions": [],
+  "new_server_field": true
+}

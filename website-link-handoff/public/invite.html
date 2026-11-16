@@ -23,11 +23,17 @@
   <h1>mat monkey.</h1>
   <p id="description">Open Mat Monkey to connect with your training partners.</p>
   <a id="open" hidden>Open invitation in Mat Monkey</a>
-  <a class="secondary" href="https://apps.apple.com/app/id6767997652" rel="noreferrer">Get Mat Monkey on the App Store</a>
+  <a id="ios-store" class="secondary" href="https://apps.apple.com/app/id6767997652" rel="noreferrer">Get Mat Monkey on the App Store</a>
+  <p id="android-beta" hidden>Mat Monkey for Android is in beta. Ask your training partner for a testing invitation, then open this link again after signing in.</p>
   <p id="installation" hidden>After installing, return to your original invitation and open it again. Sign in to accept it.</p>
 </main>
 <script>
   // No analytics, token persistence, third-party scripts or automatic redirects.
+  const android = /Android/i.test(navigator.userAgent);
+  if (android) {
+    document.getElementById('ios-store').hidden = true;
+    document.getElementById('android-beta').hidden = false;
+  }
   const pieces = location.pathname.split('/').filter(Boolean);
   const [kind, token] = pieces;
   if (pieces.length === 2 && ['friend','session','goal'].includes(kind) && /^[a-f0-9]{64}$/i.test(token || '')) {
@@ -37,7 +43,9 @@
       goal: 'Someone shared a goal with you. Open it in Mat Monkey to see who it’s from and accept or decline.'
     }[kind];
     const open = document.getElementById('open');
-    open.href = 'matmind://' + kind + '/' + token;
+    open.href = android
+      ? 'intent://' + kind + '/' + token + '#Intent;scheme=matmind;package=com.tienmai.matmonkey;S.browser_fallback_url=' + encodeURIComponent(location.href) + ';end'
+      : 'matmind://' + kind + '/' + token;
     open.hidden = false;
     document.getElementById('installation').hidden = false;
   } else {

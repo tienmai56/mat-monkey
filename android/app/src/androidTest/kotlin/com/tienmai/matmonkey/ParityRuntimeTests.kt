@@ -1,0 +1,256 @@
+package com.tienmai.matmonkey
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Bitmap
+import android.test.InstrumentationTestCase
+import android.view.accessibility.AccessibilityNodeInfo
+import java.io.File
+
+@Suppress("DEPRECATION")
+class ParityRuntimeTests : InstrumentationTestCase() {
+    private var activity: Activity? = null
+    private fun launch(fixture: String, fontScale: Float = 1f, videoPath: String? = null) {
+        val intent = Intent(instrumentation.targetContext, ParityFixtureActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra("fixture", fixture).putExtra("fontScale", fontScale).putExtra("videoPath", videoPath)
+        activity = instrumentation.startActivitySync(intent)
+        instrumentation.waitForIdleSync()
+    }
+    private fun find(label: String): AccessibilityNodeInfo? {
+        fun search(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            if (node == null) return null
+            if (node.text?.toString() == label || node.contentDescription?.toString() == label) return node
+            for (i in 0 until node.childCount) search(node.getChild(i))?.let { return it }
+            return null
+        }
+        return search(instrumentation.uiAutomation.rootInActiveWindow)
+    }
+    private fun waitFor(label: String): AccessibilityNodeInfo {
+        val deadline = System.currentTimeMillis() + 60_000
+        while (System.currentTimeMillis() < deadline) {
+            find(label)?.let { return it }
+            Thread.sleep(150)
+        }
+        throw AssertionError("Missing accessibility node: $label")
+    }
+    private fun tap(label: String) {
+        var node: AccessibilityNodeInfo? = waitFor(label)
+        while (node != null && !node.isClickable) node = node.parent
+        assertNotNull("No clickable ancestor for $label", node)
+        assertTrue(node!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        instrumentation.waitForIdleSync()
+    }
+    private fun screenshot(name: String) {
+        Thread.sleep(300)
+        val image = instrumentation.uiAutomation.takeScreenshot() ?: throw AssertionError("Screenshot failed")
+        val additional = (instrumentation as? android.test.InstrumentationTestRunner)?.arguments?.getString("additionalTestOutputDir")
+        val preferred = additional?.let { File(it, "screenshots") }
+        val directory = preferred?.takeIf { (it.isDirectory || it.mkdirs()) && it.canWrite() }
+            ?: File(instrumentation.targetContext.getExternalFilesDir(null) ?: instrumentation.targetContext.filesDir, "parity-screenshots").apply { check(isDirectory || mkdirs()) }
+        try { File(directory, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        finally { image.recycle() }
+    }
+    fun testContactSuggestionsSurviveSignOutButNotAccountDeletion() = kotlinx.coroutines.runBlocking {
+        val app = instrumentation.targetContext.applicationContext as MatMonkeyApplication
+        val dao = app.database.dao()
+        val uid = "runtime-contact-persistence"
+        val other = "runtime-contact-other"
+        try {
+            dao.saveDraft(com.tienmai.matmonkey.data.Draft(uid, "contact-suggestions", "contacts", 1))
+            dao.saveDraft(com.tienmai.matmonkey.data.Draft(uid, "participant-photo:s", "private draft", 1))
+            dao.saveDraft(com.tienmai.matmonkey.data.Draft(other, "contact-suggestions", "other contacts", 1))
+            dao.clearAccount(uid)
+            assertEquals("contacts", dao.draft(uid, "contact-suggestions")?.json)
+            assertNull(dao.draft(uid, "participant-photo:s"))
+            assertEquals("other contacts", dao.draft(other, "contact-suggestions")?.json)
+            dao.clearPrivateData(uid)
+            assertNull(dao.draft(uid, "contact-suggestions"))
+            assertEquals("other contacts", dao.draft(other, "contact-suggestions")?.json)
+        } finally { dao.clearAccount(uid); dao.clearPrivateData(uid); dao.clearAccount(other); dao.clearPrivateData(other) }
+    }
+    fun testSavedDateIsRevealedAndCannotBeDeselected() {
+        launch("calendar")
+        waitFor("Selected: 2028-02-29")
+        tap("Tuesday, February 29, 2028")
+        waitFor("Selected: 2028-02-29")
+        tap("Monday, February 28, 2028")
+        waitFor("Selected: 2028-02-28")
+        screenshot("editing-calendar")
+    }
+    fun testOpenMatListShowsScheduleAndRoutesThroughDetails() {
+        launch("waitlist")
+        waitFor("Test academy"); waitFor("Every Saturday · 11:00 AM")
+        assertNull(find("Coming soon"))
+        screenshot("open-mat-list")
+        tap("Test academy"); waitFor("Open mat details opened")
+    }
+    fun testRepeatRowSwitchesWeeklyFortnightlyAndOff() {
+        launch("repeat")
+        tap("Repeat · Doesn't repeat"); tap("Every week"); waitFor("Interval: 1")
+        tap("Repeat · Every week"); tap("Every 2 weeks"); waitFor("Interval: 2")
+        screenshot("repeat-row")
+        tap("Repeat · Every 2 weeks"); tap("Doesn't repeat"); waitFor("Interval: 0")
+        assertNull(find("Add an end date (optional)"))
+    }
+    fun testOlderWeeksLogRepeatedlyAndUndoOneAtATime() {
+        launch("quick-log")
+        tap("Previous week"); waitFor("Last week")
+        val day = com.tienmai.matmonkey.model.CalendarWindow.monday(java.time.LocalDate.now()).minusWeeks(1)
+        val label = day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d"))
+        tap("$label, 0 training logs"); waitFor("Private logs: 1")
+        tap("$label, 1 training logs"); waitFor("Private logs: 2")
+        screenshot("older-week-logs")
+        tap("Undo"); waitFor("Private logs: 1"); tap("Undo"); waitFor("Private logs: 0")
+        tap("Today"); waitFor("This week")
+    }
+    fun testEmptyProfileStillShowsStampCalendarAtLargeText() {
+        launch("empty-calendar", 1.3f)
+        waitFor(java.time.YearMonth.now().format(java.time.format.DateTimeFormatter.ofPattern("MMMM")))
+        screenshot("empty-stamp-calendar")
+    }
+    fun testStampIntroductionOpensCalendarAtLargeText() {
+        launch("stamps", 1.3f)
+        waitFor("Your monkey. Every mat memory.")
+        screenshot("stamp-introduction")
+        repeat(5) {
+            if (find("See my stamps") == null) {
+                val root = instrumentation.uiAutomation.rootInActiveWindow
+                fun scroll(node: AccessibilityNodeInfo?): Boolean {
+                    if (node == null) return false
+                    if (node.isScrollable && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
+                    return (0 until node.childCount).any { scroll(node.getChild(it)) }
+                }
+                scroll(root); Thread.sleep(200)
+            }
+        }
+        screenshot("stamp-introduction-actions")
+        tap("See my stamps")
+        waitFor("Stats Activity opened")
+    }
+    fun testSuggestionFollowKeepsFollowingState() {
+        launch("suggestions")
+        tap("Follow Test")
+        waitFor("Following")
+        screenshot("follow-suggestion")
+        tap("Following")
+        waitFor("Follow Test")
+    }
+    fun testRhythmIsReadOnly() {
+        launch("rhythm")
+        waitFor("Your rhythm")
+        assertNull(find("Log training on this day"))
+        assertNull(find("Remove"))
+        screenshot("read-only-rhythm")
+    }
+    fun testPhotoAuthorAndCommentAreAboveThePhotograph() {
+        launch("photo", 1.3f)
+        val author = waitFor("Test photo author")
+        val comment = waitFor("Great rounds together")
+        val photo = waitFor("Test photograph")
+        val a = android.graphics.Rect(); val c = android.graphics.Rect(); val p = android.graphics.Rect()
+        author.getBoundsInScreen(a); comment.getBoundsInScreen(c); photo.getBoundsInScreen(p)
+        assertTrue(a.bottom <= c.top); assertTrue(c.bottom <= p.top)
+        screenshot("photo-discussion-order")
+    }
+    fun testVideoThumbnailDecodesARealClip() {
+        val file = File(instrumentation.targetContext.cacheDir, "thumbnail-test.mp4")
+        try {
+            instrumentation.context.assets.open("goal-video.mp4").use { input -> file.outputStream().use { input.copyTo(it) } }
+            launch("video", videoPath = file.absolutePath)
+            waitFor("Video preview")
+            screenshot("goal-video-thumbnail")
+        } finally { file.delete() }
+    }
+    fun testUpcomingCarouselOffersAccessibleNextSession() {
+        launch("upcoming")
+        waitFor("Training 1")
+        screenshot("upcoming-carousel")
+        // Inject a real drag inside the rendered ticket using screen bounds, independent of density.
+        val bounds = android.graphics.Rect()
+        waitFor("Training 1").getBoundsInScreen(bounds)
+        val screen = android.graphics.Rect()
+        instrumentation.uiAutomation.rootInActiveWindow.getBoundsInScreen(screen)
+        val startX = screen.right - 60f
+        val endX = screen.left + 60f
+        val y = bounds.centerY().toFloat()
+        val down = android.os.SystemClock.uptimeMillis()
+        fun event(action: Int, x: Float) {
+            val input = android.view.MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), action, x, y, 0)
+            input.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            try { instrumentation.sendPointerSync(input) } finally { input.recycle() }
+        }
+        event(android.view.MotionEvent.ACTION_DOWN, startX)
+        for (step in 1..20) { Thread.sleep(40); event(android.view.MotionEvent.ACTION_MOVE, startX + (endX - startX) * step / 20) }
+        event(android.view.MotionEvent.ACTION_UP, endX)
+        val deadline = android.os.SystemClock.uptimeMillis() + 60_000
+        var position: Int? = null
+        while (position == null && android.os.SystemClock.uptimeMillis() < deadline) {
+            position = (2..3).firstOrNull { find("Session $it of 3") != null }
+            if (position == null) Thread.sleep(150)
+        }
+        assertNotNull("The pager should announce its new position after a swipe", position)
+        waitFor("Training $position")
+        screenshot("upcoming-after-swipe")
+    }
+    private fun swipeVertical(forward: Boolean) {
+        val display = instrumentation.targetContext.resources.displayMetrics
+        val x = display.widthPixels / 2
+        val high = display.heightPixels * 35 / 100
+        val low = display.heightPixels * 80 / 100
+        instrumentation.uiAutomation.executeShellCommand("input swipe $x ${if (forward) low else high} $x ${if (forward) high else low} 350").close()
+        Thread.sleep(500)
+    }
+    private fun reveal(label: String) {
+        repeat(6) { if (find(label)?.isVisibleToUser == true) return; swipeVertical(true) }
+        waitFor(label)
+    }
+    fun testProfileMonthPagingAndLargeText() {
+        launch("profile", 1.3f)
+        val month = java.time.YearMonth.now()
+        fun title(value: java.time.YearMonth) = value.format(java.time.format.DateTimeFormatter.ofPattern(if (value.year == month.year) "MMMM" else "MMMM yyyy"))
+        waitFor(title(month))
+        screenshot("profile-calendar-large-text")
+        tap("Previous month")
+        waitFor(title(month.minusMonths(1)))
+        screenshot("profile-calendar-previous-month")
+        reveal("Earlier memory")
+        repeat(3) { swipeVertical(false) }
+        tap("Next month")
+        waitFor(title(month))
+        reveal("Calendar memory")
+    }
+    fun testOversizedGoalVideoIsCompressedWithoutTruncation() = kotlinx.coroutines.runBlocking {
+        val context = instrumentation.targetContext
+        val source = File(context.cacheDir, "oversized-goal-test.mp4")
+        val owner = "runtime-video-fixture"
+        var output: File? = null
+        try {
+            instrumentation.context.assets.open("goal-video.mp4").use { input -> source.outputStream().use { input.copyTo(it) } }
+            java.io.RandomAccessFile(source, "rw").use { it.setLength(51L * 1024 * 1024) }
+            output = com.tienmai.matmonkey.data.GoalVideoPreparation.prepare(context, android.net.Uri.fromFile(source), owner) {}
+            assertTrue(output.length() in 1..com.tienmai.matmonkey.model.SessionMedia.maxVideoBytes)
+            assertEquals(51L * 1024 * 1024, source.length())
+            val extractor = android.media.MediaExtractor()
+            try {
+                extractor.setDataSource(output.absolutePath)
+                val track = (0 until extractor.trackCount).first { extractor.getTrackFormat(it).getString("mime")?.startsWith("video/") == true }
+                extractor.selectTrack(track)
+                var frames = 0
+                while (extractor.sampleTime >= 0) { frames++; if (!extractor.advance()) break }
+                assertTrue("Expected at most 30 fps across the full two-second clip, got $frames frames", frames in 58..62)
+            } finally { extractor.release() }
+            val reader = android.media.MediaMetadataRetriever()
+            try {
+                reader.setDataSource(output.absolutePath)
+                assertTrue(kotlin.math.abs(reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() - 2000L) <= 100)
+            } finally { reader.release() }
+        } finally {
+            source.delete(); output?.delete()
+            File(context.noBackupFilesDir, "photos/$owner").deleteRecursively()
+        }
+    }
+    override fun runTest() {
+        try { super.runTest() } catch (error: Throwable) { runCatching { screenshot("failed-$name") }; throw error }
+    }
+    override fun tearDown() { activity?.let { instrumentation.runOnMainSync { it.finish() } }; super.tearDown() }
+}

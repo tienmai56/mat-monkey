@@ -1,0 +1,6 @@
+<resources>
+    <color name="mm_ink">#1D1B18</color><color name="mm_coral">#FF5C39</color>
+    <string name="widget_rhythm_name">Your rhythm</string><string name="widget_next_name">Next session</string>
+    <string name="widget_rhythm_description">Your weekly training and one-tap Log training</string>
+    <string name="widget_next_description">Your next accepted or organized training</string>
+</resources>

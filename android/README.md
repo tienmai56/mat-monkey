@@ -1,0 +1,69 @@
+# Mat Monkey for Android
+
+Native Kotlin / Jetpack Compose client alongside the existing iOS app. Android 10+ (API 29), target/compile API 36, JDK 21. This workspace now has the live staging URL and publishable key in the ignored staging config. The supplied public Google Web client ID is configured for staging; hosted provider settings and Android OAuth registration still need device verification. The source ZIP excludes the actual config file. It contains no sample users or fake network actions.
+
+## Run
+
+Open this directory in Android Studio, select `stagingDebug`, and run on a device with Google Play services. Or:
+
+```sh
+cd android
+cp config/staging.properties.example config/staging.properties
+# Set the staging URL, publishable key, Google WEB client ID, and hosted policy URLs.
+./gradlew :app:assembleStagingDebug
+adb install -r app/build/outputs/apk/staging/debug/app-staging-debug.apk
+```
+
+Package: `com.tienmai.matmonkey.staging.debug`. Production: `com.tienmai.matmonkey`. Staging release: `com.tienmai.matmonkey.staging`. Confirm the permanent production ID before uploading to Play.
+
+The separate staging backend is `kwqqglnpoqresgqttkbr` in `us-east-1`. Its authenticated schema and Edge Functions are deployed. The website-only anonymous preview is omitted from staging. No production connection settings are bundled. Never put service-role keys or FCM service-account JSON into this project.
+
+## Configuration
+
+`config/staging.properties` and `config/prod.properties` are ignored. Their `.example` files list every setting. Register Android OAuth clients for each package/signing-certificate SHA-1 and configure Supabase Google Auth with the same web client ID. Credential Manager receives a hashed nonce; Supabase receives the original nonce. Cancellation returns to Welcome.
+
+Push defaults off. After applying `android_push_providers`, deploying the new worker and setting its `FCM_SERVICE_ACCOUNT_JSON` secret, set `PUSH_ENABLED=true` and the four `FIREBASE_*` public app settings. Copy these from the matching Firebase Android application's `google-services.json` (application ID, API key, project ID, project number). These are client configuration, not service-account credentials. SDK auto-init and analytics collection default off. Ask for notifications from Settings after creating a profile. Foreground/background notifications carry the recipient ID and route to the corresponding training, partner, memory or shared goal.
+
+App Links also default off until the website's Android association and the actual signing certificate are verified. The current sharing host is `mymatmonkey.com` (older `matmonkey.lovable.app` QR links remain accepted); the older implementation plan refers to a retired host. Existing `matmind://` links remain supported. Staging invitations use the custom scheme until a staging association is available.
+
+## Structure
+
+- `app`: Activity, navigation, feature screens, application graph, Credential Manager and gated Firebase integration.
+- `core/model`: snapshot rows, focus tree/codec, invitation grammar, UTF-16 mentions, timezone-aware friendship streaks. Pure JVM.
+- `core/network`: OkHttp REST client, verified Google credential acceptance, single-flight refresh, bounded retries, private Storage access and deletion.
+- `core/data`: Keystore AES-GCM, account-scoped Room cache/drafts/retry receipts, persisted publish jobs, WorkManager, JPEG processing.
+- `core/designsystem`: generated color/spacing/type tokens, bundled fonts/Lucide assets, Silverback logo, monkey renderer and Compose primitives.
+- `../contract`: platform-neutral test vectors, also consumed by XCTest.
+
+Manual dependency injection keeps worker and account lifetimes explicit. Feature packages remain in `app`, per the plan's initial module recommendation.
+
+## Checks
+
+```sh
+python3 ../scripts/gen-android-tokens.py --check
+./gradlew :core:model:test :core:network:test :core:data:testDebugUnitTest :app:testStagingDebugUnitTest :app:lintStagingDebug :app:assembleStagingDebug
+```
+
+Dependency versions, resolution lockfiles, verification metadata and the Gradle distribution checksum are checked in. Update them deliberately when changing dependencies. Room schema 1 is checked in; future schema changes require migrations.
+
+## Release
+
+Production releases require configured policy URLs, Google/Supabase settings and signing. Set `MM_UPLOAD_KEYSTORE_PATH`, `MM_UPLOAD_STORE_PASSWORD`, `MM_UPLOAD_KEY_ALIAS`, `MM_UPLOAD_KEY_PASSWORD` in the build environment, then:
+
+```sh
+./gradlew :app:bundleProdRelease -PversionCode=2
+```
+
+Keep the keystore in a password manager/CI secrets, outside source control. Use Play App Signing's SHA-1 for Google OAuth and SHA-256 for website associations. See [implementation status](../docs/android-implementation-status.md) and [device acceptance](../docs/android-beta-testers.md). This implementation has not passed staging/device acceptance or been uploaded to Play.
+
+The November 10 rebuild uses a new debug signing certificate because the previous key was unavailable. For staging Google OAuth use package `com.tienmai.matmonkey.staging.debug` and SHA-1 `90:5C:BD:33:CB:86:22:77:F3:39:09:BC:65:DE:00:08:E8:4A:43:9B`. A differently signed debug APK cannot be updated in place. Preserve device-local goals and notes before considering an uninstall. The key is retained outside source in the persistent tooling directory; full fingerprints are in the follow-up report.
+
+The latest audit ports the two-day iOS window ending at `d489277d`; see [the follow-up report](../docs/android-sync-nov10.md) for its coverage, earlier gaps and acceptance status. Local goals and techniques persist across sign-out. Native Android widgets are installed from the launcher’s widget picker.
+
+The latest verification report records this run’s checks and later upstream commits: [Android sync verification](../docs/android-sync-verification.md). New goal videos above 50 MB are prepared at up to 1080p/720p and 30 fps; unreadable or still-oversized clips show an inline error. Input clips above 2 GB require trimming first.
+
+For the isolated emulator acceptance suite, select its class explicitly. The legacy framework runner otherwise scans dependency classes in the entire APK before starting:
+
+```sh
+./gradlew :app:connectedStagingDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.tienmai.matmonkey.ParityRuntimeTests
+```

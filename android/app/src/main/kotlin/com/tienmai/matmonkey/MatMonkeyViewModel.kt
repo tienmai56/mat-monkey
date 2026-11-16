@@ -1,0 +1,511 @@
+package com.tienmai.matmonkey
+
+import android.content.Context
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.work.WorkManager
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.tienmai.matmonkey.data.*
+import com.tienmai.matmonkey.model.*
+import com.tienmai.matmonkey.network.CloudError
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.*
+import java.security.SecureRandom
+import java.time.ZoneId
+import java.util.Base64
+import java.util.UUID
+import java.time.LocalDate
+import java.time.Instant
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
+    val repository = app.sessions
+    val snapshot = repository.snapshot
+    val owner = repository.owner
+    val offline = repository.offline
+    val busy = MutableStateFlow(false)
+    val message = MutableStateFlow<String?>(null)
+    val error = MutableStateFlow<String?>(null)
+    val ready = MutableStateFlow(false)
+    val notificationTap = MutableStateFlow<Pair<String, String>?>(null)
+    val widgetRequest = MutableStateFlow<Triple<String, String?, String?>?>(null)
+    private val invitationLinks = SessionInvitationLinkCache()
+    val contactDiscovery = MutableStateFlow<JsonObject?>(null)
+    val contactDiscoveryLoaded = MutableStateFlow(false)
+    val requestContactPermission = MutableStateFlow(false)
+    private val contactSyncLock = Mutex()
+    fun widget(intent: android.content.Intent) {
+        val action = intent.action ?: return
+        if (action in setOf("com.tienmai.matmonkey.WIDGET_LOG", "com.tienmai.matmonkey.WIDGET_OPEN", "com.tienmai.matmonkey.WIDGET_STATS", "com.tienmai.matmonkey.WIDGET_PLAN")) {
+            widgetRequest.value = Triple(action, intent.getStringExtra("widget_session"), intent.getStringExtra("widget_owner"))
+        }
+    }
+    val openMatBoard = MutableStateFlow<OpenMatBoard?>(null)
+    val openMatError = MutableStateFlow<String?>(null)
+    private var openMatRequest = 0L
+    private var openMatGym: String? = null
+    private var openMatCity: String? = null
+    suspend fun loadOpenMats() {
+        val uid = owner.value ?: return
+        val request = ++openMatRequest
+        val gym = snapshot.value?.person(uid)?.text("gym").orEmpty().trim()
+        try {
+            var city = if (gym == openMatGym) openMatCity else null
+            if (gym.isNotBlank() && city == null) {
+                @Suppress("DEPRECATION")
+                city = withContext(Dispatchers.IO) { runCatching { android.location.Geocoder(app).getFromLocationName(gym, 3)?.firstOrNull { !it.locality.isNullOrBlank() }?.locality }.getOrNull() }
+            }
+            if (owner.value != uid || request != openMatRequest || snapshot.value?.person(uid)?.text("gym").orEmpty().trim() != gym) return
+            val response = repository.backend.rpc("open_mat_board", jsonObject("city" to city.orEmpty()))
+            if (owner.value != uid || request != openMatRequest || snapshot.value?.person(uid)?.text("gym").orEmpty().trim() != gym) return
+            val board = wireJson.decodeFromJsonElement<OpenMatBoard>(response)
+            openMatGym = gym; openMatCity = city
+            openMatBoard.value = board; openMatError.value = null
+            val desired = if (gym.isBlank()) "" else city
+            if (desired != null && desired.trim().lowercase() != board.home_city.orEmpty().trim().lowercase()) {
+                repository.command("set_home_city", jsonObject("city" to desired))
+            }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) {
+            if (owner.value == uid && request == openMatRequest) openMatError.value = "Open mats couldn't load. Check your connection and try again."
+        }
+    }
+    private val waitlistPreferences get() = app.getSharedPreferences("open-mats", Context.MODE_PRIVATE)
+    val gymMates = MutableStateFlow<List<JsonObject>>(emptyList())
+    val contactSuggestions = MutableStateFlow<List<JsonObject>>(emptyList())
+    private var suggestionsLoaded: Pair<String, Long>? = null
+    suspend fun loadSuggestions() {
+        val uid = owner.value ?: return
+        val gym = snapshot.value?.person(uid)?.text("gym").orEmpty().trim()
+        val savedContacts = repository.draft("contact-suggestions")?.let { runCatching { wireJson.parseToJsonElement(it).jsonArray.map { row -> row.jsonObject } }.getOrNull() }.orEmpty()
+        if (owner.value != uid) return
+        contactSuggestions.value = savedContacts
+        if (gym.isBlank()) { gymMates.value = emptyList(); suggestionsLoaded = null; return }
+        if (suggestionsLoaded?.let { it.first == gym && System.currentTimeMillis() - it.second < 600_000 } == true) return
+        if (suggestionsLoaded?.first != gym) gymMates.value = emptyList()
+        try {
+            val rows = repository.backend.gymMates()
+            if (owner.value == uid && snapshot.value?.person(uid)?.text("gym").orEmpty().trim() == gym) {
+                gymMates.value = rows; suggestionsLoaded = gym to System.currentTimeMillis()
+            }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Optional on legacy/offline backends. */ }
+    }
+    suspend fun loadContactDiscovery(force: Boolean = false) {
+        val uid = owner.value ?: return
+        if (contactDiscoveryLoaded.value && !force) return
+        try {
+            val value = repository.backend.rpc("contact_discovery", jsonObject(), uid).jsonObject
+            if (owner.value == uid) { contactDiscovery.value = value; contactDiscoveryLoaded.value = true }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) {
+            if (owner.value == uid) contactDiscoveryLoaded.value = true
+        }
+    }
+    suspend fun syncContactSuggestions(context: Context, force: Boolean = false) {
+        val uid = owner.value ?: return
+        if (!contactSyncLock.tryLock()) return
+        try {
+            if (context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+            val preferences = app.getSharedPreferences("contact-sync", Context.MODE_PRIVATE)
+            val last = preferences.getLong("$uid:last", 0L)
+            if (!force && System.currentTimeMillis() - last < 86_400_000L) return
+            val local = readRollCallContacts(context)
+            if (owner.value != uid) return
+            require(local.size <= 5000) { "Mat Monkey can check up to 5,000 contact numbers per day." }
+            val found = mutableListOf<JsonObject>()
+            for (batch in local.map { it.phone }.distinct().chunked(1000)) {
+                if (owner.value != uid) return
+                found += repository.backend.rpc("match_contacts", jsonObject("phones" to batch), uid).jsonArray.map { it.jsonObject }
+                if (owner.value != uid) return
+            }
+            saveContactSuggestions(found.distinctBy { it.id }, uid)
+            if (owner.value == uid) preferences.edit().putLong("$uid:last", System.currentTimeMillis()).apply()
+        } finally {
+            contactSyncLock.unlock()
+        }
+    }
+    suspend fun saveContactSuggestions(rows: List<JsonObject>, uid: String) {
+        if (owner.value != uid) return
+        repository.saveDraft("contact-suggestions", JsonArray(rows).toString())
+        if (owner.value == uid) contactSuggestions.value = rows
+    }
+    fun dismissedSuggestions(uid: String): Set<String> = announcements.getStringSet("$uid:suggestions", emptySet()).orEmpty().toSet()
+    fun dismissSuggestions(uid: String, ids: Set<String>) { if (owner.value == uid) announcements.edit().putStringSet("$uid:suggestions", ids).apply() }
+    val undoLog = MutableStateFlow<String?>(null)
+    val undoTraining = MutableStateFlow<String?>(null)
+    private val logSaves = mutableMapOf<String, Job>()
+    private val likeLocks = mutableMapOf<String, Mutex>()
+    private val likeVersions = mutableMapOf<String, Int>()
+    private val focusLocks = mutableMapOf<String, Mutex>()
+    private val focusVersions = mutableMapOf<String, Int>()
+    fun saveFocus(id: String, items: List<TrainingFocus>) {
+        val uid = owner.value ?: return
+        val content = snapshot.value?.session(id)?.let { SessionNoteCodec.decode(it.text("note")) } ?: return
+        val note = SessionNoteCodec.encode(content.note, items)
+        val revision = (focusVersions[id] ?: 0) + 1
+        focusVersions[id] = revision
+        repository.optimisticFocus(id, note)
+        background {
+            focusLocks.getOrPut(id) { Mutex() }.withLock {
+                if (owner.value != uid || focusVersions[id] != revision) return@withLock
+                val session = snapshot.value?.session(id) ?: return@withLock
+                try { repository.command("edit_session_focus", jsonObject("session_id" to id, "version" to session.number("version"), "note" to note)) }
+                finally {
+                    if (owner.value == uid) {
+                        if (focusVersions[id] == revision) repository.finishFocus(id)
+                        repository.refresh()
+                    }
+                }
+            }
+        }
+    }
+    val techniques = MutableStateFlow(PrivateTechniques())
+    val techniqueLog = MutableStateFlow<String?>(null)
+    private fun techniquePayload(values: List<QuickTechnique>) = JsonArray(values.map { jsonObject("id" to it.id, "name" to it.name) })
+    private fun hitPayload(values: List<TechniqueHit>) = JsonArray(values.filter { it.count > 0 }.map { jsonObject("id" to it.id, "name" to it.name, "count" to it.count) })
+    suspend fun saveTechniques(value: PrivateTechniques, logID: String) {
+        val uid = owner.value ?: return
+        snapshot.value?.let { syncQuickLogDetails(it, uid) }
+        if (snapshot.value?.quick_log_details_available == true) {
+            repository.command("save_quick_log_techniques", jsonObject("techniques" to techniquePayload(value.techniques)), "quick-techniques")
+            repository.command("save_quick_log_hits", jsonObject("id" to logID, "hits" to hitPayload(value.hitsByID[logID.lowercase()].orEmpty())), "quick-hits:$logID")
+            repository.refresh()
+        }
+        val resolved = repository.snapshot.value?.serverTechniques() ?: value
+        repository.saveDraft("private-techniques", wireJson.encodeToString(PrivateTechniques.serializer(), resolved)); techniques.value = resolved
+    }
+    private var quickDetailsSync: Job? = null
+    private val quickDetailsLock = Mutex()
+    private suspend fun syncQuickLogDetails(value: SocialSnapshot, uid: String) = quickDetailsLock.withLock {
+        if (value.quick_log_details_available != true || owner.value != uid) return
+        val local = repository.draft("private-techniques")?.let { runCatching { wireJson.decodeFromString<PrivateTechniques>(it) }.getOrNull() } ?: techniques.value
+        if (repository.draft("quick-log-recovery-v1") == null) {
+            val liveIDs = value.quick_logs.orEmpty().map { it.id.lowercase() }.toSet()
+            val logs = JsonArray(local.hitsByID.mapNotNull { (id, hits) ->
+                id.lowercase().takeIf { it in liveIDs && runCatching { UUID.fromString(it) }.isSuccess }
+                    ?.let { jsonObject("id" to it, "hits" to hitPayload(hits)) }
+            })
+            repository.command("migrate_quick_log_details", jsonObject("techniques" to techniquePayload(local.techniques), "logs" to logs), "quick-log-recovery-v1")
+            if (owner.value != uid) return
+            repository.saveDraft("quick-log-recovery-v1", "done")
+            repository.refresh()
+        }
+        val resolved = repository.snapshot.value?.serverTechniques() ?: return
+        if (owner.value == uid) {
+            techniques.value = resolved
+            repository.saveDraft("private-techniques", wireJson.encodeToString(PrivateTechniques.serializer(), resolved))
+        }
+    }
+    val goals = MutableStateFlow<List<LocalGoal>>(emptyList())
+    val showOnboardingContacts = MutableStateFlow(false)
+    val announcement = MutableStateFlow<String?>(null)
+    private var announcementShown = false
+    private val announcements get() = app.getSharedPreferences("announcements", Context.MODE_PRIVATE)
+    private val backgroundJobs = mutableSetOf<Job>()
+    private fun background(action: suspend () -> Unit): Job {
+        val job = viewModelScope.launch {
+            try { action() } catch (e: CancellationException) { throw e } catch (e: Exception) { handle(e) }
+        }
+        backgroundJobs.add(job)
+        job.invokeOnCompletion { backgroundJobs.remove(job) }
+        return job
+    }
+    fun setLike(post: String, liked: Boolean) {
+        val uid = owner.value ?: return
+        val version = (likeVersions[post] ?: 0) + 1
+        likeVersions[post] = version
+        repository.optimisticLike(post, liked)
+        background {
+            likeLocks.getOrPut(post) { Mutex() }.withLock {
+                if (owner.value != uid || likeVersions[post] != version) return@withLock
+                try { repository.command("set_like", jsonObject("post_id" to post, "liked" to liked)) }
+                finally {
+                    if (owner.value == uid && likeVersions[post] == version) {
+                        repository.finishLike(post)
+                        repository.refresh()
+                    }
+                }
+            }
+        }
+    }
+    private val activityUndo = QuickLogUndoWindow()
+    private var undoExpiry: Job? = null
+    fun clearActivityUndo() { undoExpiry?.cancel(); activityUndo.clear(); undoLog.value = null; undoTraining.value = null }
+    private fun expireActivityUndo(id: String) {
+        undoExpiry?.cancel()
+        undoExpiry = viewModelScope.launch {
+            kotlinx.coroutines.delay(3000)
+            undoLog.value = activityUndo.latest(android.os.SystemClock.elapsedRealtime())
+            if (undoTraining.value == id) undoTraining.value = null
+        }
+    }
+    fun quickLog(day: LocalDate = LocalDate.now()) {
+        val uid = owner.value ?: return
+        if (snapshot.value?.quick_logs == null || day > LocalDate.now() || day < LocalDate.now().minusYears(1)) return
+        val id = UUID.randomUUID().toString()
+        repository.optimisticLog(jsonObject("id" to id, "user_id" to uid, "logged_on" to day.toString(), "logged_at" to Instant.now().toString(), "timezone" to timezone))
+        undoTraining.value = null; activityUndo.added(id, android.os.SystemClock.elapsedRealtime()); undoLog.value = id; expireActivityUndo(id)
+        logSaves[id] = background {
+            try {
+                snapshot.value?.let { syncQuickLogDetails(it, uid) }
+                if (owner.value != uid) return@background
+                val fields = mutableMapOf<String, JsonElement>(
+                    "id" to JsonPrimitive(id), "logged_on" to JsonPrimitive(day.toString()), "timezone" to JsonPrimitive(timezone)
+                )
+                if (snapshot.value?.quick_log_details_available == true) {
+                    fields["hits"] = JsonArray(emptyList())
+                    fields["techniques"] = techniquePayload(techniques.value.techniques)
+                }
+                repository.command("create_quick_log", JsonObject(fields), "quick:$id")
+                repository.refresh()
+            } catch (e: Exception) {
+                repository.hideLog(id); undoLog.value = activityUndo.removed(id, android.os.SystemClock.elapsedRealtime())
+                throw e
+            } finally { repository.finishLog(id, clearDeletion = false); TrainingWidgets.update(app) }
+        }
+    }
+    fun undoQuickLog(id: String) {
+        val uid = owner.value ?: return
+        val old = snapshot.value?.quick_logs.orEmpty().firstOrNull { it.id == id }
+        repository.hideLog(id); undoLog.value = activityUndo.removed(id, android.os.SystemClock.elapsedRealtime())
+        background {
+            logSaves[id]?.join()
+            if (owner.value != uid) return@background
+            try { repository.command("delete_quick_log", jsonObject("id" to id), "delete-quick:$id"); repository.refresh() }
+            catch (e: Exception) { old?.let(repository::optimisticLog); throw e }
+            finally { repository.finishLog(id); TrainingWidgets.update(app) }
+        }
+    }
+    fun markTrainingDone(id: String) = run {
+        val action = UUID.randomUUID().toString()
+        command("mark_training_done", jsonObject("session_id" to id, "action_id" to action, "timezone" to timezone), "done:$action")
+        undoLog.value = null; undoTraining.value = action; expireActivityUndo(action)
+        TrainingWidgets.update(app)
+    }
+    fun undoTrainingDone() {
+        val id = undoTraining.value ?: return
+        undoTraining.value = null
+        background { command("undo_training_done", jsonObject("action_id" to id)); TrainingWidgets.update(app) }
+    }
+    fun checkAnnouncement(snapshot: SocialSnapshot, uid: String) {
+        if (!contactDiscoveryLoaded.value) return
+        val answered = listOf("stamps", "monkey", "extras", "widget").filter { announcements.getBoolean(AnnouncementPolicy.preferenceKey(uid, it), false) }.toSet()
+        val hasWidget = runCatching { TrainingWidgets.hasRhythm(app) }.getOrNull()
+        val needsPhone = contactDiscovery.value?.flag("phone_confirmed") == false && !announcements.getBoolean("$uid:phone", false)
+        val next = if (needsPhone && !announcementShown) "phone" else AnnouncementPolicy.next(uid, repository.snapshotOwner.value, snapshot.person(uid), answered, snapshot.quick_logs != null, hasWidget, announcementShown)
+        if (showOnboardingContacts.value || busy.value || techniqueLog.value != null || announcement.value != null) return
+        if (next != null) { announcementShown = true; announcement.value = next }
+        else if (contactDiscovery.value?.flag("phone_confirmed") == true && !announcements.getBoolean("$uid:contacts-permission", false)) requestContactPermission.value = true
+    }
+    val showStatsProgress = MutableStateFlow(false)
+    val showStatsActivity = MutableStateFlow(false)
+    private var onboardingIntroductions = false
+    val isOnboardingIntroduction get() = onboardingIntroductions
+    fun answerAnnouncement(kind: String) {
+        owner.value?.let { uid -> announcements.edit().putBoolean(if (kind == "phone") "$uid:phone" else AnnouncementPolicy.preferenceKey(uid, kind), true).apply() }
+        announcement.value = if (onboardingIntroductions && kind == "widget") "stamps" else null
+        if (kind == "stamps") { onboardingIntroductions = false; requestContactPermission.value = true }
+    }
+    fun completedProfileSetup() { showOnboardingContacts.value = false; announcementShown = true; answerAnnouncement("monkey"); answerAnnouncement("extras"); onboardingIntroductions = true; announcement.value = "widget" }
+    fun finishContactOnboarding() { showOnboardingContacts.value = false; onboardingIntroductions = true; announcement.value = "widget" }
+    fun finishContactPermissionPrompt() {
+        owner.value?.let { announcements.edit().putBoolean("$it:contacts-permission", true).apply() }
+        requestContactPermission.value = false
+    }
+    suspend fun loadGoals() {
+        val local = repository.draft("private-techniques")?.let { runCatching { wireJson.decodeFromString<PrivateTechniques>(it) }.getOrNull() } ?: PrivateTechniques()
+        techniques.value = snapshot.value?.serverTechniques() ?: local
+        goals.value = repository.draft("local-goals")?.let { runCatching { wireJson.decodeFromString<List<LocalGoal>>(it) }.getOrNull() }.orEmpty()
+    }
+    suspend fun saveGoals(value: List<LocalGoal>) {
+        val uid = owner.value ?: return
+        val durable = withContext(Dispatchers.IO) {
+            val root = java.io.File(app.noBackupFilesDir, "goals/$uid").apply { mkdirs() }
+            fun keep(path: String): String {
+                val file = java.io.File(path)
+                if (file.parentFile == root) return path
+                return java.io.File(root, file.name).also { target -> if (!target.exists()) file.copyTo(target) }.absolutePath
+            }
+            value.map { goal -> goal.copy(parts = goal.parts.map { part -> part.copy(noteItems = part.noteItems.map { note -> note.copy(photos = note.photos.map(::keep), videos = note.videos.map(::keep)) }) }) }
+        }
+        require(owner.value == uid) { "Sign-in changed. Try again." }
+        repository.saveDraft("local-goals", wireJson.encodeToString(kotlinx.serialization.builtins.ListSerializer(LocalGoal.serializer()), durable))
+        goals.value = durable
+    }
+    fun notification(intent: android.content.Intent) {
+        val recipient = intent.getStringExtra("recipient") ?: return
+        if (recipient != repository.backend.identity) { return }
+        val kind = intent.getStringExtra("kind") ?: return
+        val id = intent.getStringExtra("entity_id") ?: return
+        if (runCatching { UUID.fromString(id) }.isSuccess) notificationTap.value = kind to id
+    }
+    val linkVersion = MutableStateFlow(0)
+    suspend fun sessionInvitationURL(id: String, allowLegacy: Boolean = false): String? {
+        val uid = owner.value ?: return null
+        fun eligible(): Boolean = snapshot.value?.session(id)?.let { it.text("organizer") == uid && it.text("status") == "planned" } == true
+        if (!eligible()) return null
+        val url = invitationLinks.url(id, uid) {
+            val result = try {
+                repository.command("prepare_session_token", jsonObject("session_id" to id), "prepare-session:$id")
+            } catch (error: CloudError) {
+                if (!allowLegacy) return@url null
+                if (!error.message.orEmpty().contains("unknown command", ignoreCase = true)) throw error
+                repository.command("session_token", jsonObject("session_id" to id), "legacy-session-share:$id:${UUID.randomUUID()}")
+            }
+            if (owner.value != uid) return@url null
+            val token = result.text("token")
+            val expires = runCatching { Instant.parse(result.text("expires_at")) }.getOrNull() ?: Instant.now().plusSeconds(300)
+            if (token.isBlank()) null else SessionInvitationLinkCache.Link(
+                InvitationLinks.make(Invitation("session", token), BuildConfig.APP_LINK_HOST, BuildConfig.APP_LINKS_ENABLED), expires
+            )
+        }
+        return url?.takeIf { owner.value == uid && eligible() }
+    }
+    fun prepareSessionInvitation(id: String) { viewModelScope.launch { runCatching { sessionInvitationURL(id) } } }
+    fun addComment(post: String, body: String, intent: String, complete: (Result<String>) -> Unit) {
+        val uid = owner.value ?: return complete(Result.failure(CloudError.expired()))
+        val localID = "local-$intent"
+        repository.optimisticComment(jsonObject("id" to localID, "client_id" to localID, "post_id" to post, "author" to uid,
+            "body" to body, "created_at" to Instant.now().toString(), "pending" to true))
+        viewModelScope.launch {
+            val savedID = try {
+                val saved = repository.command("add_comment", jsonObject("post_id" to post, "body" to body), "comment:$intent")
+                if (owner.value != uid) throw CloudError.expired()
+                saved.text("id").ifBlank { localID }
+            } catch (e: CancellationException) { repository.removeComment(localID); throw e }
+            catch (e: Exception) { repository.removeComment(localID); complete(Result.failure(e)); handle(e); return@launch }
+            repository.commitComment(localID, savedID)
+            complete(Result.success(savedID))
+            var hydrated = false
+            try { repository.hydratePost(post); hydrated = true }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* The accepted local row remains until a later refresh returns its server echo. */ }
+            finally { if (hydrated) repository.finishComment(localID) }
+        }
+    }
+    val jobs = owner.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else app.database.dao().jobs(id) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    init {
+        viewModelScope.launch { owner.collect { uid ->
+            openMatRequest++; openMatBoard.value = null; openMatError.value = null; openMatGym = null; openMatCity = null; clearActivityUndo()
+            onboardingIntroductions = false; gymMates.value = emptyList(); contactSuggestions.value = emptyList(); suggestionsLoaded = null
+            announcementShown = false; announcement.value = null; showStatsActivity.value = false; showStatsProgress.value = false
+            contactDiscovery.value = null; contactDiscoveryLoaded.value = false; requestContactPermission.value = false
+            quickDetailsSync?.cancel(); invitationLinks.reset(uid)
+            if (uid == null) { showOnboardingContacts.value = false; announcement.value = null }
+            else viewModelScope.launch { loadContactDiscovery() }
+        } }
+        viewModelScope.launch { snapshot.collect { value ->
+            if (value != null && repository.snapshotOwner.value == owner.value) {
+                ready.value = true
+                val uid = owner.value
+                if (uid != null && quickDetailsSync?.isActive != true) {
+                    quickDetailsSync = viewModelScope.launch { try { syncQuickLogDetails(value, uid) } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Keep the local recovery copy; a later snapshot or edit retries. */ } }
+                }
+            }
+            TrainingWidgets.update(app)
+        } }
+        viewModelScope.launch { try { repository.restore() } catch (e: Exception) { handle(e) } finally { ready.value = true } }
+    }
+    fun run(action: suspend () -> Unit) {
+        if (busy.value) return
+        viewModelScope.launch {
+            busy.value = true
+            try { action() } catch (e: CancellationException) { throw e } catch (e: Exception) { handle(e) } finally { busy.value = false }
+        }
+    }
+    private suspend fun handle(e: Exception) {
+        if (e is CloudError && e.sessionExpired) repository.clearSession()
+        error.value = (e as? CloudError)?.message ?: e.message?.takeIf { e is IllegalArgumentException } ?: "Could not connect. Check your connection and try again."
+    }
+    fun refresh() = run { repository.refresh(); loadOpenMats() }
+    fun receiveLink(url: String) {
+        try { repository.receiveLink(url, BuildConfig.APP_LINK_HOST); linkVersion.value++ } catch (e: Exception) { error.value = e.message }
+    }
+    private val linkLock = kotlinx.coroutines.sync.Mutex()
+    fun redeemPending() {
+        viewModelScope.launch {
+            if (!linkLock.tryLock()) return@launch
+            try {
+                repository.redeemPending(BuildConfig.APP_LINK_HOST)?.let {
+                    val kind = when (it.invitation.kind) { "friend" -> "friend"; "goal" -> "goal_share"; else -> "invite" }
+                    if (it.id.isNotBlank()) notificationTap.value = kind to it.id
+                    message.value = "Invitation opened. See you on the mat."
+                }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { handle(e) } finally { linkLock.unlock() }
+        }
+    }
+    fun signIn(context: Context) = run {
+        require(BuildConfig.SUPABASE_URL.startsWith("https://") && BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()) { "Google sign-in is not configured for this build yet." }
+        repository.backend.requireGoogleSignIn()
+        val nonce = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) })
+        val option = GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID).setNonce(SessionRepository.sha256(nonce.toByteArray())).build()
+        try {
+            val result = CredentialManager.create(context).getCredential(context, GetCredentialRequest.Builder().addCredentialOption(option).build())
+            val credential = result.credential
+            require(credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) { "Google could not complete sign-in." }
+            val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
+            repository.backend.signIn(token, nonce)
+            repository.signedIn()
+        } catch (_: GetCredentialCancellationException) { /* Explicit cancellation returns to Welcome. */ }
+        catch (_: NoCredentialException) { throw CloudError("Add a Google account to your device, then try signing in again.") }
+    }
+    suspend fun command(operation: String, payload: JsonObject, intent: String = UUID.randomUUID().toString(), refresh: Boolean = true): JsonObject {
+        val uid = owner.value
+        val result = repository.command(operation, payload, intent)
+        if (operation == "block_user" && uid != null && owner.value == uid) {
+            val target = payload.text("user_id")
+            gymMates.value = gymMates.value.filterNot { it.id == target }
+            saveContactSuggestions(contactSuggestions.value.filterNot { it.id == target }, uid)
+        }
+        if (refresh) repository.refresh()
+        return result
+    }
+    fun signOut() = run {
+        backgroundJobs.toList().forEach { it.cancel() }; goals.value = emptyList(); techniques.value = PrivateTechniques(); techniqueLog.value = null; undoLog.value = null; undoTraining.value = null; announcement.value = null
+        val previous = owner.value
+        if (previous != null) WorkManager.getInstance(app).cancelAllWorkByTag("account:$previous")
+        repository.clearSession { PushCoordinator.unregister(app) }
+        TrainingWidgets.update(app)
+        previous?.let { withContext(Dispatchers.IO) { java.io.File(app.noBackupFilesDir, "photos/$it").deleteRecursively(); java.io.File(app.cacheDir, "private-videos/$it").deleteRecursively(); java.io.File(app.cacheDir, "camera").deleteRecursively(); java.io.File(app.cacheDir, "stories/$previous").deleteRecursively(); java.io.File(app.cacheDir, "exports/$previous").deleteRecursively() } }
+        runCatching { CredentialManager.create(app).clearCredentialState(ClearCredentialStateRequest()) }
+    }
+    fun deleteAccount() = run {
+        backgroundJobs.toList().forEach { it.cancel() }; goals.value = emptyList(); techniques.value = PrivateTechniques(); techniqueLog.value = null; undoLog.value = null; undoTraining.value = null; announcement.value = null
+        val previous = owner.value
+        repository.clearSession(delete = true) { PushCoordinator.unregister(app) }
+        if (previous != null) {
+            waitlistPreferences.edit().remove(previous).apply()
+            announcements.edit().apply { announcements.all.keys.filter { it.startsWith("$previous:") }.forEach { remove(it) } }.apply()
+            WorkManager.getInstance(app).cancelAllWorkByTag("account:$previous")
+            withContext(Dispatchers.IO) { java.io.File(app.noBackupFilesDir, "photos/$previous").deleteRecursively(); java.io.File(app.noBackupFilesDir, "goals/$previous").deleteRecursively(); java.io.File(app.cacheDir, "private-videos/$previous").deleteRecursively(); java.io.File(app.cacheDir, "camera").deleteRecursively(); java.io.File(app.cacheDir, "stories/$previous").deleteRecursively(); java.io.File(app.cacheDir, "exports/$previous").deleteRecursively() }
+        }
+        runCatching { CredentialManager.create(app).clearCredentialState(ClearCredentialStateRequest()) }
+    }
+    suspend fun enqueuePublish(session: String, caption: String, attendees: Set<String>, photo: String?, jobID: String) {
+        val owner = owner.value ?: throw CloudError.expired()
+        val existing = app.database.dao().job(jobID)
+        val job = existing ?: PublishJob(jobID, owner, session, caption, JsonArray(attendees.sorted().map { JsonPrimitive(it) }).toString(), photo)
+        require(job.owner == owner) { "Sign-in changed. Please try again." }
+        app.database.dao().saveJob(job.copy(state = "pending", error = null))
+        PublishWorker.enqueue(app, job)
+        message.value = "Your memory is uploading. You can keep browsing."
+    }
+    fun retryPublish(job: PublishJob) = run {
+        require(job.owner == owner.value)
+        app.database.dao().saveJob(job.copy(state = "pending", error = null))
+        PublishWorker.enqueue(app, job)
+    }
+    val timezone get() = ZoneId.systemDefault().id
+}

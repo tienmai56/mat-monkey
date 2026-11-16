@@ -171,3 +171,6 @@ The **Stats** tab retains the person icon. Below **Your rhythm**, each technique
 
 To preview: run **QuickTrainingLogMock**, then choose **Mock data → Technique stats**. This opens Stats with two weeks of sample technique hits. Choose Quick logs to test real counting in the preview, save a technique, and open Stats → Progress.
 
+## Android
+
+The native Kotlin/Compose client is in [`android/`](android/README.md); see the [behavior mapping and verification](docs/android-main-parity.md). Local goals and techniques stay account-scoped on the device. Staging migration history and device/account setup are documented under `docs/android-*`.

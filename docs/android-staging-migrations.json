@@ -1,0 +1,217 @@
+{
+  "name": "Mat Monkey Staging",
+  "organization_id": "bapwnutmfccsoatjpmnm",
+  "region": "us-east-1",
+  "approved_monthly_quote": 10,
+  "status": "main_sync_deployed_and_smoke_tested",
+  "migrations": [
+    {
+      "path": "supabase/migrations/202611020001_social.sql",
+      "sha256": "ecbf70cd56ea2383f8faa2ac4062970a2019ae2904c33b25df396f11b2704677",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/202611020002_operations.sql",
+      "sha256": "d298a7c30b4f4f5d1e771d8894b1191025f3a1a0159f3d5ded7ff166bd968c47",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/202611020003_feed.sql",
+      "sha256": "47b79a62940101c35dc5d499be1973b88799aa94602eec765370de2057e432f3",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/202611020004_device_registration.sql",
+      "sha256": "ed9846b5196273e8aab8abb93b58d698a18471a96b1c8de92ba33db5c6ef77a2",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/202611020005_function_permissions.sql",
+      "sha256": "318d40b66c11126a2990a1635d26f591600a94e7c9bef86ba58f8078ee0eb2f9",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261102190144_profile_setup.sql",
+      "sha256": "cfbe98166c3746affa7c8a27c190d0a60f4f54e27e295f7d4dd391a9cd8419cc",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/202611030001_push_and_reports.sql",
+      "sha256": "04864ce1367db3fb107bb3f0f775e3a93accb6d60832f6e2d619b082782db123",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261103170658_username_mentions.sql",
+      "sha256": "978fee827866e61e999833e4d0fd65f9ea0fb22a2a4c2f8e7759f30bc2ea81cc",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261103184940_name_based_usernames.sql",
+      "sha256": "426481e84e742a43f18464664c16a43740834444365e2842ae8adc5243dcca05",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261103200000_post_needs_photo_or_note.sql",
+      "sha256": "fe5bdf8ea57c3865c8408818d496aecb22b7e1b179909f0a38f35ec837bf9573",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261103220518_persistent_friend_codes.sql",
+      "sha256": "0572b71cb5d336a847e178b8031fb9abe5aec31770bc9eb2f352860af52fec5a",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261104085624_invitation_previews.sql",
+      "sha256": "77edb35b0f5fe8ac2cfb62e1021119e19e134450e2185a92c7b50efa472d6d6b",
+      "applied_to_staging": false
+    },
+    {
+      "path": "supabase/migrations/20261104120000_goal_sharing.sql",
+      "sha256": "8d09a47a6c312f27d59ff10e551119862ff274234a68c90aea463f5d59aab4a6",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261104130000_notify_added_participants.sql",
+      "sha256": "99fa5a27844b203f073b739c523ea6e3a9d9c76f2d5478776d80b3391ecbe4bc",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261104140000_delete_comments.sql",
+      "sha256": "66eab4d1eed8128e4a683f26778222f6877e54c66df74f3399b83012f1f912bd",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261104140001_edit_session_guests.sql",
+      "sha256": "8d4d1796cc9f23d0b255cd07e85cc0db6974288d8db77d693c12841e4867a513",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261104150000_people_and_follows.sql",
+      "sha256": "995fd37fbb787c13aa3875798530fb22af72cdfd7aff8ddbe8624d130922fcd6",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261104160000_partner_lists.sql",
+      "sha256": "461e19e6752c8f0b32c410890dae9b428d5830fbcc4840a96e62502de9f92b69",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261104160001_preserve_people_and_session_commands.sql",
+      "sha256": "56351ff53c174c50f55871600f82dad675d60c4b2a2fdd0a4781e9629e3520b5",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261104160002_upcoming_activity_sessions.sql",
+      "sha256": "d5999a9932eb67f30c7121dae1803d9362e2e3f21d0649f3f9a9209760ae9689",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261104170000_monkey_avatars.sql",
+      "sha256": "0ddb809059f508b276d679195d48df4e551928ca412ccc94897f483499f41b8f",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261105053014_preserve_session_link_rsvp.sql",
+      "sha256": "98444663898d63cc5a5d63530849e968b2e282b2c5e994c0e705a70c1d8baa75",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261105071108_goal_update_notifications.sql",
+      "sha256": "0bef67a49e3066f6bb002da6f18f2429a534d4e2bc7742eb794b21117b9b0391",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261105075631_save_session_photos.sql",
+      "sha256": "f5b9a50504ce279d7406d12504e91c0d03efad0b1ff771329bc51d8f42548eda",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261105081819_comment_thread_notifications.sql",
+      "sha256": "2b0b318d1c6449d730cbb35d7a8422c2a2c52e4946062fdb1733dd73c458a32c",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261105181902_username_people_search.sql",
+      "sha256": "a28183101963f582b6b3c7c76b992d497a90f95bf32903c53816f288f903d20d",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261105185853_android_push_providers.sql",
+      "sha256": "3e60abd7119887302d498f020528ed1f55099373a743a06377c81b59478fc9a7",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261105190229_android_unblock_people.sql",
+      "sha256": "1a24b889d4fb6415b4ef1337dbf1af8446744a748437facb8c02d28c8717ec68",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261105212524_quick_training_log.sql",
+      "sha256": "62c7e44de5b9e8e5226ece3d9b198b2522be4ab26ac0f3e3454a1d6308bfd54c",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261106035447_edit_session_focus.sql",
+      "sha256": "0ff131481c1d1cbb1f4b7aa85f2c978cf5e93a741f82ff167db40bb13e1077b1",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261106074004_unify_training_partner_connections.sql",
+      "sha256": "f16e69e5dcb00b181c8cd4fccc711e00a28ffb840d0e3de4ea235c7d041f5355",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261106081650_restore_session_invitation_previews.sql",
+      "sha256": "1dd54c266fe58e0641740c5cd0920a0c5b909eec052c8dfb289a0116f5912401",
+      "applied_to_staging": false
+    },
+    {
+      "path": "supabase/migrations/20261106215306_participant_session_photos.sql",
+      "sha256": "3e3959f8c79540204f3d2cdc5dd07c6b3f804b8f91253655566a0fb65e7c21da",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261106230000_invitation_card_previews.sql",
+      "sha256": "669dbe70807e8fcaf6711ac7f270e989f32cebf7214cbc264032d4db0b4a8d0c",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261107005725_training_invitation_details.sql",
+      "sha256": "8459dd178bc7d5dadf4124452e6876f64faae72114203602a8fe1e70082d019a",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261107012718_goal_note_references.sql",
+      "sha256": "0d82c5f20624c4dab137d6f337e5ab43b0dbb95aa2ab287a63c9461a2b029514",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261107040000_monkey_extras.sql",
+      "sha256": "3e4c85d21e8ccbfcc0b51be5ddd59d83b40d3c2278cacb9a6e30eea7b0248341",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261107175852_session_media_gallery.sql",
+      "sha256": "bb1389bc863254eb05d8f5a1a45447927d65e98403ff2fc47fb5fbd19b18398c",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261107213000_contact_roll_call.sql",
+      "sha256": "cead672f01a1ffbac4e54d80bc8d880ba2ea08d79393f7a66bb9c4da1417c87c",
+      "applied_to_staging": true
+    },
+    {
+      "path": "supabase/migrations/20261107230006_participant_photo_notifications.sql",
+      "sha256": "9d7259660ee110cfb5ea6b3773360adb726eb3680152a92b1602e576f6259bb0",
+      "applied_to_staging": true
+    }
+  ],
+  "organization_plan": "pro",
+  "creation_result": "ACTIVE_HEALTHY",
+  "project_created": true,
+  "project_id": "kwqqglnpoqresgqttkbr",
+  "applied_source_count": 38,
+  "omitted_source_count": 2,
+  "deployment_record": "docs/android-staging-deployment.json",
+  "main_commit": "666687ef"
+}
