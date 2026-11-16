@@ -68,6 +68,25 @@ class ParityRuntimeTests : InstrumentationTestCase() {
             assertEquals("other contacts", dao.draft(other, "contact-suggestions")?.json)
         } finally { dao.clearAccount(uid); dao.clearPrivateData(uid); dao.clearAccount(other); dao.clearPrivateData(other) }
     }
+    fun testWelcomeMatchesIOSComposition() {
+        launch("welcome")
+        waitFor("Mat Monkey logo")
+        waitFor("mat monkey.")
+        waitFor("Make plans. Meet on the mat.")
+        waitFor("Continue with Google")
+        assertNull(find("Good rolls.\nBetter company."))
+        assertNull(find("Rolls are better\nwith friends."))
+        assertNull(find("Have an invitation? Open your link again after you sign in."))
+        screenshot("welcome-ios-parity")
+    }
+    fun testWelcomeActionRemainsReachableAtLargeText() {
+        launch("welcome", 1.3f)
+        waitFor("mat monkey.")
+        waitFor("Make plans. Meet on the mat.")
+        reveal("Continue with Google")
+        assertTrue(find("Continue with Google")!!.isVisibleToUser)
+        screenshot("welcome-ios-parity-large-text")
+    }
     fun testSavedDateIsRevealedAndCannotBeDeselected() {
         launch("calendar")
         waitFor("Selected: 2028-02-29")

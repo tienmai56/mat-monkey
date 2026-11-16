@@ -22,7 +22,9 @@ class ParityFixtureActivity : ComponentActivity() {
             CompositionLocalProvider(LocalDensity provides Density(density.density, intent.getFloatExtra("fontScale", 1f))) {
                 MatMonkeyTheme {
                     androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MMColor.bgApp) {
-                    ScreenContent("Android parity checks") {
+                    if (intent.getStringExtra("fixture") == "welcome") {
+                        WelcomeScreenContent(isBusy = false, reduceMotion = true, onGoogle = {})
+                    } else ScreenContent("Android parity checks") {
                         when (intent.getStringExtra("fixture")) {
                             "calendar" -> {
                                 var picked by remember { mutableStateOf(setOf("2028-02-29")) }

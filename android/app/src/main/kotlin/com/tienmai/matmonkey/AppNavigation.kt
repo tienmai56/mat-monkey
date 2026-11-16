@@ -59,7 +59,7 @@ import kotlinx.serialization.Serializable
     Surface(Modifier.fillMaxSize(), color = MMColor.bgApp) {
         Scaffold(containerColor = MMColor.bgApp, snackbarHost = { SnackbarHost(snack) }) { insets ->
             Column(Modifier.fillMaxSize().padding(insets)) {
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MMColor.accent)
+                if (busy && owner != null) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MMColor.accent)
                 if (offline && owner != null) Row(Modifier.fillMaxWidth().background(MMColor.sun100).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Showing saved training", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                     TextButton(model::refresh) { Text("Retry") }
@@ -139,25 +139,6 @@ import kotlinx.serialization.Serializable
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
         footer?.invoke()
-    }
-}
-@Composable private fun WelcomeScreen(model: MatMonkeyViewModel) {
-    val context = LocalContext.current
-    val busy by model.busy.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { MMLogo(); Text("mat monkey.", style = MaterialTheme.typography.headlineMedium) }
-        Spacer(Modifier.height(24.dp))
-        MMCard(color = MMColor.sun100) {
-            Spacer(Modifier.height(16.dp))
-            MMIcon("swords", null, Modifier.size(56.dp))
-            Text("Good rolls.\nBetter company.", style = MaterialTheme.typography.displayLarge)
-            Text("Make a plan. Show up for your people. Keep the memories.", style = MaterialTheme.typography.bodyLarge)
-            Spacer(Modifier.height(16.dp))
-        }
-        Text("Rolls are better\nwith friends.", style = MaterialTheme.typography.headlineLarge)
-        Text("Your little corner of jiu-jitsu. Plan training, connect with partners, and keep showing up together.", color = MMColor.textSecondary)
-        MMButton("Continue with Google", { model.signIn(context) }, Modifier.fillMaxWidth(), enabled = !busy)
-        Text("Have an invitation? Open your link again after you sign in.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
     }
 }
 @Composable private fun HomeScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, nav: androidx.navigation.NavHostController) {

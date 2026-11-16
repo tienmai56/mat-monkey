@@ -53,7 +53,12 @@ val MonoFont = FontFamily(Font(R.font.jetbrains_mono))
 @Composable fun MMIcon(name: String, description: String?, modifier: Modifier = Modifier, tint: Color = MMColor.ink900) {
     AsyncImage("file:///android_asset/icons/$name.svg", description, imageLoader = svgLoader(), modifier = modifier.size(24.dp), colorFilter = ColorFilter.tint(tint))
 }
-@Composable fun MMLogo(modifier: Modifier = Modifier) { AsyncImage("file:///android_asset/logo-mark.svg", "Mat Monkey", imageLoader = svgLoader(), modifier = modifier.size(40.dp)) }
+@Composable fun MMLogo(modifier: Modifier = Modifier, description: String? = "Mat Monkey") {
+    AsyncImage("file:///android_asset/logo-mark.svg", description, imageLoader = svgLoader(), modifier = modifier.size(40.dp))
+}
+@Composable fun MMGoogleLogo(modifier: Modifier = Modifier) {
+    AsyncImage("file:///android_asset/google-sign-in.svg", null, imageLoader = svgLoader(), modifier = modifier.size(18.dp))
+}
 @Composable fun MMButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, primary: Boolean = true) {
     if (primary) Button(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(MMRadius.radiusPill), colors = ButtonDefaults.buttonColors(containerColor = MMColor.accent)) { Text(text) }
     else OutlinedButton(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(MMRadius.radiusPill)) { Text(text, color = if (enabled) MMColor.ink900 else MMColor.textDisabled) }
