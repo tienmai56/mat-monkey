@@ -3,6 +3,10 @@
    <configuration>
       <verify-metadata>true</verify-metadata>
       <verify-signatures>false</verify-signatures>
+      <trusted-artifacts>
+         <trust file=".*-sources[.]jar" regex="true" reason="IDE-only dependency sources are not build inputs" />
+         <trust file="gradle-[0-9.]+-src[.]zip" regex="true" reason="IDE-only Gradle sources are not build inputs" />
+      </trusted-artifacts>
    </configuration>
    <components>
       <component group="androidx.activity" name="activity" version="1.10.1">
