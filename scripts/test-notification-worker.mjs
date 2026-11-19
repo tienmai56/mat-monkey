@@ -32,6 +32,7 @@ for (const note of [
     let delivered = false;
     t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
       const { hostname, pathname } = new URL(url);
+      if (pathname === '/rest/v1/session_media_deletions') return Response.json([]);
       if (hostname === 'api.sandbox.push.apple.com') {
         pushes++;
         assert.equal(options.headers['apns-collapse-id'], 'note-id');
@@ -68,6 +69,7 @@ test('session-day reminder uses its own title, no actor and arrives quietly', as
   let payload;
   t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
     const { hostname, pathname } = new URL(url);
+    if (pathname === '/rest/v1/session_media_deletions') return Response.json([]);
     if (hostname === 'api.sandbox.push.apple.com') { payload = JSON.parse(options.body); return new Response(null, { status: 200 }); }
     switch (pathname) {
       case '/rest/v1/rpc/claim_notifications': return Response.json([{ id: 'note-id', attempts: 0 }]);
@@ -102,6 +104,7 @@ for (const scenario of [
     let pushes = 0, deviceReads = 0, completed = false;
     t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
       const { hostname, pathname, searchParams } = new URL(url);
+      if (pathname === '/rest/v1/session_media_deletions') return Response.json([]);
       if (hostname === 'api.sandbox.push.apple.com') { pushes++; return new Response(null, { status: 200 }); }
       switch (pathname) {
         case '/rest/v1/rpc/claim_notifications': return Response.json([{ id: 'note-id', attempts: 4 }]);
@@ -138,6 +141,7 @@ test('session-day eligibility read failures retry before checking cancellation a
   const patches = [];
   t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
     const { hostname, pathname } = new URL(url);
+    if (pathname === '/rest/v1/session_media_deletions') return Response.json([]);
     if (hostname === 'api.sandbox.push.apple.com') { pushes++; return new Response(null, { status: 200 }); }
     switch (pathname) {
       case '/rest/v1/rpc/claim_notifications': return Response.json([{ id: 'note-id', attempts: 4 }]);
@@ -162,6 +166,7 @@ test('other pushes keep the Mat Monkey title and sound', async t => {
   let payload;
   t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
     const { hostname, pathname } = new URL(url);
+    if (pathname === '/rest/v1/session_media_deletions') return Response.json([]);
     if (hostname === 'api.sandbox.push.apple.com') { payload = JSON.parse(options.body); return new Response(null, { status: 200 }); }
     switch (pathname) {
       case '/rest/v1/rpc/claim_notifications': return Response.json([{ id: 'note-id', attempts: 0 }]);
@@ -184,6 +189,7 @@ for (const status of ['live', 'archived', null]) {
     let payload, completed = false;
     t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
       const { hostname, pathname, searchParams } = new URL(url);
+      if (pathname === '/rest/v1/session_media_deletions') return Response.json([]);
       if (hostname === 'api.sandbox.push.apple.com') { payload = JSON.parse(options.body); return new Response(null, { status: 200 }); }
       switch (pathname) {
         case '/rest/v1/rpc/claim_notifications': return Response.json([{ id: 'note-id', attempts: 0 }]);
@@ -211,3 +217,42 @@ for (const status of ['live', 'archived', null]) {
     }
   });
 }
+
+for (const failure of ['none', 'storage', 'network', 'acknowledgement']) {
+  test(`deleted session media cleanup retries safely: ${failure}`, async t => {
+    let storageCalls = 0, ackCalls = 0;
+    const keys = ['host/session/photo.jpg', 'guest/session/video.mp4'];
+    t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+      const { pathname } = new URL(url);
+      if (pathname === '/rest/v1/session_media_deletions') {
+        if (options.method !== 'DELETE') return Response.json(keys.map(object_key => ({ object_key })));
+        ackCalls++;
+        if (failure === 'acknowledgement') return new Response(null, { status: 503 });
+        return new Response(null, { status: 204 });
+      }
+      if (pathname === '/storage/v1/object/session-photos') {
+        assert.equal(options.method, 'DELETE');
+        assert.equal(options.headers.authorization, `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`);
+        assert.deepEqual(JSON.parse(options.body), { prefixes: [keys[storageCalls++]] });
+        if (failure === 'network') throw new Error('offline');
+        return Response.json({}, { status: failure === 'storage' ? 503 : 200 });
+      }
+      if (pathname === '/rest/v1/rpc/claim_notifications') return Response.json([]);
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    assert.equal((await handler(request())).status, 200);
+    assert.equal(storageCalls, 2);
+    assert.equal(ackCalls, ['none', 'acknowledgement'].includes(failure) ? 2 : 0);
+  });
+}
+
+test('a session deleted after claiming its notification produces no push', async t => {
+  t.mock.method(globalThis, 'fetch', async url => {
+    const { pathname } = new URL(url);
+    if (pathname === '/rest/v1/session_media_deletions') return Response.json([]);
+    if (pathname === '/rest/v1/rpc/claim_notifications') return Response.json([{ id: 'deleted-note' }]);
+    if (pathname === '/rest/v1/notifications') return Response.json([]);
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  assert.equal((await handler(request())).status, 200);
+});

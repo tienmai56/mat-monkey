@@ -1384,6 +1384,38 @@ final class MatMindLiveUITests: XCTestCase {
         XCTAssertEqual(ui.plannedSessions.map(\.id), ["s1", "s2", "s3"])
     }
 
+    func testCompletedSessionDeletionRequiresHostAndSuccessfulServerSave() async throws {
+        let ui = AppModel(live: false)
+        let host = try XCTUnwrap(ui.findSession("s1"))
+        let guest = try XCTUnwrap(ui.findSession("s2"))
+        ui.completedSessions = [host, guest]
+        ui.sharedSessionIDs.insert(host.id)
+        let runtime = TrainingRuntimeStub()
+        ui.runtime = runtime
+        // Preview does not call the server; switch to a live model to test failures.
+        let live = AppModel(live: true)
+        live.runtime = runtime
+        live.completedSessions = [host, guest]
+        let refused = await live.deleteCompletedSession(guest.id)
+        XCTAssertFalse(refused)
+        let failed = await live.deleteCompletedSession(host.id)
+        XCTAssertFalse(failed)
+        XCTAssertNotNil(live.findSession(host.id))
+        runtime.command = { operation, payload in
+            XCTAssertEqual(operation, "delete_completed_session")
+            XCTAssertEqual(payload["session_id"] as? String, host.id)
+            return true
+        }
+        let deleted = await live.deleteCompletedSession(host.id)
+        XCTAssertTrue(deleted)
+        XCTAssertNil(live.findSession(host.id))
+        XCTAssertNotNil(live.findSession(guest.id))
+        let previewDeleted = await ui.deleteCompletedSession(host.id)
+        XCTAssertTrue(previewDeleted)
+        XCTAssertNil(ui.findSession(host.id))
+        XCTAssertFalse(ui.sharedSessionIDs.contains(host.id))
+    }
+
     func testDidntTrainClearsTheSharePrompt() {
         let ui = AppModel(live: false)
         XCTAssertEqual(ui.readyToShare.map(\.id), ["c1"])

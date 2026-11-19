@@ -462,6 +462,8 @@ struct SessionDetailScreen: View {
     let id: String
 
     @State private var showAdd = false
+    @State private var showDeleteSession = false
+    @State private var deletingSession = false
     @State private var editingSession: Session?
     @State private var picked: Set<String> = []
     @State private var showFocusEditor = false
@@ -515,6 +517,10 @@ struct SessionDetailScreen: View {
             }, trailing: {
                 if isOrganizer {
                     HStack(spacing: MMSpace.s2) {
+                        if mm.isCompleted(s) {
+                            MMIconButton("trash-2", label: "Delete completed session") { showDeleteSession = true }
+                                .disabled(deletingSession)
+                        }
                         if !mm.isCompleted(s) {
                             MMButton("Edit session", variant: .ghost, size: .sm, iconLeft: "pencil") {
                                 editingSession = s
@@ -691,6 +697,19 @@ struct SessionDetailScreen: View {
         .sheet(item: $invitationShare, onDismiss: { preparingShare = false }) { share in
             TrainingInvitationShareSheet(share: share)
                 .onAppear { preparingShare = false }
+        }
+        .confirmationDialog("Delete completed session?", isPresented: $showDeleteSession, titleVisibility: .visible) {
+            Button("Delete session", role: .destructive) {
+                deletingSession = true
+                Task {
+                    let deleted = await mm.deleteCompletedSession(s.id)
+                    deletingSession = false
+                    if deleted { mm.back() }
+                }
+            }
+            Button("Keep session", role: .cancel) {}
+        } message: {
+            Text("This permanently deletes the session and everyone's photos, videos, comments and shared memory. It also removes this session from training history and streaks. This can't be undone.")
         }
         .confirmationDialog("Remove your photo?", isPresented: Binding(get: { removingPhoto != nil }, set: { if !$0 { removingPhoto = nil } }),
                             titleVisibility: .visible, presenting: removingPhoto) { photo in

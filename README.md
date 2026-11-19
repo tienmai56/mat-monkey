@@ -1,5 +1,7 @@
 # Mat Monkey iOS
 
+**Delete completed training:** hosts can tap the trash icon in completed session details and confirm permanent deletion for everyone. The session, shared memory, all participant media records, comments, likes, invitations and streak credits are removed; stored files are queued for retryable cleanup. Requires the new migration, updated notification worker and a new iOS build. See [completed-session deletion](docs/completed-session-deletion.md).
+
 **Faster session sharing:** Training and session details prepare invitation links in the background, show immediate **Preparing share…** feedback, and reuse active links without a full app refresh. The backend migration is deployed to production; a new iOS build is required. See [sharing latency and validation](docs/session-sharing-latency.md).
 
 **Training stamp counts:** Stats → Activity and Home’s quick training log both count quick logs plus confirmed attendance. Home’s current-week badge now includes confirmed sessions too. Sharing a post never adds another session, and backdated logs stamp the selected day. This client fix requires a new iOS build.

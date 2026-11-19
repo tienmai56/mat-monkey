@@ -1847,6 +1847,26 @@ final class AppModel {
         showToast("Future repeats stopped", .success)
     }
 
+    /// Permanently removes a completed session and all contributions, for everyone.
+    func deleteCompletedSession(_ id: String) async -> Bool {
+        guard let session = findSession(id), session.organizer == "me", isCompleted(session) else { return false }
+        if isLive {
+            guard let runtime, await runtime.perform("delete_completed_session", ["session_id": id]) else { return false }
+        }
+        let postIDs = Set(posts.filter { $0.sessionID == id }.map(\.id))
+        posts.removeAll { $0.sessionID == id }
+        completedSessions.removeAll { $0.id == id }
+        upcoming.removeAll { $0.id == id }
+        drafts.removeAll { $0.id == id }
+        discoverableSessions.removeAll { $0.id == id }
+        sharedSessionIDs.remove(id)
+        notifications.removeAll { $0.session == id || $0.session.map(postIDs.contains) == true }
+        if toComplete?.id == id { toComplete = nil }
+        forgetGoal(forSession: id)
+        showToast("Session deleted", .success)
+        return true
+    }
+
     /// Host only: calls one planned session off. Other repeats remain scheduled.
     func deleteSession(_ id: String) {
         guard findSession(id)?.organizer == "me" else { return }
