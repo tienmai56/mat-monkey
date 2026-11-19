@@ -162,6 +162,7 @@ private val setupMouths = listOf("mouthguard" to "Mouthguard")
     fun complete() {
         if (!details.canContinue(busy)) return
         val savedOwner = owner ?: return
+        val savedPhone = number.takeIf { phone.isNotBlank() }
         model.run {
             var avatar: String? = null
             photo?.let { path ->
@@ -176,10 +177,15 @@ private val setupMouths = listOf("mouthguard" to "Mouthguard")
             require(model.owner.value == savedOwner) { "Sign-in changed. Try again." }
             val profile = jsonObject(
                 "name" to details.trimmedName, "gym" to details.trimmedGym, "belt" to belt,
-                "stripes" to 0, "timezone" to model.timezone, "phone" to number, "avatar_key" to avatar,
+                "stripes" to 0, "timezone" to model.timezone, "phone" to savedPhone, "avatar_key" to avatar,
             )
             model.command("save_profile", profile, refresh = false)
-            model.contactDiscovery.value = model.repository.backend.rpc("set_contact_discovery", jsonObject("enabled" to true), savedOwner).jsonObject
+            model.contactDiscovery.value = if (savedPhone != null) {
+                model.repository.backend.rpc("set_contact_discovery", jsonObject("enabled" to true), savedOwner).jsonObject
+            } else {
+                model.answerAnnouncement("phone")
+                jsonObject("phone_confirmed" to false, "phone_hint" to null, "discoverable" to false)
+            }
             model.contactDiscoveryLoaded.value = true
             model.command("set_monkey", jsonObject("monkey" to "$mood.$fur.$hair", "extras" to "$head.$eyes.$mouth"))
             model.completedProfileSetup()
@@ -296,7 +302,7 @@ private val setupMouths = listOf("mouthguard" to "Mouthguard")
         }
         RequiredInput(details.name, onName, "Name", "What your partners call you")
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            RequiredLabel("Phone number")
+            Text("Phone number (optional)", style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box {
                     Surface(
@@ -312,7 +318,7 @@ private val setupMouths = listOf("mouthguard" to "Mouthguard")
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), shape = RoundedCornerShape(MMRadius.radiusMd),
                 )
             }
-            Text("Required and private. We'll text a code to confirm it's yours before setup finishes.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+            Text("Optional for now. Confirm it by text if you want training partners to find you by number.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
             when {
                 details.verifiedPhone == details.phoneNumber && ProfileSetupPolicy.validPhone(details.countryCode, details.phone) -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     MMIcon("circle-check", null, Modifier.size(16.dp), MMColor.mint700); Text("Number confirmed", style = MaterialTheme.typography.bodySmall, color = MMColor.mint700)

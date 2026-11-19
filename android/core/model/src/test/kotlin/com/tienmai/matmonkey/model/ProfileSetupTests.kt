@@ -11,8 +11,10 @@ class ProfileSetupTests {
         verifiedPhone = "+14155552671", belt = "blue",
     )
 
-    @Test fun detailsRequireTheSameFieldsAsIOSBeforeMeet() {
+    @Test fun detailsAllowPhoneToBeSkippedButVerifyAnyEnteredNumber() {
         assertTrue(valid().canContinue())
+        assertTrue(valid().copy(phone = "", verifiedPhone = null).canContinue())
+        assertTrue(valid().copy(phone = "   ", verifiedPhone = null).canContinue())
         assertFalse(valid().copy(name = " ").canContinue())
         assertFalse(valid().copy(gym = " ").canContinue())
         assertFalse(valid().copy(belt = null).canContinue())

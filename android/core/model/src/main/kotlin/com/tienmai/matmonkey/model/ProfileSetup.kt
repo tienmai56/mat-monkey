@@ -17,11 +17,13 @@ data class ProfileSetupDetails(
     val trimmedName get() = name.trim()
     val trimmedGym get() = gym.trim()
     val phoneNumber get() = ProfileSetupPolicy.phoneNumber(countryCode, phone)
+    val phoneIsReady get() = phone.isBlank() ||
+        (ProfileSetupPolicy.validPhone(countryCode, phone) && verifiedPhone == phoneNumber)
 
     fun canContinue(globalBusy: Boolean = false): Boolean =
         trimmedName.isNotEmpty() && trimmedName.length <= ProfileSetupPolicy.maxNameLength &&
             trimmedGym.isNotEmpty() && belt in ProfileSetupPolicy.adultBelts &&
-            ProfileSetupPolicy.validPhone(countryCode, phone) && verifiedPhone == phoneNumber &&
+            phoneIsReady &&
             !loadingPhoto && !phoneBusy && !saving && !globalBusy
 }
 

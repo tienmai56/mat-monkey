@@ -2,6 +2,7 @@ package com.tienmai.matmonkey
 
 import android.app.Application
 import androidx.room.Room
+import com.google.android.libraries.places.api.Places
 import com.tienmai.matmonkey.data.*
 import com.tienmai.matmonkey.network.*
 
@@ -13,6 +14,9 @@ class MatMonkeyApplication : Application(), DataOwner {
         private set
     override fun onCreate() {
         super.onCreate()
+        if (BuildConfig.GOOGLE_PLACES_API_KEY.isNotBlank() && !Places.isInitialized()) {
+            Places.initializeWithNewPlacesApiEnabled(this, BuildConfig.GOOGLE_PLACES_API_KEY)
+        }
         database = Room.databaseBuilder(this, LocalDatabase::class.java, "matmonkey.db").build()
         PushCoordinator.initialize(this)
         val secure = SecureStore(this)

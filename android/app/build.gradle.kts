@@ -15,7 +15,7 @@ android {
             dimension = "environment"
             if (env == "staging") applicationIdSuffix = ".staging"
             val config = Properties().apply { rootProject.file("config/$env.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
-            listOf("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "GOOGLE_WEB_CLIENT_ID", "TERMS_URL", "PRIVACY_URL", "FIREBASE_APP_ID", "FIREBASE_API_KEY", "FIREBASE_PROJECT_ID", "FIREBASE_SENDER_ID").forEach { key ->
+            listOf("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "GOOGLE_WEB_CLIENT_ID", "GOOGLE_PLACES_API_KEY", "TERMS_URL", "PRIVACY_URL", "FIREBASE_APP_ID", "FIREBASE_API_KEY", "FIREBASE_PROJECT_ID", "FIREBASE_SENDER_ID").forEach { key ->
                 val value = config.getProperty(key, "").replace("\\", "\\\\").replace("\"", "\\\"")
                 buildConfigField("String", key, "\"$value\"")
             }
@@ -58,6 +58,7 @@ dependencies {
     implementation(libs.googleid)
     implementation(libs.browser)
     implementation(libs.firebase.messaging)
+    implementation(libs.places)
     implementation(libs.zxing)
     implementation(libs.code.scanner)
     implementation(libs.compose.tooling.preview)
@@ -72,7 +73,7 @@ tasks.matching { it.name == "preProdReleaseBuild" || it.name == "preStagingRelea
         val configFile = rootProject.file("config/$env.properties")
         require(configFile.exists()) { "Copy config/$env.properties.example to config/$env.properties and configure it before release." }
         val config = Properties().apply { configFile.inputStream().use { load(it) } }
-        listOf("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "GOOGLE_WEB_CLIENT_ID", "TERMS_URL", "PRIVACY_URL").forEach { require(!config.getProperty(it).isNullOrBlank()) { "$it is required for release" } }
+        listOf("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "GOOGLE_WEB_CLIENT_ID", "GOOGLE_PLACES_API_KEY", "TERMS_URL", "PRIVACY_URL").forEach { require(!config.getProperty(it).isNullOrBlank()) { "$it is required for release" } }
         require(config.getProperty("SUPABASE_URL").startsWith("https://"))
         require(!config.getProperty("SUPABASE_PUBLISHABLE_KEY").startsWith("sb_secret_")) { "Use a publishable key in the app." }
         if (env == "prod") require(android.signingConfigs.findByName("upload") != null) { "Configure the MM_UPLOAD_* environment variables before building a Play release." }

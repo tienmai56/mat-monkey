@@ -8,6 +8,7 @@ serialization = "1.8.1"
 okhttp = "4.12.0"
 room = "2.7.1"
 media3 = "1.5.1"
+places = "5.0.0"
 [libraries]
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
@@ -41,6 +42,7 @@ exif = { module = "androidx.exifinterface:exifinterface", version = "1.4.1" }
 code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version = "16.1.0" }
 splashscreen = { module = "androidx.core:core-splashscreen", version = "1.0.1" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging", version = "24.1.1" }
+places = { module = "com.google.android.libraries.places:places", version.ref = "places" }
 media3-transformer = { module = "androidx.media3:media3-transformer", version.ref = "media3" }
 media3-effect = { module = "androidx.media3:media3-effect", version.ref = "media3" }
 [plugins]
