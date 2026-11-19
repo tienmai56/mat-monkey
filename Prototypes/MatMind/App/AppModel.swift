@@ -45,6 +45,8 @@ protocol AppRuntime: AnyObject {
     func connect(_ value: String) async -> String?
     func sessionInvitationURL(_ sessionID: String) async -> URL?
     func prepareSessionInvitation(_ sessionID: String) async
+    /// Revalidates an invitation before its detail screen offers RSVP actions.
+    func refreshTrainingInvitation(_ sessionID: String) async
     func copySessionLink(_ sessionID: String) async
     func copyOpenMatLink(_ openMatID: String) async -> Bool
     func saveFocus(_ sessionID: String, _ items: [TrainingFocus]) async -> Bool
@@ -64,6 +66,7 @@ protocol AppRuntime: AnyObject {
 
 extension AppRuntime {
     func prepareSessionInvitation(_ sessionID: String) async {}
+    func refreshTrainingInvitation(_ sessionID: String) async {}
     func submitComment(_ postID: String, text: String) -> CommentSubmission? {
         CommentSubmission(id: UUID(), save: Task { await perform("add_comment", ["post_id": postID, "body": text]) })
     }
@@ -945,6 +948,11 @@ final class AppModel {
         await runtime?.prepareSessionInvitation(id)
     }
 
+    func refreshTrainingInvitation(_ id: String) async {
+        guard isLive else { return }
+        await runtime?.refreshTrainingInvitation(id)
+    }
+
     // MARK: Feedback
 
     func showToast(_ message: String, _ variant: MMToastVariant = .neutral, inline: Bool = false) {
@@ -1322,7 +1330,15 @@ final class AppModel {
     }
 
     func rsvp(_ sessionID: String, _ status: RSVP) {
-        if isLive { send("set_rsvp", ["session_id": sessionID, "rsvp": status.rawValue]); return }
+        if isLive, let runtime {
+            Task {
+                let saved = await runtime.perform("set_rsvp", ["session_id": sessionID, "rsvp": status.rawValue])
+                // The organizer can delete the invitation after this screen was checked.
+                // Refresh a rejected RSVP so stale controls immediately become unavailable.
+                if !saved { await runtime.refreshTrainingInvitation(sessionID) }
+            }
+            return
+        }
         let acceptedSeries = findSession(sessionID).flatMap { session in
             session.status(of: "me") == .invited && status == .going ? session.seriesID : nil
         }

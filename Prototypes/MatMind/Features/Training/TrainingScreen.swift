@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Compatibility state on the full session page when an older server has no details.
-private struct UnavailableTrainingInvitationCard: View {
+private struct LegacyTrainingInvitationCard: View {
     @Environment(AppModel.self) private var mm
     let invitation: TrainingInvitation
 
@@ -23,6 +23,23 @@ private struct UnavailableTrainingInvitationCard: View {
         }
         .padding(16)
         .mmCardSurface(radius: 22)
+    }
+}
+
+private struct UnavailableTrainingInvitationCard: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: MMSpace.s5) {
+            Text("This invitation is no longer available.")
+                .mmFont(.display, 20, .bold)
+                .foregroundStyle(MMColor.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Text("It may have been deleted by the organizer, or the session is no longer open.")
+                .mmFont(.body, 15, lineHeight: 1.45)
+                .foregroundStyle(MMColor.textSecondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(MMSpace.s6)
+        .mmCardSurface(radius: MMRadius.lg)
     }
 }
 
@@ -472,11 +489,52 @@ struct SessionDetailScreen: View {
     @State private var invitationShare: TrainingInvitationShare?
     @State private var removingPhoto: SessionPhoto?
     @State private var removing = false
+    @State private var invitationChecked = false
     private var pickableGoals: [MatGoal] {
         mm.goals.filter { !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
     var body: some View {
+        Group {
+            if shouldCheckInvitation && !invitationChecked {
+                checkingInvitation
+            } else {
+                sessionContent
+            }
+        }
+        .task(id: id) {
+            guard shouldCheckInvitation else {
+                invitationChecked = true
+                return
+            }
+            await mm.refreshTrainingInvitation(id)
+            invitationChecked = true
+        }
+    }
+
+    private var shouldCheckInvitation: Bool {
+        mm.isLive && (mm.pendingTrainingInvitations.contains { $0.id == id } || mm.findSession(id) == nil)
+    }
+
+    private var checkingInvitation: some View {
+        MMScreen {
+            MMHeader(title: "Training invitation", leading: {
+                MMIconButton("chevron-left", label: "Back") { mm.back() }
+            })
+        } content: {
+            HStack(spacing: MMSpace.s4) {
+                ProgressView().tint(MMColor.accent)
+                Text("Checking invitation…")
+                    .mmFont(.body, 15)
+                    .foregroundStyle(MMColor.textSecondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, MMSpace.s6)
+        }
+    }
+
+    @ViewBuilder
+    private var sessionContent: some View {
         if let invitation = mm.pendingTrainingInvitations.first(where: { $0.id == id }), let session = invitation.details {
             detail(session)
         } else if let invitation = mm.pendingTrainingInvitations.first(where: { $0.id == id }) {
@@ -485,7 +543,7 @@ struct SessionDetailScreen: View {
                     MMIconButton("chevron-left", label: "Back") { mm.back() }
                 })
             } content: {
-                UnavailableTrainingInvitationCard(invitation: invitation).padding(.horizontal, 16)
+                LegacyTrainingInvitationCard(invitation: invitation).padding(.horizontal, 16)
             }
         } else if let s = mm.findSession(id) {
             detail(s)
@@ -495,9 +553,8 @@ struct SessionDetailScreen: View {
                     MMIconButton("chevron-left", label: "Back") { mm.back() }
                 })
             } content: {
-                Text("This invitation is no longer available.")
-                    .mmFont(.body, 15).foregroundStyle(MMColor.textSecondary)
-                    .padding(.horizontal, 16)
+                UnavailableTrainingInvitationCard()
+                    .padding(.horizontal, MMSpace.s6)
             }
         }
     }
