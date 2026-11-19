@@ -1,77 +1,91 @@
 package com.tienmai.matmonkey
 
-import android.graphics.BitmapFactory
+import android.location.Geocoder
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.android.libraries.places.api.Places
+import com.google.android.libraries.places.api.model.AutocompleteSessionToken
 import com.tienmai.matmonkey.data.PhotoPipeline
 import com.tienmai.matmonkey.design.*
-import com.tienmai.matmonkey.model.ProfileSetupDetails
 import com.tienmai.matmonkey.model.ProfileSetupPolicy
-import com.tienmai.matmonkey.model.ProfileSetupStep
 import com.tienmai.matmonkey.model.SocialSnapshot
 import com.tienmai.matmonkey.model.jsonObject
 import com.tienmai.matmonkey.model.text
-import com.tienmai.matmonkey.network.CloudError
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.jsonObject
+import java.io.File
 import java.util.UUID
 
-private data class SetupCountry(val code: String, val name: String)
-private val setupCountries = listOf(
-    SetupCountry("+1", "United States / Canada"), SetupCountry("+44", "United Kingdom"),
-    SetupCountry("+61", "Australia"), SetupCountry("+64", "New Zealand"), SetupCountry("+353", "Ireland"),
-    SetupCountry("+55", "Brazil"), SetupCountry("+49", "Germany"), SetupCountry("+33", "France"),
-    SetupCountry("+81", "Japan"), SetupCountry("+84", "Vietnam"),
-)
+private val setupBorder = MMColor.ink900.copy(alpha = 0.12f)
 
-private val setupMoods = listOf("happy" to "Oss.", "grin" to "Good rolls", "focused" to "Game face", "tired" to "Round six", "side" to "Side-eye", "tapped" to "Tapped")
-private val setupFurs = listOf("ink-900" to "Midnight", "ink-700" to "Charcoal", "ink-500" to "Smoke", "coral-700" to "Ginger", "sky-700" to "Navy", "plum-700" to "Grape", "mint-700" to "Moss")
-private val setupHaircuts = listOf("clean" to "Clean", "tuft" to "Tuft", "fringe" to "Fringe", "mohawk" to "Mohawk", "topknot" to "Top knot", "curls" to "Curls")
-private val setupHeads = listOf("earguards" to "Ear guards", "headband" to "Headband")
-private val setupEyes = listOf("specs" to "Specs", "shades" to "Shades", "goggles" to "Goggles", "bandit" to "Bandit", "luchador" to "Luchador", "sleep" to "Sleep mask")
-private val setupMouths = listOf("mouthguard" to "Mouthguard")
-
-/** Native Compose port of iOS LiveProfileSetup at the pinned main revision. */
-@Composable fun ProfileSetupFlow(model: MatMonkeyViewModel, snapshot: SocialSnapshot, onDone: () -> Unit) {
+/** The four-step first-run profile flow. This is kept separate from Account editing. */
+@Composable
+fun ProfileSetupScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot) {
     val owner by model.owner.collectAsStateWithLifecycle()
-    val busy by model.busy.collectAsStateWithLifecycle()
+    val appBusy by model.busy.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var stepName by rememberSaveable { mutableStateOf(ProfileSetupStep.Details.name) }
-    val step = ProfileSetupStep.valueOf(stepName)
+
+    var step by rememberSaveable { mutableIntStateOf(1) }
     var name by rememberSaveable { mutableStateOf("") }
     var gym by rememberSaveable { mutableStateOf("") }
     var countryCode by rememberSaveable { mutableStateOf("+1") }
@@ -80,445 +94,1127 @@ private val setupMouths = listOf("mouthguard" to "Mouthguard")
     var verificationSentTo by rememberSaveable { mutableStateOf<String?>(null) }
     var verifiedPhone by rememberSaveable { mutableStateOf<String?>(null) }
     var phoneProblem by rememberSaveable { mutableStateOf<String?>(null) }
-    var phoneBusy by rememberSaveable { mutableStateOf(false) }
+    var phoneBusy by remember { mutableStateOf(false) }
     var belt by rememberSaveable { mutableStateOf<String?>(null) }
-    var photo by rememberSaveable { mutableStateOf<String?>(null) }
-    var photoKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString().lowercase()) }
-    var loadingPhoto by rememberSaveable { mutableStateOf(false) }
+    var photoPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var photoKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
+    var loadingPhoto by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
     var photoRequest by remember { mutableIntStateOf(0) }
-    var mood by rememberSaveable { mutableStateOf(setupMoods.random().first) }
-    var fur by rememberSaveable { mutableStateOf(setupFurs.random().first) }
-    var hair by rememberSaveable { mutableStateOf(setupHaircuts.random().first) }
+
+    val moods = remember { listOf("happy", "grin", "focused", "tired", "side", "tapped") }
+    val furs = remember { listOf("ink-900", "ink-700", "ink-500", "coral-700", "sky-700", "plum-700", "mint-700") }
+    val haircuts = remember { listOf("clean", "tuft", "fringe", "mohawk", "topknot", "curls") }
+    var mood by rememberSaveable { mutableStateOf(moods.random()) }
+    var fur by rememberSaveable { mutableStateOf(furs.random()) }
+    var haircut by rememberSaveable { mutableStateOf(haircuts.random()) }
     var head by rememberSaveable { mutableStateOf("none") }
     var eyes by rememberSaveable { mutableStateOf("none") }
     var mouth by rememberSaveable { mutableStateOf("none") }
 
-    fun phoneError(error: Throwable): String = (error as? CloudError)?.message ?: "Couldn't confirm that number. Try again."
+    val uid = owner.orEmpty()
     val number = ProfileSetupPolicy.phoneNumber(countryCode, phone)
-    val details = ProfileSetupDetails(name, gym, countryCode, phone, verifiedPhone, belt, loadingPhoto, phoneBusy)
+    val canAdvance = ProfileSetupPolicy.canAdvance(
+        name, gym, belt, countryCode, phone, verifiedPhone,
+        phoneBusy = phoneBusy, photoBusy = loadingPhoto, saving = saving, appBusy = appBusy,
+    )
+    val monkeyCode = "$mood.$fur.$haircut"
+    val extrasCode = if (head == "none" && eyes == "none" && mouth == "none") "" else "$head.$eyes.$mouth"
 
-    LaunchedEffect(owner) {
-        if (phone.isNotEmpty()) return@LaunchedEffect
+    fun phoneChanged(nextCountry: String = countryCode, nextPhone: String = phone) {
+        if (ProfileSetupPolicy.phoneNumber(nextCountry, nextPhone) != verifiedPhone) {
+            verificationSentTo = null
+            verificationCode = ""
+            phoneProblem = null
+        }
+    }
+
+    LaunchedEffect(uid) {
+        if (uid.isBlank() || phone.isNotEmpty()) return@LaunchedEffect
         val confirmed = runCatching { model.repository.backend.confirmedPhone() }.getOrNull() ?: return@LaunchedEffect
-        val country = setupCountries.sortedByDescending { it.code.length }.firstOrNull { confirmed.startsWith(it.code) } ?: return@LaunchedEffect
-        if (phone.isEmpty()) {
-            countryCode = country.code
-            phone = confirmed.removePrefix(country.code)
+        if (model.owner.value != uid || phone.isNotEmpty()) return@LaunchedEffect
+        ProfileSetupPolicy.splitConfirmedPhone(confirmed)?.let { (code, local) ->
+            countryCode = code
+            phone = local
             verifiedPhone = confirmed
         }
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        if (uri == null || uid.isBlank()) return@rememberLauncherForActivityResult
         val request = ++photoRequest
-        val requestedOwner = owner
         loadingPhoto = true
         scope.launch {
             try {
-                val imported = PhotoPipeline.import(context, uri, requestedOwner.orEmpty(), square = true)
-                if (owner == requestedOwner && request == photoRequest) {
-                    photo = imported.absolutePath
-                    photoKey = UUID.randomUUID().toString().lowercase()
-                }
+                val file = PhotoPipeline.import(context, uri, uid, square = true)
+                if (request == photoRequest && model.owner.value == uid) {
+                    photoPath = file.absolutePath
+                    photoKey = UUID.randomUUID().toString()
+                } else file.delete()
+            } catch (error: CancellationException) {
+                throw error
             } catch (_: Exception) {
-                if (owner == requestedOwner && request == photoRequest) model.error.value = "Couldn't read that photo. Try another one."
+                if (request == photoRequest) model.error.value = "Couldn't read that photo. Try another one."
             } finally {
                 if (request == photoRequest) loadingPhoto = false
             }
         }
     }
 
-    fun go(next: ProfileSetupStep) { stepName = next.name }
     fun sendPhoneCode() {
-        if (!ProfileSetupPolicy.validPhone(countryCode, phone) || phoneBusy) return
-        val requestedOwner = owner
+        if (phoneBusy || !ProfileSetupPolicy.phoneValid(countryCode, phone)) return
+        val requestedOwner = uid
         val requestedNumber = number
-        phoneBusy = true; phoneProblem = null
+        phoneBusy = true
+        phoneProblem = null
         scope.launch {
             try {
                 model.repository.backend.sendPhoneCode(requestedNumber)
-                if (owner == requestedOwner && ProfileSetupPolicy.phoneNumber(countryCode, phone) == requestedNumber) verificationSentTo = requestedNumber
+                if (model.owner.value == requestedOwner && ProfileSetupPolicy.phoneNumber(countryCode, phone) == requestedNumber) {
+                    verificationSentTo = requestedNumber
+                }
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
-                if (owner == requestedOwner) phoneProblem = phoneError(error)
-            } finally { if (owner == requestedOwner) phoneBusy = false }
+                if (model.owner.value == requestedOwner) phoneProblem = error.message ?: "Couldn't send a code. Try again."
+            } finally {
+                if (model.owner.value == requestedOwner) phoneBusy = false
+            }
         }
     }
+
     fun confirmPhone() {
-        if (verificationSentTo != number || verificationCode.filter(Char::isDigit).length != 6 || phoneBusy) return
-        val requestedOwner = owner
+        if (phoneBusy || verificationSentTo != number || verificationCode.filter(Char::isDigit).length != 6) return
+        val requestedOwner = uid
         val requestedNumber = number
-        phoneBusy = true; phoneProblem = null
+        phoneBusy = true
+        phoneProblem = null
         scope.launch {
             try {
                 model.repository.backend.confirmPhoneCode(requestedNumber, verificationCode.filter(Char::isDigit))
-                if (owner == requestedOwner && ProfileSetupPolicy.phoneNumber(countryCode, phone) == requestedNumber) {
-                    verifiedPhone = requestedNumber; verificationCode = ""
+                if (model.owner.value == requestedOwner && ProfileSetupPolicy.phoneNumber(countryCode, phone) == requestedNumber) {
+                    verifiedPhone = requestedNumber
+                    verificationCode = ""
                 }
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
-                if (owner == requestedOwner) phoneProblem = phoneError(error)
-            } finally { if (owner == requestedOwner) phoneBusy = false }
+                if (model.owner.value == requestedOwner) phoneProblem = error.message ?: "That code didn't work. Try again."
+            } finally {
+                if (model.owner.value == requestedOwner) phoneBusy = false
+            }
         }
     }
-    fun complete() {
-        if (!details.canContinue(busy)) return
-        val savedOwner = owner ?: return
-        val savedPhone = number.takeIf { phone.isNotBlank() }
+
+    fun save() {
+        if (!canAdvance || uid.isBlank()) return
+        saving = true
         model.run {
-            var avatar: String? = null
-            photo?.let { path ->
-                val bytes = withContext(Dispatchers.IO) { java.io.File(path).readBytes() }
-                avatar = "$savedOwner/$photoKey.jpg"
-                try { model.repository.backend.upload(bytes, avatar!!, "avatars") }
-                catch (error: Exception) {
-                    val stored = runCatching { model.repository.backend.image(avatar!!, "avatars") }.getOrNull()
-                    if (stored == null || !stored.contentEquals(bytes)) throw error
+            try {
+                check(model.owner.value == uid) { "Sign-in changed. Try again." }
+                var avatar: String? = null
+                photoPath?.let { path ->
+                    val bytes = withContext(Dispatchers.IO) { File(path).readBytes() }
+                    val key = "${uid.lowercase()}/${photoKey.lowercase()}.jpg"
+                    try {
+                        model.repository.backend.upload(bytes, key, "avatars")
+                    } catch (error: Exception) {
+                        val existing = runCatching { model.repository.backend.image(key, "avatars") }.getOrNull()
+                        if (existing == null || !existing.contentEquals(bytes)) {
+                            throw IllegalArgumentException("Couldn't upload your photo: ${error.message ?: "Try again."}")
+                        }
+                    }
+                    avatar = key
                 }
+                check(model.owner.value == uid) { "Sign-in changed. Try again." }
+                val profile = jsonObject(
+                    "name" to name.trim(), "gym" to gym.trim(), "belt" to belt,
+                    "stripes" to 0, "timezone" to model.timezone, "phone" to number,
+                ).let { base -> avatar?.let { kotlinx.serialization.json.JsonObject(base + jsonObject("avatar_key" to it)) } ?: base }
+                model.command("save_profile", profile, refresh = false)
+                try {
+                    model.contactDiscovery.value = model.repository.backend
+                        .rpc("set_contact_discovery", jsonObject("enabled" to true), uid).jsonObject
+                    model.contactDiscoveryLoaded.value = true
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // The profile trigger owns the default; the direct call only makes it visible sooner.
+                }
+                val monkeySaved = try {
+                    model.command("set_monkey", jsonObject("monkey" to monkeyCode, "extras" to extrasCode))
+                    true
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    false
+                }
+                if (!monkeySaved) try {
+                    model.repository.refresh()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // The profile exists; Account still offers Build my monkey after the next refresh.
+                }
+                model.completedProfileSetup()
+            } finally {
+                saving = false
             }
-            require(model.owner.value == savedOwner) { "Sign-in changed. Try again." }
-            val profile = jsonObject(
-                "name" to details.trimmedName, "gym" to details.trimmedGym, "belt" to belt,
-                "stripes" to 0, "timezone" to model.timezone, "phone" to savedPhone, "avatar_key" to avatar,
-            )
-            model.command("save_profile", profile, refresh = false)
-            model.contactDiscovery.value = if (savedPhone != null) {
-                model.repository.backend.rpc("set_contact_discovery", jsonObject("enabled" to true), savedOwner).jsonObject
-            } else {
-                model.answerAnnouncement("phone")
-                jsonObject("phone_confirmed" to false, "phone_hint" to null, "discoverable" to false)
-            }
-            model.contactDiscoveryLoaded.value = true
-            model.command("set_monkey", jsonObject("monkey" to "$mood.$fur.$hair", "extras" to "$head.$eyes.$mouth"))
-            model.completedProfileSetup()
-            onDone()
         }
     }
 
     when (step) {
-        ProfileSetupStep.Details -> SetupDetailsStep(
-            details = details, snapshot = snapshot, photo = photo, phoneProblem = phoneProblem,
-            verificationCode = verificationCode, verificationSent = verificationSentTo == number,
-            onName = { name = it.take(ProfileSetupPolicy.maxNameLength + 1) }, onGym = { gym = it },
-            onCountry = {
-                countryCode = it
-                if (ProfileSetupPolicy.phoneNumber(it, phone) != verifiedPhone) { verificationSentTo = null; verificationCode = ""; phoneProblem = null }
-            },
-            onPhone = {
-                phone = it
-                if (ProfileSetupPolicy.phoneNumber(countryCode, it) != verifiedPhone) { verificationSentTo = null; verificationCode = ""; phoneProblem = null }
-            },
-            onCode = { verificationCode = it.filter(Char::isDigit).take(6) }, onSendCode = ::sendPhoneCode,
-            onConfirmCode = ::confirmPhone, onBelt = { belt = it }, onPhoto = {
-                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            }, onRemovePhoto = { photo = null }, onSignOut = model::signOut,
-            onNext = { go(ProfileSetupStep.Meet) }, globalBusy = busy,
+        1 -> ProfileDetailsStep(
+            name = name,
+            onName = { name = it.take(120) },
+            gym = gym,
+            onGym = { gym = it },
+            knownGyms = snapshot.profiles.map { it.text("gym") }.filter(String::isNotBlank).distinct(),
+            countryCode = countryCode,
+            onCountryCode = { next -> phoneChanged(nextCountry = next); countryCode = next },
+            phone = phone,
+            onPhone = { next -> phoneChanged(nextPhone = next); phone = next.take(24) },
+            verificationCode = verificationCode,
+            onVerificationCode = { verificationCode = it.filter(Char::isDigit).take(6) },
+            verificationSent = verificationSentTo == number,
+            verified = verifiedPhone == number && ProfileSetupPolicy.phoneValid(countryCode, phone),
+            phoneProblem = phoneProblem,
+            phoneBusy = phoneBusy,
+            phoneValid = ProfileSetupPolicy.phoneValid(countryCode, phone),
+            belt = belt,
+            onBelt = { belt = it },
+            photoPath = photoPath,
+            loadingPhoto = loadingPhoto,
+            onPhoto = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onRemovePhoto = { photoRequest++; photoPath = null },
+            onSendCode = ::sendPhoneCode,
+            onConfirmCode = ::confirmPhone,
+            onSignOut = model::signOut,
+            canAdvance = canAdvance,
+            controlsBusy = appBusy || phoneBusy || saving,
+            onNext = { step = 2 },
         )
-        ProfileSetupStep.Meet -> MonkeyMeetStep("$mood.$fur.$hair", { go(ProfileSetupStep.Details) }, { go(ProfileSetupStep.Build) }, { go(ProfileSetupStep.Reveal) })
-        ProfileSetupStep.Build -> MonkeyBuildStep(
-            name.trim(), mood, fur, hair, head, eyes, mouth,
-            onMood = { mood = it }, onFur = { fur = it }, onHair = { hair = it },
+        2 -> MonkeyMeetStep(monkeyCode, extrasCode, onBack = { step = 1 }, onBuild = { step = 3 }, onKeep = { step = 4 })
+        3 -> MonkeyBuilderStep(
+            name = name.trim(), mood = mood, fur = fur, haircut = haircut, head = head, eyes = eyes, mouth = mouth,
+            onMood = { mood = it }, onFur = { fur = it }, onHaircut = { haircut = it },
             onHead = { head = it }, onEyes = { eyes = it }, onMouth = { mouth = it },
-            onBack = { go(ProfileSetupStep.Meet) }, onSkip = { go(ProfileSetupStep.Reveal) }, onDone = { go(ProfileSetupStep.Reveal) },
+            onBack = { step = 2 }, onSkip = { step = 4 }, onDone = { step = 4 },
         )
-        ProfileSetupStep.Reveal -> MonkeyRevealStep(
-            name.trim(), ProfileSetupPolicy.revealDetail(belt, gym), "$mood.$fur.$hair", "$head.$eyes.$mouth",
-            busy, { go(ProfileSetupStep.Build) }, ::complete,
+        else -> MonkeyRevealStep(
+            name = name.trim(), detail = listOfNotNull(belt?.let { "${it.replaceFirstChar { c -> c.uppercase() }} belt" }, gym.trim().takeIf(String::isNotEmpty)).joinToString(" · "),
+            monkeyCode = monkeyCode, extrasCode = extrasCode, busy = saving || appBusy,
+            onBack = { step = 3 }, onComplete = ::save,
         )
     }
 }
 
-@Composable private fun SetupFrame(
-    header: @Composable RowScope.() -> Unit,
-    footer: @Composable RowScope.() -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Column(Modifier.fillMaxSize().background(MMColor.bgApp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, content = header)
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp).imePadding(),
-            verticalArrangement = Arrangement.spacedBy(20.dp), content = content,
-        )
-        Row(Modifier.fillMaxWidth().background(MMColor.bgApp).padding(horizontal = 16.dp, vertical = 12.dp).navigationBarsPadding().imePadding(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically, content = footer)
-    }
-}
-
-@Composable private fun StepDots(step: Int) {
-    Row(Modifier.semantics { contentDescription = "Step $step of 4" }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        (1..4).forEach { index -> Box(Modifier.width(if (index == step) 26.dp else 8.dp).height(6.dp).clip(CircleShape).background(if (index == step) MMColor.ink900 else MMColor.ink200)) }
-    }
-}
-
-@Composable private fun RowScope.StepHeader(step: Int, back: () -> Unit, skip: (() -> Unit)? = null) {
-    IconButton(back) { MMIcon("chevron-left", "Back") }
-    StepDots(step)
-    Spacer(Modifier.weight(1f))
-    skip?.let { TextButton(it) { Text("Skip", color = MMColor.textTertiary) } }
-}
-
-@Composable private fun SetupDetailsStep(
-    details: ProfileSetupDetails,
-    snapshot: SocialSnapshot,
-    photo: String?,
-    phoneProblem: String?,
-    verificationCode: String,
-    verificationSent: Boolean,
-    onName: (String) -> Unit,
-    onGym: (String) -> Unit,
-    onCountry: (String) -> Unit,
+@Composable
+private fun PhoneSetupField(
+    countryCode: String,
+    onCountryCode: (String) -> Unit,
+    phone: String,
     onPhone: (String) -> Unit,
-    onCode: (String) -> Unit,
-    onSendCode: () -> Unit,
-    onConfirmCode: () -> Unit,
-    onBelt: (String) -> Unit,
-    onPhoto: () -> Unit,
-    onRemovePhoto: () -> Unit,
-    onSignOut: () -> Unit,
-    onNext: () -> Unit,
-    globalBusy: Boolean,
+    verificationCode: String,
+    onVerificationCode: (String) -> Unit,
+    verificationSent: Boolean,
+    verified: Boolean,
+    problem: String?,
+    busy: Boolean,
+    valid: Boolean,
+    onSend: () -> Unit,
+    onConfirm: () -> Unit,
 ) {
     var countryMenu by remember { mutableStateOf(false) }
-    SetupFrame(header = {
-        MMWordmark(Modifier.weight(1f), 28.dp)
-        TextButton(onSignOut, enabled = !details.phoneBusy && !globalBusy) { Text("Sign out", color = MMColor.textSecondary) }
-    }, footer = {
-        MMButton("Next", onNext, Modifier.fillMaxWidth(), enabled = details.canContinue(globalBusy))
-    }) {
-        StepDots(1)
-        Text("First, who's rolling?", style = MaterialTheme.typography.headlineMedium)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Box(
-                Modifier.size(96.dp).clip(CircleShape).background(MMColor.paper2).border(2.dp, MMColor.ink300, CircleShape)
-                    .clickable(onClick = onPhoto).semantics { contentDescription = if (photo == null) "Add a profile photo" else "Change profile photo" },
-                contentAlignment = Alignment.Center,
-            ) {
-                val bitmap = remember(photo) { photo?.let(BitmapFactory::decodeFile) }
-                if (bitmap != null) Image(bitmap.asImageBitmap(), "Selected profile photo", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                else MMIcon("camera", null, Modifier.size(28.dp), MMColor.textSecondary)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(if (photo == null) "Add a photo" else "Looking sharp", style = MaterialTheme.typography.titleSmall)
-                Text("Optional. Helps your partners spot you on the mat.", style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
-                if (photo != null) TextButton(onRemovePhoto, contentPadding = PaddingValues(0.dp)) { Text("Remove photo") }
-            }
-        }
-        RequiredInput(details.name, onName, "Name", "What your partners call you")
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Phone number (optional)", style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box {
-                    Surface(
-                        Modifier.height(56.dp).clickable { countryMenu = true }.border(1.5.dp, MMColor.controlBorder, RoundedCornerShape(MMRadius.radiusMd)),
-                        color = MMColor.surfaceInput, shape = RoundedCornerShape(MMRadius.radiusMd),
-                    ) { Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) { Text(details.countryCode); MMIcon("chevron-down", null, Modifier.size(16.dp), MMColor.textTertiary) } }
-                    DropdownMenu(countryMenu, { countryMenu = false }) {
-                        setupCountries.forEach { country -> DropdownMenuItem({ Text("${country.name} ${country.code}") }, { onCountry(country.code); countryMenu = false }) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SetupFieldLabel("Phone number", required = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box {
+                Row(
+                    Modifier
+                        .height(50.dp)
+                        .clip(RoundedCornerShape(MMRadius.radiusMd))
+                        .background(MMColor.surfaceInput)
+                        .border(1.5.dp, setupBorder, RoundedCornerShape(MMRadius.radiusMd))
+                        .clickable(role = Role.Button) { countryMenu = true }
+                        .semantics { contentDescription = "Country code $countryCode" }
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(countryCode, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 16.sp))
+                    MMIcon("chevron-down", null, Modifier.size(16.dp), MMColor.textTertiary)
+                }
+                DropdownMenu(expanded = countryMenu, onDismissRequest = { countryMenu = false }) {
+                    ProfileSetupPolicy.countryCodes.forEach { country ->
+                        DropdownMenuItem(
+                            text = { Text("${country.name} ${country.code}") },
+                            onClick = { countryMenu = false; onCountryCode(country.code) },
+                        )
                     }
                 }
-                OutlinedTextField(
-                    details.phone, onPhone, Modifier.weight(1f), placeholder = { Text("(555) 000-0000") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), shape = RoundedCornerShape(MMRadius.radiusMd),
+            }
+            SetupTextField(
+                phone,
+                onPhone,
+                "(555) 000-0000",
+                Modifier.weight(1f),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
+                accessibilityLabel = "Phone number",
+            )
+        }
+        Text(
+            "Required and private. We'll text a code to confirm it's yours before setup finishes.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MMColor.textTertiary,
+        )
+        when {
+            verified -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                MMIcon("circle-check", null, Modifier.size(16.dp), MMColor.mint700)
+                Text("Number confirmed", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = MMColor.mint700)
+            }
+            verificationSent -> {
+                LabeledSetupField(
+                    "Verification code", false, verificationCode, onVerificationCode, "123456",
+                    error = problem,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                )
+                SetupButton(
+                    if (busy) "Confirming…" else "Confirm number",
+                    onConfirm,
+                    Modifier.fillMaxWidth(),
+                    variant = SetupButtonVariant.Secondary,
+                    enabled = !busy && verificationCode.length == 6,
                 )
             }
-            Text("Optional for now. Confirm it by text if you want training partners to find you by number.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
-            when {
-                details.verifiedPhone == details.phoneNumber && ProfileSetupPolicy.validPhone(details.countryCode, details.phone) -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    MMIcon("circle-check", null, Modifier.size(16.dp), MMColor.mint700); Text("Number confirmed", style = MaterialTheme.typography.bodySmall, color = MMColor.mint700)
-                }
-                verificationSent -> {
-                    RequiredInput(verificationCode, onCode, "Verification code", "123456", KeyboardType.Number)
-                    MMButton(if (details.phoneBusy) "Confirming…" else "Confirm number", onConfirmCode, Modifier.fillMaxWidth(), enabled = !details.phoneBusy && verificationCode.length == 6, primary = false)
-                }
-                else -> MMButton(if (details.phoneBusy) "Sending…" else "Text me a code", onSendCode, Modifier.fillMaxWidth(), enabled = !details.phoneBusy && ProfileSetupPolicy.validPhone(details.countryCode, details.phone), primary = false)
+            else -> {
+                SetupButton(
+                    if (busy) "Sending…" else "Text me a code",
+                    onSend,
+                    Modifier.fillMaxWidth(),
+                    variant = SetupButtonVariant.Secondary,
+                    enabled = !busy && valid,
+                )
+                if (problem != null) Text(problem, style = MaterialTheme.typography.bodySmall, color = MMColor.danger500)
             }
-            phoneProblem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MMColor.danger500) }
         }
-        GymSearchField(details.gym, onGym, snapshot.profiles.map { it.text("gym") }.filter(String::isNotBlank).distinct(), label = "Home gym *")
-        BeltPicker(details.belt, onBelt)
     }
 }
 
-@Composable private fun RequiredLabel(text: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { Text(text, style = MaterialTheme.typography.bodySmall); Text("*", style = MaterialTheme.typography.bodySmall, color = MMColor.accentPress) }
-}
-
-@Composable private fun RequiredInput(value: String, onChange: (String) -> Unit, label: String, placeholder: String, keyboard: KeyboardType = KeyboardType.Text) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        RequiredLabel(label)
-        OutlinedTextField(
-            value, onChange, Modifier.fillMaxWidth(), placeholder = { Text(placeholder) }, singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = keyboard), shape = RoundedCornerShape(MMRadius.radiusMd),
-        )
+@Composable
+private fun ProfilePhotoRow(path: String?, loading: Boolean, onPick: () -> Unit, onRemove: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .size(96.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onPick)
+                .semantics { contentDescription = if (path == null) "Add a profile photo" else "Change profile photo" },
+            contentAlignment = Alignment.Center,
+        ) {
+            val bitmap = remember(path) { path?.let(android.graphics.BitmapFactory::decodeFile) }
+            if (bitmap != null) {
+                androidx.compose.foundation.Image(
+                    bitmap.asImageBitmap(),
+                    null,
+                    Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            } else {
+                Canvas(Modifier.fillMaxSize()) {
+                    drawCircle(MMColor.paper2)
+                    drawCircle(
+                        MMColor.ink300,
+                        radius = size.minDimension / 2 - 1.dp.toPx(),
+                        style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))),
+                    )
+                }
+                MMIcon(if (loading) "clock" else "camera", null, Modifier.size(28.dp), MMColor.textSecondary)
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(if (path == null) "Add a photo" else "Looking sharp", style = MaterialTheme.typography.titleSmall.copy(fontSize = 17.sp))
+            Text(
+                "Optional. Helps your partners spot you on the mat.",
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp),
+                color = MMColor.textSecondary,
+            )
+            if (path != null) TextButton(onRemove, Modifier.heightIn(min = MMSpacing.tapTarget).padding(0.dp)) {
+                Text("Remove photo", style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = MMColor.textLink)
+            }
+        }
     }
 }
 
-@Composable private fun BeltPicker(selected: String?, onSelect: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        RequiredLabel("Belt")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ProfileSetupPolicy.adultBelts.forEach { rank ->
-                val color = when (rank) { "white" -> MMColor.beltWhite; "blue" -> MMColor.beltBlue; "purple" -> MMColor.beltPurple; "brown" -> MMColor.beltBrown; else -> MMColor.beltBlack }
-                val picked = rank == selected
-                Column(
-                    Modifier.weight(1f).heightIn(min = 64.dp).clip(RoundedCornerShape(MMRadius.radiusMd))
-                        .background(if (picked) MMColor.paper2 else MMColor.surfaceCard)
-                        .border(if (picked) 2.dp else 1.dp, if (picked) MMColor.ink900 else MMColor.controlBorder, RoundedCornerShape(MMRadius.radiusMd))
-                        .clickable { onSelect(rank) }.padding(horizontal = 4.dp, vertical = 8.dp)
-                        .semantics { role = Role.RadioButton; contentDescription = "${rank.replaceFirstChar { it.uppercase() }} belt" },
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    Row(Modifier.width(40.dp).height(10.dp).clip(RoundedCornerShape(3.dp)).background(color), horizontalArrangement = Arrangement.End) {
-                        Box(Modifier.width(10.dp).fillMaxHeight().background(if (rank == "black") MMColor.beltBarRed else MMColor.beltBarBlack))
+@Composable
+private fun ProfileSetupGymField(value: String, onValue: (String) -> Unit, knownGyms: List<String>) {
+    val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val placesClient = remember(context) { if (Places.isInitialized()) Places.createClient(context) else null }
+    var focused by remember { mutableStateOf(false) }
+    var sessionToken by remember { mutableStateOf<AutocompleteSessionToken?>(null) }
+    var places by remember { mutableStateOf(emptyList<GymSuggestion>()) }
+    var searching by remember { mutableStateOf(false) }
+    var unavailable by remember { mutableStateOf(false) }
+    LaunchedEffect(value, focused, placesClient, sessionToken) {
+        places = emptyList()
+        searching = false
+        unavailable = false
+        if (!focused || value.trim().length < 2) return@LaunchedEffect
+        delay(350)
+        searching = true
+        try {
+            val googleResults = placesClient?.let { client ->
+                runCatching {
+                    client.autocomplete(value.trim(), sessionToken ?: AutocompleteSessionToken.newInstance())
+                }.getOrElse { error ->
+                    if (error is CancellationException) throw error
+                    emptyList()
+                }
+            }.orEmpty()
+            if (googleResults.isNotEmpty()) {
+                places = googleResults
+            } else {
+                @Suppress("DEPRECATION")
+                places = withContext(Dispatchers.IO) {
+                    Geocoder(context).getFromLocationName(value.trim(), 5).orEmpty().mapNotNull { address ->
+                        val fullAddress = address.getAddressLine(0)?.trim().orEmpty()
+                        val title = address.featureName?.trim().orEmpty().ifBlank { fullAddress }
+                        title.takeIf(String::isNotBlank)?.let {
+                            GymSuggestion(title, fullAddress.takeUnless { line -> line.equals(title, ignoreCase = true) }.orEmpty())
+                        }
                     }
-                    Text(rank.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 1)
+                }.distinct()
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            unavailable = true
+        } finally {
+            searching = false
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SetupFieldLabel("Home gym", required = true)
+        SetupTextField(
+            value, onValue, "Search for your academy",
+            Modifier.onFocusChanged { focus ->
+                focused = focus.isFocused
+                sessionToken = if (focus.isFocused) sessionToken ?: AutocompleteSessionToken.newInstance() else null
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            accessibilityLabel = "Home gym",
+        )
+        if (focused && value.trim().length >= 2) {
+            val suggestions = (knownGyms.filter { it.contains(value, ignoreCase = true) }.map(::GymSuggestion) + places)
+                .distinctBy { it.title to it.subtitle }
+                .filterNot { it.title.equals(value, ignoreCase = true) && it.subtitle.isBlank() }
+                .take(5)
+            if (suggestions.isNotEmpty()) Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(MMRadius.radiusMd),
+                color = MMColor.surfaceCard,
+                shadowElevation = 2.dp,
+            ) {
+                Column {
+                    suggestions.forEach { suggestion ->
+                        GymSuggestionRow(suggestion) {
+                            focused = false
+                            sessionToken = null
+                            onValue(suggestion.title)
+                            focusManager.clearFocus()
+                        }
+                    }
+                }
+            }
+            if (suggestions.any(GymSuggestion::fromGoogle)) {
+                androidx.compose.foundation.Image(
+                    painterResource(com.google.android.libraries.places.R.drawable.google_maps_attribution_image),
+                    contentDescription = "Google Maps",
+                    modifier = Modifier.height(16.dp),
+                )
+            }
+            Text(
+                when {
+                    searching -> "Searching…"
+                    unavailable -> "Search unavailable. You can enter the venue name."
+                    suggestions.isEmpty() -> "No matches. You can keep the name you entered."
+                    else -> "Choose a gym or keep your own name."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MMColor.textTertiary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BeltPicker(selected: String?, onSelect: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SetupFieldLabel("Belt", required = true)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ProfileSetupPolicy.adultBelts.forEach { belt ->
+                val active = selected == belt
+                val beltColor = when (belt) {
+                    "blue" -> MMColor.beltBlue
+                    "purple" -> MMColor.beltPurple
+                    "brown" -> MMColor.beltBrown
+                    "black" -> MMColor.beltBlack
+                    else -> MMColor.beltWhite
+                }
+                val bar = if (belt == "black") MMColor.beltBarRed else MMColor.beltBarBlack
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .heightIn(min = 64.dp)
+                        .clip(RoundedCornerShape(MMRadius.radiusMd))
+                        .background(if (active) MMColor.paper2 else MMColor.surfaceCard)
+                        .border(if (active) 2.dp else 1.5.dp, if (active) MMColor.ink900 else setupBorder, RoundedCornerShape(MMRadius.radiusMd))
+                        .selectable(active, role = Role.RadioButton) { onSelect(belt) }
+                        .semantics { contentDescription = "${belt.replaceFirstChar { it.uppercase() }} belt" }
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Row(
+                        Modifier.width(40.dp).height(10.dp).clip(RoundedCornerShape(3.dp)).background(beltColor)
+                            .border(1.dp, MMColor.ink900.copy(alpha = .16f), RoundedCornerShape(3.dp)),
+                        horizontalArrangement = Arrangement.End,
+                    ) { Box(Modifier.width(10.dp).fillMaxHeight().background(bar)) }
+                    Spacer(Modifier.height(7.dp))
+                    Text(belt.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), maxLines = 1)
                 }
             }
         }
     }
 }
 
-@Composable private fun MonkeyMeetStep(monkey: String, back: () -> Unit, build: () -> Unit, keep: () -> Unit) {
-    val crew = listOf("side.ink-900.curls", "grin.coral-700.mohawk", "focused.ink-500.clean", "happy.ink-500.topknot", "tired.ink-900.fringe")
-    SetupFrame(header = { StepHeader(2, back, keep) }, footer = {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            MMButton("Build my monkey", build, Modifier.fillMaxWidth())
-            TextButton(keep, Modifier.fillMaxWidth()) { Text("Keep this one", color = MMColor.textSecondary) }
-        }
-    }) {
-        Spacer(Modifier.height(20.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { MMMonkey(monkey, 188.dp) }
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Meet your monkey.", style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
-            Text("It sits next to your name on posts, sessions and streaks. Make it look like you.", style = MaterialTheme.typography.bodyLarge, color = MMColor.textSecondary, textAlign = TextAlign.Center)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { crew.forEach { MMMonkey(it, 44.dp); Spacer(Modifier.width(8.dp)) } }
-    }
-}
-
-@Composable private fun MonkeyBuildStep(
-    name: String, mood: String, fur: String, hair: String, head: String, eyes: String, mouth: String,
-    onMood: (String) -> Unit, onFur: (String) -> Unit, onHair: (String) -> Unit,
-    onHead: (String) -> Unit, onEyes: (String) -> Unit, onMouth: (String) -> Unit,
-    onBack: () -> Unit, onSkip: () -> Unit, onDone: () -> Unit,
+@Composable
+private fun MonkeyMeetStep(
+    monkeyCode: String,
+    extrasCode: String,
+    onBack: () -> Unit,
+    onBuild: () -> Unit,
+    onKeep: () -> Unit,
 ) {
-    var part by rememberSaveable { mutableStateOf("Mood") }
-    val code = "$mood.$fur.$hair"
-    val extras = "$head.$eyes.$mouth"
-    val hasExtras = listOf(head, eyes, mouth).any { it != "none" }
-    val hint = when (part) { "Mood" -> "How do you show up to class?"; "Fur" -> "Pick your fur."; "Haircut" -> "Fresh cut or post-roll chaos?"; else -> "Mix up to three: one per spot." }
-    SetupFrame(header = { StepHeader(3, onBack, onSkip) }, footer = {
-        if (part == "Extras" && hasExtras) TextButton({ onHead("none"); onEyes("none"); onMouth("none") }) { Text("Clear all", color = MMColor.textSecondary) }
-        MMButton("Looks like me", onDone, Modifier.weight(1f))
-    }) {
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.Center) { MMMonkey(code, 180.dp, extras) }
-        Surface(shape = CircleShape, color = MMColor.white, shadowElevation = 2.dp, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-            Row(Modifier.padding(horizontal = 14.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(name.ifEmpty { "You" }, style = MaterialTheme.typography.bodyMedium); MMMonkey(code, 22.dp, extras)
+    ProfileSetupShell(
+        header = { MonkeyStepHeader(2, onBack, onKeep) },
+        footer = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                SetupButton("Build my monkey", onBuild, Modifier.fillMaxWidth(), height = 56.dp)
+                SetupButton("Keep this one", onKeep, Modifier.fillMaxWidth(), variant = SetupButtonVariant.Ghost)
             }
-        }
-        if (part == "Extras" && hasExtras) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(head to setupHeads, eyes to setupEyes, mouth to setupMouths).forEach { (value, options) ->
-                options.firstOrNull { it.first == value }?.let { item -> AssistChip({ when { value == head -> onHead("none"); value == eyes -> onEyes("none"); else -> onMouth("none") } }, { Text("${item.second} ×") }) }
+        },
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = MMSpacing.gutterScreen).padding(top = 40.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(28.dp),
+        ) {
+            MMMonkey(monkeyCode, 188.dp, extrasCode)
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Meet your monkey.", style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
+                Text(
+                    "It sits next to your name on posts, sessions and streaks. Make it look like you.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MMColor.textSecondary,
+                    textAlign = TextAlign.Center,
+                )
             }
-        } else Text(hint, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium, color = MMColor.textSecondary, textAlign = TextAlign.Center)
-        SetupTabs(part) { part = it }
-        when (part) {
-            "Mood" -> MonkeyOptionGrid(setupMoods, mood, preview = { value -> "$value.ink-900.tuft" }, extras = { "" }, onSelect = onMood)
-            "Fur" -> MonkeyOptionGrid(setupFurs, fur, preview = { value -> "happy.$value.tuft" }, extras = { "" }, onSelect = onFur)
-            "Haircut" -> MonkeyOptionGrid(setupHaircuts, hair, preview = { value -> "happy.ink-900.$value" }, extras = { "" }, onSelect = onHair)
-            else -> Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
-                ExtraGroup("Head", "Mat gear", setupHeads, head, { value -> "$value.none.none" }, onHead)
-                ExtraGroup("Eyes", "Eyewear and masks", setupEyes, eyes, { value -> "none.$value.none" }, onEyes)
-                ExtraGroup("Mouth", "Mat gear", setupMouths, mouth, { value -> "none.none.$value" }, onMouth)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    "side.ink-900.curls", "grin.coral-700.mohawk", "focused.ink-500.clean",
+                    "happy.ink-500.topknot", "tired.ink-900.fringe",
+                ).forEach { MMMonkey(it, 44.dp) }
             }
         }
     }
 }
 
-@Composable private fun SetupTabs(selected: String, onSelect: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(CircleShape).background(MMColor.paper2).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        listOf("Mood", "Fur", "Haircut", "Extras").forEach { tab ->
-            Surface(
-                Modifier.weight(1f).heightIn(min = 40.dp).clickable { onSelect(tab) },
-                color = if (selected == tab) MMColor.ink900 else Color.Transparent, shape = CircleShape,
-            ) { Box(contentAlignment = Alignment.Center) { Text(tab, style = MaterialTheme.typography.labelMedium, color = if (selected == tab) MMColor.textInverse else MMColor.textSecondary) } }
-        }
-    }
+private enum class MonkeyPart(val label: String, val hint: String) {
+    Mood("Mood", "How do you show up to class?"),
+    Fur("Fur", "Pick your fur."),
+    Haircut("Haircut", "Fresh cut or post-roll chaos?"),
+    Extras("Extras", "Mix up to three: one per spot."),
 }
 
-@Composable private fun MonkeyOptionGrid(
-    options: List<Pair<String, String>>, selected: String,
-    preview: (String) -> String, extras: (String) -> String, onSelect: (String) -> Unit,
+private data class MonkeyOption(val code: String, val title: String)
+
+private val moodOptions = listOf(
+    MonkeyOption("happy", "Oss."), MonkeyOption("grin", "Good rolls"), MonkeyOption("focused", "Game face"),
+    MonkeyOption("tired", "Round six"), MonkeyOption("side", "Side-eye"), MonkeyOption("tapped", "Tapped"),
+)
+private val furOptions = listOf(
+    MonkeyOption("ink-900", "Midnight"), MonkeyOption("ink-700", "Charcoal"), MonkeyOption("ink-500", "Smoke"),
+    MonkeyOption("coral-700", "Ginger"), MonkeyOption("sky-700", "Navy"), MonkeyOption("plum-700", "Grape"), MonkeyOption("mint-700", "Moss"),
+)
+private val haircutOptions = listOf(
+    MonkeyOption("clean", "Clean"), MonkeyOption("tuft", "Tuft"), MonkeyOption("fringe", "Fringe"),
+    MonkeyOption("mohawk", "Mohawk"), MonkeyOption("topknot", "Top knot"), MonkeyOption("curls", "Curls"),
+)
+private val headOptions = listOf(MonkeyOption("earguards", "Ear guards"), MonkeyOption("headband", "Headband"))
+private val eyeOptions = listOf(
+    MonkeyOption("specs", "Specs"), MonkeyOption("shades", "Shades"), MonkeyOption("goggles", "Goggles"),
+    MonkeyOption("bandit", "Bandit"), MonkeyOption("luchador", "Luchador"), MonkeyOption("sleep", "Sleep mask"),
+)
+private val mouthOptions = listOf(MonkeyOption("mouthguard", "Mouthguard"))
+
+@Composable
+private fun MonkeyBuilderStep(
+    name: String,
+    mood: String,
+    fur: String,
+    haircut: String,
+    head: String,
+    eyes: String,
+    mouth: String,
+    onMood: (String) -> Unit,
+    onFur: (String) -> Unit,
+    onHaircut: (String) -> Unit,
+    onHead: (String) -> Unit,
+    onEyes: (String) -> Unit,
+    onMouth: (String) -> Unit,
+    onBack: () -> Unit,
+    onSkip: () -> Unit,
+    onDone: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    var partName by rememberSaveable { mutableStateOf(MonkeyPart.Mood.name) }
+    val part = MonkeyPart.valueOf(partName)
+    val hasExtras = head != "none" || eyes != "none" || mouth != "none"
+    val extras = if (hasExtras) "$head.$eyes.$mouth" else ""
+    ProfileSetupShell(
+        header = { MonkeyStepHeader(3, onBack, onSkip) },
+        footer = {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (part == MonkeyPart.Extras && hasExtras) {
+                    SetupButton("Clear all", { onHead("none"); onEyes("none"); onMouth("none") }, variant = SetupButtonVariant.Ghost, height = 56.dp)
+                }
+                SetupButton("Looks like me", onDone, Modifier.weight(1f), height = 56.dp)
+            }
+        },
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = MMSpacing.gutterScreen).padding(bottom = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            MMMonkey("$mood.$fur.$haircut", 180.dp, extras)
+            Row(
+                Modifier
+                    .height(36.dp)
+                    .shadow(2.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(MMColor.white)
+                    .semantics { contentDescription = "Preview: ${name.ifEmpty { "You" }} with your monkey after the name" }
+                    .padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(name.ifEmpty { "You" }, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
+                MMMonkey("$mood.$fur.$haircut", 22.dp, extras)
+            }
+            if (part == MonkeyPart.Extras && hasExtras) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (head != "none") WornExtraChip(headOptions.first { it.code == head }.title) { onHead("none") }
+                    if (eyes != "none") WornExtraChip(eyeOptions.first { it.code == eyes }.title) { onEyes("none") }
+                    if (mouth != "none") WornExtraChip(mouthOptions.first { it.code == mouth }.title) { onMouth("none") }
+                }
+            } else Text(part.hint, style = MaterialTheme.typography.bodyMedium, color = MMColor.textSecondary)
+            MonkeyTabs(part) { partName = it.name }
+            when (part) {
+                MonkeyPart.Mood -> MonkeyOptionGrid(moodOptions, mood, { option -> "$option.ink-900.tuft" }, { "" }, onMood)
+                MonkeyPart.Fur -> MonkeyOptionGrid(furOptions, fur, { option -> "happy.$option.tuft" }, { "" }, onFur)
+                MonkeyPart.Haircut -> MonkeyOptionGrid(haircutOptions, haircut, { option -> "happy.ink-900.$option" }, { "" }, onHaircut)
+                MonkeyPart.Extras -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+                    ExtraGroup("Head", "Mat gear", headOptions, head, { option -> "$option.none.none" }, onHead)
+                    ExtraGroup("Eyes", "Eyewear and masks", eyeOptions, eyes, { option -> "none.$option.none" }, onEyes)
+                    ExtraGroup("Mouth", "Mat gear", mouthOptions, mouth, { option -> "none.none.$option" }, onMouth)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MonkeyTabs(selected: MonkeyPart, onSelect: (MonkeyPart) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(CircleShape).background(MMColor.paper2).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        MonkeyPart.entries.forEach { part ->
+            val active = part == selected
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(38.dp)
+                    .then(if (active) Modifier.shadow(2.dp, CircleShape).background(MMColor.white, CircleShape) else Modifier)
+                    .selectable(active, role = Role.Tab) { onSelect(part) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    part.label,
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+                    color = if (active) MMColor.textPrimary else MMColor.textTertiary,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MonkeyOptionGrid(
+    options: List<MonkeyOption>,
+    selected: String,
+    previewCode: (String) -> String,
+    previewExtras: (String) -> String,
+    onSelect: (String) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         options.chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { item -> MonkeyOptionTile(item.second, preview(item.first), extras(item.first), item.first == selected, Modifier.weight(1f)) { onSelect(item.first) } }
+                row.forEach { option ->
+                    MonkeyOptionTile(option, option.code == selected, previewCode(option.code), previewExtras(option.code)) { onSelect(option.code) }
+                }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
 }
 
-@Composable private fun ExtraGroup(title: String, note: String, options: List<Pair<String, String>>, selected: String, extras: (String) -> String, onSelect: (String) -> Unit) {
+@Composable
+private fun ExtraGroup(
+    title: String,
+    note: String,
+    options: List<MonkeyOption>,
+    selected: String,
+    extras: (String) -> String,
+    onSelect: (String) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(title, style = MaterialTheme.typography.titleSmall); Text(note, style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary) }
-        MonkeyOptionGrid(options, selected, { "happy.ink-900.tuft" }, extras) { onSelect(if (it == selected) "none" else it) }
-    }
-}
-
-@Composable private fun MonkeyOptionTile(label: String, code: String, extras: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(
-        modifier.heightIn(min = 104.dp).border(if (selected) 2.dp else 0.dp, MMColor.ink900, RoundedCornerShape(MMRadius.radiusLg)).clickable(onClick = onClick),
-        color = MMColor.white, shape = RoundedCornerShape(MMRadius.radiusLg), shadowElevation = if (selected) 0.dp else 2.dp,
-    ) {
-        Box {
-            Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                MMMonkey(code, 64.dp, extras); Text(label, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
-            }
-            if (selected && extras.isNotBlank()) Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(22.dp).clip(CircleShape).background(MMColor.ink900), contentAlignment = Alignment.Center) { MMIcon("check", null, Modifier.size(13.dp), MMColor.white) }
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Text(note, style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
         }
-    }
-}
-
-@Composable private fun MonkeyRevealStep(name: String, detail: String, code: String, extras: String, busy: Boolean, back: () -> Unit, complete: () -> Unit) {
-    val firstName = name.substringBefore(' ').ifEmpty { name }
-    SetupFrame(header = { StepHeader(4, back) }, footer = { MMButton("Complete my profile", complete, Modifier.fillMaxWidth(), enabled = !busy) }) {
-        Spacer(Modifier.height(12.dp))
-        Surface(Modifier.align(Alignment.CenterHorizontally).rotate(-4f), color = MMColor.white, shape = RoundedCornerShape(MMRadius.radiusMd), shadowElevation = 10.dp) {
-            Column(Modifier.padding(horizontal = 18.dp).padding(top = 18.dp, bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(190.dp).clip(RoundedCornerShape(10.dp)).background(MMColor.paper2), contentAlignment = Alignment.Center) { MMMonkey(code, 160.dp, extras) }
-                Text(if (detail.isEmpty()) firstName else "$firstName, ${detail.lowercase()}", style = MaterialTheme.typography.titleMedium)
-            }
-        }
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Looking sharp, $firstName.", style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
-            Text("Your monkey goes next to your name. Change it any time in Account.", style = MaterialTheme.typography.bodyLarge, color = MMColor.textSecondary, textAlign = TextAlign.Center)
-        }
-        MMCard {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                MMAvatar(name, Modifier.size(40.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { Text(name, style = MaterialTheme.typography.bodyMedium); MMMonkey(code, 22.dp, extras) }
-                    if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            options.chunked(3).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { option ->
+                        MonkeyOptionTile(option, selected == option.code, "happy.ink-900.tuft", extras(option.code), checked = selected == option.code) {
+                            onSelect(if (selected == option.code) "none" else option.code)
+                        }
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
     }
 }
 
-/** Debug-only callers use this to inspect the same production step composables without an account. */
-@Composable internal fun ProfileSetupPreview(step: ProfileSetupStep) {
+@Composable
+private fun RowScope.MonkeyOptionTile(
+    option: MonkeyOption,
+    selected: Boolean,
+    monkeyCode: String,
+    extrasCode: String,
+    checked: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .weight(1f)
+            .shadow(if (selected) 0.dp else 2.dp, RoundedCornerShape(MMRadius.radiusLg))
+            .clip(RoundedCornerShape(MMRadius.radiusLg))
+            .background(MMColor.white)
+            .then(if (selected) Modifier.border(2.dp, MMColor.ink900, RoundedCornerShape(MMRadius.radiusLg)) else Modifier)
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .semantics { contentDescription = option.title }
+            .padding(top = 12.dp, bottom = 10.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            MMMonkey(monkeyCode, 64.dp, extrasCode)
+            Text(option.title, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), textAlign = TextAlign.Center, maxLines = 1)
+        }
+        if (checked) Box(
+            Modifier.align(Alignment.TopEnd).padding(8.dp).size(22.dp).clip(CircleShape).background(MMColor.ink900),
+            contentAlignment = Alignment.Center,
+        ) { MMIcon("check", null, Modifier.size(13.dp), MMColor.white) }
+    }
+}
+
+@Composable
+private fun WornExtraChip(title: String, remove: () -> Unit) {
+    Row(
+        Modifier
+            .heightIn(min = MMSpacing.tapTarget)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = remove)
+            .semantics { contentDescription = "Take off $title" }
+            .padding(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
+        MMIcon("x", null, Modifier.size(14.dp), MMColor.textTertiary)
+    }
+}
+
+@Composable
+private fun MonkeyRevealStep(
+    name: String,
+    detail: String,
+    monkeyCode: String,
+    extrasCode: String,
+    busy: Boolean,
+    onBack: () -> Unit,
+    onComplete: () -> Unit,
+) {
+    val firstName = name.split(' ').firstOrNull().orEmpty().ifEmpty { name }
+    ProfileSetupShell(
+        header = { MonkeyStepHeader(4, onBack) },
+        footer = { SetupButton("Complete my profile", onComplete, Modifier.fillMaxWidth(), enabled = !busy, height = 56.dp) },
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = MMSpacing.gutterScreen).padding(top = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(28.dp),
+        ) {
+            Column(
+                Modifier.rotate(-4f).shadow(8.dp, RoundedCornerShape(MMRadius.radiusMd)).background(MMColor.white, RoundedCornerShape(MMRadius.radiusMd))
+                    .padding(horizontal = 18.dp).padding(top = 18.dp, bottom = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    Modifier.size(190.dp).background(MMColor.paper2, RoundedCornerShape(MMRadius.radiusSm)),
+                    contentAlignment = Alignment.Center,
+                ) { MMMonkey(monkeyCode, 160.dp, extrasCode) }
+                Text(
+                    if (detail.isBlank()) firstName else "$firstName, ${detail.lowercase()}",
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Looking sharp, $firstName.", style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
+                Text(
+                    "Your monkey goes next to your name. Change it any time in Account.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MMColor.textSecondary,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth().shadow(2.dp, RoundedCornerShape(MMRadius.radiusLg)).background(MMColor.white, RoundedCornerShape(MMRadius.radiusLg)).padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SetupAvatar(name)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
+                        MMMonkey(monkeyCode, 22.dp, extrasCode)
+                    }
+                    if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupAvatar(name: String) {
+    Box(Modifier.size(40.dp).clip(CircleShape).background(MMColor.mint100), contentAlignment = Alignment.Center) {
+        Text(
+            name.split(' ').mapNotNull { it.firstOrNull()?.uppercase() }.take(2).joinToString(""),
+            style = MaterialTheme.typography.titleMedium,
+            color = MMColor.mint700,
+        )
+    }
+}
+
+@Composable
+private fun MonkeyStepHeader(step: Int, onBack: () -> Unit, onSkip: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().height(MMSpacing.headerHeight).padding(horizontal = MMSpacing.gutterScreen),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier.size(MMSpacing.tapTarget).clickable(role = Role.Button, onClick = onBack).semantics { contentDescription = "Back" },
+            contentAlignment = Alignment.Center,
+        ) { MMIcon("chevron-left", null) }
+        MonkeyStepDots(step)
+        Spacer(Modifier.weight(1f))
+        if (onSkip != null) SetupButton("Skip", onSkip, variant = SetupButtonVariant.Ghost, height = MMSpacing.tapTarget, textColor = MMColor.textTertiary)
+    }
+}
+
+@Composable
+private fun MonkeyStepDots(step: Int) {
+    Row(
+        Modifier.semantics { contentDescription = "Step $step of 4" },
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        (1..4).forEach { index ->
+            Box(
+                Modifier.width(if (index == step) 26.dp else 8.dp).height(6.dp).clip(CircleShape)
+                    .background(if (index == step) MMColor.ink900 else MMColor.ink200),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SetupWordmark(modifier: Modifier = Modifier) {
+    Row(
+        modifier.semantics { contentDescription = "Mat Monkey" },
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MMLogo(Modifier.size(24.dp))
+        Row {
+            Text("mat monkey", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 24.sp, lineHeight = 24.sp))
+            Text(".", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 24.sp, lineHeight = 24.sp), color = MMColor.accent)
+        }
+    }
+}
+
+@Composable
+private fun ProfileSetupShell(
+    header: @Composable () -> Unit,
+    footer: @Composable () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Column(Modifier.fillMaxSize().background(MMColor.bgApp)) {
+        header()
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) { content() }
+        Box(
+            Modifier.fillMaxWidth().imePadding().background(
+                Brush.verticalGradient(listOf(MMColor.bgApp.copy(alpha = 0f), MMColor.bgApp), startY = 0f, endY = 48f),
+            ).padding(horizontal = MMSpacing.gutterScreen).padding(top = 12.dp, bottom = 8.dp),
+        ) { footer() }
+    }
+}
+
+@Composable
+private fun SetupFieldLabel(text: String, required: Boolean) {
+    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(text, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp))
+        if (required) Text("*", style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp), color = MMColor.danger500)
+    }
+}
+
+@Composable
+private fun LabeledSetupField(
+    label: String,
+    required: Boolean,
+    value: String,
+    onValue: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    error: String? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SetupFieldLabel(label, required)
+        SetupTextField(value, onValue, placeholder, error = error, keyboardOptions = keyboardOptions, accessibilityLabel = label)
+        if (error != null) Text(error, style = MaterialTheme.typography.bodySmall, color = MMColor.danger500)
+    }
+}
+
+@Composable
+private fun SetupTextField(
+    value: String,
+    onValue: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    error: String? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    accessibilityLabel: String = placeholder,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val borderColor by animateColorAsState(
+        when {
+            error != null -> MMColor.danger500
+            focused -> MMColor.borderFocus
+            else -> setupBorder
+        },
+        label = "setup field border",
+    )
+    BasicTextField(
+        value,
+        onValue,
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 50.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .drawBehind {
+                if (focused && error == null) drawRoundRect(
+                    MMColor.accentTint,
+                    topLeft = Offset(-4.dp.toPx(), -4.dp.toPx()),
+                    size = androidx.compose.ui.geometry.Size(size.width + 8.dp.toPx(), size.height + 8.dp.toPx()),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius((MMRadius.radiusMd + 4.dp).toPx()),
+                )
+            }
+            .clip(RoundedCornerShape(MMRadius.radiusMd))
+            .background(MMColor.surfaceInput)
+            .border(1.5.dp, borderColor, RoundedCornerShape(MMRadius.radiusMd))
+            .semantics { contentDescription = accessibilityLabel }
+            .padding(horizontal = 16.dp),
+        textStyle = TextStyle(fontFamily = BodyFont, fontSize = 16.sp, color = MMColor.textPrimary),
+        singleLine = true,
+        keyboardOptions = keyboardOptions,
+        decorationBox = { field ->
+            Box(Modifier.fillMaxWidth().heightIn(min = 47.dp), contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 16.sp), color = MMColor.textTertiary)
+                field()
+            }
+        },
+    )
+}
+
+private enum class SetupButtonVariant { Primary, Secondary, Ghost }
+
+@Composable
+private fun SetupButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    variant: SetupButtonVariant = SetupButtonVariant.Primary,
+    enabled: Boolean = true,
+    height: Dp = 48.dp,
+    textColor: Color? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val background = when (variant) {
+        SetupButtonVariant.Primary -> MMColor.accent
+        SetupButtonVariant.Secondary -> MMColor.white
+        SetupButtonVariant.Ghost -> Color.Transparent
+    }
+    val edge = when (variant) {
+        SetupButtonVariant.Primary -> MMColor.accentShade
+        SetupButtonVariant.Secondary -> MMColor.ink200
+        SetupButtonVariant.Ghost -> null
+    }
+    val foreground = textColor ?: when (variant) {
+        SetupButtonVariant.Primary -> MMColor.textOnAccent
+        else -> MMColor.textPrimary
+    }
+    Box(
+        modifier
+            .height(height)
+            .graphicsLayer { translationY = if (pressed && enabled && edge != null) 2.dp.toPx() else 0f }
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (edge != null && enabled) Box(
+            Modifier.matchParentSize().graphicsLayer { translationY = if (pressed) 1.dp.toPx() else 3.dp.toPx() }.background(edge, CircleShape),
+        )
+        if (variant != SetupButtonVariant.Ghost || !enabled) Box(
+            Modifier.matchParentSize().background(if (enabled) background else MMColor.ink100, CircleShape)
+                .then(if (variant == SetupButtonVariant.Secondary && enabled) Modifier.border(1.5.dp, setupBorder, CircleShape) else Modifier),
+        )
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge.copy(fontSize = if (height >= 56.dp) 17.sp else 16.sp),
+            color = if (enabled) foreground else MMColor.textDisabled,
+            maxLines = 1,
+        )
+    }
+}
+
+/** Deterministic debug-only host used by the runtime parity suite. */
+@Composable
+internal fun ProfileSetupParityFixture() {
+    var step by rememberSaveable { mutableIntStateOf(1) }
+    var name by rememberSaveable { mutableStateOf("Sam Rivera") }
+    var gym by rememberSaveable { mutableStateOf("Mat Academy") }
+    var country by rememberSaveable { mutableStateOf("+1") }
+    var phone by rememberSaveable { mutableStateOf("4155552671") }
+    var code by rememberSaveable { mutableStateOf("") }
+    var belt by rememberSaveable { mutableStateOf<String?>("blue") }
+    var mood by rememberSaveable { mutableStateOf("happy") }
+    var fur by rememberSaveable { mutableStateOf("ink-900") }
+    var haircut by rememberSaveable { mutableStateOf("tuft") }
+    var head by rememberSaveable { mutableStateOf("none") }
+    var eyes by rememberSaveable { mutableStateOf("none") }
+    var mouth by rememberSaveable { mutableStateOf("none") }
+    val monkey = "$mood.$fur.$haircut"
+    val extras = if (head == "none" && eyes == "none" && mouth == "none") "" else "$head.$eyes.$mouth"
     when (step) {
-        ProfileSetupStep.Details -> SetupDetailsStep(
-            details = ProfileSetupDetails("", "", "+1", "", null, null), snapshot = SocialSnapshot(),
-            photo = null, phoneProblem = null, verificationCode = "", verificationSent = false,
-            onName = {}, onGym = {}, onCountry = {}, onPhone = {}, onCode = {}, onSendCode = {}, onConfirmCode = {},
-            onBelt = {}, onPhoto = {}, onRemovePhoto = {}, onSignOut = {}, onNext = {}, globalBusy = false,
+        1 -> ProfileDetailsStep(
+            name, { name = it }, gym, { gym = it }, emptyList(), country, { country = it }, phone, { phone = it }, code, { code = it },
+            verificationSent = false, verified = true, phoneProblem = null, phoneBusy = false, phoneValid = true,
+            belt = belt, onBelt = { belt = it }, photoPath = null, loadingPhoto = false, onPhoto = {}, onRemovePhoto = {},
+            onSendCode = {}, onConfirmCode = {}, onSignOut = {}, canAdvance = true, controlsBusy = false, onNext = { step = 2 },
         )
-        ProfileSetupStep.Meet -> MonkeyMeetStep("happy.ink-900.tuft", {}, {}, {})
-        ProfileSetupStep.Build -> MonkeyBuildStep(
-            "Sam", "happy", "ink-900", "tuft", "none", "none", "none",
-            {}, {}, {}, {}, {}, {}, {}, {}, {},
+        2 -> MonkeyMeetStep(monkey, extras, { step = 1 }, { step = 3 }, { step = 4 })
+        3 -> MonkeyBuilderStep(
+            name, mood, fur, haircut, head, eyes, mouth,
+            { mood = it }, { fur = it }, { haircut = it }, { head = it }, { eyes = it }, { mouth = it },
+            { step = 2 }, { step = 4 }, { step = 4 },
         )
-        ProfileSetupStep.Reveal -> MonkeyRevealStep("Sam Lee", "Blue belt · Tidewater BJJ", "happy.ink-900.tuft", "none.none.none", false, {}, {})
+        else -> MonkeyRevealStep(name, "Blue belt · $gym", monkey, extras, false, { step = 3 }, {})
+    }
+}
+
+@Composable
+private fun ProfileDetailsStep(
+    name: String,
+    onName: (String) -> Unit,
+    gym: String,
+    onGym: (String) -> Unit,
+    knownGyms: List<String>,
+    countryCode: String,
+    onCountryCode: (String) -> Unit,
+    phone: String,
+    onPhone: (String) -> Unit,
+    verificationCode: String,
+    onVerificationCode: (String) -> Unit,
+    verificationSent: Boolean,
+    verified: Boolean,
+    phoneProblem: String?,
+    phoneBusy: Boolean,
+    phoneValid: Boolean,
+    belt: String?,
+    onBelt: (String) -> Unit,
+    photoPath: String?,
+    loadingPhoto: Boolean,
+    onPhoto: () -> Unit,
+    onRemovePhoto: () -> Unit,
+    onSendCode: () -> Unit,
+    onConfirmCode: () -> Unit,
+    onSignOut: () -> Unit,
+    canAdvance: Boolean,
+    controlsBusy: Boolean,
+    onNext: () -> Unit,
+) {
+    ProfileSetupShell(
+        header = {
+            Row(Modifier.fillMaxWidth().height(MMSpacing.headerHeight).padding(horizontal = MMSpacing.gutterScreen), verticalAlignment = Alignment.CenterVertically) {
+                SetupWordmark(Modifier.weight(1f))
+                SetupButton("Sign out", onSignOut, variant = SetupButtonVariant.Ghost, height = MMSpacing.tapTarget, enabled = !controlsBusy)
+            }
+        },
+        footer = { SetupButton("Next", onNext, Modifier.fillMaxWidth(), enabled = canAdvance, height = 56.dp) },
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = MMSpacing.gutterScreen).padding(top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            MonkeyStepDots(1)
+            Text("First, who's rolling?", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, lineHeight = 32.sp))
+            ProfilePhotoRow(photoPath, loadingPhoto, onPhoto, onRemovePhoto)
+            LabeledSetupField("Name", true, name, onName, "What your partners call you", keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next))
+            PhoneSetupField(
+                countryCode, onCountryCode, phone, onPhone, verificationCode, onVerificationCode,
+                verificationSent, verified, phoneProblem, phoneBusy, phoneValid, onSendCode, onConfirmCode,
+            )
+            ProfileSetupGymField(gym, onGym, knownGyms)
+            BeltPicker(belt, onBelt)
+        }
     }
 }

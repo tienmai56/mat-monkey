@@ -56,7 +56,7 @@ Keep the keystore in a password manager/CI secrets, outside source control. Use 
 
 The November 10 rebuild uses a new debug signing certificate because the previous key was unavailable. For staging Google OAuth use package `com.tienmai.matmonkey.staging.debug` and SHA-1 `90:5C:BD:33:CB:86:22:77:F3:39:09:BC:65:DE:00:08:E8:4A:43:9B`. A differently signed debug APK cannot be updated in place. Preserve device-local goals and notes before considering an uninstall. The key is retained outside source in the persistent tooling directory; full fingerprints are in the follow-up report.
 
-The latest audit ports the two-day iOS window ending at `d489277d`; see [the follow-up report](../docs/android-sync-nov10.md) for its coverage, earlier gaps and acceptance status. Local goals and techniques persist across sign-out. Native Android widgets are installed from the launcher’s widget picker.
+The latest audit compares the current iOS `LiveProfileSetup` with Android and replaces the outdated first-run form with the four-step Details → Meet → Build → Reveal flow; see [the parity ledger](../docs/android-main-parity.md) for the exact gaps, checks and remaining device acceptance. Local goals and techniques persist across sign-out. Native Android widgets are installed from the launcher’s widget picker.
 
 The latest verification report records this run’s checks and later upstream commits: [Android sync verification](../docs/android-sync-verification.md). New goal videos above 50 MB are prepared at up to 1080p/720p and 30 fps; unreadable or still-oversized clips show an inline error. Input clips above 2 GB require trimming first.
 

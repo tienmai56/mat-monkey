@@ -70,7 +70,7 @@ import java.time.ZoneId
                     !ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     owner == null -> WelcomeScreen(model)
                     snapshot == null -> ScreenContent("Your training") { MMEmpty("Let's reconnect", "Your training could not load. Check your connection and try again.", action = "Try again", onAction = model::refresh); MMButton("Sign out", model::signOut, primary = false) }
-                    snapshot!!.person(owner!!) == null -> ProfileSetupFlow(model, snapshot!!, onDone = {})
+                    snapshot!!.person(owner!!) == null -> ProfileSetupScreen(model, snapshot!!)
                     else -> key(owner) { SignedInNavigation(model, snapshot!!, owner!!) }
                 }
             }

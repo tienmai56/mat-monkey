@@ -92,7 +92,8 @@ import java.util.UUID
                 model.command("save_profile", profile, refresh = false)
             }
             model.command("set_monkey", jsonObject("monkey" to "$mood.$fur.$hair", "extras" to "$head.$eyes.$mouth"))
-            model.answerAnnouncement("monkey"); model.answerAnnouncement("extras")
+            model.answerAnnouncement("monkey")
+            model.answerAnnouncement("extras")
             onDone()
         } }, Modifier.fillMaxWidth(), enabled = !busy && name.isNotBlank() && name.length <= 120)
     }
