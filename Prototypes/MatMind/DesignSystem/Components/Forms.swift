@@ -37,6 +37,8 @@ struct MMTextField: View {
     var showsClearButton = false
     var multiline = false
     var rows = 3
+    /// Start multiline input at one row and grow it with its content, up to `rows`.
+    var growsWithContent = false
     var autoFocus = false
     /// Bump this to move focus into the field from outside (for example, to point at what's missing).
     var focusRequest = 0
@@ -56,6 +58,7 @@ struct MMTextField: View {
         showsClearButton: Bool = false,
         multiline: Bool = false,
         rows: Int = 3,
+        growsWithContent: Bool = false,
         autoFocus: Bool = false,
         focusRequest: Int = 0,
         onFocusChange: ((Bool) -> Void)? = nil,
@@ -71,6 +74,7 @@ struct MMTextField: View {
         self.showsClearButton = showsClearButton
         self.multiline = multiline
         self.rows = rows
+        self.growsWithContent = growsWithContent
         self.autoFocus = autoFocus
         self.focusRequest = focusRequest
         self.onSubmit = onSubmit
@@ -133,7 +137,7 @@ struct MMTextField: View {
     private var field: some View {
         if multiline {
             TextField(placeholder, text: $text, axis: .vertical)
-                .lineLimit(rows, reservesSpace: true)
+                .lineLimit(growsWithContent ? 1...rows : rows...rows)
         } else {
             TextField(placeholder, text: $text)
         }
