@@ -657,7 +657,7 @@ final class IntentionalTrainingNotesTests: XCTestCase {
     }
 
     @MainActor
-    func testOlderInvitationPreviewAddsOnlyTitleAndVenue() throws {
+    func testInvitationPreviewsAreAuthoritativeWhenAvailable() throws {
         let model = SocialAppModel()
         model.userID = "owner"
         model.snapshot = try JSONDecoder().decode(SocialSnapshot.self, from: Data(#"""
@@ -669,10 +669,29 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         LiveMatMindRuntime(model: model, ui: ui).sync()
         XCTAssertEqual(ui.pendingTrainingInvitations, [
             TrainingInvitation(id: "invitation", organizer: "host", title: "Lunch rolls", gym: "Tidewater BJJ"),
-            TrainingInvitation(id: "older", organizer: "host"),
-        ], "Backends without a preview keep the generic invitation")
+        ], "A stale summary without an authorized preview cannot retain RSVP actions")
         XCTAssertNil(ui.findSession("invitation"), "An invitation is separate from accepted plans")
         XCTAssertTrue(ui.activityPlans().isEmpty)
+    }
+
+    @MainActor
+    func testDeletedInvitationSummaryBecomesUnavailable() throws {
+        let model = SocialAppModel()
+        model.userID = "owner"
+        model.snapshot = try JSONDecoder().decode(SocialSnapshot.self, from: Data(#"""
+        {"profiles":[],"friendships":[],
+         "sessions":[{"id":"deleted","organizer":"host","title":"Stale rolls","venue":"Old gym","starts_at":"2099-01-01T18:00:00Z","status":"planned","join_mode":"friends"}],
+         "participants":[{"session_id":"deleted","user_id":"owner","rsvp":"invited"}],
+         "posts":[],"tags":[],"likes":[],"comments":[],"credits":[],"media":[],"notifications":[],
+         "training_invitations":[{"id":"deleted","organizer":"host","organizer_name":"Sarah"}],
+         "invitation_previews":[]}
+        """#.utf8))
+        let ui = AppModel(live: true)
+        LiveMatMindRuntime(model: model, ui: ui).sync()
+
+        XCTAssertTrue(ui.pendingTrainingInvitations.isEmpty,
+                      "A deleted invitation cannot survive through the legacy summary projection")
+        XCTAssertNil(ui.findSession("deleted"))
     }
 
     @MainActor
