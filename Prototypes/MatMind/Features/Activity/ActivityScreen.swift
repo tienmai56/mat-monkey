@@ -1596,6 +1596,7 @@ private struct CommentComposer: View {
             HStack(spacing: MMSpace.s4) {
                 MMAvatar(name: mm.me.name, photo: mm.me.photo, size: 34)
                 MMTextField(placeholder: "Say something nice…", text: $text,
+                            multiline: true, rows: 4, growsWithContent: true,
                             autoFocus: autoFocus, onSubmit: onSend)
                     .submitLabel(.send)
                     .accessibilityLabel("Add a comment")
