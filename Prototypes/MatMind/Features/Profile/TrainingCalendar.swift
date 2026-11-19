@@ -22,6 +22,7 @@ struct TrainingStampCalendar: View {
     @State private var picked: Date?
     /// The month whose stamps have landed, so paging re-runs the stamp-in.
     @State private var stampedMonth: Date?
+    @State private var countingLog: QuickLog?
 
     private var calendar: Calendar { history.calendar }
 
@@ -68,7 +69,15 @@ struct TrainingStampCalendar: View {
                 MMEyebrow(dayTitle(selected), topPadding: 18)
                 VStack(spacing: 12) {
                     ForEach(items) { item in
-                        PastSessionTicket(item: item, owner: owner) { mm.go(.post(id: item.post.id)) }
+                        PastSessionTicket(item: item, owner: owner) {
+                            if let logID = item.quickLogID {
+                                countingLog = mm.quickLogs.first { $0.id == logID }
+                            } else if let sessionID = item.unsharedSessionID {
+                                mm.go(.session(id: sessionID))
+                            } else {
+                                mm.go(.post(id: item.post.id))
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -85,6 +94,10 @@ struct TrainingStampCalendar: View {
         }
         .onAppear { land(shown) }
         .onChange(of: shown) { _, newMonth in land(newMonth) }
+        .sheet(item: $countingLog) { log in
+            QuickLogSheet(date: history.items.first { $0.quickLogID == log.id }?.day ?? log.loggedAt,
+                          logID: log.id) { countingLog = nil }
+        }
     }
 
     // MARK: Pieces

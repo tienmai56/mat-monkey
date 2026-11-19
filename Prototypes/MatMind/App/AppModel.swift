@@ -11,6 +11,7 @@ protocol AppRuntime: AnyObject {
     func signOut() async
     func perform(_ operation: String, _ payload: [String: Any]) async -> Bool
     func setLike(_ postID: String, liked: Bool)
+    func submitComment(_ postID: String, text: String) -> CommentSubmission?
     /// Someone's training partners, or nil when you can't see their list.
     func partners(of personID: String) async -> [Person]?
     func searchUsernames(_ query: String) async throws -> [Person]
@@ -18,8 +19,8 @@ protocol AppRuntime: AnyObject {
     func gymMates() async -> [Person]?
     /// Free open mats for a city, plus your own submissions and, for admins, the review list.
     func openMatBoard(city: String) async -> OpenMatBoard?
-    /// Roll call: members whose confirmed number is among these E.164 numbers and who let
-    /// people with their number find them. Up to 1000 numbers per call.
+    /// Contact suggestions: members whose confirmed number is among these E.164 numbers and
+    /// who remain discoverable. Up to 1000 numbers per call.
     func matchContacts(_ phones: [String]) async throws -> [ContactPhoneMatch]
     func contactDiscovery() async -> ContactDiscovery?
     func setContactDiscovery(_ enabled: Bool) async -> ContactDiscovery?
@@ -43,7 +44,9 @@ protocol AppRuntime: AnyObject {
     func friendCode() async -> String?
     func connect(_ value: String) async -> String?
     func sessionInvitationURL(_ sessionID: String) async -> URL?
+    func prepareSessionInvitation(_ sessionID: String) async
     func copySessionLink(_ sessionID: String) async
+    func copyOpenMatLink(_ openMatID: String) async -> Bool
     func saveFocus(_ sessionID: String, _ items: [TrainingFocus]) async -> Bool
     func saveFocusCompletion(_ sessionID: String, _ items: [TrainingFocus]) async -> Bool
     func editSession(_ sessionID: String, title: String, startsAt: Date, gym: String, note: String,
@@ -53,13 +56,21 @@ protocol AppRuntime: AnyObject {
     func publishGoal(_ goal: MatGoal) async -> String?
     /// Copies a link to a shared goal. Anyone with an account who opens it gets an invitation.
     func copyGoalLink(_ sharedID: String) async -> Bool
+    /// A month in review › New topic: names the one new thing in last month's goals and notes.
+    func monthReviewTopic(_ entries: [MonthReviewTopicEntry]) async -> MonthReviewTopicAnswer
     func scannerView(found: @escaping (String) -> Void) -> AnyView
     func exportView() -> AnyView
 }
 
 extension AppRuntime {
+    func prepareSessionInvitation(_ sessionID: String) async {}
+    func submitComment(_ postID: String, text: String) -> CommentSubmission? {
+        CommentSubmission(id: UUID(), save: Task { await perform("add_comment", ["post_id": postID, "body": text]) })
+    }
+    func monthReviewTopic(_ entries: [MonthReviewTopicEntry]) async -> MonthReviewTopicAnswer { .unavailable }
     func gymMates() async -> [Person]? { nil }
     func openMatBoard(city: String) async -> OpenMatBoard? { nil }
+    func copyOpenMatLink(_ openMatID: String) async -> Bool { false }
     func matchContacts(_ phones: [String]) async throws -> [ContactPhoneMatch] { [] }
     func contactDiscovery() async -> ContactDiscovery? { nil }
     func setContactDiscovery(_ enabled: Bool) async -> ContactDiscovery? { nil }
@@ -146,6 +157,32 @@ final class AppModel {
         let model = AppModel(live: false)
         model.loadQuickLogMock(scenario)
         return model
+    }
+
+    static func monthReviewMock(now: Date = Date()) -> AppModel {
+        let model = AppModel(live: false)
+        model.loadMonthReviewMock(now: now)
+        return model
+    }
+
+    /// Loads a complete Month Review without writing to a live account or Supabase.
+    func loadMonthReviewMock(now: Date = Date()) {
+        guard !isLive, runtime == nil else { return }
+        reset()
+        let sample = SeedData.monthReview(now: now)
+        upcoming = []
+        completedSessions = sample.sessions
+        toComplete = nil
+        quickLogs = sample.quickLogs
+        quickLogHitsByID = sample.hitsByID
+        goals = sample.goals
+        sessionGoals = [:]
+        notifications = []
+        posts = []
+        monkeyPromptAnswered = true
+        isSignedIn = true
+        monthReviewPreview = true
+        setTab(.activity)
     }
 
     /// UI-only fixtures can never replace or use a live account/runtime.
@@ -237,12 +274,14 @@ final class AppModel {
         editingMonkey = false; monkeyPromptVisible = false; monkeyPromptAnswered = true; monkeyAccount = nil
         extrasPromptVisible = false; extrasPromptAnswered = true; monkeyEditorStartsOnExtras = false
         widgetPromptVisible = false; widgetPromptAnswered = true; hasRhythmWidget = nil; announcedThisLaunch = false
+        phoneDiscoveryPromptVisible = false; phoneDiscoveryPromptAnswered = true
         calendarStampPromptVisible = false; calendarStampPromptAnswered = true; profileActivityRequest = nil
         openMatsWaitlisted = false; savingOpenMatsWaitlist = false; openMatsConfirmationVisible = false
         openMatBoard = OpenMatBoard(); openMatCity = nil; openMatCityGym = nil; savingOpenMat = false; openMatPreviewSeeded = false
         goals = []; sessionGoals = [:]; goalAccount = nil
         sharedGoals = []; sharedGoalIDs = [:]; goalRecipients = [:]; goalPublishes = [:]
         widgetQuickLogRequest = nil; widgetProfileSectionRequest = nil
+        monthReviewOpen = nil; monthReviewTopics = [:]; monthReviewTopicRequests = []
         sessionMediaAvailable = false
     }
 
@@ -258,9 +297,10 @@ final class AppModel {
     /// People who train with your training partners, with the partners you share.
     var circle: [CirclePerson] = []
     /// Activity's "Train with people you know": people at your home gym (from the server) and
-    /// members Roll call found in your contacts (kept on this device only).
+    /// members matched from the address book (kept on this device only).
     var gymMates: [Person] = []
     var contactSuggestions: [Person] = []
+    @ObservationIgnored private var contactSuggestionSyncing = false
     /// Who was suggested when you dismissed the card. nil until you dismiss it; a new face brings it back.
     private(set) var dismissedSuggestionIDs: Set<String>?
     @ObservationIgnored var gymMatesLoaded: (gym: String, at: Date)?
@@ -269,8 +309,27 @@ final class AppModel {
     var trainingInvitations: [TrainingInvitation] = []
     var pendingTrainingInvitations: [TrainingInvitation] {
         let existing = Set(trainingInvitations.map(\.id))
-        return trainingInvitations + upcoming.filter { $0.status(of: "me") == .invited && !existing.contains($0.id) }
-            .map { TrainingInvitation(id: $0.id, organizer: $0.organizer, title: $0.title, gym: $0.gym, details: $0) }
+        let candidates = trainingInvitations + upcoming.filter { $0.status(of: "me") == .invited && !existing.contains($0.id) }
+            .map { TrainingInvitation(id: $0.id, organizer: $0.organizer, title: $0.title, gym: $0.gym,
+                                      seriesID: $0.seriesID, details: $0) }
+        let acceptedSeries = Set(upcoming.compactMap { session in
+            session.status(of: "me") == .going ? session.seriesID : nil
+        })
+        var order: [String] = []
+        var invitationBySeries: [String: TrainingInvitation] = [:]
+        for invitation in candidates {
+            let key = invitation.seriesID ?? invitation.details?.seriesID ?? invitation.id
+            guard !acceptedSeries.contains(key) else { continue }
+            guard let current = invitationBySeries[key] else {
+                order.append(key)
+                invitationBySeries[key] = invitation
+                continue
+            }
+            if (invitation.details?.startsAt ?? .distantFuture) < (current.details?.startsAt ?? .distantFuture) {
+                invitationBySeries[key] = invitation
+            }
+        }
+        return order.compactMap { invitationBySeries[$0] }
     }
     /// Sessions someone else invited you to (or added you to) that you're going to, soonest first.
     func joinedInvitations(at now: Date = Date()) -> [Session] {
@@ -281,11 +340,14 @@ final class AppModel {
         invitationSessions(.declined, at: now)
     }
     private func invitationSessions(_ status: RSVP, at now: Date) -> [Session] {
-        upcoming.filter { $0.organizer != "me" && $0.status(of: "me") == status && !isCompleted($0) && startDate(of: $0) > now }
+        let sessions = upcoming.filter { $0.organizer != "me" && $0.status(of: "me") == status && !isCompleted($0) && startDate(of: $0) > now }
             .sorted {
                 let first = startDate(of: $0), second = startDate(of: $1)
                 return first == second ? $0.id < $1.id : first < second
             }
+        guard status == .going else { return sessions }
+        var seen: Set<String> = []
+        return sessions.filter { seen.insert($0.seriesID ?? $0.id).inserted }
     }
     var feedPosts: [Post] {
         posts.filter { $0.organizer == "me" || following.contains($0.organizer) || $0.participants.contains("me") || $0.participants.contains { following.contains($0) } }
@@ -304,13 +366,15 @@ final class AppModel {
     func resetPeopleLookup() {
         usernamePeople = [:]; pendingFollows = []; followGeneration = UUID()
         gymMates = []; gymMatesLoaded = nil
-        contactDiscovery = nil; onboardingRollCall = false; onboardingPhone = nil
+        contactDiscovery = nil; contactDiscoveryChecked = false; contactDiscoverySyncing = false
+        contactDiscoveryGeneration = UUID()
+        phoneDiscoveryPromptVisible = false; phoneDiscoveryPromptAnswered = true
+        onboardingRollCall = false; onboardingPhone = nil
         onboardingIntroductionVisible = false; onboardingIntroduction = .widgets; onboardingIntroductionAccount = nil
         onboardingIntroductionsStarted = false
     }
 
-    /// Roll call matches are an explicit lookup too: you have their number, so Follow uses their
-    /// username exactly like a username search would.
+    /// Contact matches use an explicit username when followed, just like username search.
     func rememberContactMatches(_ found: [Person]) {
         for p in found where p.id != "me" && !p.username.isEmpty { usernamePeople[p.id] = p }
         // Activity keeps suggesting the ones you haven't followed yet.
@@ -320,10 +384,15 @@ final class AppModel {
 
     /// "Let people with my number find me". nil until loaded.
     var contactDiscovery: ContactDiscovery?
-    /// New members meet Roll call right after "Complete my profile": find your crew, then
-    /// let teammates find you, then meet widgets and monkey stamps. Shown full screen over the app.
+    /// The account check finished, even if the network could not return a status. What's-new
+    /// prompts wait for this so the phone invitation always gets first choice.
+    var contactDiscoveryChecked = false
+    @ObservationIgnored var contactDiscoverySyncing = false
+    @ObservationIgnored var contactDiscoveryGeneration = UUID()
+    /// Profile onboarding stays active through the widget and monkey-stamp introductions.
+    /// Contact matching happens after these sheets finish and never adds another onboarding screen.
     var onboardingRollCall = false
-    /// The optional number from profile setup, prefilled when confirming it in onboarding.
+    /// Retained for older preview fixtures; live onboarding confirms and stores the number before this point.
     var onboardingPhone: String?
 
     enum OnboardingIntroduction: Equatable { case widgets, stamps }
@@ -338,7 +407,6 @@ final class AppModel {
 
     func beginOnboardingIntroductions() {
         guard isSignedIn, onboardingRollCall, !onboardingIntroductionsStarted else { return }
-        runtime?.track("onboarding_step_completed", screen: "roll_call", properties: ["step_id": "roll_call"])
         runtime?.track("onboarding_step_viewed", screen: "widgets", properties: ["step_id": "widgets"])
         onboardingIntroductionsStarted = true
         onboardingIntroductionAccount = quickLogAccount
@@ -386,6 +454,11 @@ final class AppModel {
         onboardingPhone = nil
         onboardingRollCall = false
         if showStamps { showActivityCalendar() }
+        // Let the final sheet finish dismissing before iOS presents Contacts permission.
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(450))
+            await self?.syncContactSuggestions(requestAccess: true)
+        }
     }
     var posts: [Post] = []
     var upcoming: [Session] = []
@@ -396,6 +469,16 @@ final class AppModel {
     private(set) var quickLogHitsByID: [String: [QuickLogHit]] = [:]
     private(set) var quickLogAccount: String?
     @ObservationIgnored private var quickLogDefaults = UserDefaults.standard
+    /// Server detail saves are serialized so a slower earlier tap cannot overwrite a later count.
+    @ObservationIgnored private var quickLogTechniqueSave: Task<Void, Never>?
+    @ObservationIgnored private(set) var quickLogHitSaves: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private(set) var quickLogMigration: Task<Bool, Never>?
+    @ObservationIgnored private var quickLogNeedsMigration = false
+    /// Captured before any server snapshot can replace the legacy device-only cache.
+    @ObservationIgnored private var recoveryQuickLogTechniques: [QuickLogTechnique]?
+    @ObservationIgnored private var recoveryQuickLogHitsByID: [String: [QuickLogHit]] = [:]
+    @ObservationIgnored private var quickLogRecoveryPending = false
+    var preservingLegacyQuickLogDetails: Bool { quickLogRecoveryPending || quickLogMigration != nil }
     var activityQuickLogPromptID: String?
     /// Activity logs added during the current three-second Undo window, newest last.
     private var activityLogHistory: [String] = []
@@ -409,6 +492,7 @@ final class AppModel {
     var trainingUndoToastID: UUID?
     var trainingUndoSessionID: String?
     private(set) var savingTraining = false
+    private var removingQuickLogDays: Set<String> = []
     private var trainingGeneration = UUID()
     /// Live quick logs saved (or still saving) on this device that no snapshot has returned yet.
     /// A snapshot replaces the list, so these stay on screen until the server sends them back.
@@ -430,6 +514,14 @@ final class AppModel {
         quickLogTechniques = QuickLogTechnique.defaults
         quickLogHitsByID = [:]
         quickLogAccount = nil
+        quickLogTechniqueSave?.cancel(); quickLogTechniqueSave = nil
+        for task in quickLogHitSaves.values { task.cancel() }
+        quickLogHitSaves = [:]
+        quickLogMigration?.cancel(); quickLogMigration = nil
+        quickLogNeedsMigration = false
+        recoveryQuickLogTechniques = nil
+        recoveryQuickLogHitsByID = [:]
+        quickLogRecoveryPending = false
         activityQuickLogPromptID = nil
         dismissActivityTrainingUndo()
         quickTrainingLogBackendAvailable = false
@@ -437,7 +529,7 @@ final class AppModel {
         savingTraining = false
         trainingUndo = nil; trainingUndoToastID = nil; trainingUndoSessionID = nil
         localQuickLogs = [:]; quickLogSaves = [:]; trainingUndoQuickLogID = nil
-        deletedQuickLogIDs = []; quickLogDeletes = [:]
+        deletedQuickLogIDs = []; quickLogDeletes = [:]; removingQuickLogDays = []
     }
 
     /// Full 17-week read, separate from the bounded Training list. nil uses the loaded session page.
@@ -488,6 +580,13 @@ final class AppModel {
     var widgetQuickLogRequest: UUID?
     /// Set by a Your rhythm widget tap; Profile switches to Progress and clears it.
     var widgetProfileSectionRequest: UUID?
+    /// A month in review: the story on show, opened from Activity or its push.
+    var monthReviewOpen: MonthReviewPeriod?
+    /// Period key → the topic service's answer ("" when it found nothing new). Missing until asked.
+    var monthReviewTopics: [String: String] = [:]
+    @ObservationIgnored var monthReviewTopicRequests: Set<String> = []
+    /// Prototype tools: show the Activity entry outside the first two days of a month.
+    var monthReviewPreview = false
     /// Prototype-only entry state; this is not a Google authentication session.
     var isSignedIn = false
 
@@ -841,6 +940,11 @@ final class AppModel {
         await runtime?.sessionInvitationURL(id)
     }
 
+    func prepareSessionInvitation(_ id: String) async {
+        guard isLive, let session = findSession(id), session.organizer == "me", !isCompleted(session) else { return }
+        await runtime?.prepareSessionInvitation(id)
+    }
+
     // MARK: Feedback
 
     func showToast(_ message: String, _ variant: MMToastVariant = .neutral, inline: Bool = false) {
@@ -893,6 +997,9 @@ final class AppModel {
 
     // MARK: What's new
 
+    /// Existing members without an Auth-confirmed number get this once on Activity.
+    var phoneDiscoveryPromptVisible = false
+    private(set) var phoneDiscoveryPromptAnswered = true
     var calendarStampPromptVisible = false
     private(set) var calendarStampPromptAnswered = true
     /// Open Stats → Activity after the introduction closes. Never changes training history.
@@ -902,12 +1009,39 @@ final class AppModel {
         !calendarStampPromptAnswered
     }
 
-    /// Introduce Stats → Activity monkey stamps before older announcements, once per account.
-    var shouldAnnounceCalendarStamp: Bool {
-        isSignedIn && !me.name.isEmpty && calendarStampAnnouncementPending && !announcedThisLaunch
+    private var phoneDiscoveryAnnouncementPending: Bool {
+        isLive && contactDiscoveryChecked && contactDiscovery?.phoneConfirmed == false
+            && !phoneDiscoveryPromptAnswered
+    }
+
+    private var contactDiscoveryReadyForAnnouncements: Bool {
+        !isLive || contactDiscoveryChecked
+    }
+
+    /// Confirmed new members skip this; existing members can answer once or keep Account
+    /// as the permanent way to add a number later.
+    var shouldAskForPhoneDiscovery: Bool {
+        isSignedIn && !me.name.isEmpty && phoneDiscoveryAnnouncementPending && !announcedThisLaunch
             && path.isEmpty && tab == .activity && !busy && !onboardingRollCall && !showDemoPanel
             && !editingMonkey && !monkeyPromptVisible && !extrasPromptVisible && !widgetPromptVisible
+            && !calendarStampPromptVisible && widgetQuickLogRequest == nil
+    }
+
+    /// Introduce Stats → Activity monkey stamps before older announcements, once per account.
+    var shouldAnnounceCalendarStamp: Bool {
+        isSignedIn && !me.name.isEmpty && contactDiscoveryReadyForAnnouncements
+            && !phoneDiscoveryAnnouncementPending && calendarStampAnnouncementPending && !announcedThisLaunch
+            && path.isEmpty && tab == .activity && !busy && !onboardingRollCall && !showDemoPanel
+            && !editingMonkey && !phoneDiscoveryPromptVisible && !monkeyPromptVisible && !extrasPromptVisible && !widgetPromptVisible
             && widgetQuickLogRequest == nil
+    }
+
+    /// Maybe later, a swipe, or a successful confirmation all retire this invitation.
+    func answerPhoneDiscoveryPrompt() {
+        phoneDiscoveryPromptAnswered = true
+        if isLive, let monkeyAccount {
+            UserDefaults.standard.set(true, forKey: Self.phoneDiscoveryPromptKey(monkeyAccount))
+        }
     }
 
     func answerCalendarStampPrompt() {
@@ -940,6 +1074,7 @@ final class AppModel {
     var shouldAskForMonkey: Bool {
         isSignedIn && !me.name.isEmpty && me.monkey == nil && !monkeyPromptAnswered
             && path.isEmpty && tab == .activity && !editingMonkey && !announcedThisLaunch
+            && contactDiscoveryReadyForAnnouncements && !phoneDiscoveryAnnouncementPending
             && !calendarStampAnnouncementPending
     }
 
@@ -949,6 +1084,7 @@ final class AppModel {
         isSignedIn && !me.name.isEmpty && me.monkey?.hasExtras == false && !extrasPromptAnswered
             && path.isEmpty && tab == .activity && !editingMonkey && !monkeyPromptVisible
             && !announcedThisLaunch
+            && contactDiscoveryReadyForAnnouncements && !phoneDiscoveryAnnouncementPending
             && !calendarStampAnnouncementPending
     }
 
@@ -957,6 +1093,7 @@ final class AppModel {
     var shouldAnnounceWidget: Bool {
         isSignedIn && !me.name.isEmpty && !widgetPromptAnswered && quickTrainingLogEnabled
             && hasRhythmWidget == false && !announcedThisLaunch
+            && contactDiscoveryReadyForAnnouncements && !phoneDiscoveryAnnouncementPending
             && (me.monkey != nil || monkeyPromptAnswered)
             && (me.monkey?.hasExtras != false || extrasPromptAnswered)
             && path.isEmpty && tab == .activity && !editingMonkey && !onboardingRollCall
@@ -971,6 +1108,7 @@ final class AppModel {
     private static func extrasPromptKey(_ account: String) -> String { "matmonkeys.extrasPrompt.v2.\(account)" }
     private static func widgetPromptKey(_ account: String) -> String { "matmonkeys.widgetPrompt.\(account)" }
     private static func calendarStampPromptKey(_ account: String) -> String { "matmonkeys.profileStampPrompt.v1.\(account)" }
+    private static func phoneDiscoveryPromptKey(_ account: String) -> String { "matmonkeys.phoneDiscoveryPrompt.v1.\(account)" }
     private static func openMatsWaitlistKey(_ account: String) -> String { "matmonkeys.openMatsWaitlist.\(account)" }
 
     /// Installed app: reads whether the signed-in account already answered the invitations.
@@ -983,9 +1121,10 @@ final class AppModel {
         extrasPromptAnswered = UserDefaults.standard.bool(forKey: Self.extrasPromptKey(account))
         widgetPromptAnswered = UserDefaults.standard.bool(forKey: Self.widgetPromptKey(account))
         calendarStampPromptAnswered = UserDefaults.standard.bool(forKey: Self.calendarStampPromptKey(account))
+        phoneDiscoveryPromptAnswered = UserDefaults.standard.bool(forKey: Self.phoneDiscoveryPromptKey(account))
         openMatsWaitlisted = UserDefaults.standard.bool(forKey: Self.openMatsWaitlistKey(account))
         loadFollowSuggestionState(account: account)
-        // Someone setting up meets extras in the builder and widgets after Roll call.
+        // Someone setting up meets extras in the builder, then widgets and stamps.
         // Suppress what's-new sheets while that onboarding flow is in progress.
         if settingUp { answerExtrasPrompt(); announcedThisLaunch = true }
     }
@@ -1096,9 +1235,24 @@ final class AppModel {
         }
     }
 
+    var failedCommentDrafts: [String: String] = [:]
+
+    func submitComment(_ id: String, _ text: String) -> CommentSubmission? {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return nil }
+        if isLive {
+            guard let submission = runtime?.submitComment(id, text: body) else { return nil }
+            failedCommentDrafts[id] = nil
+            return submission
+        }
+        failedCommentDrafts[id] = nil
+        let comment = Comment(who: "me", text: body, createdAt: Date())
+        updatePost(id) { $0.comments.append(comment) }
+        return CommentSubmission(id: comment.id, save: Task { true })
+    }
+
     func comment(_ id: String, _ text: String) {
-        if isLive { send("add_comment", ["post_id": id, "body": text]); return }
-        updatePost(id) { $0.comments.append(Comment(who: "me", text: text, fresh: true, createdAt: Date())) }
+        _ = submitComment(id, text)
     }
 
     /// Your own comments, and any comment on a post you organized, can be deleted.
@@ -1169,11 +1323,21 @@ final class AppModel {
 
     func rsvp(_ sessionID: String, _ status: RSVP) {
         if isLive { send("set_rsvp", ["session_id": sessionID, "rsvp": status.rawValue]); return }
-        trainingInvitations.removeAll { $0.id == sessionID }
+        let acceptedSeries = findSession(sessionID).flatMap { session in
+            session.status(of: "me") == .invited && status == .going ? session.seriesID : nil
+        }
+        trainingInvitations.removeAll { invitation in
+            invitation.id == sessionID || (acceptedSeries != nil && invitation.details?.seriesID == acceptedSeries)
+        }
         // Joining a friend's open session from Activity makes it one of your plans.
         let opened = discoverableSessions.firstIndex { $0.id == sessionID }.map { discoverableSessions.remove(at: $0) }
         if let opened, status == .going { upcoming.append(opened) }
         updateSession(sessionID) { $0.set("me", status) }
+        if let acceptedSeries {
+            for i in upcoming.indices where upcoming[i].seriesID == acceptedSeries {
+                upcoming[i].set("me", .going)
+            }
+        }
         for i in notifications.indices where notifications[i].session == sessionID { notifications[i].unread = false }
         if status == .going {
             fresh = sessionID + "me"
@@ -1683,6 +1847,26 @@ final class AppModel {
         showToast("Future repeats stopped", .success)
     }
 
+    /// Permanently removes a completed session and all contributions, for everyone.
+    func deleteCompletedSession(_ id: String) async -> Bool {
+        guard let session = findSession(id), session.organizer == "me", isCompleted(session) else { return false }
+        if isLive {
+            guard let runtime, await runtime.perform("delete_completed_session", ["session_id": id]) else { return false }
+        }
+        let postIDs = Set(posts.filter { $0.sessionID == id }.map(\.id))
+        posts.removeAll { $0.sessionID == id }
+        completedSessions.removeAll { $0.id == id }
+        upcoming.removeAll { $0.id == id }
+        drafts.removeAll { $0.id == id }
+        discoverableSessions.removeAll { $0.id == id }
+        sharedSessionIDs.remove(id)
+        notifications.removeAll { $0.session == id || $0.session.map(postIDs.contains) == true }
+        if toComplete?.id == id { toComplete = nil }
+        forgetGoal(forSession: id)
+        showToast("Session deleted", .success)
+        return true
+    }
+
     /// Host only: calls one planned session off. Other repeats remain scheduled.
     func deleteSession(_ id: String) {
         guard findSession(id)?.organizer == "me" else { return }
@@ -2076,6 +2260,7 @@ final class AppModel {
 
     func reset() {
         if isLive { return }
+        monthReviewOpen = nil; monthReviewPreview = false
         resetPeopleLookup()
         resetSessionCreation()
         timers.forEach { $0.cancel() }
@@ -2126,6 +2311,8 @@ final class AppModel {
         widgetPromptAnswered = true
         hasRhythmWidget = nil
         announcedThisLaunch = false
+        phoneDiscoveryPromptVisible = false
+        phoneDiscoveryPromptAnswered = true
         calendarStampPromptVisible = false
         calendarStampPromptAnswered = true
         profileActivityRequest = nil
@@ -2136,17 +2323,25 @@ final class AppModel {
     enum Preset: String, CaseIterable, Identifiable {
         case welcome, activity, training, create, complete, friends, qr, profile, notifications
         case people, person, monkeyExtras, widgetAnnouncement, calendarStampAnnouncement, onboardingRollCall
+        case monthReview
         case empty, firstSession, awaitingPhoto, focusPlan, participantPhotos, invite, active, broken, scan, post
         var id: String { rawValue }
     }
 
     func run(_ preset: Preset) {
         if isLive { return }
+#if DEBUG || MAT_MIND_PROTOTYPE
+        if preset == .monthReview {
+            loadMonthReviewMock()
+            return
+        }
+#endif
         reset()
         isSignedIn = preset != .welcome
         switch preset {
         case .welcome: break
         case .activity: setTab(.activity)
+        case .monthReview: setTab(.activity); monthReviewPreview = true
         case .training: setTab(.training)
         case .friends: setTab(.profile); go(.friends)
         case .profile: setTab(.profile)
@@ -2166,14 +2361,14 @@ final class AppModel {
         case .post: setTab(.activity); go(.post(id: "p1"))
         case .people: setTab(.activity); go(.people)
         case .onboardingRollCall:
-            // A new member who just tapped Complete my profile, with a number from setup.
+            // A new member who just tapped Complete my profile.
             setTab(.activity)
             noteAnnouncementShown()
-            onboardingPhone = "+15550142233"
-            // Wait for the review panel to finish closing before covering the screen.
+            // Wait for the review panel to finish closing before presenting the sheet.
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(0.6))
                 onboardingRollCall = true
+                beginOnboardingIntroductions()
             }
         case .person: setTab(.activity); go(.people); go(.person(id: "rafa"))
         case .monkeyExtras:
@@ -2226,10 +2421,13 @@ extension AppModel {
             .filter { seen.insert($0.id).inserted }
     }
     func dayLogs(_ date: Date) -> [QuickLog] { quickLogs.filter { $0.loggedOn == TrainingCalendar.key(date) } }
+    /// The same confirmed records feed the home log and the profile stamps.
+    var confirmedTrainingSessions: [Session] {
+        calendarSessions.filter { $0.startsAt != nil && $0.people.contains { $0.id == "me" && $0.attended } }
+    }
     func daySessions(_ date: Date) -> [Session] {
-        calendarSessions.filter { s in
+        confirmedTrainingSessions.filter { s in
             s.startsAt.map { TrainingCalendar.calendar.isDate($0, inSameDayAs: date) } == true
-                && s.people.contains { $0.id == "me" && $0.attended }
         }
     }
     func openPlans(_ date: Date) -> [Session] {
@@ -2380,23 +2578,33 @@ extension AppModel {
             toast?.message = "Couldn't undo. Try again."
         }
     }
-    // Like goals, technique preferences and rep details are private, account-scoped device data.
+    // The device copy makes the sheet instant/offline; live accounts reconcile it with the
+    // owner-private server snapshot and use it once to migrate pre-sync installs.
     private struct StoredQuickLogTechniques: Codable {
         var techniques: [QuickLogTechnique]
         var hitsByID: [String: [QuickLogHit]]
     }
 
     private static func quickLogKey(_ account: String) -> String { "matmonkeys.quickLogTechniques.\(account)" }
+    private static func quickLogRecoveryKey(_ account: String) -> String { "matmonkeys.quickLogRecoveryMerge.v2.\(account)" }
 
     func loadQuickLogTechniques(account: String, defaults: UserDefaults = .standard) {
         guard quickLogAccount != account else { return }
         if quickLogAccount != nil {
+            quickLogTechniqueSave?.cancel(); quickLogTechniqueSave = nil
+            for task in quickLogHitSaves.values { task.cancel() }
+            quickLogHitSaves = [:]
+            quickLogMigration?.cancel(); quickLogMigration = nil
+            quickLogNeedsMigration = false
+            recoveryQuickLogTechniques = nil
+            recoveryQuickLogHitsByID = [:]
+            quickLogRecoveryPending = false
             activityLogHistory = []
             trainingUndoQuickLogID = nil
             trainingGeneration = UUID()
             savingTraining = false
             trainingUndo = nil; trainingUndoToastID = nil; trainingUndoSessionID = nil
-            deletedQuickLogIDs = []; quickLogDeletes = [:]
+            deletedQuickLogIDs = []; quickLogDeletes = [:]; removingQuickLogDays = []
         }
         quickLogAccount = account
         quickLogDefaults = defaults
@@ -2412,7 +2620,32 @@ extension AppModel {
                 quickLogHitsByID[canonical] = savedHits[id]
             }
         }
+        // Every install gets one additive recovery attempt. A current server value can block
+        // overwrites, but it must never prevent an untouched legacy log from filling its details.
+        quickLogRecoveryPending = stored != nil && !defaults.bool(forKey: Self.quickLogRecoveryKey(account))
+        recoveryQuickLogTechniques = quickLogRecoveryPending ? quickLogTechniques : nil
+        recoveryQuickLogHitsByID = quickLogRecoveryPending ? quickLogHitsByID : [:]
         if quickLogHitsByID != savedHits { persistQuickLogTechniques() }
+    }
+
+    /// Merge a captured legacy cache before accepting the server snapshot. This also runs when a
+    /// server settings row already exists, because another device may have created it first.
+    func applyServerQuickLogTechniques(_ techniques: [QuickLogTechnique]?, detailsAvailable: Bool) {
+        guard detailsAvailable, quickLogAccount != nil else { return }
+        if quickLogRecoveryPending {
+            quickLogNeedsMigration = techniques == nil
+            migrateLocalQuickLogDetails()
+            return
+        }
+        if let techniques {
+            guard quickLogTechniqueSave == nil, quickLogMigration == nil else { return }
+            quickLogNeedsMigration = false
+            quickLogTechniques = techniques
+            persistQuickLogTechniques()
+        } else {
+            quickLogNeedsMigration = true
+            migrateLocalQuickLogDetails()
+        }
     }
 
     private func persistQuickLogTechniques() {
@@ -2421,24 +2654,127 @@ extension AppModel {
         quickLogDefaults.set(data, forKey: Self.quickLogKey(quickLogAccount))
     }
 
+    private func techniquePayload(_ techniques: [QuickLogTechnique]) -> [[String: Any]] {
+        techniques.map { ["id": $0.id, "name": $0.name] }
+    }
+
+    private func hitPayload(_ hits: [QuickLogHit]) -> [[String: Any]] {
+        hits.map { ["id": $0.id, "name": $0.name, "count": $0.count] }
+    }
+
+    private func createPayload(_ log: QuickLog, hits: [QuickLogHit], includeTechniques: Bool = true) -> [String: Any] {
+        var payload: [String: Any] = ["id": log.id, "logged_on": log.loggedOn, "timezone": log.timezone,
+                                      "hits": hitPayload(hits)]
+        if includeTechniques { payload["techniques"] = techniquePayload(quickLogTechniques) }
+        return payload
+    }
+
+    private func migrateLocalQuickLogDetails() {
+        guard (quickLogNeedsMigration || quickLogRecoveryPending), quickLogMigration == nil, isLive,
+              let runtime, let account = quickLogAccount else { return }
+        let generation = trainingGeneration
+        let recovering = quickLogRecoveryPending
+        let techniques = recovering ? recoveryQuickLogTechniques ?? quickLogTechniques : quickLogTechniques
+        let hitsByID = recovering ? recoveryQuickLogHitsByID : quickLogHitsByID
+        let logIDs = Set(quickLogs.map(\.id))
+        let logs: [[String: Any]] = hitsByID.keys.sorted().compactMap { id in
+            guard logIDs.contains(id), let hits = hitsByID[id] else { return nil }
+            return ["id": id, "hits": hitPayload(hits)]
+        }
+        quickLogMigration = Task { [weak self] in
+            let saved = await runtime.perform("migrate_quick_log_details",
+                                              ["techniques": self?.techniquePayload(techniques) ?? [], "logs": logs])
+            guard let self, generation == self.trainingGeneration, account == self.quickLogAccount else { return false }
+            self.quickLogMigration = nil
+            if saved {
+                self.quickLogNeedsMigration = false
+                if recovering {
+                    self.quickLogDefaults.set(true, forKey: Self.quickLogRecoveryKey(account))
+                    self.quickLogRecoveryPending = false
+                    self.recoveryQuickLogTechniques = nil
+                    self.recoveryQuickLogHitsByID = [:]
+                }
+            }
+            else { self.persistQuickLogTechniques() }
+            return saved
+        }
+    }
+
+    private func scheduleTechniqueSave() {
+        guard quickLogTechniqueSave == nil, isLive, let runtime else { return }
+        if quickLogNeedsMigration || quickLogRecoveryPending { migrateLocalQuickLogDetails() }
+        let migration = quickLogMigration
+        let generation = trainingGeneration
+        quickLogTechniqueSave = Task { [weak self] in
+            guard let self else { return }
+            if await migration?.value == false || self.quickLogNeedsMigration || self.quickLogRecoveryPending {
+                self.quickLogTechniqueSave = nil
+                return
+            }
+            while generation == self.trainingGeneration {
+                let desired = self.quickLogTechniques
+                guard await runtime.perform("save_quick_log_techniques", ["techniques": self.techniquePayload(desired)]) else {
+                    self.quickLogTechniqueSave = nil
+                    return
+                }
+                guard generation == self.trainingGeneration else { return }
+                if self.quickLogTechniques == desired {
+                    self.quickLogTechniqueSave = nil
+                    return
+                }
+            }
+        }
+    }
+
+    private func scheduleHitSave(_ logID: String) {
+        guard quickLogHitSaves[logID] == nil, isLive, let runtime else { return }
+        if quickLogNeedsMigration || quickLogRecoveryPending { migrateLocalQuickLogDetails() }
+        let migration = quickLogMigration
+        let generation = trainingGeneration
+        quickLogHitSaves[logID] = Task { [weak self] in
+            guard let self else { return }
+            _ = await migration?.value
+            if await self.quickLogSaves[logID]?.value == false {
+                self.quickLogHitSaves[logID] = nil
+                return
+            }
+            while generation == self.trainingGeneration, self.quickLogs.contains(where: { $0.id == logID }) {
+                let desired = self.quickLogHitsByID[logID] ?? []
+                guard await runtime.perform("save_quick_log_hits", ["id": logID, "hits": self.hitPayload(desired)]) else {
+                    self.quickLogHitSaves[logID] = nil
+                    return
+                }
+                guard generation == self.trainingGeneration else { return }
+                if (self.quickLogHitsByID[logID] ?? []) == desired {
+                    self.quickLogHitSaves[logID] = nil
+                    return
+                }
+            }
+            self.quickLogHitSaves[logID] = nil
+        }
+    }
+
     @discardableResult func addQuickLogTechnique(_ name: String) -> QuickLogTechnique? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !quickLogTechniques.contains(where: { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }) else { return nil }
         let technique = QuickLogTechnique(name: trimmed)
         quickLogTechniques.append(technique)
         persistQuickLogTechniques()
+        scheduleTechniqueSave()
         return technique
     }
 
     func removeQuickLogTechnique(_ id: String) {
         quickLogTechniques.removeAll { $0.id == id }
         persistQuickLogTechniques()
+        scheduleTechniqueSave()
     }
 
     func restoreQuickLogTechnique(_ technique: QuickLogTechnique, at index: Int) {
         guard !quickLogTechniques.contains(where: { $0.id == technique.id || $0.name.caseInsensitiveCompare(technique.name) == .orderedSame }) else { return }
         quickLogTechniques.insert(technique, at: min(max(0, index), quickLogTechniques.count))
         persistQuickLogTechniques()
+        scheduleTechniqueSave()
     }
 
     /// Each sheet begins with fresh counts; only positive reps enter the saved log.
@@ -2460,9 +2796,12 @@ extension AppModel {
         let generation = trainingGeneration
         savingTraining = true
         defer { if generation == trainingGeneration { savingTraining = false } }
-        let log = QuickLog(id: attemptID ?? UUID().uuidString.lowercased(), loggedOn: TrainingCalendar.key(date), loggedAt: Date(), timezone: TimeZone.current.identifier)
+        let log = QuickLog(id: attemptID ?? UUID().uuidString.lowercased(), loggedOn: TrainingCalendar.key(date), loggedAt: Date(), timezone: TimeZone.current.identifier, hits: hits)
         if let runtime {
-            let saved = await runtime.perform("create_quick_log", ["id": log.id, "logged_on": log.loggedOn, "timezone": log.timezone])
+            if quickLogNeedsMigration || quickLogRecoveryPending { migrateLocalQuickLogDetails() }
+            _ = await quickLogMigration?.value
+            let saved = await runtime.perform("create_quick_log",
+                                              createPayload(log, hits: hits, includeTechniques: !quickLogNeedsMigration))
             guard generation == trainingGeneration else { return nil }
             guard saved else { showToast("Couldn't save training. Try again.", .danger, inline: inline); return nil }
             // The live save skips its full reload, so show the log until the next snapshot includes it.
@@ -2491,8 +2830,12 @@ extension AppModel {
             localQuickLogs[log.id] = log
             let generation = trainingGeneration
             quickLogSaves[log.id] = Task { [weak self] in
-                let saved = await runtime.perform("create_quick_log", ["id": log.id, "logged_on": log.loggedOn, "timezone": log.timezone])
-                guard let self, generation == self.trainingGeneration else { return false }
+                guard let self else { return false }
+                if self.quickLogNeedsMigration || self.quickLogRecoveryPending { self.migrateLocalQuickLogDetails() }
+                _ = await self.quickLogMigration?.value
+                let saved = await runtime.perform("create_quick_log",
+                                                  self.createPayload(log, hits: [], includeTechniques: !self.quickLogNeedsMigration))
+                guard generation == self.trainingGeneration else { return false }
                 self.quickLogSaves[log.id] = nil
                 if !saved { self.rollBackQuickLog(log.id) }
                 return saved
@@ -2504,6 +2847,7 @@ extension AppModel {
         return log
     }
     private func rollBackQuickLog(_ id: String) {
+        quickLogHitSaves[id]?.cancel(); quickLogHitSaves[id] = nil
         activityLogHistory.removeAll { $0 == id }
         localQuickLogs[id] = nil
         quickLogs.removeAll { $0.id == id }
@@ -2515,15 +2859,26 @@ extension AppModel {
         if !deletedQuickLogIDs.contains(id) { showToast("Couldn't save training. Try again.", .danger, inline: true) }
     }
     /// Live snapshots replace the list; logs saved here that the server hasn't returned yet stay.
-    func applyServerQuickLogs(_ logs: [QuickLog]) {
+    func applyServerQuickLogs(_ logs: [QuickLog], serverDetailsAuthoritative: Bool = false) {
         let serverIDs = Set(logs.map(\.id))
         localQuickLogs = localQuickLogs.filter { !serverIDs.contains($0.key) }
         // IDs are unique and never reused. Keep tombstones for this account's lifetime
         // so even a read started before the delete cannot bring an undone log back.
         quickLogs = (logs + localQuickLogs.values.sorted { $0.loggedAt == $1.loggedAt ? $0.id < $1.id : $0.loggedAt < $1.loggedAt })
             .filter { !deletedQuickLogIDs.contains($0.id) }
+        if serverDetailsAuthoritative {
+            for log in logs where quickLogHitSaves[log.id] == nil && !deletedQuickLogIDs.contains(log.id) {
+                quickLogHitsByID[log.id] = log.hits.isEmpty ? nil : log.hits
+            }
+            let liveIDs = Set(quickLogs.map(\.id))
+            for id in Array(quickLogHitsByID.keys) where !liveIDs.contains(id) && quickLogHitSaves[id] == nil {
+                quickLogHitsByID[id] = nil
+            }
+            persistQuickLogTechniques()
+        }
     }
-    /// Techniques counted after a one-tap log. Like other rep details they stay private on this device.
+    /// Techniques counted after a one-tap log. The local update is instant; live accounts
+    /// serialize the same private details to the server.
     /// Hits for techniques no longer in the list keep their saved snapshot.
     func setQuickLogHits(_ logID: String, counts: [String: Int]) {
         guard quickTrainingLogEnabled, quickLogs.contains(where: { $0.id == logID }) else { return }
@@ -2532,6 +2887,7 @@ extension AppModel {
         let hits = quickLogHits(counts: counts) + kept
         quickLogHitsByID[logID] = hits.isEmpty ? nil : hits
         persistQuickLogTechniques()
+        scheduleHitSave(logID)
     }
     @discardableResult func deleteQuickLog(_ id: String) async -> Bool {
         await beginDeletingQuickLog(id).value
@@ -2546,6 +2902,8 @@ extension AppModel {
         let log = index.map { quickLogs[$0] }
         let hits = quickLogHitsByID[id]
         let creation = quickLogSaves[id]
+        let detailSave = quickLogHitSaves[id]
+        detailSave?.cancel(); quickLogHitSaves[id] = nil
         deletedQuickLogIDs.insert(id)
         localQuickLogs[id] = nil
         quickLogs.removeAll { $0.id == id }
@@ -2557,8 +2915,10 @@ extension AppModel {
             return Task { true }
         }
         let task = Task { [weak self] in
-            // Only the network delete waits; the log has already left the screen.
+            // Only the network delete waits; the log has already left the screen. Let an
+            // already-started detail request settle first so it cannot finish after the delete.
             let created = await creation?.value ?? true
+            await detailSave?.value
             guard let self, generation == self.trainingGeneration else { return false }
             defer { if generation == self.trainingGeneration { self.quickLogDeletes[id] = nil } }
             if !created { return true } // There is no server log left to delete.
@@ -2577,6 +2937,7 @@ extension AppModel {
                 }
                 self.quickLogHitsByID[id] = hits
                 self.persistQuickLogTechniques()
+                if hits != nil { self.scheduleHitSave(id) }
             }
             return saved
         }
@@ -2598,7 +2959,8 @@ extension AppModel {
         return true
     }
     func canRemoveQuickLog(on date: Date) -> Bool {
-        trainingTap(date) != .disabled && !dayLogs(date).isEmpty
+        quickTrainingLogEnabled && trainingTap(date) != .disabled
+            && !removingQuickLogDays.contains(TrainingCalendar.key(date)) && !dayLogs(date).isEmpty
     }
     /// The strip removes one private log, never a planned session or confirmed attendance.
     @discardableResult func removeLatestQuickLog(on date: Date, inline: Bool = false) async -> Bool {
@@ -2607,8 +2969,9 @@ extension AppModel {
                   $0.loggedAt == $1.loggedAt ? $0.id < $1.id : $0.loggedAt < $1.loggedAt
               }) else { return false }
         let generation = trainingGeneration
-        savingTraining = true
-        defer { if generation == trainingGeneration { savingTraining = false } }
+        let day = TrainingCalendar.key(date)
+        removingQuickLogDays.insert(day)
+        defer { if generation == trainingGeneration { removingQuickLogDays.remove(day) } }
         let saved = await deleteQuickLog(log.id)
         guard generation == trainingGeneration else { return false }
         guard saved else { showToast("Couldn't remove the quick log. Try again.", .danger, inline: inline); return false }
@@ -2669,7 +3032,7 @@ extension AppModel {
 /// One person on Activity's "Train with people you know" card, with the single reason they're there.
 struct FollowSuggestion: Identifiable, Hashable {
     enum Reason: Hashable {
-        /// Roll call found them in your contacts.
+        /// Private matching found them in your contacts.
         case contact
         /// They train with these training partners of yours.
         case partners([String])
@@ -2682,7 +3045,7 @@ struct FollowSuggestion: Identifiable, Hashable {
     var id: String { person.id }
 }
 
-/// Device-only copy of a Roll call match, so Activity can still suggest it after a relaunch.
+/// Device-only copy of a contact match, so Activity can still suggest it after a relaunch.
 private struct StoredSuggestion: Codable {
     var id, name, username, belt, gym: String
     var stripes: Int
@@ -2708,6 +3071,28 @@ extension AppModel {
 
     private static func dismissedSuggestionsKey(_ account: String) -> String { "matmonkeys.followSuggestions.dismissed.\(account)" }
     private static func contactSuggestionsKey(_ account: String) -> String { "matmonkeys.followSuggestions.contacts.\(account)" }
+    private static func contactSuggestionSyncKey(_ account: String) -> String { "matmonkeys.followSuggestions.contactsSynced.\(account)" }
+    static let contactSuggestionRefresh: TimeInterval = 24 * 60 * 60
+
+    /// Keeps Activity's contact suggestions current without a separate matching screen.
+    /// The onboarding completion may ask for Contacts access once; ordinary home refreshes
+    /// only run when access already exists and are capped to once per day.
+    func syncContactSuggestions(requestAccess: Bool = false, now: Date = Date(), defaults: UserDefaults = .standard) async {
+        guard isLive, isSignedIn, runtime != nil, !onboardingRollCall,
+              !contactSuggestionSyncing, let account = quickLogAccount else { return }
+        guard requestAccess || ContactBook.isAuthorized else { return }
+        if let last = defaults.object(forKey: Self.contactSuggestionSyncKey(account)) as? Date,
+           now.timeIntervalSince(last) < Self.contactSuggestionRefresh { return }
+        contactSuggestionSyncing = true
+        defer { contactSuggestionSyncing = false }
+        do {
+            _ = try await runRollCall()
+            defaults.set(now, forKey: Self.contactSuggestionSyncKey(account))
+        } catch {
+            // Denied access and transient failures leave existing suggestions in place. A later
+            // app activation can retry after the member changes Contacts access in Settings.
+        }
+    }
 
     /// Everyone you could follow from Activity, one reason each, strongest first: people in
     /// your contacts, then people who train with your partners (most shared partners first),
@@ -2778,7 +3163,7 @@ extension AppModel {
 
     private func setGymMates(_ found: [Person], gym: String, at now: Date) {
         let mates = found.filter { $0.id != "me" && !$0.username.isEmpty }
-        // Follow uses their username, exactly like a username search or Roll call match.
+        // Follow uses their username, exactly like a username search or contact match.
         for p in mates where usernamePeople[p.id] == nil { usernamePeople[p.id] = p }
         gymMates = mates
         gymMatesLoaded = (gym, now)
@@ -2807,3 +3192,4 @@ extension AppModel {
         UserDefaults.standard.set(data, forKey: Self.contactSuggestionsKey(account))
     }
 }
+

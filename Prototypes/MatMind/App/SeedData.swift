@@ -55,7 +55,7 @@ enum SeedData {
 
     static let following: Set<String> = ["nina"]
 
-    /// Activity suggestions: one member Roll call found in your contacts, and teammates who
+    /// Activity suggestions: one member matched from your contacts, and teammates who
     /// list your gym but aren't in your circle yet.
     static let contactSuggestions: [Person] = ["dev"].compactMap { people[$0] }
 
@@ -211,6 +211,93 @@ enum QuickLogMockScenario: String, CaseIterable, Identifiable {
 }
 
 extension SeedData {
+    /// A full, date-relative month for exercising every Month Review card.
+    /// Preview code only: live accounts continue to use their own sessions and private logs.
+    static func monthReview(now: Date) -> (
+        sessions: [Session], quickLogs: [QuickLog],
+        hitsByID: [String: [QuickLogHit]], goals: [MatGoal]
+    ) {
+        let calendar = TrainingCalendar.calendar
+        let period = MonthReviewPeriod.month(containing: now, calendar: calendar)
+
+        func date(_ day: Int, hour: Int = 18) -> Date {
+            let start = calendar.date(byAdding: .day, value: day - 1, to: period.start)!
+            return calendar.date(bySettingHour: hour, minute: 0, second: 0, of: start)!
+        }
+
+        func session(
+            _ id: String, day: Int, host: String = "me", partners: [String],
+            photos: [String] = [], focus: [TrainingFocus] = []
+        ) -> Session {
+            let start = date(day)
+            var seen: Set<String> = []
+            let people = ([host, "me"] + partners)
+                .filter { seen.insert($0).inserted }
+                .map { Attendee(id: $0, status: .going, attended: true) }
+            return Session(
+                id: id, title: "Month review training", day: start.formatted(.dateTime.weekday(.abbreviated)),
+                date: calendar.component(.day, from: start), month: start.formatted(.dateTime.month(.abbreviated)),
+                time: start.formatted(.dateTime.hour().minute()), gym: "Tidewater BJJ", organizer: host,
+                people: people, focusItems: focus, startsAt: start, photos: photos)
+        }
+
+        let halfGuard = TrainingFocus(
+            title: "Half guard offense",
+            children: [TrainingFocus(title: "Win the underhook before coming up")])
+        let kneeCut = TrainingFocus(
+            title: "Knee-cut passing",
+            children: [TrainingFocus(title: "Pin the far shoulder before clearing the knee")])
+        let sessions = [
+            session("month-review-02", day: 2, partners: ["sarah", "alex"], photos: ["roll-gi"], focus: [halfGuard]),
+            session("month-review-06", day: 6, host: "sarah", partners: ["kenji"], focus: [halfGuard]),
+            session("month-review-10", day: 10, partners: ["sarah"], photos: ["floor-drill"], focus: [halfGuard, kneeCut]),
+            session("month-review-14", day: 14, partners: ["sarah", "priya"], focus: [halfGuard]),
+            session("month-review-18", day: 18, host: "kenji", partners: ["sarah"], photos: ["coach-help"], focus: [halfGuard]),
+            session("month-review-22", day: 22, partners: ["sarah"], focus: [kneeCut]),
+            session("month-review-27", day: 27, host: "sarah", partners: ["alex"], photos: ["group-class"], focus: [halfGuard]),
+            // Earlier context lets the topic service distinguish ongoing work from this month's new focus.
+            session("month-review-earlier", day: 1, partners: ["sarah"], focus: [kneeCut])
+        ].enumerated().map { index, value in
+            guard index == 7 else { return value }
+            var earlier = value
+            earlier.startsAt = calendar.date(byAdding: .day, value: -10, to: period.start)
+            return earlier
+        }
+
+        let logDays = [2, 4, 6, 8, 10, 12, 14, 17, 20, 22, 25, 27]
+        let quickLogs = logDays.map { day -> QuickLog in
+            let loggedAt = date(day, hour: 7)
+            return QuickLog(
+                id: String(format: "month-review-log-%02d", day),
+                loggedOn: TrainingCalendar.key(loggedAt), loggedAt: loggedAt,
+                timezone: calendar.timeZone.identifier)
+        }
+        let hitsByID: [String: [QuickLogHit]] = [
+            "month-review-log-02": [QuickLogHit(id: "armbar", name: "Armbar", count: 2),
+                                    QuickLogHit(id: "heel-hook", name: "Heel hook", count: 3)],
+            "month-review-log-10": [QuickLogHit(id: "armbar", name: "Armbar", count: 3),
+                                    QuickLogHit(id: "back-take", name: "Back take", count: 1)],
+            "month-review-log-20": [QuickLogHit(id: "armbar", name: "Armbar", count: 4),
+                                    QuickLogHit(id: "heel-hook", name: "Heel hook", count: 3)],
+            "month-review-log-27": [QuickLogHit(id: "back-take", name: "Back take", count: 2)]
+        ]
+
+        func goalID(_ createdAt: Date) -> String {
+            "g\(Int(createdAt.timeIntervalSince1970 * 1000))"
+        }
+        let newGoalDate = calendar.date(byAdding: .day, value: 8, to: period.start)!
+        let earlierGoalDate = calendar.date(byAdding: .day, value: -45, to: period.start)!
+        let goals = [
+            MatGoal(
+                id: goalID(newGoalDate), title: "Half guard offense", position: "Half guard",
+                notes: "Win the underhook, get to the knee, and come up on the single leg.",
+                parts: [GoalPart(id: "month-review-underhook", title: "Underhook battle", notes: "Keep the elbow tight and bring my head under theirs.")]),
+            MatGoal(id: goalID(earlierGoalDate), title: "Single-leg finishes", position: "Standup",
+                    notes: "Keep chaining the run-the-pipe finish into the knee tap.")
+        ]
+        return (sessions, quickLogs, hitsByID, goals)
+    }
+
     static func quickLogMockPlans(_ scenario: QuickLogMockScenario, now: Date) -> [Session] {
         let c = TrainingCalendar.calendar, today = c.startOfDay(for: now)
         let tomorrow = c.date(byAdding: .day, value: 1, to: today)!

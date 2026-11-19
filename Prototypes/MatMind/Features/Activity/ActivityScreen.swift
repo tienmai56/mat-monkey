@@ -15,7 +15,7 @@ struct ActivityScreen: View {
         let prompt = mm.quickTrainingLogEnabled ? nil : mm.activityPrompt(at: now)
         let openSessions = mm.openCrewSessions(at: now)
         let plans = mm.activityPlans(at: now)
-        return MMScreen(tabPadding: true) {
+        return MMScreen(tabPadding: true, lazyContent: true) {
             MMHeader(title: "Activity", large: true, leading: {
                 MMHeaderMark()
                     .onLongPressGesture { if !mm.isLive { mm.showDemoPanel = true } }
@@ -24,6 +24,13 @@ struct ActivityScreen: View {
                 MMHeaderActions()
             })
         } content: {
+            // Last month's review: here on the 1st and 2nd, then it leaves on its own.
+            if let period = mm.monthReviewPeriod(at: now) {
+                MonthReviewEntryCard(period: period)
+                    .padding(.horizontal, MMSpace.s6)
+                    .padding(.top, MMSpace.s2)
+                    .padding(.bottom, MMSpace.s6)
+            }
             if mm.quickTrainingLogEnabled {
                 TrainingWeekCard(anchor: now, isActivity: true)
                     .accessibilityIdentifier("activity-training-calendar")
@@ -83,12 +90,13 @@ struct ActivityScreen: View {
                     .padding(.bottom, 20)
             }
         }
+        .task(id: mm.quickLogAccount) { await mm.syncContactSuggestions() }
         .task(id: mm.me.gym) { await mm.loadFollowSuggestions() }
         .task(id: mm.me.gym) { await mm.loadOpenMats() }
     }
 }
 
-/// "Train with people you know": people at your gym, in your contacts (from Roll call) and
+/// "Train with people you know": people at your gym, matched from your contacts and
 /// who train with your training partners. It shows whenever someone qualifies. The x hides it
 /// at once, with Undo for five seconds; it comes back only when someone new qualifies.
 private struct FollowSuggestionsSection: View {
@@ -568,16 +576,10 @@ private struct FreeOpenMatsAddLink: View {
 
 /// No open mats near you yet: the Silverback's map, with Add under it.
 private struct FreeOpenMatsCard: View {
-    @Environment(AppModel.self) private var mm
-
     var body: some View {
         VStack(alignment: .leading, spacing: MMSpace.s4) {
-            Button { mm.go(.openMats) } label: {
-                OpenMatsMap(sign: "Add the first one near you")
-            }
-            .buttonStyle(MMPressStyle())
-            .accessibilityLabel("Open mats in town. None near you yet.")
-            .accessibilityHint("Opens open mats in town")
+            OpenMatsMap(sign: "Add the first one near you")
+                .allowsHitTesting(false)
             FreeOpenMatsFooter()
                 .padding(.horizontal, MMSpace.s3)
                 .padding(.bottom, MMSpace.s2)
@@ -974,6 +976,7 @@ struct PostCard: View {
     @State private var commentsExpanded = false
     @State private var commentPreviewVisible = true
     @State private var commentText = ""
+    @State private var sendingComment = false
 
     var body: some View {
         let org = mm.person(post.organizer)
@@ -1001,8 +1004,17 @@ struct PostCard: View {
             .padding(.top, 2)
             .padding(.bottom, 12)
 
-            MMSessionGallery(sources: post.gallery, gym: post.gym,
-                             onPhotoTap: { mm.go(.post(id: post.id)) }, onPhotoDoubleTap: { doubleTap() })
+            ZStack(alignment: .top) {
+                // Give the empty gallery a real layout slot before files arrive.
+                if post.expectedMediaCount > 0 && post.gallery.isEmpty {
+                    MMColor.paper3
+                        .frame(height: 300 + (post.expectedMediaCount > 1 ? 52 : 0))
+                        .clipShape(RoundedRectangle(cornerRadius: MMRadius.md))
+                }
+                MMSessionGallery(sources: post.gallery, gym: post.gym,
+                                 onPhotoTap: { mm.go(.post(id: post.id)) }, onPhotoDoubleTap: { doubleTap() })
+                    .frame(minHeight: post.expectedMediaCount > 0 ? 300 + (post.expectedMediaCount > 1 ? 52 : 0) : 0, alignment: .top)
+            }
                 .overlay {
                     MMIcon("heart", size: 88, filled: true, color: .white)
                         .shadow(color: .black.opacity(0.2), radius: 8)
@@ -1136,7 +1148,10 @@ struct PostCard: View {
                     .mmFont(.body, 14)
                     .foregroundStyle(MMColor.textTertiary)
             }
-            CommentComposer(post: post, text: $commentText, onSend: sendComment)
+            CommentComposer(post: post, text: $commentText, sending: sendingComment, onSend: sendComment)
+                .onAppear {
+                    if commentText.isEmpty { commentText = mm.failedCommentDrafts[post.id] ?? "" }
+                }
             Button("Hide comments") { toggleComments() }
                 .mmFont(.body, 13, .medium, lineHeight: 1)
                 .foregroundStyle(MMColor.textTertiary)
@@ -1161,12 +1176,15 @@ struct PostCard: View {
 
     private func sendComment() {
         let trimmed = commentText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        if let runtime = mm.runtime {
-            Task { if await runtime.perform("add_comment", ["post_id": post.id, "body": trimmed]) { commentText = "" } }
-        } else {
-            withAnimation(MMMotion.easeOut(MMMotion.base)) { mm.comment(post.id, trimmed) }
-            commentText = ""
+        guard !trimmed.isEmpty, !sendingComment else { return }
+        guard let submission = mm.submitComment(post.id, trimmed) else { return }
+        commentText = ""
+        sendingComment = true
+        Task { @MainActor in
+            defer { sendingComment = false }
+            if !(await submission.save.value), commentText.isEmpty {
+                commentText = trimmed
+            }
         }
     }
 
@@ -1400,6 +1418,9 @@ struct PostDetailScreen: View {
                 .padding(.horizontal, 12)
             } footer: {
                 CommentComposer(post: post, text: $text, autoFocus: focusComment, sending: sending) { send(post) }
+                    .onAppear {
+                        if text.isEmpty { text = mm.failedCommentDrafts[post.id] ?? "" }
+                    }
             }
             .modifier(PostOptionsModifier(postID: post.id, isPresented: $showMenu))
             .onChange(of: postedCommentID) { _, commentID in
@@ -1414,19 +1435,15 @@ struct PostDetailScreen: View {
     private func send(_ post: Post) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !sending else { return }
+        guard let submission = mm.submitComment(post.id, trimmed) else { return }
+        text = ""
+        postedCommentID = submission.id
         sending = true
         Task { @MainActor in
             defer { sending = false }
-            if let runtime = mm.runtime {
-                guard await runtime.perform("add_comment", ["post_id": post.id, "body": trimmed]) else { return }
-            } else {
-                mm.comment(post.id, trimmed)
+            if !(await submission.save.value), text.isEmpty {
+                text = trimmed
             }
-            // The runtime has synced the saved comment before returning success.
-            // Target the row itself so it sits above the composer and keyboard.
-            postedCommentID = mm.post(post.id)?.comments.last(where: { $0.who == "me" && $0.text == trimmed })?.id
-            if text.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed { text = "" }
-            mm.showToast("Comment posted", .success)
         }
     }
 }
@@ -1579,6 +1596,7 @@ private struct CommentComposer: View {
             HStack(spacing: MMSpace.s4) {
                 MMAvatar(name: mm.me.name, photo: mm.me.photo, size: 34)
                 MMTextField(placeholder: "Say something nice…", text: $text,
+                            multiline: true, rows: 4, growsWithContent: true,
                             autoFocus: autoFocus, onSubmit: onSend)
                     .submitLabel(.send)
                     .accessibilityLabel("Add a comment")
@@ -1600,7 +1618,7 @@ private struct CommentRow: View {
     @State private var confirmingDelete = false
 
     /// Live comments need their cloud ID before they can be reported or deleted.
-    private var actionable: Bool { postID != nil && (!mm.isLive || comment.cloudID != nil) }
+    private var actionable: Bool { !comment.sending && postID != nil && (!mm.isLive || comment.cloudID != nil) }
 
     /// Someone else's comment that can be reported.
     private var reportable: Bool { actionable && comment.who != "me" }
@@ -1615,7 +1633,9 @@ private struct CommentRow: View {
         var name = MMRun.person(person, 13, .bold)
         name.monkeySize = 16
         var runs = [name]
-        if let createdAt = comment.createdAt {
+        if comment.sending {
+            runs.append(.body(" · Sending…", 12, color: MMColor.textTertiary))
+        } else if let createdAt = comment.createdAt {
             let time = createdAt.formatted(.relative(presentation: .numeric, unitsStyle: .narrow))
             runs.append(.body(" · \(time)", 12, color: MMColor.textTertiary))
         }
@@ -2081,8 +2101,8 @@ struct TrainingWeekCard: View {
         let today = TrainingCalendar.calendar.isDateInToday(date)
         let future = TrainingCalendar.calendar.startOfDay(for: date) > TrainingCalendar.calendar.startOfDay(for: Date())
         let planned = !mm.openPlans(date).isEmpty
-        // Activity shows quick logs only; the plan itself is just the calendar badge.
-        let quick = mm.dayLogs(date).count
+        // Count the same confirmed entries as Stats; open plans remain reminders only.
+        let count = mm.entryCount(date)
         let removable = mm.canRemoveQuickLog(on: date)
         let weekday = Text(date.formatted(.dateTime.weekday(.narrow)))
             .mmFont(.body, 11, .semibold, lineHeight: 1)
@@ -2095,9 +2115,9 @@ struct TrainingWeekCard: View {
                         .mmFont(.display, 16, lineHeight: 1)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                        .foregroundStyle(quick > 0 ? MMColor.white : future ? MMColor.ink400 : MMColor.paper)
+                        .foregroundStyle(count > 0 ? MMColor.white : future ? MMColor.ink400 : MMColor.paper)
                         .frame(width: 40, height: 40)
-                        .background(quick > 0 ? MMColor.coral500 : future ? .clear : MMColor.paper.opacity(0.10), in: Circle())
+                        .background(count > 0 ? MMColor.coral500 : future ? .clear : MMColor.paper.opacity(0.10), in: Circle())
                         .overlay {
                             Circle().strokeBorder(today ? MMColor.coral500 : future ? MMColor.paper.opacity(planned ? 0.50 : 0.14) : .clear,
                                                   style: StrokeStyle(lineWidth: today ? 2 : 1.5, dash: future && planned ? [3, 3] : []))
@@ -2107,7 +2127,7 @@ struct TrainingWeekCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(DayPressStyle())
-            .accessibilityLabel("\(date.formatted(.dateTime.weekday(.wide).month(.wide).day())), \(quick) training \(quick == 1 ? "log" : "logs")\(planned ? ", planned session" : "")")
+            .accessibilityLabel("\(date.formatted(.dateTime.weekday(.wide).month(.wide).day())), \(count) training \(count == 1 ? "session" : "sessions")\(planned ? ", planned session" : "")")
             .accessibilityHint(future ? "Future day" : "Logs training now")
             .accessibilityActions {
                 if removable {
@@ -2120,26 +2140,28 @@ struct TrainingWeekCard: View {
                 weekday.hidden().accessibilityHidden(true).allowsHitTesting(false)
                 Color.clear.frame(width: 40, height: 40).allowsHitTesting(false)
                     .overlay(alignment: .topTrailing) {
-                        if quick > 0 {
+                        if count > 0 {
                             Button { Task { await mm.removeLatestQuickLog(on: date, inline: true) } } label: {
-                                TrainingCountBadge(count: quick)
-                                    .frame(width: 24, height: 24).contentShape(Circle())
+                                TrainingCountBadge(count: count)
+                                    .frame(width: 44, height: 44).contentShape(Circle())
                             }
                             .buttonStyle(.plain)
                             .disabled(!removable)
-                            .accessibilityLabel("Remove one quick log from \(date.formatted(.dateTime.month(.wide).day()))")
-                            .accessibilityValue("\(quick) training \(quick == 1 ? "log" : "logs")")
-                            .offset(x: 6, y: -6)
+                            .accessibilityLabel(removable
+                                ? "Remove one quick log from \(date.formatted(.dateTime.month(.wide).day()))"
+                                : "Training on \(date.formatted(.dateTime.month(.wide).day()))")
+                            .accessibilityValue("\(count) training \(count == 1 ? "session" : "sessions")")
+                            .offset(x: 16, y: -16)
                         }
                     }
-                    .overlay(alignment: quick > 0 ? .bottomTrailing : .topTrailing) {
+                    .overlay(alignment: count > 0 ? .bottomTrailing : .topTrailing) {
                         if planned {
                             // A reminder only: taps fall through to the day, which logs like any other.
                             MMIcon("calendar", size: 11, color: MMColor.paper)
                                 .frame(width: 18, height: 18)
                                 .background(MMColor.ink700, in: Circle())
                                 .background { Circle().fill(MMColor.ink900).padding(-2) }
-                                .offset(x: 6, y: quick > 0 ? 6 : -6)
+                                .offset(x: 6, y: count > 0 ? 6 : -6)
                                 .allowsHitTesting(false)
                                 .accessibilityHidden(true)
                         }
@@ -2148,7 +2170,7 @@ struct TrainingWeekCard: View {
             .frame(maxWidth: .infinity, minHeight: 66)
         }
         .disabled(mm.busy || mm.trainingTap(date, isActivity: true) == .disabled)
-        .modifier(TrainingPop(trigger: quick))
+        .modifier(TrainingPop(trigger: count))
     }
 
     /// The log, its Undo and the follow-up land in the same frame as the tap; the save runs behind them.
@@ -2416,3 +2438,4 @@ private struct TrainingPop: ViewModifier {
         }
     }
 }
+

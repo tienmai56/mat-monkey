@@ -33,7 +33,8 @@ struct TrainingScreen: View {
     @State private var editingSession: Session?
     @State private var deletingSession: Session?
     @State private var section = "upcoming"
-    @State private var preparingShare = false
+    @State private var preparingShareID: String?
+    @State private var shareTask: Task<Void, Never>?
     @State private var invitationShare: TrainingInvitationShare?
 
     var body: some View {
@@ -43,8 +44,10 @@ struct TrainingScreen: View {
         .sheet(item: $editingSession) { s in
             MatSessionEditorSheet(session: s, startsAt: mm.startDate(of: s))
         }
-        .sheet(item: $invitationShare) { share in
+        .onDisappear { shareTask?.cancel(); preparingShareID = nil }
+        .sheet(item: $invitationShare, onDismiss: { preparingShareID = nil }) { share in
             TrainingInvitationShareSheet(share: share)
+                .onAppear { preparingShareID = nil }
         }
         .confirmationDialog("Delete \(deletingSession?.title ?? "this session")?",
                             isPresented: Binding(get: { deletingSession != nil }, set: { if !$0 { deletingSession = nil } }),
@@ -65,6 +68,7 @@ struct TrainingScreen: View {
         let past = section == "past"
         let list = mm.trainingSessions(past: past, relativeTo: now).filter { $0.status(of: "me") != .invited }
         let rest = list
+        let prepareIDs = past ? [] : Array(list.filter { $0.organizer == "me" && !mm.isCompleted($0) }.prefix(4).map(\.id))
         return MMScreen(tabPadding: true) {
             MMHeader(title: "Training", large: true, trailing: {
                 MMHeaderActions()
@@ -95,6 +99,12 @@ struct TrainingScreen: View {
             }
         }
         .animation(MMMotion.easeOut(), value: list.map(\.id))
+        .task(id: prepareIDs) {
+            for id in prepareIDs {
+                guard !Task.isCancelled else { return }
+                await mm.prepareSessionInvitation(id)
+            }
+        }
     }
 
     private func sessionCard(_ s: Session, now: Date) -> some View {
@@ -108,6 +118,7 @@ struct TrainingScreen: View {
                 .overlay(alignment: .topTrailing) {
                     if showsMenu { sessionMenu(s) }
                 }
+            if preparingShareID == s.id { PreparingTrainingShare() }
         }
     }
 
@@ -117,18 +128,19 @@ struct TrainingScreen: View {
             if section == "upcoming" {
                 if mm.isLive && s.organizer == "me" {
                     Button {
-                        guard !preparingShare else { return }
-                        preparingShare = true
-                        Task {
-                            defer { preparingShare = false }
-                            if let url = await mm.sessionInvitationURL(s.id) {
+                        guard preparingShareID == nil, invitationShare == nil else { return }
+                        preparingShareID = s.id
+                        shareTask = Task {
+                            let url = await mm.sessionInvitationURL(s.id)
+                            guard !Task.isCancelled else { return }
+                            if let url {
                                 invitationShare = TrainingInvitationShare(url: url, title: "Training invitation")
-                            }
+                            } else { preparingShareID = nil }
                         }
                     } label: {
                         Label("Share session", image: "share-2")
                     }
-                    .disabled(preparingShare)
+                    .disabled(preparingShareID != nil || invitationShare != nil)
                 }
             }
             if s.organizer == "me" && !mm.isCompleted(s) {
@@ -141,8 +153,21 @@ struct TrainingScreen: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("Options for \(s.title)")
+        .simultaneousGesture(TapGesture().onEnded {
+            Task { await mm.prepareSessionInvitation(s.id) }
+        })
         .padding(.top, 2)
         .padding(.trailing, 2)
+    }
+}
+
+private struct PreparingTrainingShare: View {
+    var body: some View {
+        HStack(spacing: MMSpace.s2) {
+            ProgressView().tint(MMColor.textSecondary)
+            Text("Preparing share…").mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -437,11 +462,16 @@ struct SessionDetailScreen: View {
     let id: String
 
     @State private var showAdd = false
+    @State private var showDeleteSession = false
+    @State private var deletingSession = false
     @State private var editingSession: Session?
     @State private var picked: Set<String> = []
     @State private var showFocusEditor = false
     @State private var focusDraft: [TrainingFocus] = []
     @State private var photoDraft: ParticipantPhotoDraft?
+    @State private var preparingShare = false
+    @State private var shareTask: Task<Void, Never>?
+    @State private var invitationShare: TrainingInvitationShare?
     @State private var removingPhoto: SessionPhoto?
     @State private var removing = false
     private var pickableGoals: [MatGoal] {
@@ -487,21 +517,40 @@ struct SessionDetailScreen: View {
             }, trailing: {
                 if isOrganizer {
                     HStack(spacing: MMSpace.s2) {
+                        if mm.isCompleted(s) {
+                            MMIconButton("trash-2", label: "Delete completed session") { showDeleteSession = true }
+                                .disabled(deletingSession)
+                        }
                         if !mm.isCompleted(s) {
                             MMButton("Edit session", variant: .ghost, size: .sm, iconLeft: "pencil") {
                                 editingSession = s
                             }
                         }
-                        MMIconButton("share-2", label: "Share") { mm.copySessionLink(s.id) }
+                        MMIconButton("share-2", label: "Share session") {
+                            guard !preparingShare, invitationShare == nil else { return }
+                            preparingShare = true
+                            shareTask = Task {
+                                let url = await mm.sessionInvitationURL(s.id)
+                                guard !Task.isCancelled else { return }
+                                if let url {
+                                    invitationShare = TrainingInvitationShare(url: url, title: "Training invitation")
+                                } else { preparingShare = false }
+                            }
+                        }
+                        .disabled(preparingShare || invitationShare != nil)
                     }
                 }
             })
         } content: {
             VStack(alignment: .leading, spacing: 0) {
+                if preparingShare { PreparingTrainingShare().padding(.bottom, MMSpace.s2) }
                 SessionTicket(session: s, big: true)
                 VStack(spacing: 0) {
                     infoRow(icon: "map-pin", text: s.gym, divider: true)
                     infoRow(icon: "clock", text: "\(s.day), \(s.month) \(s.date) · \(s.time)", divider: true)
+                    if s.seriesID != nil {
+                        infoRow(icon: "repeat-2", text: "Recurring training", divider: true)
+                    }
                     infoRow(icon: s.privacy == .link ? "globe" : "lock",
                             text: s.privacy == .link ? "Anyone with the link (Mat Monkey account required)" : "Friends only",
                             divider: false)
@@ -642,6 +691,25 @@ struct SessionDetailScreen: View {
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(MMRadius.xl)
                 .presentationBackground(MMColor.bgApp)
+        }
+        .task(id: s.id) { await mm.prepareSessionInvitation(s.id) }
+        .onDisappear { shareTask?.cancel(); preparingShare = false }
+        .sheet(item: $invitationShare, onDismiss: { preparingShare = false }) { share in
+            TrainingInvitationShareSheet(share: share)
+                .onAppear { preparingShare = false }
+        }
+        .confirmationDialog("Delete completed session?", isPresented: $showDeleteSession, titleVisibility: .visible) {
+            Button("Delete session", role: .destructive) {
+                deletingSession = true
+                Task {
+                    let deleted = await mm.deleteCompletedSession(s.id)
+                    deletingSession = false
+                    if deleted { mm.back() }
+                }
+            }
+            Button("Keep session", role: .cancel) {}
+        } message: {
+            Text("This permanently deletes the session and everyone's photos, videos, comments and shared memory. It also removes this session from training history and streaks. This can't be undone.")
         }
         .confirmationDialog("Remove your photo?", isPresented: Binding(get: { removingPhoto != nil }, set: { if !$0 { removingPhoto = nil } }),
                             titleVisibility: .visible, presenting: removingPhoto) { photo in

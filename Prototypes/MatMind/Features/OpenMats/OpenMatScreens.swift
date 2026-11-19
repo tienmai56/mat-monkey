@@ -428,6 +428,13 @@ struct OpenMatsScreen: View {
                 }
                 .padding(.horizontal, MMSpace.s6)
             }
+            if !mm.openMatBoard.cancelled.isEmpty {
+                MMEyebrow("Cancelled")
+                VStack(spacing: MMLayout.sectionGap) {
+                    ForEach(mm.openMatBoard.cancelled) { mat in OpenMatPlanCard(mat: mat) }
+                }
+                .padding(.horizontal, MMSpace.s6)
+            }
             if !mm.myOpenMats.isEmpty {
                 MMEyebrow("Yours")
                 VStack(spacing: MMLayout.sectionGap) {
@@ -459,13 +466,19 @@ struct OpenMatPlanCard: View {
                     .mmFont(.body, 13, .medium).foregroundStyle(MMColor.textSecondary)
                     .lineLimit(1)
                 Spacer()
-                if mine {
+                if mat.status == .archived {
+                    OpenMatStatusBadge(status: mat.status)
+                } else if mine {
                     OpenMatStatusBadge(status: mat.status)
                 } else if mat.meGoing {
                     MMBadge("Going", variant: .success)
                 }
             }
-            SessionTicket(session: mat.ticket()) { mm.go(.openMatDetail(id: mat.id)) }
+            if mat.status == .archived {
+                SessionTicket(session: mat.ticket())
+            } else {
+                SessionTicket(session: mat.ticket()) { mm.go(.openMatDetail(id: mat.id)) }
+            }
             if mine && mat.status == .sentBack {
                 MMButton("View feedback", variant: .secondary, size: .sm, iconLeft: "message-circle", fullWidth: true) {
                     mm.go(.openMatFeedback(id: mat.id))
@@ -497,7 +510,7 @@ struct OpenMatDetailScreen: View {
 
     var body: some View {
         Group {
-            if let mat = mm.openMat(id) {
+            if let mat = mm.openMat(id), mat.status != .archived {
                 detail(mat)
             } else {
                 MMScreen {
@@ -524,12 +537,18 @@ struct OpenMatDetailScreen: View {
             MMHeader(title: "", leading: {
                 MMIconButton("chevron-left", label: "Back") { mm.back() }
             }, trailing: {
-                if isOrganizer {
+                if isOrganizer || mat.status == .live {
                     Menu {
+                        if mat.status == .live {
+                            Button { Task { await mm.copyOpenMatLink(mat.id) } } label: { Label("Copy link", image: "link") }
+                                .disabled(mm.savingOpenMat)
+                        }
                         if mat.status == .sentBack {
                             Button { mm.go(.openMatFeedback(id: mat.id)) } label: { Label("View feedback", image: "message-circle") }
                         }
-                        Button(role: .destructive) { confirmUnpublish = true } label: { Label("Unpublish open mat", image: "trash-2") }
+                        if isOrganizer {
+                            Button(role: .destructive) { confirmUnpublish = true } label: { Label("Unpublish open mat", image: "trash-2") }
+                        }
                     } label: {
                         MMIcon("ellipsis", size: 20, color: MMColor.ink700)
                             .frame(width: MMLayout.tapTarget, height: MMLayout.tapTarget)
@@ -671,7 +690,7 @@ struct OpenMatStatusBadge: View {
         case .inReview: MMBadge("In review", variant: .warning, dot: true)
         case .sentBack: MMBadge("Needs a tweak", variant: .soft, dot: true)
         case .live: MMBadge("Live", variant: .success, dot: true)
-        case .archived: MMBadge("Archived")
+        case .archived: MMBadge("Cancelled")
         }
     }
 }

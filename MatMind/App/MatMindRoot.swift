@@ -114,6 +114,7 @@ struct MatMindRoot: View {
                 Task {
                     await ProductTelemetry.shared.lifecycle(active: true, screen: ui.isSignedIn ? (ui.tab == .profile ? "stats" : ui.tab.rawValue) : "welcome")
                     await model.backend.flushTelemetry()
+                    await ui.syncContactSuggestions()
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
@@ -159,10 +160,10 @@ struct MatMindRoot: View {
             .overlay {
                 if !restoringSession, let owner = model.userID,
                    model.snapshotOwner == owner, model.me == nil {
-                    LiveProfileSetup { phone in
-                        // Onboarding continues with Roll call: find your crew, then let them find you.
-                        ui.onboardingPhone = phone
+                    LiveProfileSetup {
+                        // Contacts are matched after the remaining introduction sheets.
                         ui.onboardingRollCall = true
+                        ui.beginOnboardingIntroductions()
                     }
                     .environment(model)
                 }
@@ -201,8 +202,16 @@ struct MatMindRoot: View {
     }
 
     private func openNotification() {
-        guard model.userID != nil, let info = SocialPushCoordinator.pending,
-              let id = info["entity_id"] as? String else { return }
+        guard model.userID != nil, let info = SocialPushCoordinator.pending else { return }
+        // "Your October, rolled up." carries no entity: it opens the review itself.
+        if info["kind"] as? String == "month_review" {
+            // Wait for this account's profile, or the review has nobody to address.
+            guard !ui.me.name.isEmpty else { return }
+            SocialPushCoordinator.pending = nil
+            ui.openMonthReview()
+            return
+        }
+        guard let id = info["entity_id"] as? String else { return }
         SocialPushCoordinator.pending = nil
         guard let rawKind = info["kind"] as? String,
               let kind = AppNotification.Kind(rawValue: rawKind),
@@ -213,8 +222,8 @@ struct MatMindRoot: View {
 
 /// First-run profile: photo, name, phone, home gym and belt, then the member's monkey
 /// (meet → build → reveal). "Complete my profile" on the last step saves both. Stripes
-/// are edited later from Profile; the phone number is optional and stored privately.
-/// Saving opens Roll call, which prefills this number when the member confirms it.
+/// are edited later from Profile; the required phone number is stored privately.
+/// Supabase Auth must confirm the number by SMS before the member can leave Details.
 private struct LiveProfileSetup: View {
     private struct CountryCode: Hashable { let code: String; let name: String }
     private static let countryCodes = [
@@ -229,6 +238,11 @@ private struct LiveProfileSetup: View {
     @State private var name = ""
     @State private var countryCode = "+1"
     @State private var phone = ""
+    @State private var verificationCode = ""
+    @State private var verificationSentTo: String?
+    @State private var verifiedPhone: String?
+    @State private var phoneProblem: String?
+    @State private var phoneBusy = false
     @State private var gym = ""
     @State private var belt: BeltRank?
     @State private var pickedPhoto: PhotosPickerItem?
@@ -240,24 +254,26 @@ private struct LiveProfileSetup: View {
     @State private var step: Step = .details
     /// A random monkey is waiting before they build one, so skipping still leaves them with one.
     @State private var monkey = MMMonkeyLook.random()
-    /// Called once the profile is saved, with the optional number in E.164.
-    let onSaved: (String?) -> Void
+    /// Called once the verified profile is saved and ready for the final introductions.
+    let onSaved: () -> Void
 
-    init(onSaved: @escaping (String?) -> Void) { self.onSaved = onSaved }
+    init(onSaved: @escaping () -> Void) { self.onSaved = onSaved }
 
     private enum Step { case details, meet, build, reveal }
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var trimmedGym: String { gym.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var phoneDigits: String { phone.filter(\.isNumber) }
-    /// Optional, but if entered it must be E.164: country code + number, 7–15 digits in total (the server checks the same).
+    private var phoneNumber: String { countryCode + phoneDigits }
+    /// Required E.164: country code + number, 7–15 digits in total (the server checks the same).
     private var phoneValid: Bool {
-        if phoneDigits.isEmpty { return true }
+        guard !phoneDigits.isEmpty else { return false }
         let totalDigits = countryCode.filter(\.isNumber).count + phoneDigits.count
         return phoneDigits.count >= 6 && (7...15).contains(totalDigits)
     }
     private var canSave: Bool {
-        !trimmedName.isEmpty && !trimmedGym.isEmpty && belt != nil && phoneValid && !loadingPhoto && !saving && !app.busy
+        !trimmedName.isEmpty && !trimmedGym.isEmpty && belt != nil && phoneValid
+            && verifiedPhone == phoneNumber && !phoneBusy && !loadingPhoto && !saving && !app.busy
     }
 
     var body: some View {
@@ -293,7 +309,7 @@ private struct LiveProfileSetup: View {
                 MMButton("Sign out", variant: .ghost) {
                     Task { await app.logout() }
                 }
-                .disabled(saving || app.busy)
+                .disabled(phoneBusy || saving || app.busy)
                 .accessibilityIdentifier("profile-setup-sign-out")
             }
             .padding(.horizontal, MMLayout.gutter)
@@ -322,6 +338,7 @@ private struct LiveProfileSetup: View {
             loadingPhoto = item != nil
             Task { await loadPhoto(item, request: request) }
         }
+        .task { await restoreConfirmedPhone() }
     }
 
     private var gymField: some View {
@@ -366,10 +383,7 @@ private struct LiveProfileSetup: View {
 
     private var phoneField: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                fieldLabel("Phone number")
-                Text("Optional").mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
-            }
+            fieldLabel("Phone number", required: true)
             HStack(spacing: 8) {
                 Menu {
                     ForEach(Self.countryCodes, id: \.self) { country in
@@ -392,8 +406,37 @@ private struct LiveProfileSetup: View {
                     .textContentType(.telephoneNumber)
                     .accessibilityLabel("Phone number")
             }
-            Text("Private. Only you can see it. Next, you can confirm it so teammates find you.")
+            Text("Required and private. We'll text a code to confirm it's yours before setup finishes.")
                 .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
+            if verifiedPhone == phoneNumber, phoneValid {
+                HStack(spacing: 6) {
+                    MMIcon("circle-check", size: 16, weight: .bold, color: MMColor.mint700)
+                    Text("Number confirmed").mmFont(.body, 13, .semibold).foregroundStyle(MMColor.mint700)
+                }
+            } else if verificationSentTo == phoneNumber {
+                MMTextField(label: "Verification code", placeholder: "123456", text: $verificationCode,
+                            error: phoneProblem)
+                    .keyboardType(.numberPad)
+                    .textContentType(.oneTimeCode)
+                MMButton(phoneBusy ? "Confirming…" : "Confirm number", variant: .secondary, fullWidth: true) {
+                    confirmPhone()
+                }
+                .disabled(phoneBusy || verificationCode.filter(\.isNumber).count != 6)
+            } else {
+                MMButton(phoneBusy ? "Sending…" : "Text me a code", variant: .secondary, fullWidth: true) {
+                    sendPhoneCode()
+                }
+                .disabled(phoneBusy || !phoneValid)
+                if let phoneProblem {
+                    Text(phoneProblem).mmFont(.body, 13).foregroundStyle(MMColor.danger500)
+                }
+            }
+        }
+        .onChange(of: phoneNumber) { _, number in
+            guard number != verifiedPhone else { return }
+            verificationSentTo = nil
+            verificationCode = ""
+            phoneProblem = nil
         }
     }
 
@@ -442,14 +485,56 @@ private struct LiveProfileSetup: View {
         photoKey = UUID()
     }
 
+    private func sendPhoneCode() {
+        guard phoneValid else { return }
+        let number = phoneNumber
+        phoneBusy = true
+        phoneProblem = nil
+        Task {
+            defer { phoneBusy = false }
+            do {
+                try await app.backend.requestPhoneChange(number)
+                verificationSentTo = number
+            } catch {
+                phoneProblem = LiveMatMindRuntime.phoneProblem(error)
+            }
+        }
+    }
+
+    private func confirmPhone() {
+        guard verificationSentTo == phoneNumber else { return }
+        let number = phoneNumber
+        phoneBusy = true
+        phoneProblem = nil
+        Task {
+            defer { phoneBusy = false }
+            do {
+                try await app.backend.verifyPhoneChange(number, code: verificationCode.filter(\.isNumber))
+                verifiedPhone = number
+                verificationCode = ""
+            } catch {
+                phoneProblem = LiveMatMindRuntime.phoneProblem(error)
+            }
+        }
+    }
+
+    private func restoreConfirmedPhone() async {
+        guard phone.isEmpty, let confirmed = try? await app.backend.confirmedPhone() else { return }
+        guard phone.isEmpty,
+              let country = Self.countryCodes.sorted(by: { $0.code.count > $1.code.count })
+                .first(where: { confirmed.hasPrefix($0.code) }) else { return }
+        countryCode = country.code
+        phone = String(confirmed.dropFirst(country.code.count))
+        verifiedPhone = confirmed
+    }
+
     private func save() async {
         guard canSave, let belt, let userID = app.userID else { return }
         saving = true; defer { saving = false }
         var payload: [String: Any] = [
             "name": trimmedName, "gym": trimmedGym, "belt": belt.rawValue, "stripes": 0,
-            "timezone": TimeZone.current.identifier
+            "timezone": TimeZone.current.identifier, "phone": phoneNumber
         ]
-        if !phoneDigits.isEmpty { payload["phone"] = countryCode + phoneDigits }
         if let photo {
             let key = "\(userID.lowercased())/\(photoKey.uuidString.lowercased()).jpg"
             do { try await app.backend.upload(photo, objectKey: key, bucket: "avatars") }
@@ -463,9 +548,11 @@ private struct LiveProfileSetup: View {
             payload["avatar_key"] = key
         }
         guard await app.perform("save_profile", payload, refresh: false) != nil else { return }
+        // The database trigger owns this default; the direct call makes it visible before refresh.
+        _ = try? await app.backend.setContactDiscovery(true)
         // The profile exists now; if the monkey doesn't stick, Account still offers Build my monkey.
         if await app.perform("set_monkey", ["monkey": monkey.code, "extras": monkey.extrasCode]) == nil { await app.refresh(force: true) }
-        onSaved(phoneDigits.isEmpty ? nil : countryCode + phoneDigits)
+        onSaved()
     }
 }
 
@@ -480,6 +567,7 @@ final class LiveMatMindRuntime: AppRuntime {
     /// Photos of people known only from a partner list (snapshot avatars are pruned to the snapshot).
     private var listAvatars: [String: String] = [:]
     private var photoOwner: String?
+    private var mediaSessionRows: [String: SocialRow] = [:]
     private let imageLoader: (String, String) async throws -> Data
     private var connecting = false
     private var publishKeys: [String: UUID] = [:]
@@ -499,16 +587,29 @@ final class LiveMatMindRuntime: AppRuntime {
     private var deletingPosts: Set<String> = []
     /// Comments deleted on this device whose delete is still in flight, hidden the same way.
     private var deletingComments: Set<String> = []
+    private struct PendingComment {
+        let postID: String
+        let owner: String
+        let comment: Comment
+        let knownIDs: Set<String>
+        var saved = false
+    }
+    private var pendingComments: [PendingComment] = []
+    private var commentIDs: [String: UUID] = [:]
     /// One quiet reload after a burst of quick logs, instead of a full reload per tap.
     private var quickLogRefresh: Task<Void, Never>?
     private var presentedLogMatches: Set<String> = []
+    private let invitationLinks = SessionInvitationLinkCache()
     var busy: Bool { model.busy }
 
     init(model: SocialAppModel, ui: AppModel, imageLoader: ((String, String) async throws -> Data)? = nil) {
         self.model = model
         self.ui = ui
         self.imageLoader = imageLoader ?? { key, bucket in try await model.backend.image(key: key, bucket: bucket) }
-        model.beforeSignOut = { [weak ui] in await ui?.calendarSync.signOut() }
+        model.beforeSignOut = { [weak self, weak ui] in
+            self?.invitationLinks.reset(owner: nil)
+            await ui?.calendarSync.signOut()
+        }
     }
     private func localID(_ id: String) -> String { id == model.userID ? "me" : id }
     private func cloudID(_ id: String) -> String { id == "me" ? model.userID ?? "" : id }
@@ -521,7 +622,18 @@ final class LiveMatMindRuntime: AppRuntime {
                stripes: row.number("stripes"), gym: row.text("gym"), hue: .mint, photo: avatarPhotos[row.text("avatar_key")], username: row.text("username"),
                monkey: MMMonkeyLook(code: row.text("monkey"), extras: row.text("monkey_extras")))
     }
+    private func quickLogHits(_ row: SocialRow) -> [QuickLogHit] {
+        guard case .array(let values)? = row.values["hits"] else { return [] }
+        return values.compactMap { value in
+            guard case .object(let item) = value,
+                  let id = item["id"]?.string, let name = item["name"]?.string,
+                  case .number(let number)? = item["count"], number > 0,
+                  number.rounded() == number else { return nil }
+            return QuickLogHit(id: id, name: name, count: Int(number))
+        }
+    }
     func sync(now: Date = Date()) {
+        invitationLinks.reset(owner: model.userID)
         ui.calendarSnapshotReady = false
         if ui.calendarSync.accountID != model.userID {
             let previous = ui.calendarSync
@@ -557,9 +669,13 @@ final class LiveMatMindRuntime: AppRuntime {
             mediaKeys = [:]; mediaPhotos = [:]; publishKeys = [:]; publishRequests = [:]
             uploadedSessionPhotos = [:]
             presentedLogMatches = []
+            pendingComments = []
+            commentIDs = [:]
+            ui.failedCommentDrafts = [:]
             photoOwner = model.userID
+            Task { await MMImageLoader.shared.removeAll() }
         }
-        guard let userID = model.userID else { ui.clearLiveData(); ui.isSignedIn = false; return }
+        guard let userID = model.userID else { mediaSessionRows = [:]; ui.clearLiveData(); ui.isSignedIn = false; return }
         ui.quickTrainingLogBackendAvailable = model.snapshot.quick_logs != nil && model.snapshot.training_days != nil
             && model.snapshot.log_matches != nil && model.snapshot.shared_session_ids != nil
         ui.participantPhotosAvailable = model.snapshot.participant_photos_available == true
@@ -584,6 +700,7 @@ final class LiveMatMindRuntime: AppRuntime {
         if model.snapshotOwner == userID {
             if (model.me?.text("name") ?? "").isEmpty { track("onboarding_step_viewed", screen: "profile_setup", properties: ["step_id": "profile_setup"]) }
             ui.loadMonkeyPrompt(account: userID, settingUp: (model.me?.text("name") ?? "").isEmpty)
+            Task { await ui.loadContactDiscovery(account: userID) }
         }
         ui.me = model.me.map(person) ?? Person(id: "me", name: "", belt: .white, stripes: 0, gym: "", hue: .coral)
         // Account email belongs only to you, never to the shared partner profiles.
@@ -610,7 +727,9 @@ final class LiveMatMindRuntime: AppRuntime {
             return rows
         }
         var seenSessions = Set<String>()
+        mediaSessionRows = [:]
         func sessionValue(_ row: SocialRow) -> Session {
+            mediaSessionRows[row.id] = row
             let date = row.date("starts_at") ?? Date()
             let content = SessionNoteCodec.decode(row.text("note"))
             let media = sessionMedia(row)
@@ -634,10 +753,18 @@ final class LiveMatMindRuntime: AppRuntime {
         ui.upcoming = sessions.filter { plannedIDs.contains($0.id) && ($0.organizer == "me" || $0.status(of: "me") != nil) }
         ui.sessionMediaAvailable = model.snapshot.session_media_available == true
         ui.sharedSessionIDs = Set((model.snapshot.shared_session_ids ?? []) + model.snapshot.posts.map { $0.text("session_id") })
+        let quickLogDetailsAvailable = model.snapshot.quick_log_details_available == true
+        let serverTechniques = model.snapshot.quick_log_techniques?.compactMap { row -> QuickLogTechnique? in
+            let id = row.text("id"), name = row.text("name")
+            return id.isEmpty || name.isEmpty ? nil : QuickLogTechnique(id: id, name: name)
+        }
         ui.applyServerQuickLogs((model.snapshot.quick_logs ?? []).compactMap { row in
             guard let at = row.date("logged_at") else { return nil }
-            return QuickLog(id: row.id, loggedOn: row.text("logged_on"), loggedAt: at, timezone: row.text("timezone"))
-        })
+            return QuickLog(id: row.id, loggedOn: row.text("logged_on"), loggedAt: at,
+                            timezone: row.text("timezone"), hits: quickLogHits(row))
+        }, serverDetailsAuthoritative: quickLogDetailsAvailable && model.snapshot.quick_log_techniques != nil
+            && !ui.preservingLegacyQuickLogDetails)
+        ui.applyServerQuickLogTechniques(serverTechniques, detailsAvailable: quickLogDetailsAvailable)
         ui.completedSessions = sessions.filter { completedIDs.contains($0.id) }
         let rhythm = model.snapshot.rhythm_sessions ?? model.snapshot.sessions.compactMap { row -> RhythmSession? in
             guard let start = row.date("starts_at") else { return nil }
@@ -660,9 +787,10 @@ final class LiveMatMindRuntime: AppRuntime {
                         date: dateText(date, "EEE, MMM d"), ago: RelativeDateTimeFormatter().localizedString(for: row.date("published_at") ?? date, relativeTo: Date()),
                         photo: photos[row.text("media_id")], participants: model.snapshot.tags.filter { $0.text("post_id") == row.id && $0.flag("visible") }.map { localID($0.text("user_id")) },
                         caption: row.text("caption"), likes: model.snapshot.likes.filter { $0.text("post_id") == row.id }.map { localID($0.text("user_id")) }, extraLikes: 0,
-                        comments: model.snapshot.comments.filter { $0.text("post_id") == row.id && !deletingComments.contains($0.id) }.map { Comment(who: localID($0.text("author")), text: $0.text("body"), cloudID: $0.id, createdAt: $0.date("created_at")) },
+                        comments: postComments(row.id),
                         focusItems: model.session(row.text("session_id")).map { SessionNoteCodec.decode($0.text("note")).focus } ?? [],
                         occurredAt: date, media: (row.values["media_ids"]?.strings ?? []).compactMap { photos[$0] },
+                        expectedMediaCount: row.values["media_ids"]?.strings.count ?? (row.text("media_id").isEmpty ? 0 : 1),
                         sessionID: row.text("session_id"), audience: PostAudience(rawValue: row.text("audience")) ?? .friends,
                         photoContributions: model.snapshot.media.filter {
                             $0.text("session_id") == row.text("session_id") && $0.flag("session_photo")
@@ -688,21 +816,29 @@ final class LiveMatMindRuntime: AppRuntime {
             if ui.people[host] == nil {
                 ui.people[host] = Person(id: host, name: row.text("organizer_name"), belt: .white, stripes: 0, gym: "", hue: .coral)
             }
-            return TrainingInvitation(id: row.text("id"), organizer: host)
+            let seriesID = row.text("series_id")
+            return TrainingInvitation(id: row.text("id"), organizer: host,
+                                      seriesID: seriesID.isEmpty ? nil : seriesID)
         }
         // Invitation details stay separate from accepted plans and training history.
         let previews = Dictionary((model.snapshot.invitation_previews ?? []).map { ($0.text("id"), $0) }, uniquingKeysWith: { first, _ in first })
         // Old caches may still contain invited sessions; render only their invitation.
         for row in model.snapshot.sessions where row.text("organizer") != userID && model.attendees(row.id).contains(where: { $0.text("user_id") == userID && $0.text("rsvp") == "invited" }) {
-            if !ui.trainingInvitations.contains(where: { $0.id == row.id }) {
-                ui.trainingInvitations.append(TrainingInvitation(id: row.id, organizer: localID(row.text("organizer"))))
+            let seriesID = row.text("series_id")
+            if let existing = ui.trainingInvitations.firstIndex(where: { $0.id == row.id }) {
+                if !seriesID.isEmpty { ui.trainingInvitations[existing].seriesID = seriesID }
+            } else {
+                ui.trainingInvitations.append(TrainingInvitation(id: row.id, organizer: localID(row.text("organizer")),
+                                                                 seriesID: seriesID.isEmpty ? nil : seriesID))
             }
         }
         for i in ui.trainingInvitations.indices {
             guard let preview = previews[ui.trainingInvitations[i].id] else { continue }
             let title = preview.text("title"), venue = preview.text("venue")
+            let seriesID = preview.text("series_id")
             ui.trainingInvitations[i].title = title.isEmpty ? nil : title
             ui.trainingInvitations[i].gym = venue.isEmpty ? nil : venue
+            ui.trainingInvitations[i].seriesID = seriesID.isEmpty ? nil : seriesID
             guard let date = preview.date("starts_at"),
                   let value = preview.values["participants"], let data = try? JSONEncoder().encode(value),
                   let participants = try? JSONDecoder().decode([SocialRow].self, from: data) else { continue }
@@ -719,7 +855,8 @@ final class LiveMatMindRuntime: AppRuntime {
                 organizer: ui.trainingInvitations[i].organizer,
                 privacy: Privacy(rawValue: preview.text("join_mode")) ?? .friends,
                 people: participants.map { Attendee(id: localID($0.text("user_id")), status: RSVP(rawValue: $0.text("rsvp")) ?? .invited) },
-                note: content.note.isEmpty ? nil : content.note, focusItems: content.focus, startsAt: date)
+                note: content.note.isEmpty ? nil : content.note, focusItems: content.focus, startsAt: date,
+                seriesID: seriesID.isEmpty ? nil : seriesID)
         }
         // Session-day reminders are push-only (the server hides them too).
         ui.notifications = model.snapshot.notifications.filter { $0.text("kind") != "session_today" }.map { row in
@@ -798,15 +935,28 @@ final class LiveMatMindRuntime: AppRuntime {
         let generation = photoGeneration
         let avatarKeys = Set(model.snapshot.profiles.map { $0.text("avatar_key") }.filter { !$0.isEmpty })
         let goalKeys = Set((model.snapshot.shared_goals ?? []).filter { $0.text("owner") != owner }.flatMap { $0.values["media"]?.strings ?? [] })
+        var revokedPaths: [String] = []
         for key in Array(avatarPhotos.keys) where !avatarKeys.contains(key) {
-            if let path = avatarPhotos.removeValue(forKey: key) { try? FileManager.default.removeItem(atPath: path) }
+            if let path = avatarPhotos.removeValue(forKey: key) {
+                revokedPaths.append(path)
+                try? FileManager.default.removeItem(atPath: path)
+            }
         }
         for key in Array(goalPhotos.keys) where !goalKeys.contains(key) {
-            if let path = goalPhotos.removeValue(forKey: key) { try? FileManager.default.removeItem(atPath: path) }
+            if let path = goalPhotos.removeValue(forKey: key) {
+                revokedPaths.append(path)
+                try? FileManager.default.removeItem(atPath: path)
+            }
         }
         let mediaIDs = Set(model.snapshot.media.map(\.id))
         for id in Array(photos.keys) where !mediaIDs.contains(id) {
-            if let path = photos.removeValue(forKey: id) { try? FileManager.default.removeItem(atPath: path) }
+            if let path = photos.removeValue(forKey: id) {
+                revokedPaths.append(path)
+                try? FileManager.default.removeItem(atPath: path)
+            }
+        }
+        if !revokedPaths.isEmpty {
+            Task { await MMImageLoader.shared.revoke(sources: revokedPaths) }
         }
         // Put Activity media and avatars ahead of reference media for shared goals.
         let feedRanks = Dictionary(model.snapshot.posts.enumerated().map {
@@ -865,17 +1015,90 @@ final class LiveMatMindRuntime: AppRuntime {
             guard !Task.isCancelled, model.userID == owner, photoGeneration == generation, isVisible(request) else { return }
             let ext = URL(fileURLWithPath: request.key).pathExtension
             let path = FileManager.default.temporaryDirectory.appendingPathComponent("matmind-photo-\(UUID().uuidString).\(ext)")
-            try data.write(to: path, options: .atomic)
+            // Task closures on this runtime inherit MainActor. Explicitly move
+            // file I/O off it, then recheck access after that suspension too.
+            try await Task.detached(priority: .utility) {
+                try data.write(to: path, options: .atomic)
+            }.value
+            guard !Task.isCancelled, model.userID == owner, photoGeneration == generation, isVisible(request) else {
+                try? FileManager.default.removeItem(at: path)
+                return
+            }
             switch request.bucket {
             case "avatars": avatarPhotos[request.key] = path.path
             case "goal-media": goalPhotos[request.key] = path.path
             default: photos[request.id] = path.path
             }
             // Reveal every completed photo; a slow or failed neighbour must not hold it up.
-            sync()
+            applyDownloadedPhoto(request, path: path.path)
         } catch {
             // Leave the entry missing so the next refresh can retry it.
         }
+    }
+
+    /// Downloads change media only. In particular, preserve comment identities,
+    /// optimistic edits and the calendar/widget state while a batch arrives.
+    private func applyDownloadedPhoto(_ request: PhotoRequest, path: String) {
+        switch request.bucket {
+        case "avatars":
+            for row in model.snapshot.profiles where row.text("avatar_key") == request.key {
+                let id = localID(row.id)
+                if id == "me" { ui.me.photo = path }
+                else if ui.people[id] != nil { ui.people[id]?.photo = path }
+            }
+        case "goal-media":
+            // Only shared references depend on these downloads.
+            syncSharedGoals(model.userID ?? "")
+        default:
+            guard let row = model.snapshot.media.first(where: { $0.id == request.id }) else { return }
+            let sessionID = row.text("session_id")
+            func update(_ sessions: inout [Session]) {
+                for i in sessions.indices where sessions[i].id == sessionID {
+                    let media = sessionMediaForDownloadedPhoto(sessions[i])
+                    sessions[i] = media
+                }
+            }
+            update(&ui.upcoming)
+            update(&ui.completedSessions)
+            update(&ui.discoverableSessions)
+            if let session = ui.toComplete, session.id == sessionID {
+                ui.toComplete = sessionMediaForDownloadedPhoto(session)
+            }
+            for i in ui.trainingInvitations.indices {
+                if let session = ui.trainingInvitations[i].details, session.id == sessionID {
+                    ui.trainingInvitations[i].details = sessionMediaForDownloadedPhoto(session)
+                }
+            }
+            for i in ui.posts.indices {
+                guard let post = model.snapshot.posts.first(where: { $0.id == ui.posts[i].id }),
+                      post.text("session_id") == sessionID || post.text("media_id") == request.id else { continue }
+                ui.posts[i].photo = photos[post.text("media_id")]
+                ui.posts[i].media = (post.values["media_ids"]?.strings ?? []).compactMap { photos[$0] }
+                for j in ui.posts[i].photoContributions.indices {
+                    let id = ui.posts[i].photoContributions[j].id
+                    ui.posts[i].photoContributions[j].source = photos[id]
+                }
+            }
+        }
+    }
+
+    private func sessionMediaForDownloadedPhoto(_ session: Session) -> Session {
+        // Historical training rows may not live in snapshot.sessions; keep the
+        // already-resolved membership/order rather than rebuilding the session.
+        var result = session
+        if let row = mediaSessionRows[session.id] {
+            let media = sessionMedia(row)
+            result.photos = media.sources
+            result.mediaLoading = media.loading
+        } else if let slots = session.photoContributions {
+            result.photos = slots.compactMap { photos[$0.id] }
+            result.mediaLoading = slots.contains { photos[$0.id] == nil }
+        }
+        if var slots = result.photoContributions {
+            for i in slots.indices { slots[i].source = photos[slots[i].id] }
+            result.photoContributions = slots
+        }
+        return result
     }
 
     /// Goals shared with you (pending or accepted), and who your own shared goals went to.
@@ -949,7 +1172,77 @@ final class LiveMatMindRuntime: AppRuntime {
         model.setLike(postID, liked: liked)
         sync()
     }
+    /// Publish in the button handler, before scheduling any network work.
+    func submitComment(_ postID: String, text: String) -> CommentSubmission? {
+        if photoOwner != model.userID { sync() }
+        guard let owner = model.userID,
+              model.snapshot.posts.contains(where: { $0.id == postID }),
+              !pendingComments.contains(where: { $0.postID == postID && $0.comment.text == text && !$0.saved }) else { return nil }
+        let comment = Comment(who: "me", text: text, createdAt: Date(), sending: true)
+        pendingComments.append(PendingComment(postID: postID, owner: owner, comment: comment,
+                                             knownIDs: Set(model.snapshot.comments.map(\.id))))
+        syncComments(postID)
+        let save = Task { [self] in
+            let saved = await model.addComment(postID: postID, body: text)
+            guard model.userID == owner,
+                  let index = pendingComments.firstIndex(where: { $0.comment.id == comment.id }) else { return false }
+            if saved {
+                pendingComments[index].saved = true
+            } else {
+                pendingComments.remove(at: index)
+                ui.failedCommentDrafts[postID] = text
+            }
+            syncComments(postID)
+            return saved
+        }
+        return CommentSubmission(id: comment.id, save: save)
+    }
+
+    private func syncComments(_ postID: String) {
+        guard model.snapshot.posts.contains(where: { $0.id == postID }) else {
+            ui.posts.removeAll { $0.id == postID }
+            return
+        }
+        let comments = postComments(postID)
+        if let index = ui.posts.firstIndex(where: { $0.id == postID }) {
+            ui.posts[index].comments = comments
+        }
+    }
+
+    private func postComments(_ postID: String) -> [Comment] {
+        let rows = model.snapshot.comments.filter { $0.text("post_id") == postID && !deletingComments.contains($0.id) }
+        var unmatched: [Comment] = []
+        var confirmed: Set<UUID> = []
+        var matchedRows: Set<String> = []
+        for pending in pendingComments where pending.postID == postID && pending.owner == model.userID {
+            // The existing command returns no comment ID. Match only new rows by
+            // this author, consuming each once even for repeated identical text.
+            if let row = rows.first(where: { !pending.knownIDs.contains($0.id) && !matchedRows.contains($0.id)
+                && (commentIDs[$0.id] == nil || commentIDs[$0.id] == pending.comment.id)
+                && $0.text("author") == pending.owner && $0.text("body") == pending.comment.text }) {
+                commentIDs[row.id] = pending.comment.id
+                matchedRows.insert(row.id)
+                if pending.saved { confirmed.insert(pending.comment.id) }
+            } else {
+                var comment = pending.comment
+                comment.sending = !pending.saved
+                unmatched.append(comment)
+            }
+        }
+        pendingComments.removeAll { confirmed.contains($0.comment.id) }
+        return rows.map { row in
+            let id = commentIDs[row.id] ?? UUID(uuidString: row.id) ?? UUID()
+            commentIDs[row.id] = id
+            return Comment(id: id, who: localID(row.text("author")), text: row.text("body"),
+                           cloudID: row.id, createdAt: row.date("created_at"))
+        } + unmatched
+    }
     func perform(_ operation: String, _ payload: [String: Any]) async -> Bool {
+        if operation == "add_comment", let id = payload["post_id"] as? String, let body = payload["body"] as? String {
+            let saved = await model.addComment(postID: id, body: body)
+            sync()
+            return saved
+        }
         if operation == "sign_in_apple" { await authenticate(provider: "apple"); return model.userID != nil }
         if operation == "enable_notifications" { return await enableNotifications() == nil }
         if operation == "delete_account" {
@@ -982,7 +1275,8 @@ final class LiveMatMindRuntime: AppRuntime {
             ?? UUID()
         // A quick log is already on the card (or about to be), so its save neither locks the app nor
         // reloads everything; one reload follows a burst of taps.
-        let quickLog = ["create_quick_log", "delete_quick_log"].contains(operation)
+        let quickLog = ["create_quick_log", "delete_quick_log", "save_quick_log_hits",
+                        "save_quick_log_techniques", "migrate_quick_log_details"].contains(operation)
         // Acknowledging a suggestion is bookkeeping. It can be triggered by Undo's
         // follow-up sync and must never turn that local action into a global spinner.
         let acknowledgingMatch = operation == "acknowledge_log_match"
@@ -1217,6 +1511,13 @@ final class LiveMatMindRuntime: AppRuntime {
         guard let result = await model.perform(operation, ["token": destination.token]) else { return nil }
         if model.pendingLink == url { model.pendingLink = nil }
         sync()
+        if kind == "session", let id = result["open_mat_id"]?.string {
+            let owner = model.userID
+            await ui.loadOpenMats()
+            guard owner != nil, model.userID == owner else { return nil }
+            ui.go(.openMatDetail(id: id))
+            return nil
+        }
         if kind == "session", let id = result["id"]?.string { ui.go(.session(id: id)); return nil }
         if kind == "goal", let id = result["id"]?.string {
             // Your own link opens your goal; anyone else's opens the invitation.
@@ -1230,13 +1531,47 @@ final class LiveMatMindRuntime: AppRuntime {
         return result["id"]?.string
     }
     func sessionInvitationURL(_ sessionID: String) async -> URL? {
-        guard let result = await model.perform("session_token", ["session_id": sessionID]), let token = result["token"]?.string else { return nil }
-        return model.link(kind: "session", token: token)
+        let owner = model.userID
+        let url = await invitationURL(sessionID)
+        if url == nil, owner != nil, model.userID == owner, !Task.isCancelled {
+            ui.showToast("Couldn't prepare the invitation. Try again.")
+        }
+        return url
+    }
+    func prepareSessionInvitation(_ sessionID: String) async {
+        _ = await invitationURL(sessionID)
+    }
+    private func invitationURL(_ sessionID: String) async -> URL? {
+        guard let owner = model.userID,
+              let session = ui.findSession(sessionID), session.organizer == "me", !ui.isCompleted(session) else { return nil }
+        let url = await invitationLinks.url(for: sessionID, owner: owner) { [self] in
+            // No global spinner or snapshot refresh for an invitation capability.
+            // Background failures stay quiet; the explicit Share action offers retry.
+            guard let result = try? await model.backend.command("prepare_session_token", payload: ["session_id": sessionID]),
+                  model.userID == owner, let token = result["token"]?.string,
+                  let expiration = result["expires_at"]?.string else { return nil }
+            let clock = ISO8601DateFormatter()
+            clock.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            guard let expiresAt = clock.date(from: expiration) ?? ISO8601DateFormatter().date(from: expiration) else { return nil }
+            return SessionInvitationLinkCache.Link(url: model.link(kind: "session", token: token), expiresAt: expiresAt)
+        }
+        guard model.userID == owner, let current = ui.findSession(sessionID),
+              current.organizer == "me", !ui.isCompleted(current) else { return nil }
+        return url
     }
     func copySessionLink(_ sessionID: String) async {
         guard let url = await sessionInvitationURL(sessionID) else { return }
         UIPasteboard.general.url = url
         ui.showToast("Invite link copied", .success)
+    }
+    func copyOpenMatLink(_ openMatID: String) async -> Bool {
+        var payload: [String: Any] = ["id": openMatID]
+        if let day = ui.openMat(openMatID)?.nextOn { payload["occurs_on"] = day }
+        guard let owner = model.userID,
+              let result = await model.perform("open_mat_token", payload),
+              model.userID == owner, let token = result["token"]?.string else { return false }
+        UIPasteboard.general.url = model.link(kind: "session", token: token)
+        return true
     }
     func saveFocus(_ sessionID: String, _ items: [TrainingFocus]) async -> Bool {
         await saveFocus(sessionID, items, blocking: true)
@@ -1362,6 +1697,18 @@ final class LiveMatMindRuntime: AppRuntime {
         guard model.userID == owner else { throw CancellationError() }
         return rows.map(person)
     }
+    func monthReviewTopic(_ entries: [MonthReviewTopicEntry]) async -> MonthReviewTopicAnswer {
+        // Unavailable on failure (offline, or before the function ships): the card keeps its on-device guess.
+        guard let owner = model.userID else { return .unavailable }
+        do {
+            let topic = try await model.backend.monthReviewTopic(entries.map(\.payload))
+            guard model.userID == owner else { return .unavailable }
+            guard let topic else { return .none }
+            return .topic(topic)
+        } catch {
+            return .unavailable
+        }
+    }
     func gymMates() async -> [Person]? {
         // nil on failure (or before the migration ships): the card just leaves gym mates out.
         guard let owner = model.userID, let rows = try? await model.backend.gymMates(), model.userID == owner else { return nil }
@@ -1378,7 +1725,7 @@ final class LiveMatMindRuntime: AppRuntime {
         }
         guard model.userID == owner else { return nil }
         return OpenMatBoard(admin: rows.admin, mine: rows.mine.map(openMat), live: rows.live.map(openMat), review: rows.review.map(openMat),
-                            homeCity: rows.home_city, alerts: rows.alerts ?? true)
+                            cancelled: (rows.cancelled ?? []).map(openMat), homeCity: rows.home_city, alerts: rows.alerts ?? true)
     }
     private func openMatPeople(_ row: SocialRow) -> [SocialRow] {
         guard case .array(let values) = row.values["going_people"] else { return [] }
@@ -1426,7 +1773,7 @@ final class LiveMatMindRuntime: AppRuntime {
         do { try await model.backend.verifyPhoneChange(phone, code: code); return nil }
         catch { return Self.phoneProblem(error) }
     }
-    private static func phoneProblem(_ error: Error) -> String {
+    static func phoneProblem(_ error: Error) -> String {
         guard let cloud = error as? CloudError else { return "Check your connection and try again." }
         switch cloud.code {
         case "otp_expired", "invalid_otp": return "That code didn't work. Check it, or send a new one."
@@ -1441,3 +1788,4 @@ final class LiveMatMindRuntime: AppRuntime {
         AnyView(NavigationStack { PreviousTrainingDataScreen(model: model.archive, exportOnly: true) })
     }
 }
+

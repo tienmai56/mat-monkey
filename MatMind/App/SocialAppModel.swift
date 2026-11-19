@@ -134,6 +134,19 @@ import SwiftData
             persistCache()
         } catch { if generation == epoch { fail(error) } }
     }
+    /// A comment only changes one thread. Avoid waiting for a full snapshot (and
+    /// fetching unrelated sessions, goals and notifications) after each send.
+    func addComment(postID: String, body: String) async -> Bool {
+        let generation = epoch
+        guard await perform("add_comment", ["post_id": postID, "body": body],
+                            blocking: false, refresh: false) != nil else { return false }
+        guard generation == epoch else { return false }
+        // A snapshot started before the save must not replace the updated thread.
+        refreshRequest?.task.cancel(); refreshRequest = nil
+        await hydratePost(postID)
+        return generation == epoch
+    }
+
     func loadPhotoComments(media: String, beforeTime: String, beforeID: String) async -> Int? {
         let generation = epoch
         do {
@@ -271,6 +284,35 @@ import SwiftData
             result = try await backend.command(operation,payload:payload,key:key)
         } catch { if generation == epoch { fail(error) }; return nil }
         guard generation == epoch else { return nil }
+        if operation == "delete_completed_session", let id = payload["session_id"] as? String {
+            // Persist the removal even if the subsequent snapshot request fails.
+            let posts = Set(snapshot.posts.filter { $0.text("session_id") == id }.map(\.id))
+            let media = Set(snapshot.media.filter { $0.text("session_id") == id }.map(\.id))
+            snapshot.sessions.removeAll { $0.id == id }
+            snapshot.participants.removeAll { $0.text("session_id") == id }
+            snapshot.posts.removeAll { posts.contains($0.id) }
+            snapshot.tags.removeAll { posts.contains($0.text("post_id")) }
+            snapshot.likes.removeAll { posts.contains($0.text("post_id")) }
+            snapshot.comments.removeAll { posts.contains($0.text("post_id")) }
+            snapshot.media.removeAll { media.contains($0.id) }
+            snapshot.photo_comments?.removeAll { media.contains($0.text("media_id")) }
+            snapshot.credits.removeAll { $0.text("session_id") == id }
+            snapshot.log_matches?.removeAll { $0.text("session_id") == id }
+            snapshot.shared_session_ids?.removeAll { $0 == id }
+            snapshot.rhythm_sessions?.removeAll { $0.id == id }
+            snapshot.training_days = snapshot.training_days?.map { day in
+                var day = day
+                if case .array(let sessions) = day.values["sessions"] {
+                    day.values["sessions"] = .array(sessions.filter {
+                        if case .object(let session) = $0 { return session["id"]?.string != id }
+                        return true
+                    })
+                }
+                return day
+            }
+            snapshot.notifications.removeAll { $0.text("entity_id") == id || posts.contains($0.text("entity_id")) }
+            persistCache()
+        }
         // A read begun before this write may contain the previous profile.
         if reload { await refresh(force: true) }
         message = "Saved."

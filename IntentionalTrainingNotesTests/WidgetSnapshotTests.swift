@@ -164,7 +164,7 @@ final class WidgetSnapshotTests: XCTestCase {
     }
 
     @MainActor
-    func testQuickLogsFillTheirDayInTheAppSnapshot() {
+    func testAppSnapshotCountsOnlyQuickLogsAlongsidePlannedAndAttendedSessions() {
         let ui = AppModel(live: true)
         ui.isSignedIn = true
         ui.quickTrainingLogBackendAvailable = true
@@ -172,6 +172,28 @@ final class WidgetSnapshotTests: XCTestCase {
         let today = TrainingCalendar.key(now)
         ui.quickLogs = [QuickLog(id: "a", loggedOn: today, loggedAt: now, timezone: TimeZone.current.identifier),
                         QuickLog(id: "b", loggedOn: today, loggedAt: now, timezone: TimeZone.current.identifier)]
-        XCTAssertEqual(ui.widgetSnapshot(now: now).rhythm?.entries[today], 2)
+        ui.upcoming = [Session(id: "planned", title: "Planned", day: "Today", date: 6, month: "Nov", time: "9:00 AM", gym: "",
+                               organizer: "me", people: [Attendee(id: "me", status: .going)], startsAt: now)]
+        ui.completedSessions = [Session(id: "attended", title: "Attended", day: "Today", date: 6, month: "Nov", time: "9:00 AM", gym: "",
+                                        organizer: "me", people: [Attendee(id: "me", status: .going, attended: true)], startsAt: now)]
+        ui.rhythmSessionDates = [now, now]
+        let entries = ui.widgetSnapshot(now: now).rhythm?.entries ?? [:]
+        XCTAssertEqual(entries[today], 2)
+        XCTAssertEqual(RhythmSummary(entries: entries, now: now, calendar: TrainingCalendar.calendar).sessionsThisMonth, 2)
+
+        ui.quickLogs = []
+        XCTAssertEqual(ui.widgetSnapshot(now: now).rhythm?.entries, [:], "Sessions alone never contribute to the count")
+    }
+
+    @MainActor
+    func testAppSnapshotDoesNotFallBackToPlannedSessionsWithoutQuickLog() {
+        let ui = AppModel(live: true)
+        ui.isSignedIn = true
+        ui.quickTrainingLogBackendAvailable = false
+        let now = Date()
+        ui.rhythmSessionDates = [now, now.addingTimeInterval(-3600)]
+        let snapshot = ui.widgetSnapshot(now: now)
+        XCTAssertEqual(snapshot.rhythm?.quickLogAvailable, false)
+        XCTAssertEqual(snapshot.rhythm?.entries, [:])
     }
 }

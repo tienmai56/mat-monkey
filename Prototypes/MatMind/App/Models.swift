@@ -46,8 +46,13 @@ struct Friendship: Identifiable, Hashable {
     }
 }
 
+struct CommentSubmission {
+    let id: UUID
+    let save: Task<Bool, Never>
+}
+
 struct Comment: Identifiable, Hashable {
-    let id = UUID()
+    var id = UUID()
     var who: String
     var text: String
     var fresh = false
@@ -55,6 +60,7 @@ struct Comment: Identifiable, Hashable {
     var cloudID: String?
     /// The recorded posting time; nil for older comments without a timestamp.
     var createdAt: Date? = nil
+    var sending = false
 }
 
 struct Post: Identifiable, Hashable {
@@ -78,6 +84,8 @@ struct Post: Identifiable, Hashable {
 
     /// Ordered photos and videos. Older posts keep using `photo`.
     var media: [String] = []
+    /// Reserves the gallery's height before any private downloads have finished.
+    var expectedMediaCount: Int = 0
     var sessionID: String? = nil
     var audience: PostAudience = .friends
     var photoContributions: [SessionPhoto] = []
@@ -193,6 +201,8 @@ struct TrainingInvitation: Identifiable, Hashable {
     let organizer: String
     var title: String? = nil
     var gym: String? = nil
+    /// Shared by every occurrence represented by this one recurring invitation.
+    var seriesID: String? = nil
     var details: Session? = nil
 }
 
@@ -285,8 +295,6 @@ enum Route: Hashable {
     case person(id: String)
     /// Someone's full training partner list, opened from their profile.
     case partners(of: String)
-    /// Roll call: find training partners in your contacts, follow them, invite the rest.
-    case rollCall
     /// Free open mats: live ones near you and your own submissions.
     case openMats
     /// Add an open mat, or fix one that was sent back (`id`).
@@ -718,6 +726,8 @@ struct QuickLog: Identifiable, Hashable {
     var loggedOn: String
     var loggedAt: Date
     var timezone: String
+    /// Server-backed private details. Older snapshots decode as an empty list.
+    var hits: [QuickLogHit] = []
 
     /// Postgres serializes UUIDs in lowercase; local details use the same key.
     /// Keep non-UUID preview identifiers unchanged.
@@ -816,3 +826,4 @@ enum SessionMedia {
         sources.count <= limit && Set(sources).count == sources.count
     }
 }
+

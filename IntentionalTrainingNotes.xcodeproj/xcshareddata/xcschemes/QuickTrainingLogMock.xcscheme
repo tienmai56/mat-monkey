@@ -51,7 +51,10 @@
          </BuildableReference>
       </BuildableProductRunnable>
       <CommandLineArguments>
-         <CommandLineArgument argument="--quick-log-mock" isEnabled="YES"/>
+         <CommandLineArgument
+            argument = "--quick-log-mock"
+            isEnabled = "YES">
+         </CommandLineArgument>
       </CommandLineArguments>
    </LaunchAction>
    <ProfileAction

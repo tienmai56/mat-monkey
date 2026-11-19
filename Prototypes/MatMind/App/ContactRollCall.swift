@@ -1,7 +1,7 @@
 import Contacts
 import Foundation
 
-// MARK: - Roll call: find training partners in your phone's contacts
+// MARK: - Contact suggestions
 
 /// "Let people with my number find me", as the server reports it.
 struct ContactDiscovery: Decodable, Equatable {
@@ -31,7 +31,7 @@ struct ContactPhoneMatch: Hashable {
     var person: Person
 }
 
-/// What Roll call found. Matches include existing training partners and exclude you.
+/// What private contact matching found. Matches include existing training partners and exclude you.
 struct RollCallResult: Equatable {
     var matches: [RollCallMatch]
 
@@ -255,12 +255,29 @@ extension AppModel {
         for id in ids where !isFollowing(id) { setFollowing(id, true) }
     }
 
-    func loadContactDiscovery() async {
-        if let runtime {
-            if let status = await runtime.contactDiscovery() { contactDiscovery = status }
-        } else if !isLive, contactDiscovery == nil {
-            contactDiscovery = .unconfirmed
+    func loadContactDiscovery(account: String? = nil, force: Bool = false) async {
+        guard !contactDiscoverySyncing, force || !contactDiscoveryChecked else { return }
+        contactDiscoverySyncing = true
+        let generation = contactDiscoveryGeneration
+        defer {
+            if generation == contactDiscoveryGeneration { contactDiscoverySyncing = false }
         }
+
+        let expectedAccount = account ?? quickLogAccount
+        let status: ContactDiscovery?
+        if let runtime {
+            status = await runtime.contactDiscovery()
+        } else if !isLive {
+            status = contactDiscovery ?? .unconfirmed
+        } else {
+            status = nil
+        }
+
+        // A response from the previous account must never decide what this account sees.
+        guard generation == contactDiscoveryGeneration,
+              !isLive || (isSignedIn && expectedAccount == quickLogAccount) else { return }
+        if let status { contactDiscovery = status }
+        contactDiscoveryChecked = true
     }
 
     /// Turns "Let people with my number find me" on or off. Needs a confirmed number to turn on.
@@ -269,6 +286,7 @@ extension AppModel {
         if let runtime {
             guard let status = await runtime.setContactDiscovery(enabled) else { return false }
             contactDiscovery = status
+            contactDiscoveryChecked = true
             return status.discoverable == enabled
         }
         guard !isLive else { return false }
@@ -276,6 +294,7 @@ extension AppModel {
         guard !enabled || status.phoneConfirmed else { return false }
         status.discoverable = enabled
         contactDiscovery = status
+        contactDiscoveryChecked = true
         return true
     }
 
@@ -289,12 +308,12 @@ extension AppModel {
     func confirmPhone(_ phone: String, code: String) async -> String? {
         if let runtime {
             if let problem = await runtime.confirmPhoneCode(phone, code: code) { return problem }
-            await loadContactDiscovery()
             return await setContactDiscovery(true) ? nil : "Your number is confirmed, but finding you by it didn't switch on. Try again."
         }
         guard !isLive else { return "Sign in to add your number." }
         guard code.count == 6, code.allSatisfy(\.isNumber) else { return "Enter the 6-digit code." }
         contactDiscovery = ContactDiscovery(phoneConfirmed: true, phoneHint: String(phone.suffix(4)), discoverable: true)
+        contactDiscoveryChecked = true
         return nil
     }
 }

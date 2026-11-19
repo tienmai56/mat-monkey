@@ -51,6 +51,17 @@ Deno.serve(async (request: Request) => {
   const failed_by_provider: Record<string, number> = { apns: 0, fcm: 0 };
   let delivered = 0;
   try {
+    // Cleanup is durable and independent of APNs configuration. Keep failed keys
+    // queued for the next scheduled invocation; the Storage API handles missing files.
+    const media = await api('session_media_deletions?select=object_key&order=created_at.asc&limit=100');
+    for (const row of media) {
+      try {
+        const removed = await fetch(`${base}/storage/v1/object/session-photos`, {
+          method: 'DELETE', headers, body: JSON.stringify({ prefixes: [row.object_key] })
+        });
+        if (removed.ok) await api(`session_media_deletions?object_key=eq.${query(row.object_key)}`, 'DELETE');
+      } catch { /* Retry on the next invocation, including after a worker crash. */ }
+    }
     const batch = await api('rpc/claim_notifications', 'POST', { batch_size: 25 });
     // Load configuration only for devices actually being sent; a broken APNs key cannot block FCM.
     let apns: Promise<string> | undefined;
@@ -58,7 +69,8 @@ Deno.serve(async (request: Request) => {
       let nextDelay = Math.min(3600, 30 * 2 ** Math.min(job.attempts, 7));
       try {
         const [note] = await api(`notifications?id=eq.${query(job.id)}&select=*`);
-        if (!note) { await api(`notification_outbox?id=eq.${query(job.id)}`, 'PATCH', { delivered_at: new Date().toISOString(), last_error: null }); continue; }
+        if (!note) continue; // A deleted session also removes its queued notifications.
+        // Session-day reminders and "New open mat near you" are quiet pushes.
         const quiet = note.kind === 'session_today' || note.kind === 'open_mat_nearby';
         if (note.kind === 'open_mat_nearby') {
           const [mat] = await api(`open_mats?id=eq.${query(note.entity_id)}&select=status`);

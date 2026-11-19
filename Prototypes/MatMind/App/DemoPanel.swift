@@ -48,7 +48,8 @@ struct DemoPanel: View {
         (.monkeyExtras, "Monkey extras · new-gear sheet for existing members"),
         (.widgetAnnouncement, "Log training widget · what's-new sheet"),
         (.calendarStampAnnouncement, "Calendar stamps · Stats Activity monkey stamps"),
-        (.onboardingRollCall, "Onboarding · Roll call → home-screen widgets"),
+        (.monthReview, "A month in review · entry on Activity"),
+        (.onboardingRollCall, "Onboarding · home-screen widgets → stamps"),
     ]
 
     var body: some View {

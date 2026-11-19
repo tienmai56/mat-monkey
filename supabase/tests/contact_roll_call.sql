@@ -1,9 +1,9 @@
 \set ON_ERROR_STOP on
 begin;
-create function pg_temp.assert_true(value boolean,message text) returns void language plpgsql as $$ begin if value is distinct from true then raise exception 'Roll call assertion failed: %',message; end if; end $$;
+create function pg_temp.assert_true(value boolean,message text) returns void language plpgsql as $$ begin if value is distinct from true then raise exception 'Contact matching assertion failed: %',message; end if; end $$;
 create function pg_temp.fails(statement text) returns boolean language plpgsql as $$ begin execute statement; return false; exception when others then return true; end $$;
 
--- 1101 checks contacts. 1102 is findable. 1103 confirmed a number but stays hidden.
+-- 1101 checks contacts. 1102 is findable by default. 1103 opted back out.
 -- 1104 turned it on, then changed number. 1105 blocked 1101. 1106 never confirmed.
 -- 1107 has no profile yet.
 insert into auth.users(id,phone,phone_confirmed_at) values
@@ -21,13 +21,19 @@ insert into public.profiles(id,name,username,belt,gym) values
 ('00000000-0000-0000-0000-000000001104','Moved Roll','roll_moved','white',''),
 ('00000000-0000-0000-0000-000000001105','Blocking Roll','roll_blocks','brown',''),
 ('00000000-0000-0000-0000-000000001106','Unconfirmed Roll','roll_unconfirmed','white','');
+-- Preserve explicit opt-out and changed-number fixtures; 1102 remains the default-on case.
+delete from private.phone_discovery where user_id in
+ ('00000000-0000-0000-0000-000000001101','00000000-0000-0000-0000-000000001103',
+  '00000000-0000-0000-0000-000000001104','00000000-0000-0000-0000-000000001105');
 insert into public.blocks values('00000000-0000-0000-0000-000000001105','00000000-0000-0000-0000-000000001101');
 
 select pg_temp.assert_true(not has_function_privilege('anon','public.match_contacts(text[])','EXECUTE')
  and not has_function_privilege('anon','public.set_contact_discovery(boolean)','EXECUTE')
- and not has_function_privilege('anon','public.contact_discovery()','EXECUTE'),'anonymous callers cannot use Roll call');
+ and not has_function_privilege('anon','public.contact_discovery()','EXECUTE'),'anonymous callers cannot use contact matching');
 select pg_temp.assert_true(not has_function_privilege('authenticated','private.phone_digest(text)','EXECUTE')
- and not has_function_privilege('authenticated','private.confirmed_phone(uuid)','EXECUTE'),'hashing and phone lookup stay internal');
+ and not has_function_privilege('authenticated','private.confirmed_phone(uuid)','EXECUTE')
+ and not has_function_privilege('authenticated','private.enable_contact_discovery_for_new_profile()','EXECUTE'),
+ 'hashing, phone lookup and the profile trigger stay internal');
 select pg_temp.assert_true(not (select prosecdef from pg_proc where oid='public.match_contacts(text[])'::regprocedure),'public RPC runs as invoker');
 select pg_temp.assert_true(not has_table_privilege('authenticated','private.phone_discovery','SELECT')
  and not has_table_privilege('authenticated','private.contact_key','SELECT'),'hashes and key are unreadable');
@@ -44,10 +50,10 @@ select pg_temp.assert_true(public.contact_discovery()='{"phone_confirmed":false,
 select pg_temp.assert_true(pg_temp.fails($q$select public.set_contact_discovery(true)$q$),'an unconfirmed number cannot be found');
 
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000001103',true);
-select pg_temp.assert_true(public.contact_discovery()='{"phone_confirmed":true,"phone_hint":"1103","discoverable":false}','confirmed numbers stay hidden until switched on');
+select pg_temp.assert_true(public.contact_discovery()='{"phone_confirmed":true,"phone_hint":"1103","discoverable":false}','members can opt back out');
 
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000001102',true);
-select pg_temp.assert_true(public.set_contact_discovery(true)='{"phone_confirmed":true,"phone_hint":"1102","discoverable":true}','switching on reports findable');
+select pg_temp.assert_true(public.contact_discovery()='{"phone_confirmed":true,"phone_hint":"1102","discoverable":true}','a new profile with a confirmed number starts findable');
 select pg_temp.assert_true(public.set_contact_discovery(true)->>'discoverable'='true','switching on twice is harmless');
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000001104',true);
 select public.set_contact_discovery(true);
@@ -76,11 +82,11 @@ select pg_temp.assert_true((select sum(numbers)=12 from private.contact_match_lo
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000001101',true);
 
--- A match is outside the circle, so Roll call follows it by its username: the same
+-- A match is outside the circle, so Activity follows it by its username: the same
 -- explicit, instant and mutual connection as scanning a code.
 select pg_temp.assert_true(pg_temp.fails($q$select public.command('set_follow','{"user_id":"00000000-0000-0000-0000-000000001102","follow":true}',gen_random_uuid())$q$),'matches do not widen circle follows');
 select public.command('follow_username','{"username":"roll_dani","user_id":"00000000-0000-0000-0000-000000001102"}',gen_random_uuid());
-select pg_temp.assert_true((select jsonb_array_length(public.snapshot()->'follows'))=1,'follow from Roll call persists');
+select pg_temp.assert_true((select jsonb_array_length(public.snapshot()->'follows'))=1,'follow from Activity persists');
 
 -- Switching off removes you from matches straight away.
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000001102',true);

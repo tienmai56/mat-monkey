@@ -624,6 +624,39 @@ final class IntentionalTrainingNotesTests: XCTestCase {
     }
 
     @MainActor
+    func testRecurringInvitationAppearsOnceBeforeAndAfterAccepting() {
+        let ui = AppModel(live: false)
+        let now = Date()
+        let occurrences = (0 ..< 5).map { offset in
+            Session(id: "repeat-\(offset)", title: "Weekly rolls", day: "Sat", date: offset + 1,
+                    month: "Jan", time: "10:00 AM", gym: "Harbor Jiu-Jitsu", organizer: "jamie",
+                    people: [Attendee(id: "jamie", status: .going), Attendee(id: "me", status: .invited)],
+                    startsAt: now.addingTimeInterval(Double(offset + 1) * 86_400), seriesID: "weekly-series")
+        }
+        let oneOff = Session(id: "one-off", title: "Open mat", day: "Sun", date: 7, month: "Jan",
+                             time: "12:00 PM", gym: "Harbor Jiu-Jitsu", organizer: "sarah",
+                             people: [Attendee(id: "sarah", status: .going), Attendee(id: "me", status: .invited)],
+                             startsAt: now.addingTimeInterval(43_200))
+        ui.trainingInvitations = occurrences.reversed().map {
+            TrainingInvitation(id: $0.id, organizer: $0.organizer, title: $0.title, gym: $0.gym,
+                               seriesID: $0.seriesID, details: $0)
+        } + [TrainingInvitation(id: oneOff.id, organizer: oneOff.organizer, title: oneOff.title,
+                                gym: oneOff.gym, details: oneOff)]
+        XCTAssertEqual(ui.pendingTrainingInvitations.map(\.id), ["repeat-0", "one-off"],
+                       "A recurring series has one actionable invitation card")
+
+        ui.upcoming = occurrences.map { session in
+            var accepted = session
+            accepted.set("me", .going)
+            return accepted
+        }
+        XCTAssertTrue(ui.pendingTrainingInvitations.isEmpty,
+                      "A stale occurrence-level invite cannot survive a series acceptance")
+        XCTAssertEqual(ui.joinedInvitations(at: now).map(\.id), ["repeat-0"],
+                       "Accepting the series keeps one invitation entry while all dates are joined")
+    }
+
+    @MainActor
     func testOlderInvitationPreviewAddsOnlyTitleAndVenue() throws {
         let model = SocialAppModel()
         model.userID = "owner"
@@ -667,6 +700,7 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         XCTAssertEqual(details.startsAt, model.snapshot.invitation_previews?[0].date("starts_at"))
         XCTAssertEqual(details.note, "Bring your gi")
         XCTAssertEqual(details.focusItems, focus)
+        XCTAssertNil(details.seriesID, "Older previews and one-off invitations have no repeat indicator")
         XCTAssertEqual(details.people.map(\.id), ["host", "me", "guest"])
         XCTAssertEqual(details.status(of: "me"), .invited)
         XCTAssertEqual(ui.person("guest").name, "Alex")
@@ -677,10 +711,35 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         XCTAssertTrue(ui.activityPlans().isEmpty)
         XCTAssertTrue(ui.plannedSessions.isEmpty)
         XCTAssertEqual(ui.rhythmSessionDates, [])
+        model.snapshot.invitation_previews?[0].values["series_id"] = .string("weekly-series")
+        runtime.sync()
+        XCTAssertEqual(ui.pendingTrainingInvitations.first?.details?.seriesID, "weekly-series",
+                       "Pending invitees can see that a training repeats before accepting")
         model.snapshot.training_invitations = []
         model.snapshot.invitation_previews = []
         runtime.sync()
         XCTAssertTrue(ui.pendingTrainingInvitations.isEmpty, "Revoked or declined invitations lose their details on refresh")
+    }
+
+    @MainActor
+    func testLiveRecurringSnapshotProjectsOnePendingInvitation() throws {
+        let model = SocialAppModel()
+        model.userID = "owner"
+        model.snapshot = try JSONDecoder().decode(SocialSnapshot.self, from: Data(#"""
+        {"profiles":[],"friendships":[],"posts":[],"tags":[],"likes":[],"comments":[],"credits":[],"media":[],"notifications":[],
+         "training_invitations":[{"id":"first","organizer":"host","organizer_name":"Sarah"},{"id":"second","organizer":"host","organizer_name":"Sarah"}],
+         "invitation_previews":[{"id":"first","title":"Weekly rolls","venue":"Tidewater BJJ","starts_at":"2099-01-01T18:00:00Z",
+           "timezone":"UTC","join_mode":"friends","series_id":"weekly-series","participants":[]}],
+         "sessions":[
+           {"id":"first","organizer":"host","title":"Weekly rolls","venue":"Tidewater BJJ","starts_at":"2099-01-01T18:00:00Z","status":"planned","join_mode":"friends","series_id":"weekly-series"},
+           {"id":"second","organizer":"host","title":"Weekly rolls","venue":"Tidewater BJJ","starts_at":"2099-01-08T18:00:00Z","status":"planned","join_mode":"friends","series_id":"weekly-series"}],
+         "participants":[{"session_id":"first","user_id":"owner","rsvp":"invited"},{"session_id":"second","user_id":"owner","rsvp":"invited"}]}
+        """#.utf8))
+        let ui = AppModel(live: true)
+        LiveMatMindRuntime(model: model, ui: ui).sync()
+        XCTAssertEqual(ui.pendingTrainingInvitations.map(\.id), ["first"])
+        XCTAssertEqual(ui.pendingTrainingInvitations.first?.seriesID, "weekly-series")
+        XCTAssertEqual(ui.pendingTrainingInvitations.first?.details?.title, "Weekly rolls")
     }
 
     @MainActor
@@ -1325,6 +1384,38 @@ final class MatMindLiveUITests: XCTestCase {
         XCTAssertEqual(ui.plannedSessions.map(\.id), ["s1", "s2", "s3"])
     }
 
+    func testCompletedSessionDeletionRequiresHostAndSuccessfulServerSave() async throws {
+        let ui = AppModel(live: false)
+        let host = try XCTUnwrap(ui.findSession("s1"))
+        let guest = try XCTUnwrap(ui.findSession("s2"))
+        ui.completedSessions = [host, guest]
+        ui.sharedSessionIDs.insert(host.id)
+        let runtime = TrainingRuntimeStub()
+        ui.runtime = runtime
+        // Preview does not call the server; switch to a live model to test failures.
+        let live = AppModel(live: true)
+        live.runtime = runtime
+        live.completedSessions = [host, guest]
+        let refused = await live.deleteCompletedSession(guest.id)
+        XCTAssertFalse(refused)
+        let failed = await live.deleteCompletedSession(host.id)
+        XCTAssertFalse(failed)
+        XCTAssertNotNil(live.findSession(host.id))
+        runtime.command = { operation, payload in
+            XCTAssertEqual(operation, "delete_completed_session")
+            XCTAssertEqual(payload["session_id"] as? String, host.id)
+            return true
+        }
+        let deleted = await live.deleteCompletedSession(host.id)
+        XCTAssertTrue(deleted)
+        XCTAssertNil(live.findSession(host.id))
+        XCTAssertNotNil(live.findSession(guest.id))
+        let previewDeleted = await ui.deleteCompletedSession(host.id)
+        XCTAssertTrue(previewDeleted)
+        XCTAssertNil(ui.findSession(host.id))
+        XCTAssertFalse(ui.sharedSessionIDs.contains(host.id))
+    }
+
     func testDidntTrainClearsTheSharePrompt() {
         let ui = AppModel(live: false)
         XCTAssertEqual(ui.readyToShare.map(\.id), ["c1"])
@@ -1756,12 +1847,16 @@ final class MatMindLiveUITests: XCTestCase {
         XCTAssertNil(reopened.goal(forSession: "session-1"))
     }
 
-    func testLivePhotoRenderingRejectsBundledSampleImages() throws {
+    @MainActor
+    func testLivePhotoRenderingRejectsBundledSampleImages() async throws {
+        let loader = MMImageLoader()
 #if DEBUG
-        XCTAssertNotNil(MMPhoto.image(source: "floor-drill", allowsSamplePhotos: true))
+        let sample = await loader.image(source: "floor-drill", allowsSamplePhotos: true)
+        XCTAssertNotNil(sample)
 #endif
         for name in ["floor-drill", "roll-gi", "portrait-gi", "team-lineup"] {
-            XCTAssertNil(MMPhoto.image(source: name, allowsSamplePhotos: false))
+            let image = await loader.image(source: name, allowsSamplePhotos: false)
+            XCTAssertNil(image)
         }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -1770,8 +1865,43 @@ final class MatMindLiveUITests: XCTestCase {
             context.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
         }.jpegData(compressionQuality: 0.8))
         try data.write(to: url)
-        XCTAssertNotNil(MMPhoto.image(source: url.path, allowsSamplePhotos: false))
-        XCTAssertNil(MMPhoto.image(source: url.path + ".missing", allowsSamplePhotos: false))
+        let local = await loader.image(source: url.path)
+        let missing = await loader.image(source: url.path + ".missing")
+        XCTAssertNotNil(local)
+        XCTAssertNil(missing)
+    }
+
+    @MainActor
+    func testImageLoaderDownsamplesSharesRequestsAndClearsDecodedCache() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let data = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 1600, height: 800), format: format).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1600, height: 800))
+        }.jpegData(compressionQuality: 0.8))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try data.write(to: url)
+        let loader = MMImageLoader()
+        async let first = loader.image(source: url.path, maxPixelSize: 256)
+        async let second = loader.image(source: url.path, maxPixelSize: 256)
+        let pair = await (first, second)
+        let thumbnail = try XCTUnwrap(pair.0)
+        XCTAssertTrue(thumbnail === pair.1, "Simultaneous consumers share the prepared image")
+        XCTAssertEqual(thumbnail.cgImage?.width, 256)
+        XCTAssertEqual(thumbnail.cgImage?.height, 128)
+        let larger = await loader.image(source: url.path, maxPixelSize: 800)
+        XCTAssertEqual(larger?.cgImage?.width, 800, "Avatar thumbnails don't limit feed image resolution")
+        await loader.revoke(sources: [url.path])
+        let revoked = await loader.image(source: url.path, maxPixelSize: 256)
+        XCTAssertNil(revoked, "Revoking access discards every cached size even while the file still exists")
+        try FileManager.default.removeItem(at: url)
+        await loader.removeAll()
+        let cleared = await loader.image(source: url.path, maxPixelSize: 256)
+        XCTAssertNil(cleared, "Clearing account media also discards prepared images")
+        try data.write(to: url)
+        let retried = await loader.image(source: url.path, maxPixelSize: 256)
+        XCTAssertNotNil(retried, "Failed loads must remain retryable")
     }
 
     func testLiveSnapshotMapsCurrentUserAndPreservesTagVisibility() throws {
@@ -2094,6 +2224,50 @@ final class MatMindLiveUITests: XCTestCase {
         XCTAssertEqual(peak, 4)
         XCTAssertEqual(requested.count, 6, "Overlapping refreshes share downloads")
         XCTAssertEqual(Set(requested).count, 6)
+        model.userID = nil
+        runtime.sync()
+    }
+
+    @MainActor
+    func testPhotoCompletionsPreserveCommentsAndLocalEditsAndGalleryOrder() async throws {
+        let model = SocialAppModel()
+        model.userID = "owner"
+        model.snapshot = try JSONDecoder().decode(SocialSnapshot.self, from: Data(#"""
+        {"profiles":[],"friendships":[],
+         "sessions":[{"id":"session","organizer":"owner","status":"planned","starts_at":"2030-11-01T10:00:00Z","media_ids":["second","first"]}],
+         "participants":[],"posts":[{"id":"post","author":"owner","session_id":"session","media_id":"second","media_ids":["second","first"]}],
+         "tags":[],"likes":[],"comments":[{"id":"comment","post_id":"post","author":"owner","body":"Good rounds"}],
+         "credits":[],"notifications":[],
+         "media":[{"id":"first","session_id":"session","object_key":"owner/first.jpg","state":"ready"},
+                  {"id":"second","session_id":"session","object_key":"owner/second.jpg","state":"ready"}]}
+        """#.utf8))
+        let started = expectation(description: "Both gallery downloads are suspended")
+        started.expectedFulfillmentCount = 2
+        var waiters: [CheckedContinuation<Void, Never>] = []
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui) { key, _ in
+            await withCheckedContinuation { continuation in
+                waiters.append(continuation)
+                started.fulfill()
+            }
+            return Data(key.utf8)
+        }
+        let loading = Task { await runtime.loadPhotos() }
+        await fulfillment(of: [started], timeout: 2)
+        let commentID = try XCTUnwrap(ui.posts.first?.comments.first?.id)
+        XCTAssertEqual(ui.posts.first?.expectedMediaCount, 2)
+        XCTAssertTrue(ui.posts.first?.gallery.isEmpty == true)
+        ui.posts[0].likes = ["local-like"]
+        ui.upcoming[0].title = "Local edit while photos arrive"
+        waiters.forEach { $0.resume() }
+        await loading.value
+        XCTAssertEqual(ui.posts[0].comments.first?.id, commentID)
+        XCTAssertEqual(ui.posts[0].likes, ["local-like"])
+        XCTAssertEqual(ui.upcoming[0].title, "Local edit while photos arrive")
+        let gallery = try ui.posts[0].gallery.map { try String(contentsOfFile: $0, encoding: .utf8) }
+        XCTAssertEqual(gallery, ["owner/second.jpg", "owner/first.jpg"])
+        XCTAssertEqual(ui.upcoming[0].photos, ui.posts[0].gallery)
+        XCTAssertFalse(ui.upcoming[0].mediaLoading)
         model.userID = nil
         runtime.sync()
     }
@@ -2606,6 +2780,26 @@ final class SessionDaySelectionTests: XCTestCase {
 
 final class MultiDayScheduleTests: XCTestCase {
     @MainActor
+    func testAcceptingRecurringInvitationAcceptsAllFutureOccurrences() {
+        let ui = AppModel(live: false)
+        let start = Date().addingTimeInterval(86_400)
+        func occurrence(_ id: String, _ offset: TimeInterval) -> Session {
+            Session(id: id, title: "Partner drills", day: "Sat", date: 1, month: "Jan", time: "10:00 AM", gym: "Home gym",
+                    organizer: "friend", people: [Attendee(id: "friend", status: .going), Attendee(id: "me", status: .invited)],
+                    startsAt: start.addingTimeInterval(offset), seriesID: "series")
+        }
+        ui.upcoming = [occurrence("first", 0), occurrence("second", 7 * 86_400), occurrence("third", 14 * 86_400)]
+
+        ui.rsvp("first", .going)
+
+        XCTAssertTrue(ui.upcoming.allSatisfy { $0.status(of: "me") == .going })
+        XCTAssertTrue(ui.pendingTrainingInvitations.isEmpty)
+        ui.rsvp("second", .declined)
+        XCTAssertEqual(ui.findSession("second")?.status(of: "me"), .declined, "A later date can still be declined individually")
+        XCTAssertEqual(ui.findSession("third")?.status(of: "me"), .going)
+    }
+
+    @MainActor
     func testRecurringPreviewCreatesOneSeriesAndRetryDoesNotDuplicateDates() async throws {
         let ui = AppModel(live: false)
         let start = calendar.date(byAdding: .day, value: 1, to: Date())!
@@ -2831,6 +3025,19 @@ final class AppleCloudSignInTests: XCTestCase {
         XCTAssertEqual(NativeCloudSignIn.appleSignInError(error) as? CloudSignInError, .cancelled)
     }
 
+    func testInterruptedAppleAccountSetupRequestsAnotherAttemptWithoutLeakingFrameworkError() {
+        let error = NSError(domain: ASAuthorizationError.errorDomain, code: ASAuthorizationError.Code.unknown.rawValue)
+        XCTAssertTrue(NativeCloudSignIn.shouldRetryAppleSignIn(error, afterAppBackgrounded: true, retryCount: 0))
+        XCTAssertFalse(NativeCloudSignIn.shouldRetryAppleSignIn(error, afterAppBackgrounded: false, retryCount: 0))
+        XCTAssertFalse(NativeCloudSignIn.shouldRetryAppleSignIn(error, afterAppBackgrounded: true, retryCount: 1))
+        let failed = NSError(domain: ASAuthorizationError.errorDomain, code: ASAuthorizationError.Code.failed.rawValue)
+        XCTAssertFalse(NativeCloudSignIn.shouldRetryAppleSignIn(failed, afterAppBackgrounded: true, retryCount: 0))
+        let normalized = NativeCloudSignIn.appleSignInError(error)
+        XCTAssertEqual(normalized as? CloudSignInError, .appleInterrupted)
+        XCTAssertEqual(normalized.localizedDescription, "Apple couldn’t finish sign-in. Tap Continue with Apple and try once more.")
+        XCTAssertEqual(ProductTelemetry.errorCode(normalized), "provider_interrupted")
+    }
+
     func testAppleFailuresAndUnrelatedErrorCodesAreNotHiddenAsCancellation() {
         let failures = [
             NSError(domain: ASAuthorizationError.errorDomain, code: ASAuthorizationError.Code.failed.rawValue),
@@ -2983,6 +3190,16 @@ final class BackendSessionTests: XCTestCase {
         }
     }
 
+    func testAuthUserRestoresOnlyAConfirmedPhone() throws {
+        let confirmed = try JSONDecoder().decode(CloudUser.self,
+            from: Data(#"{"id":"owner","phone":"15550142233","phone_confirmed_at":"2026-11-12T10:00:00Z"}"#.utf8))
+        XCTAssertEqual(confirmed.confirmedE164Phone, "+15550142233")
+
+        let pending = try JSONDecoder().decode(CloudUser.self,
+            from: Data(#"{"id":"owner","phone":"15550142233","phone_confirmed_at":null}"#.utf8))
+        XCTAssertNil(pending.confirmedE164Phone)
+    }
+
     @MainActor
     func testRestoredAccountEmailIsPrivateAndClearedOnSignOut() async throws {
         let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data())
@@ -3003,6 +3220,43 @@ final class BackendSessionTests: XCTestCase {
         runtime.sync()
         XCTAssertNil(model.accountEmail)
         XCTAssertNil(ui.me.email, "The next account must not see the previous account's email")
+    }
+
+    @MainActor
+    func testOpenMatLinksUseTrainingInvitationContinuationAndOpenMatDetails() async throws {
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(), openMatSharing: true)
+        let fresh = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
+        let (client, _) = try makeClient(credential: fresh, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
+        ui.runtime = runtime
+        let token = String(repeating: "a1", count: 32)
+        let link = InvitationLinks.make(kind: "session", token: token, host: "mymatmonkey.com", httpsEnabled: true)
+        model.handle(link)
+        XCTAssertEqual(model.pendingLink, link, "Signed-out recipients retain the same pending invitation through sign-in")
+        XCTAssertFalse(ui.isSignedIn)
+
+        model.userID = "owner"
+        _ = await runtime.connect(link.absoluteString)
+        XCTAssertNil(model.error)
+        XCTAssertNil(model.pendingLink)
+        XCTAssertEqual(ui.path.last, .openMatDetail(id: "shared-mat"))
+        let mat = try XCTUnwrap(ui.openMat("shared-mat"))
+        XCTAssertEqual(mat.title, "Holiday open mat")
+        XCTAssertFalse(mat.meGoing, "Opening details leaves the attendance choice unanswered")
+        XCTAssertTrue(ui.upcoming.isEmpty, "A shared open mat does not create a duplicate training session")
+
+        let copied = await runtime.copyOpenMatLink(mat.id)
+        XCTAssertTrue(copied)
+        XCTAssertEqual(UIPasteboard.general.url, model.link(kind: "session", token: token))
+        let requests = await fixture.requests
+        let commands = try requests.filter { $0.url?.path == "/rest/v1/rpc/command" }.map {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap($0.httpBody)) as? [String: Any])
+        }
+        XCTAssertEqual(commands.compactMap { $0["operation"] as? String }, ["join_link", "open_mat_token"])
+        XCTAssertEqual((commands[0]["payload"] as? [String: String])?["token"], token)
+        XCTAssertEqual((commands[1]["payload"] as? [String: String])?["id"], mat.id)
     }
 
     @MainActor
@@ -3427,6 +3681,147 @@ final class BackendSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testCommentSendRefreshesOnlyItsPostWithoutGlobalSpinner() async throws {
+        let started = expectation(description: "Comment request in flight")
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(),
+                                         commentStarted: started, holdComments: true)
+        let credential = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
+        let (client, _) = try makeClient(credential: credential, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        model.userID = "owner"
+        model.snapshot.posts = [SocialRow(values: ["id": .string("post"), "author": .string("owner")])]
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
+        ui.runtime = runtime
+        runtime.sync()
+
+        ui.calendarSnapshotReady = true
+        let submission = try XCTUnwrap(ui.submitComment("post", " Great rounds "))
+        XCTAssertTrue(ui.calendarSnapshotReady, "Sending updates only the thread, without rebuilding calendar state")
+        XCTAssertEqual(ui.post("post")?.comments.map(\.text), ["Great rounds"], "The row appears in the tap, before yielding")
+        XCTAssertEqual(ui.post("post")?.comments.first?.id, submission.id)
+        XCTAssertEqual(ui.post("post")?.comments.first?.sending, true)
+        XCTAssertNil(ui.post("post")?.comments.first?.cloudID)
+        XCTAssertNil(ui.submitComment("post", "Great rounds"), "A repeated tap must not create another request")
+        await fulfillment(of: [started], timeout: 5)
+        XCTAssertFalse(model.busy)
+        XCTAssertFalse(ui.busy)
+        runtime.sync()
+        XCTAssertEqual(ui.post("post")?.comments.first?.id, submission.id, "An unrelated sync retains the optimistic row")
+        model.snapshot.comments = [SocialRow(values: ["id": .string("saved-comment"), "post_id": .string("post"),
+            "author": .string("owner"), "body": .string("Great rounds")])]
+        runtime.sync()
+        XCTAssertEqual(ui.post("post")?.comments.count, 1, "A read that sees the saved row must not duplicate it")
+        XCTAssertEqual(ui.post("post")?.comments.first?.id, submission.id)
+        await fixture.releaseComments()
+        let saved = await submission.save.value
+        XCTAssertTrue(saved)
+        XCTAssertEqual(ui.post("post")?.comments.map(\.text), ["Great rounds"])
+        XCTAssertEqual(ui.post("post")?.comments.first?.cloudID, "saved-comment")
+        XCTAssertEqual(ui.post("post")?.comments.first?.sending, false)
+        XCTAssertEqual(ui.post("post")?.comments.first?.id, submission.id, "Confirmation must reuse the same row")
+        runtime.sync()
+        XCTAssertEqual(ui.post("post")?.comments.first?.id, submission.id, "Later syncs must not recreate comment rows")
+        let requests = await fixture.requests
+        XCTAssertEqual(requests.map { $0.url?.path }, ["/rest/v1/rpc/command", "/rest/v1/rpc/post_details"])
+        let detail = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(requests.last?.httpBody)) as? [String: String])
+        XCTAssertEqual(detail, ["post_id": "post"])
+    }
+
+    @MainActor
+    func testRejectedCommentDoesNotRefreshOrAddAnUnsavedRow() async throws {
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(), commentStatus: 403)
+        let credential = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
+        let (client, _) = try makeClient(credential: credential, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        model.userID = "owner"
+        let saved = await model.addComment(postID: "post", body: "Great rounds")
+        XCTAssertFalse(saved)
+        XCTAssertTrue(model.snapshot.comments.isEmpty)
+        XCTAssertNotNil(model.error)
+        XCTAssertFalse(model.busy)
+        let requests = await fixture.requests
+        XCTAssertEqual(requests.map { $0.url?.path }, ["/rest/v1/rpc/command"])
+    }
+
+    @MainActor
+    func testOptimisticCommentFailureRemovesRowAndKeepsRecoverableDraft() async throws {
+        let started = expectation(description: "Rejected comment in flight")
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(),
+                                         commentStarted: started, holdComments: true, commentStatus: 403)
+        let credential = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
+        let (client, _) = try makeClient(credential: credential, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        model.userID = "owner"
+        model.snapshot.posts = [SocialRow(values: ["id": .string("post"), "author": .string("owner")])]
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
+        ui.runtime = runtime
+        runtime.sync()
+        let submission = try XCTUnwrap(ui.submitComment("post", "Keep this draft"))
+        XCTAssertEqual(ui.post("post")?.comments.count, 1)
+        await fulfillment(of: [started], timeout: 5)
+        await fixture.releaseComments()
+        let saved = await submission.save.value
+        XCTAssertFalse(saved)
+        XCTAssertEqual(ui.post("post")?.comments.count, 0)
+        XCTAssertEqual(ui.failedCommentDrafts["post"], "Keep this draft", "Failure survives leaving the composer")
+        XCTAssertNotNil(model.error)
+        runtime.sync()
+        XCTAssertEqual(ui.post("post")?.comments.count, 0)
+    }
+
+    @MainActor
+    func testSavedCommentSurvivesFailedConfirmationReadAndReconcilesLater() async throws {
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(), commentDetailsStatus: 503)
+        let credential = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
+        let (client, _) = try makeClient(credential: credential, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        model.userID = "owner"
+        model.snapshot.posts = [SocialRow(values: ["id": .string("post"), "author": .string("owner")])]
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
+        ui.runtime = runtime
+        runtime.sync()
+        let submission = try XCTUnwrap(ui.submitComment("post", "Great rounds"))
+        let saved = await submission.save.value
+        XCTAssertTrue(saved, "A successful write must not become a retry when the follow-up read fails")
+        XCTAssertEqual(ui.post("post")?.comments.map(\.id), [submission.id])
+        XCTAssertEqual(ui.post("post")?.comments.first?.sending, false)
+        XCTAssertTrue(ui.failedCommentDrafts.isEmpty)
+        await fixture.setCommentDetailsStatus(200)
+        await model.hydratePost("post")
+        runtime.sync()
+        XCTAssertEqual(ui.post("post")?.comments.map(\.id), [submission.id])
+        XCTAssertEqual(ui.post("post")?.comments.first?.cloudID, "saved-comment")
+    }
+
+    @MainActor
+    func testPendingCommentCannotReturnAfterSignOut() async throws {
+        let started = expectation(description: "Comment in flight during sign-out")
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(),
+                                         commentStarted: started, holdComments: true, commentStatus: 403)
+        let credential = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
+        let (client, _) = try makeClient(credential: credential, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        model.userID = "owner"
+        model.snapshot.posts = [SocialRow(values: ["id": .string("post"), "author": .string("owner")])]
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
+        ui.runtime = runtime
+        runtime.sync()
+        let submission = try XCTUnwrap(ui.submitComment("post", "Private draft"))
+        await fulfillment(of: [started], timeout: 5)
+        model.userID = nil
+        runtime.sync()
+        await fixture.releaseComments()
+        let saved = await submission.save.value
+        XCTAssertFalse(saved)
+        XCTAssertTrue(ui.posts.isEmpty)
+        XCTAssertTrue(ui.failedCommentDrafts.isEmpty)
+    }
+
+    @MainActor
     func testLikeUpdatesUIBeforeNetworkCompletesWithoutSpinnerOrReload() async throws {
         let started = expectation(description: "Like request in flight")
         let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(), likeStarted: started, holdLikes: true)
@@ -3679,12 +4074,19 @@ private actor BackendHTTPFixture {
     private var holdLikes: Bool
     private var likeWaiters: [CheckedContinuation<Void, Never>] = []
     private var likedPosts: Set<String> = []
+    private let commentStarted: XCTestExpectation?
+    private let commentStatus: Int
+    private var holdComments: Bool
+    private var commentWaiters: [CheckedContinuation<Void, Never>] = []
+    private var savedComment: [String: String]?
+    private var commentDetailsStatus: Int
     private let acknowledgementStarted: XCTestExpectation?
     private var holdAcknowledgements: Bool
     private var acknowledgementWaiters: [CheckedContinuation<Void, Never>] = []
     private let rhythmRows: [RhythmSession]
     private let usernameRows: [SocialRow]
     private let followUsernameStatus: Int
+    private let openMatSharing: Bool
     private let loseCreateResponseAt: Int?
     private var createAttempts = 0
     private var createReceipts: [String: (payload: Data, id: String)] = [:]
@@ -3693,7 +4095,9 @@ private actor BackendHTTPFixture {
     init(failureStatus: Int, failureBody: Data, rejectFreshToken: Bool = false, refreshStatus: Int = 200, refreshBody: Data? = nil,
          snapshotError: URLError.Code? = nil, snapshotStarted: XCTestExpectation? = nil, holdSnapshots: Bool = false, loseCreateResponseAt: Int? = nil, rhythmRows: [RhythmSession] = [], usernameRows: [SocialRow] = [], followUsernameStatus: Int = 200,
          likeStarted: XCTestExpectation? = nil, holdLikes: Bool = false, likeStatus: Int = 200,
-         acknowledgementStarted: XCTestExpectation? = nil) {
+         acknowledgementStarted: XCTestExpectation? = nil, openMatSharing: Bool = false,
+         commentStarted: XCTestExpectation? = nil, holdComments: Bool = false, commentStatus: Int = 200,
+         commentDetailsStatus: Int = 200) {
         self.failureStatus = failureStatus
         self.failureBody = failureBody
         self.rejectFreshToken = rejectFreshToken
@@ -3706,11 +4110,25 @@ private actor BackendHTTPFixture {
         self.rhythmRows = rhythmRows
         self.usernameRows = usernameRows
         self.followUsernameStatus = followUsernameStatus
+        self.openMatSharing = openMatSharing
         self.likeStarted = likeStarted
         self.holdLikes = holdLikes
         self.likeStatus = likeStatus
         self.acknowledgementStarted = acknowledgementStarted
         self.holdAcknowledgements = acknowledgementStarted != nil
+        self.commentStarted = commentStarted
+        self.holdComments = holdComments
+        self.commentStatus = commentStatus
+        self.commentDetailsStatus = commentDetailsStatus
+    }
+
+    func setCommentDetailsStatus(_ status: Int) { commentDetailsStatus = status }
+
+    func releaseComments() {
+        holdComments = false
+        let waiters = commentWaiters
+        commentWaiters = []
+        for waiter in waiters { waiter.resume() }
     }
 
     func releaseAcknowledgements() {
@@ -3769,6 +4187,16 @@ private actor BackendHTTPFixture {
         if request.url?.path == "/rest/v1/rpc/search_usernames" {
             return (200, try JSONEncoder().encode(usernameRows))
         }
+        if request.url?.path == "/rest/v1/rpc/post_details", let savedComment {
+            if commentDetailsStatus != 200 { return (commentDetailsStatus, Data(#"{"message":"Thread unavailable"}"#.utf8)) }
+            return (200, try JSONSerialization.data(withJSONObject: [
+                "posts": [["id": savedComment["post_id"]!, "author": "owner"]],
+                "comments": [savedComment]
+            ]))
+        }
+        if openMatSharing, request.url?.path == "/rest/v1/rpc/open_mat_board" {
+            return (200, Data(#"{"admin":false,"mine":[],"review":[],"live":[{"id":"shared-mat","created_by":"partner","creator_name":"Sam","title":"Holiday open mat","venue":"Gym","city":"San Francisco","weekday":6,"starts_minute":660,"ends_minute":780,"timezone":"America/Los_Angeles","style":"both","amenities":[],"status":"live","me_going":false,"going_ids":[],"going_count":0}]}"#.utf8))
+        }
         if request.url?.path == "/rest/v1/rpc/command", let body = request.httpBody,
            let command = try JSONSerialization.jsonObject(with: body) as? [String: Any],
            command["operation"] as? String == "follow_username" {
@@ -3780,6 +4208,16 @@ private actor BackendHTTPFixture {
            command["operation"] as? String == "save_profile" { profileSaved = true }
         if request.url?.path == "/rest/v1/rpc/command", let body = request.httpBody,
            let command = try JSONSerialization.jsonObject(with: body) as? [String: Any] {
+            if command["operation"] as? String == "add_comment", let payload = command["payload"] as? [String: String] {
+                if holdComments {
+                    commentStarted?.fulfill()
+                    await withCheckedContinuation { commentWaiters.append($0) }
+                }
+                if commentStatus != 200 { return (commentStatus, Data(#"{"message":"Comment could not be saved"}"#.utf8)) }
+                savedComment = ["id": "saved-comment", "post_id": payload["post_id"]!, "author": "owner",
+                                "body": payload["body"]!, "created_at": "2026-11-12T06:00:00Z"]
+                return (200, Data("{}".utf8))
+            }
             if command["operation"] as? String == "acknowledge_log_match" {
                 if holdAcknowledgements {
                     acknowledgementStarted?.fulfill()
@@ -3802,6 +4240,12 @@ private actor BackendHTTPFixture {
             }
             if command["operation"] as? String == "redeem_friend" {
                 return (200, Data(#"{"id":"partner"}"#.utf8))
+            }
+            if openMatSharing, command["operation"] as? String == "join_link" {
+                return (200, Data(#"{"open_mat_id":"shared-mat"}"#.utf8))
+            }
+            if openMatSharing, command["operation"] as? String == "open_mat_token" {
+                return (200, try JSONSerialization.data(withJSONObject: ["token": String(repeating: "a1", count: 32)]))
             }
         }
         if request.url?.path == "/rest/v1/rpc/command", let body = request.httpBody,
@@ -4215,6 +4659,48 @@ final class MonkeyTests: XCTestCase {
         XCTAssertTrue(skipped.shouldAnnounceWidget, "Maybe later on the monkey still hears about the widget")
     }
 
+    func testExistingMemberWithoutConfirmedPhoneGetsPhoneInvitationFirst() {
+        withWhatsNewAccount { account in
+            let ui = liveWhatsNewModel(account: account, calendarStampAnswered: false)
+            ui.contactDiscovery = .unconfirmed
+
+            XCTAssertTrue(ui.shouldAskForPhoneDiscovery)
+            XCTAssertFalse(ui.shouldAnnounceCalendarStamp, "The phone invitation comes before older announcements")
+            XCTAssertFalse(ui.shouldAnnounceWidget)
+            ui.noteAnnouncementShown()
+            XCTAssertFalse(ui.shouldAskForPhoneDiscovery, "What's-new sheets still show only once per launch")
+        }
+    }
+
+    func testPhoneInvitationAnswerIsAccountScopedAndConfirmedMembersSkipIt() {
+        withWhatsNewAccount { account in
+            let ui = liveWhatsNewModel(account: account)
+            ui.contactDiscovery = .unconfirmed
+            XCTAssertTrue(ui.shouldAskForPhoneDiscovery)
+            ui.answerPhoneDiscoveryPrompt()
+
+            let nextLaunch = liveWhatsNewModel(account: account)
+            nextLaunch.contactDiscovery = .unconfirmed
+            XCTAssertFalse(nextLaunch.shouldAskForPhoneDiscovery, "Maybe later or a swipe is remembered")
+
+            let other = liveWhatsNewModel(account: account + "-other", calendarStampAnswered: false)
+            other.contactDiscovery = .unconfirmed
+            XCTAssertTrue(other.shouldAskForPhoneDiscovery, "A different account gets its own invitation")
+            other.contactDiscovery = ContactDiscovery(phoneConfirmed: true, phoneHint: "4567", discoverable: true)
+            XCTAssertFalse(other.shouldAskForPhoneDiscovery, "A confirmed number needs no invitation")
+        }
+    }
+
+    func testWhatsNewWaitsForPhoneStatusBeforeChoosingAnAnnouncement() {
+        withWhatsNewAccount { account in
+            let ui = liveWhatsNewModel(account: account)
+            ui.contactDiscovery = nil
+            ui.contactDiscoveryChecked = false
+            XCTAssertFalse(ui.shouldAskForPhoneDiscovery)
+            XCTAssertFalse(ui.shouldAnnounceWidget, "A slower status request cannot let a lower-priority sheet win")
+        }
+    }
+
     func testWidgetAnnouncementDoesNotAppearOverOnboarding() {
         let ui = AppModel(live: false)
         ui.run(.widgetAnnouncement)
@@ -4493,6 +4979,7 @@ final class MonkeyTests: XCTestCase {
         let ui = liveWhatsNewModel(account: account, settingUp: true, calendarStampAnswered: false)
         ui.me.monkey = MMMonkeyLook(mood: .happy, head: .earguards, eyes: .specs)
         ui.onboardingRollCall = true
+        ui.beginOnboardingIntroductions()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
         let host = UIHostingController(rootView: MMAppShell().environment(ui).environment(\.scenePhase, .inactive))
@@ -4505,24 +4992,18 @@ final class MonkeyTests: XCTestCase {
             window.rootViewController = nil
             previousKeyWindow?.makeKey()
         }
-        let coverDeadline = Date().addingTimeInterval(5)
-        while host.presentedViewController == nil || host.presentedViewController?.isBeingPresented == true,
-              Date() < coverDeadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        try await Task.sleep(for: .milliseconds(500))
-        ui.beginOnboardingIntroductions()
         let widgetDeadline = Date().addingTimeInterval(5)
-        while host.presentedViewController?.presentedViewController == nil, Date() < widgetDeadline {
+        while host.presentedViewController == nil || host.presentedViewController?.isBeingPresented == true,
+              Date() < widgetDeadline {
             try await Task.sleep(for: .milliseconds(50))
         }
-        XCTAssertNotNil(host.presentedViewController?.presentedViewController, "Widget setup appears over Roll call")
+        XCTAssertNotNil(host.presentedViewController, "Widget setup appears directly after profile setup")
         try await Task.sleep(for: .milliseconds(500))
         // A widget swipe must lead to the stamp step through the real sheet dismissal callback.
         ui.onboardingIntroductionVisible = false
         let stampDeadline = Date().addingTimeInterval(5)
         while (ui.onboardingIntroduction != .stamps || !ui.onboardingIntroductionVisible
-               || host.presentedViewController?.presentedViewController == nil), Date() < stampDeadline {
+               || host.presentedViewController == nil), Date() < stampDeadline {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTAssertEqual(ui.onboardingIntroduction, .stamps)
@@ -4561,7 +5042,6 @@ final class MonkeyTests: XCTestCase {
         withWhatsNewAccount { account in
             let ui = liveWhatsNewModel(account: account, settingUp: true, calendarStampAnswered: false)
             ui.onboardingRollCall = true
-            ui.onboardingPhone = "+15550142233"
             ui.beginOnboardingIntroductions()
             XCTAssertEqual(ui.onboardingIntroduction, .widgets)
             XCTAssertTrue(ui.onboardingIntroductionVisible)
@@ -4569,14 +5049,12 @@ final class MonkeyTests: XCTestCase {
             XCTAssertTrue(ui.widgetPromptAnswered)
             XCTAssertEqual(ui.onboardingIntroduction, .stamps)
             ui.beginOnboardingIntroductions()
-            XCTAssertEqual(ui.onboardingIntroduction, .stamps, "A late Roll call result cannot restart widget setup")
+            XCTAssertEqual(ui.onboardingIntroduction, .stamps, "A repeated start cannot restart widget setup")
             XCTAssertTrue(ui.onboardingRollCall, "The stamp preview is still part of onboarding")
             XCTAssertFalse(ui.calendarStampPromptAnswered)
-            XCTAssertNotNil(ui.onboardingPhone, "Only the final step clears onboarding state")
             XCTAssertFalse(ui.dismissOnboardingIntroduction(showStamps: true))
             XCTAssertFalse(ui.onboardingRollCall)
             XCTAssertFalse(ui.onboardingIntroductionVisible)
-            XCTAssertNil(ui.onboardingPhone)
             XCTAssertTrue(ui.calendarStampPromptAnswered)
             XCTAssertEqual(ui.tab, .profile)
             XCTAssertNotNil(ui.profileActivityRequest)
@@ -4652,6 +5130,9 @@ final class MonkeyTests: XCTestCase {
         ui.quickTrainingLogBackendAvailable = true
         ui.hasRhythmWidget = false
         ui.loadMonkeyPrompt(account: account, settingUp: settingUp)
+        // Existing announcement tests isolate their feature from the phone invitation.
+        ui.contactDiscovery = ContactDiscovery(phoneConfirmed: true, phoneHint: "1234", discoverable: true)
+        ui.contactDiscoveryChecked = true
         // Existing announcement tests isolate the older flows; calendar tests opt in above.
         if calendarStampAnswered { ui.answerCalendarStampPrompt() }
         return ui
@@ -4660,7 +5141,7 @@ final class MonkeyTests: XCTestCase {
     private func withWhatsNewAccount(_ body: (String) -> Void) {
         let account = "whats-new-test-\(UUID().uuidString)"
         defer {
-            for prefix in ["monkeyPrompt", "extrasPrompt", "extrasPrompt.v2", "widgetPrompt", "calendarStampPrompt.v1", "profileStampPrompt.v1"] {
+            for prefix in ["monkeyPrompt", "extrasPrompt", "extrasPrompt.v2", "widgetPrompt", "calendarStampPrompt.v1", "profileStampPrompt.v1", "phoneDiscoveryPrompt.v1"] {
                 UserDefaults.standard.removeObject(forKey: "matmonkeys.\(prefix).\(account)")
             }
         }
@@ -4669,6 +5150,53 @@ final class MonkeyTests: XCTestCase {
 }
 
 final class TrainingCalendarTests: XCTestCase {
+    @MainActor func testStampsMatchHomeEntriesInsteadOfCountingPosts() throws {
+        let ui = AppModel(live: true)
+        ui.quickTrainingLogBackendAvailable = true
+        let day = TrainingCalendar.calendar.startOfDay(for: Date())
+        let yesterday = try XCTUnwrap(TrainingCalendar.calendar.date(byAdding: .day, value: -1, to: day))
+        let session = Session(id: "confirmed", title: "Rolls", day: "Tue", date: 10, month: "Nov", time: "12:00", gym: "Gym", organizer: "me",
+                              people: [Attendee(id: "me", status: .going, attended: true)], startsAt: day)
+        // The same session can occur in more than one local collection.
+        ui.completedSessions = [session]
+        ui.upcoming = [session]
+        let post = Post(id: "shared", organizer: "me", title: "Rolls", gym: "Gym", date: "", ago: "",
+                        participants: ["me"], caption: "", likes: [], extraLikes: 0, comments: [],
+                        occurredAt: day, sessionID: session.id)
+        let duplicate = Post(id: "duplicate", organizer: "me", title: "Rolls", gym: "Gym", date: "", ago: "",
+                             participants: ["me"], caption: "", likes: [], extraLikes: 0, comments: [],
+                             occurredAt: day, sessionID: session.id)
+        let stale = Post(id: "stale", organizer: "me", title: "Old post", gym: "", date: "", ago: "",
+                         participants: ["me"], caption: "", likes: [], extraLikes: 0, comments: [], occurredAt: day)
+        ui.posts = [post, duplicate, stale]
+        ui.quickLogs = [QuickLog(id: "today", loggedOn: TrainingCalendar.key(day), loggedAt: day, timezone: "UTC"),
+                        QuickLog(id: "backdated", loggedOn: TrainingCalendar.key(yesterday), loggedAt: day, timezone: "Pacific/Kiritimati")]
+
+        func count(_ date: Date) -> Int {
+            ui.trainingStampHistory().items.filter { TrainingCalendar.calendar.isDate($0.day, inSameDayAs: date) }.count
+        }
+        XCTAssertEqual(ui.entryCount(day), 2)
+        XCTAssertEqual(count(day), ui.entryCount(day), "Sharing and duplicate posts must not add stamps")
+        XCTAssertEqual(count(yesterday), ui.entryCount(yesterday), "Backdated logs belong on the selected day")
+        XCTAssertEqual(ui.trainingStampHistory().items.first { $0.post.sessionID == session.id }?.post.id, post.id)
+
+        ui.posts = []
+        XCTAssertEqual(count(day), 2, "Unshared attendance counts even when its post is absent")
+        XCTAssertEqual(ui.trainingStampHistory().items.first { $0.post.sessionID == session.id }?.unsharedSessionID, session.id)
+        ui.quickLogs.removeAll { $0.id == "today" }
+        XCTAssertEqual(count(day), ui.entryCount(day), "Removal or Undo updates both views")
+        ui.completedSessions = []
+        ui.upcoming[0].people[0].attended = false
+        XCTAssertEqual(count(day), 0, "An open plan is not a confirmed entry")
+        ui.clearLiveData()
+        XCTAssertTrue(ui.trainingStampHistory().items.isEmpty)
+        ui.quickTrainingLogBackendAvailable = true
+        ui.quickLogs = [QuickLog(id: "first", loggedOn: TrainingCalendar.key(day), loggedAt: day, timezone: "UTC"),
+                        QuickLog(id: "second", loggedOn: TrainingCalendar.key(day), loggedAt: day, timezone: "UTC")]
+        XCTAssertEqual(count(day), 2, "Quick-log-only days get the same ×2 stamp as Home")
+        XCTAssertEqual(count(day), ui.entryCount(day))
+    }
+
     @MainActor func testDaySheetClassificationAndCountsDaysNotEntries() {
         let ui = AppModel(live: true)
         let day = TrainingCalendar.calendar.startOfDay(for: Date())
@@ -5131,6 +5659,10 @@ final class QuickLogTechniqueTests: XCTestCase {
             let serverID = UUID(uuidString: id)!.uuidString.lowercased()
             if operation == "create_quick_log" {
                 XCTAssertEqual(id, serverID, "Local hit keys must use Postgres's UUID representation")
+                let hits = payload["hits"] as? [[String: Any]]
+                XCTAssertEqual(hits?.first?["id"] as? String, "heel-hook")
+                XCTAssertEqual(hits?.first?["count"] as? Int, 3, "Counts are created atomically with the server log")
+                XCTAssertEqual((payload["techniques"] as? [[String: Any]])?.count, 3)
                 ui.quickLogs = [QuickLog(id: serverID, loggedOn: payload["logged_on"] as! String,
                                         loggedAt: Date(), timezone: payload["timezone"] as! String)]
                 return true
@@ -5150,6 +5682,104 @@ final class QuickLogTechniqueTests: XCTestCase {
         await ui.undoTrainingToast(toast.id)
         XCTAssertTrue(ui.quickLogs.isEmpty)
         XCTAssertTrue(ui.quickLogHitsByID.isEmpty)
+    }
+
+    @MainActor func testServerSnapshotRestoresCustomTechniqueAndCountsOnAnotherInstall() throws {
+        let owner = UUID().uuidString.lowercased()
+        defer { UserDefaults.standard.removeObject(forKey: "matmonkeys.quickLogTechniques.\(owner)") }
+        let model = SocialAppModel()
+        model.userID = owner
+        let logID = UUID().uuidString.lowercased()
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        model.snapshot.quick_log_details_available = true
+        model.snapshot.quick_log_techniques = [SocialRow(values: ["id": .string("guillotine"), "name": .string("Guillotine")])]
+        model.snapshot.quick_logs = [SocialRow(values: [
+            "id": .string(logID), "logged_on": .string(TrainingCalendar.key(Date())),
+            "logged_at": .string(stamp), "timezone": .string("UTC"),
+            "hits": .array([.object(["id": .string("guillotine"), "name": .string("Guillotine"), "count": .number(2)])])
+        ])]
+        model.snapshot.training_days = []; model.snapshot.log_matches = []; model.snapshot.shared_session_ids = []
+        let ui = AppModel(live: true)
+        LiveMatMindRuntime(model: model, ui: ui).sync()
+        XCTAssertEqual(ui.quickLogTechniques, [QuickLogTechnique(id: "guillotine", name: "Guillotine")])
+        XCTAssertEqual(ui.quickLogHitsByID[logID], [QuickLogHit(id: "guillotine", name: "Guillotine", count: 2)])
+    }
+
+    @MainActor func testExistingServerSettingsCannotEraseAnUnmergedDeviceCache() async throws {
+        let owner = UUID().uuidString.lowercased()
+        let storageKey = "matmonkeys.quickLogTechniques.\(owner)"
+        let recoveryKey = "matmonkeys.quickLogRecoveryMerge.v2.\(owner)"
+        let logID = UUID().uuidString.lowercased()
+        let cache: [String: Any] = [
+            "techniques": [["id": "guillotine", "name": "Guillotine"]],
+            "hitsByID": [logID: [["id": "guillotine", "name": "Guillotine", "count": 2]]]
+        ]
+        UserDefaults.standard.set(try JSONSerialization.data(withJSONObject: cache), forKey: storageKey)
+        defer {
+            UserDefaults.standard.removeObject(forKey: storageKey)
+            UserDefaults.standard.removeObject(forKey: recoveryKey)
+        }
+        let ui = AppModel(live: true), runtime = TrainingRuntimeStub()
+        ui.runtime = runtime
+        let log = QuickLog(id: logID, loggedOn: TrainingCalendar.key(Date()), loggedAt: Date(), timezone: "UTC")
+        ui.loadQuickLogTechniques(account: owner)
+        ui.quickLogs = [log]
+        XCTAssertTrue(ui.preservingLegacyQuickLogDetails)
+        ui.applyServerQuickLogs([log], serverDetailsAuthoritative: !ui.preservingLegacyQuickLogDetails)
+        XCTAssertEqual(ui.quickLogHitsByID[logID]?.first?.count, 2)
+
+        var migrationPayload: [String: Any] = [:]
+        var finish: CheckedContinuation<Bool, Never>?
+        let started = expectation(description: "Recovery merge started")
+        runtime.command = { operation, payload in
+            guard operation == "migrate_quick_log_details" else { return false }
+            migrationPayload = payload
+            started.fulfill()
+            return await withCheckedContinuation { finish = $0 }
+        }
+        ui.applyServerQuickLogTechniques([QuickLogTechnique(id: "armbar", name: "Armbar")], detailsAvailable: true)
+        await fulfillment(of: [started], timeout: 1)
+        XCTAssertEqual(ui.quickLogTechniques.map(\.name), ["Guillotine"], "Server settings wait for the recovery merge")
+        let logs = migrationPayload["logs"] as? [[String: Any]]
+        let hits = logs?.first?["hits"] as? [[String: Any]]
+        XCTAssertEqual(hits?.first?["name"] as? String, "Guillotine")
+        XCTAssertEqual(hits?.first?["count"] as? Int, 2)
+        let migration = try XCTUnwrap(ui.quickLogMigration)
+        finish?.resume(returning: true)
+        let migrated = await migration.value
+        XCTAssertTrue(migrated)
+        XCTAssertFalse(ui.preservingLegacyQuickLogDetails)
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: recoveryKey))
+    }
+
+    @MainActor func testLaterCountEditsAreSerializedToTheServer() async throws {
+        let ui = AppModel(live: true), runtime = TrainingRuntimeStub()
+        ui.runtime = runtime
+        ui.quickTrainingLogBackendAvailable = true
+        let log = QuickLog(id: UUID().uuidString.lowercased(), loggedOn: TrainingCalendar.key(Date()),
+                           loggedAt: Date(), timezone: "UTC")
+        ui.quickLogs = [log]
+        var savedCounts: [Int] = []
+        var finishFirst: CheckedContinuation<Bool, Never>?
+        let firstStarted = expectation(description: "First count save started")
+        runtime.command = { operation, payload in
+            guard operation == "save_quick_log_hits" else { return false }
+            let hits = payload["hits"] as? [[String: Any]] ?? []
+            savedCounts.append(hits.first?["count"] as? Int ?? 0)
+            if savedCounts.count == 1 {
+                firstStarted.fulfill()
+                return await withCheckedContinuation { finishFirst = $0 }
+            }
+            return true
+        }
+        ui.setQuickLogHits(log.id, counts: ["heel-hook": 2])
+        let save = try XCTUnwrap(ui.quickLogHitSaves[log.id])
+        await fulfillment(of: [firstStarted], timeout: 1)
+        ui.setQuickLogHits(log.id, counts: ["heel-hook": 3])
+        finishFirst?.resume(returning: true)
+        await save.value
+        XCTAssertEqual(savedCounts, [2, 3], "A slow earlier save cannot overwrite the latest count")
+        XCTAssertNil(ui.quickLogHitSaves[log.id])
     }
 
     @MainActor func testLiveSnapshotRecoversAndPersistsLegacyUppercaseHitKeys() throws {
@@ -5536,26 +6166,36 @@ extension TrainingCalendarTests {
         ui.runtime = runtime
         ui.quickTrainingLogBackendAvailable = true
         let day = Date()
+        let otherDay = TrainingCalendar.calendar.date(byAdding: .day, value: -1, to: day)!
+        let earlier = QuickLog(id: "earlier", loggedOn: TrainingCalendar.key(day), loggedAt: day.addingTimeInterval(-60), timezone: TimeZone.current.identifier)
         let log = QuickLog(id: "log", loggedOn: TrainingCalendar.key(day), loggedAt: day, timezone: TimeZone.current.identifier)
-        ui.quickLogs = [log]
+        let other = QuickLog(id: "other", loggedOn: TrainingCalendar.key(otherDay), loggedAt: otherDay, timezone: TimeZone.current.identifier)
+        ui.quickLogs = [earlier, log, other]
         let started = expectation(description: "Removal started")
         var resume: CheckedContinuation<Bool, Never>?
         var requests = 0
-        runtime.command = { operation, _ in
+        runtime.command = { operation, payload in
             XCTAssertEqual(operation, "delete_quick_log")
+            if payload["id"] as? String == other.id { return true }
             requests += 1; started.fulfill()
             return await withCheckedContinuation { resume = $0 }
         }
         let first = Task { await ui.removeLatestQuickLog(on: day) }
         await fulfillment(of: [started], timeout: 1)
+        XCTAssertFalse(ui.busy, "A slow removal must not lock the app")
+        XCTAssertFalse(ui.canRemoveQuickLog(on: day), "The remaining log cannot be removed until this request settles")
+        XCTAssertTrue(ui.canRemoveQuickLog(on: otherDay))
         let duplicate = await ui.removeLatestQuickLog(on: day)
         XCTAssertFalse(duplicate)
         XCTAssertEqual(requests, 1)
+        let otherRemoved = await ui.removeLatestQuickLog(on: otherDay)
+        XCTAssertTrue(otherRemoved, "Other days stay usable while a delete is stalled")
         resume?.resume(returning: false)
         let removed = await first.value
         XCTAssertFalse(removed)
-        XCTAssertEqual(ui.quickLogs, [log])
-        XCTAssertEqual(ui.entryCount(day), 1)
+        XCTAssertEqual(ui.quickLogs, [earlier, log])
+        XCTAssertEqual(ui.entryCount(day), 2)
+        XCTAssertTrue(ui.canRemoveQuickLog(on: day), "Failure restores removal for retry")
         XCTAssertFalse(ui.savingTraining)
     }
 }
@@ -6315,6 +6955,17 @@ final class FollowSuggestionTests: XCTestCase {
 
 final class RollCallTests: XCTestCase {
     @MainActor
+    func testOnboardingIntroductionsDoNotWaitForContactMatching() {
+        let ui = AppModel(live: false)
+        ui.isSignedIn = true
+        ui.onboardingRollCall = true
+
+        ui.beginOnboardingIntroductions()
+        XCTAssertTrue(ui.onboardingIntroductionVisible)
+        XCTAssertEqual(ui.onboardingIntroduction, .widgets)
+    }
+
+    @MainActor
     func testSearchFindsSavedNamesAndUsernames() {
         let dani = Person(id: "dani", name: "Daniela Ruiz", belt: .blue, stripes: 0, gym: "Northside", hue: .mint, username: "dani_rolls")
         let match = RollCallMatch(person: dani, contactName: "Coach Quỳnh/Lộc")
@@ -6417,23 +7068,15 @@ final class RollCallTests: XCTestCase {
     }
 
     @MainActor
-    func testOnboardingOpensRollCallWithTheSetupNumber() async throws {
+    func testOnboardingPresetStartsWithWidgetsInsteadOfRollCall() async throws {
         let ui = AppModel(live: false)
         ui.run(.onboardingRollCall)
-        XCTAssertEqual(ui.onboardingPhone, "+15550142233")
         try await Task.sleep(for: .seconds(1))
         XCTAssertTrue(ui.onboardingRollCall)
+        XCTAssertTrue(ui.onboardingIntroductionVisible)
+        XCTAssertEqual(ui.onboardingIntroduction, .widgets)
         ui.resetPeopleLookup()
         XCTAssertFalse(ui.onboardingRollCall)
-        XCTAssertNil(ui.onboardingPhone)
-    }
-
-    @MainActor
-    func testRollCallNamesCelebratePeople() {
-        XCTAssertEqual(RollCallScreen.names(["Dani"]), "Dani")
-        XCTAssertEqual(RollCallScreen.names(["Dani", "Marcus"]), "Dani & Marcus")
-        XCTAssertEqual(RollCallScreen.names(["Dani", "Marcus", "Priya"]), "Dani, Marcus & Priya")
-        XCTAssertEqual(RollCallScreen.names(["Dani", "Marcus", "Priya", "Jess", "Ali"]), "Dani, Marcus & 3 more")
     }
 
     // MARK: - Story share
@@ -6763,6 +7406,37 @@ final class OpenMatTests: XCTestCase {
         XCTAssertEqual(ticket.title, "Gym", "Older custom titles display the gym name")
     }
 
+    func testCancelledOpenMatBoardDecodingAndCompatibility() throws {
+        let legacy = Data(#"{"admin":false,"mine":[],"live":[],"review":[]}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(OpenMatBoardRows.self, from: legacy).cancelled)
+        let cancelled = Data(#"{"admin":false,"mine":[],"live":[],"review":[],"cancelled":[{"id":"m","status":"archived","next_on":"2026-11-14"}]}"#.utf8)
+        let rows = try JSONDecoder().decode(OpenMatBoardRows.self, from: cancelled)
+        XCTAssertEqual(rows.cancelled?.first?.id, "m")
+        XCTAssertEqual(rows.cancelled?.first?.text("status"), "archived")
+        XCTAssertTrue(rows.live.isEmpty)
+    }
+
+    @MainActor
+    func testCancelledOpenMatsStayOutsideDiscoveryAndDetails() async throws {
+        let ui = AppModel(live: false)
+        ui.reset()
+        await ui.loadOpenMats()
+        var cancelled = try XCTUnwrap(ui.openMatsNearby.first)
+        cancelled.status = .archived
+        cancelled.nextOn = "2026-11-14"
+        ui.openMatBoard.live.removeAll { $0.id == cancelled.id }
+        ui.openMatBoard.review.removeAll { $0.id == cancelled.id }
+        ui.openMatBoard.cancelled = [cancelled]
+        XCTAssertFalse(ui.openMatsNearby.contains { $0.id == cancelled.id })
+        XCTAssertNil(ui.openMat(cancelled.id), "Cancelled cards never resolve to details")
+        await ui.setOpenMatGoing(cancelled.id, true)
+        XCTAssertEqual(ui.openMatBoard.cancelled, [cancelled], "Joining cannot mutate a cancelled card")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let future = try XCTUnwrap(OpenMat.day("2027-01-01", calendar: calendar))
+        XCTAssertEqual(OpenMat.dayText(cancelled.nextDate(calendar: calendar, now: future), calendar: calendar), "2026-11-14")
+    }
+
     func testNotificationsOpenTheOpenMatScreens() {
         XCTAssertEqual(AppNotification.Kind(rawValue: "open_mat_live"), .openMatLive)
         XCTAssertEqual(AppNotification.destination(kind: .openMatLive, entityID: "m"), .openMatDetail(id: "m"), "Approval opens the open mat")
@@ -6859,5 +7533,73 @@ final class OpenMatTests: XCTestCase {
         XCTAssertEqual(sent.last?.1["id"] as? String, "existing")
 
         XCTAssertTrue(ui.openMatBoard.alerts, "City open mat alerts are on by default")
+    }
+}
+
+
+final class SessionInvitationLinkCacheTests: XCTestCase {
+    @MainActor func testReusesPreparedLinkAndRefreshesBeforeExpiry() async throws {
+        var now = Date()
+        let cache = SessionInvitationLinkCache(now: { now })
+        let url = try XCTUnwrap(URL(string: "https://mymatmonkey.com/session/test"))
+        var calls = 0
+        let fetch: @MainActor () async -> SessionInvitationLinkCache.Link? = {
+            calls += 1
+            return .init(url: url, expiresAt: now.addingTimeInterval(120))
+        }
+        let prepared = await cache.url(for: "session", owner: "host", fetch: fetch)
+        let shared = await cache.url(for: "session", owner: "host", fetch: fetch)
+        XCTAssertEqual(prepared, url)
+        XCTAssertEqual(shared, url)
+        XCTAssertEqual(calls, 1)
+        now = now.addingTimeInterval(61)
+        _ = await cache.url(for: "session", owner: "host", fetch: fetch)
+        XCTAssertEqual(calls, 2, "Refresh before the server's expiration, without extending it locally")
+    }
+
+    @MainActor func testPreparationAndTapShareOneRequest() async throws {
+        let cache = SessionInvitationLinkCache()
+        let url = try XCTUnwrap(URL(string: "https://mymatmonkey.com/session/test"))
+        var calls = 0
+        var release: CheckedContinuation<SessionInvitationLinkCache.Link?, Never>?
+        let fetch: @MainActor () async -> SessionInvitationLinkCache.Link? = {
+            calls += 1
+            return await withCheckedContinuation { release = $0 }
+        }
+        let preparation = Task { await cache.url(for: "session", owner: "host", fetch: fetch) }
+        while release == nil { await Task.yield() }
+        let tap = Task { await cache.url(for: "session", owner: "host", fetch: fetch) }
+        await Task.yield()
+        release?.resume(returning: .init(url: url, expiresAt: Date().addingTimeInterval(3600)))
+        let prepared = await preparation.value
+        let shared = await tap.value
+        XCTAssertEqual(prepared, url)
+        XCTAssertEqual(shared, url)
+        XCTAssertEqual(calls, 1)
+    }
+
+    @MainActor func testFailureRetriesAndSignOutDiscardsPendingResult() async throws {
+        let cache = SessionInvitationLinkCache()
+        let failed = await cache.url(for: "session", owner: "host") { nil }
+        XCTAssertNil(failed)
+        let url = try XCTUnwrap(URL(string: "https://mymatmonkey.com/session/test"))
+        var release: CheckedContinuation<SessionInvitationLinkCache.Link?, Never>?
+        let preparation = Task {
+            await cache.url(for: "session", owner: "host") {
+                await withCheckedContinuation { release = $0 }
+            }
+        }
+        while release == nil { await Task.yield() }
+        cache.reset(owner: nil)
+        release?.resume(returning: .init(url: url, expiresAt: Date().addingTimeInterval(3600)))
+        let stale = await preparation.value
+        XCTAssertNil(stale, "An old account's request must never return a shareable URL after sign-out")
+        var calls = 0
+        let retried = await cache.url(for: "session", owner: "other") {
+            calls += 1
+            return .init(url: url, expiresAt: Date().addingTimeInterval(3600))
+        }
+        XCTAssertEqual(retried, url)
+        XCTAssertEqual(calls, 1)
     }
 }

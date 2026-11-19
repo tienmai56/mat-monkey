@@ -7,13 +7,15 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		CA1E00000000000000000001 /* CalendarSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1E00000000000000000002 /* CalendarSyncTests.swift */; };
-		670A1C2D3E4F5A6B7C8D9E01 /* GoalVideoPreparation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670A1C2D3E4F5A6B7C8D9E02 /* GoalVideoPreparation.swift */; };
-		5708A1E2C3D4B5A6F7E8D901 /* StoryShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5708A1E2C3D4B5A6F7E8D902 /* StoryShare.swift */; };
-		670A1C2D3E4F5A6B7C8D9E11 /* GoalVideoPreparationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670A1C2D3E4F5A6B7C8D9E12 /* GoalVideoPreparationTests.swift */; };
+		53484152454C494E4B000001 /* SessionInvitationLinkCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53484152454C494E4B000002 /* SessionInvitationLinkCache.swift */; };
 		01A049C2A1DE317C6E2DBB0B /* SpeechRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 033943B6A8C0B326294C38AA /* SpeechRecognizer.swift */; };
 		01B84C0DA344D2644DC4C29B /* Bounty.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0234C4F8FEEA9BBC16BFD3B /* Bounty.swift */; };
 		09CFF7D809FA5BB1F920C67C /* Prototypes/MatMind/Resources/Fonts/Archivo-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = C755D63629D9085C443F6B20 /* Prototypes/MatMind/Resources/Fonts/Archivo-SemiBold.ttf */; };
+		0A3E4A7000000000000000A1 /* Prototypes/MatMind/App/OpenMats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A3E4A7000000000000000B1 /* Prototypes/MatMind/App/OpenMats.swift */; };
+		0A3E4A7000000000000000A2 /* Prototypes/MatMind/Features/OpenMats/OpenMatScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A3E4A7000000000000000B2 /* Prototypes/MatMind/Features/OpenMats/OpenMatScreens.swift */; };
+		4D4F4E5245560000000000A1 /* Prototypes/MatMind/App/MonthReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D4F4E5245560000000000A2 /* Prototypes/MatMind/App/MonthReview.swift */; };
+		4D4F4E5245560000000000B1 /* Prototypes/MatMind/Features/Review/MonthReviewScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D4F4E5245560000000000B2 /* Prototypes/MatMind/Features/Review/MonthReviewScreen.swift */; };
+		4D4F4E5245560000000000C1 /* MonthReviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D4F4E5245560000000000C2 /* MonthReviewTests.swift */; };
 		0D18DF5F7964D350AD729A8E /* MatMind/App/SocialAppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E713E7D58AE12AB67911BEC /* MatMind/App/SocialAppModel.swift */; };
 		0DE54D7785BC7738A8F06E1C /* AppSessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 081949FFBAFE072E686B9F07 /* AppSessionStore.swift */; };
 		111111111111111111111101 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 111111111111111111111001 /* AppDelegate.swift */; };
@@ -37,16 +39,32 @@
 		3E4C395C2F329E985632160A /* Prototypes/MatMind/Resources/Fonts/BricolageGrotesque-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A2C2F87274113D274AA096EC /* Prototypes/MatMind/Resources/Fonts/BricolageGrotesque-SemiBold.ttf */; };
 		3ED32CA4DBB2C3C26F1C678C /* MatMind/Archive/ArchiveZIP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86CDDF1DA3C5D7017C42F345 /* MatMind/Archive/ArchiveZIP.swift */; };
 		411A6AB4383E79A834E13374 /* Prototypes/MatMind/Features/Friends/FriendsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 349B61C14F9B845AB22E7FC7 /* Prototypes/MatMind/Features/Friends/FriendsScreen.swift */; };
-		C0A7AC7000000000000000A2 /* Prototypes/MatMind/Features/Friends/RollCallScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7AC7000000000000000B2 /* Prototypes/MatMind/Features/Friends/RollCallScreen.swift */; };
 		4E8C4801AFA9FB9AD61499B9 /* Styles.swift in Sources */ = {isa = PBXBuildFile; fileRef = E546412F93FBD09E706BD6AB /* Styles.swift */; };
 		517745A58AD9136DFC15CF3B /* Typography.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7E44B2498F4434DE59E9F1E /* Typography.swift */; };
 		54D3B17953837FAD83716ADD /* Prototypes/MatMind/Resources/Fonts/Archivo-Italic.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 9736CF16343FCB4B4578BA49 /* Prototypes/MatMind/Resources/Fonts/Archivo-Italic.ttf */; };
 		56E0DDC49F1697771BACDE9B /* MatMind/App/SocialPushCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AED48F3A8238BCA6049583B0 /* MatMind/App/SocialPushCoordinator.swift */; };
+		5708A1E2C3D4B5A6F7E8D901 /* Prototypes/MatMind/Features/Activity/StoryShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5708A1E2C3D4B5A6F7E8D902 /* Prototypes/MatMind/Features/Activity/StoryShare.swift */; };
+		57494447455400000000000C /* MatMonkeyWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 574944474554000000000002 /* MatMonkeyWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		574944474554000000000013 /* MatMonkeyWidgets/Shared/WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57494447455400000000000F /* MatMonkeyWidgets/Shared/WidgetSnapshot.swift */; };
+		574944474554000000000014 /* MatMonkeyWidgets/Shared/WidgetLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 574944474554000000000010 /* MatMonkeyWidgets/Shared/WidgetLinks.swift */; };
+		574944474554000000000015 /* Prototypes/MatMind/App/WidgetBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 574944474554000000000011 /* Prototypes/MatMind/App/WidgetBridge.swift */; };
+		574944474554000000000016 /* MatMonkeyWidgets/Shared/WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57494447455400000000000F /* MatMonkeyWidgets/Shared/WidgetSnapshot.swift */; };
+		574944474554000000000017 /* MatMonkeyWidgets/Shared/WidgetLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 574944474554000000000010 /* MatMonkeyWidgets/Shared/WidgetLinks.swift */; };
+		574944474554000000000018 /* Prototypes/MatMind/DesignSystem/Tokens/MMColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EAD3F47114F1098775D008D /* Prototypes/MatMind/DesignSystem/Tokens/MMColor.swift */; };
+		574944474554000000000019 /* Prototypes/MatMind/DesignSystem/Tokens/MMLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D58D28CC82097FBE1DB5BD5 /* Prototypes/MatMind/DesignSystem/Tokens/MMLayout.swift */; };
+		57494447455400000000001A /* IntentionalTrainingNotesTests/WidgetSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 574944474554000000000012 /* IntentionalTrainingNotesTests/WidgetSnapshotTests.swift */; };
+		574944474554000000000028 /* Prototypes/MatMind/Resources/Fonts/Archivo-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 69C76BB96D5C9F671AAF3EB4 /* Prototypes/MatMind/Resources/Fonts/Archivo-Regular.ttf */; };
+		574944474554000000000029 /* Prototypes/MatMind/Resources/Fonts/Archivo-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EFEC913CE37DAC65E5E79403 /* Prototypes/MatMind/Resources/Fonts/Archivo-Medium.ttf */; };
+		57494447455400000000002A /* Prototypes/MatMind/Resources/Fonts/Archivo-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = C755D63629D9085C443F6B20 /* Prototypes/MatMind/Resources/Fonts/Archivo-SemiBold.ttf */; };
+		57494447455400000000002B /* Prototypes/MatMind/Resources/Fonts/Archivo-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D4176253C4E816229200FDAC /* Prototypes/MatMind/Resources/Fonts/Archivo-Bold.ttf */; };
+		57494447455400000000002C /* Prototypes/MatMind/Resources/Fonts/BricolageGrotesque-ExtraBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 09FF8DEEBF13C1EF44E5C30C /* Prototypes/MatMind/Resources/Fonts/BricolageGrotesque-ExtraBold.ttf */; };
 		59C22185C8FCBF95BB4F07BA /* IntentionalTrainingNotesTests/LegacyArchiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F53A8B15C380716E617782C8 /* IntentionalTrainingNotesTests/LegacyArchiveTests.swift */; };
 		5D668E257A67457D6F4EAB52 /* Prototypes/MatMind/DesignSystem/Tokens/MMLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D58D28CC82097FBE1DB5BD5 /* Prototypes/MatMind/DesignSystem/Tokens/MMLayout.swift */; };
 		5F161CE40162C3983A3F930F /* Prototypes/MatMind/DesignSystem/Components/Core.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8DFE4E09DC0870DE4471D2F /* Prototypes/MatMind/DesignSystem/Components/Core.swift */; };
 		60B79A8025ECF713E69E4B68 /* Prototypes/MatMind/App/AppShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8182F59E074E8D8CFAB263CA /* Prototypes/MatMind/App/AppShell.swift */; };
 		60DA466CBD10FC7443390CFA /* ReminderScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3384E529239898B88FDF77C /* ReminderScheduler.swift */; };
+		670A1C2D3E4F5A6B7C8D9E01 /* Prototypes/MatMind/Features/Goals/GoalVideoPreparation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670A1C2D3E4F5A6B7C8D9E02 /* Prototypes/MatMind/Features/Goals/GoalVideoPreparation.swift */; };
+		670A1C2D3E4F5A6B7C8D9E11 /* IntentionalTrainingNotesTests/GoalVideoPreparationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670A1C2D3E4F5A6B7C8D9E12 /* IntentionalTrainingNotesTests/GoalVideoPreparationTests.swift */; };
 		6A804283A0F9BA9984C5CD91 /* Icons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57BB4BC0A82D0D4405E29438 /* Icons.swift */; };
 		6AB447E8948674C1E59C5AE8 /* Support.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ACD4063A060E2F84A640C3B /* Support.swift */; };
 		6D954EFFBC9F52A672B0B11E /* AddGoalSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F046496389680A172FAB118F /* AddGoalSheet.swift */; };
@@ -74,12 +92,9 @@
 		AEFAE8BCBA6A8DAFB2EBD3C0 /* Prototypes/MatMind/DesignSystem/Components/Navigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B68EAF4266303AB7F935C0F /* Prototypes/MatMind/DesignSystem/Components/Navigation.swift */; };
 		B0A7C3E1D2F4051627384901 /* Prototypes/MatMind/Features/Profile/MonkeyScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0A7C3E1D2F4051627384902 /* Prototypes/MatMind/Features/Profile/MonkeyScreens.swift */; };
 		B155B7B8427288AA79E95E6E /* Prototypes/MatMind/DesignSystem/Patterns/EmptyState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1774482F0CED9E9963BD30B1 /* Prototypes/MatMind/DesignSystem/Patterns/EmptyState.swift */; };
-		0A3E4A7000000000000000A1 /* Prototypes/MatMind/App/OpenMats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A3E4A7000000000000000B1 /* Prototypes/MatMind/App/OpenMats.swift */; };
-		0A3E4A7000000000000000A2 /* Prototypes/MatMind/Features/OpenMats/OpenMatScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A3E4A7000000000000000B2 /* Prototypes/MatMind/Features/OpenMats/OpenMatScreens.swift */; };
 		B15F6A784CA14D3B8E070101 /* Prototypes/MatMind/Features/Activity/QuickLogSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B15F6A784CA14D3B8E070102 /* Prototypes/MatMind/Features/Activity/QuickLogSheet.swift */; };
 		B15F6A784CA14D3B8E070201 /* Prototypes/MatMind/App/TechniqueTrend.swift in Sources */ = {isa = PBXBuildFile; fileRef = B15F6A784CA14D3B8E070202 /* Prototypes/MatMind/App/TechniqueTrend.swift */; };
 		B15F6A784CA14D3B8E070211 /* Prototypes/MatMind/Features/Profile/TechniqueStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = B15F6A784CA14D3B8E070212 /* Prototypes/MatMind/Features/Profile/TechniqueStats.swift */; };
-		C27A1E5D4B3F4A6E9D0C1101 /* Prototypes/MatMind/Features/Profile/TrainingCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = C27A1E5D4B3F4A6E9D0C1102 /* Prototypes/MatMind/Features/Profile/TrainingCalendar.swift */; };
 		B1C64B7570AA764BC692E0A9 /* Prototypes/MatMind/Resources/Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9F6A715634014148DD4B6D43 /* Prototypes/MatMind/Resources/Assets.xcassets */; };
 		B45F4CC0AB8F8930EDB010CF /* PlanTrainingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A32E4759B699C4010003F9AC /* PlanTrainingView.swift */; };
 		B5584A8CB9032C9DD2406D86 /* MainAppView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD914323941C4EEC5FA50258 /* MainAppView.swift */; };
@@ -87,9 +102,15 @@
 		BAEAE9AF94C5DC808586CF54 /* Prototypes/MatMind/Resources/Fonts/BricolageGrotesque-ExtraBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 09FF8DEEBF13C1EF44E5C30C /* Prototypes/MatMind/Resources/Fonts/BricolageGrotesque-ExtraBold.ttf */; };
 		BB6C43A5B9E5A882A0496919 /* SharedViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27384C12B79721CB36EB3316 /* SharedViews.swift */; };
 		BDD14C2F966F605858BD2F87 /* Onboarding.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5278404089CCE534F92E5776 /* Onboarding.swift */; };
+		C0A7AC7000000000000000A1 /* Prototypes/MatMind/App/ContactRollCall.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7AC7000000000000000B1 /* Prototypes/MatMind/App/ContactRollCall.swift */; };
+		C0A7AC7000000000000000A2 /* Prototypes/MatMind/Features/Friends/RollCallScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7AC7000000000000000B2 /* Prototypes/MatMind/Features/Friends/RollCallScreen.swift */; };
+		C0A7CA1000000000000000A1 /* Prototypes/MatMind/App/CalendarSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7CA1000000000000000B1 /* Prototypes/MatMind/App/CalendarSync.swift */; };
+		C0A7CA1000000000000000A2 /* Prototypes/MatMind/Features/Profile/CalendarSyncSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7CA1000000000000000B2 /* Prototypes/MatMind/Features/Profile/CalendarSyncSection.swift */; };
 		C17CECE33D411E2E731351C7 /* Prototypes/MatMind/Resources/Fonts/Archivo-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EFEC913CE37DAC65E5E79403 /* Prototypes/MatMind/Resources/Fonts/Archivo-Medium.ttf */; };
+		C27A1E5D4B3F4A6E9D0C1101 /* Prototypes/MatMind/Features/Profile/TrainingCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = C27A1E5D4B3F4A6E9D0C1102 /* Prototypes/MatMind/Features/Profile/TrainingCalendar.swift */; };
 		C39243EBA250774B3CD86259 /* SettingsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D66F43B18776CD6B84EED920 /* SettingsViews.swift */; };
 		C9BD42D8B7BC9FD900041C27 /* MonthStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD4F4F94851A7CF714C53D76 /* MonthStats.swift */; };
+		CA1E00000000000000000001 /* CalendarSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1E00000000000000000002 /* CalendarSyncTests.swift */; };
 		CB6E41B5B2D8AFD2988CF741 /* TrainingModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37B94804BDF66C5DD8081BDB /* TrainingModels.swift */; };
 		CB8E4B28A4C0519555A163D6 /* Prototypes/MatMind/Resources/Fonts/BricolageGrotesque-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 977657C94B85D16C36551670 /* Prototypes/MatMind/Resources/Fonts/BricolageGrotesque-Bold.ttf */; };
 		CB9ED1764ABD5878E974C9DE /* MatMind/Data/BackendClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAA0DC92F3E2740105EDE4FE /* MatMind/Data/BackendClient.swift */; };
@@ -105,9 +126,6 @@
 		DA38EE2FD93B0A143C11A5B6 /* Prototypes/MatMind/App/ComponentGallery.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEE9B88C33A25FA4D029D153 /* Prototypes/MatMind/App/ComponentGallery.swift */; };
 		DB6A424926194000D4A45D5C /* MatMind/Archive/LegacyArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 411C0E0A78A2D7E8B74814FF /* MatMind/Archive/LegacyArchive.swift */; };
 		E4B306F2B5F6EDB2F343874D /* Prototypes/MatMind/App/TrainingFocus.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA475D8E9179524D5255ADB4 /* Prototypes/MatMind/App/TrainingFocus.swift */; };
-		C0A7AC7000000000000000A1 /* Prototypes/MatMind/App/ContactRollCall.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7AC7000000000000000B1 /* Prototypes/MatMind/App/ContactRollCall.swift */; };
-		C0A7CA1000000000000000A1 /* Prototypes/MatMind/App/CalendarSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7CA1000000000000000B1 /* Prototypes/MatMind/App/CalendarSync.swift */; };
-		C0A7CA1000000000000000A2 /* Prototypes/MatMind/Features/Profile/CalendarSyncSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A7CA1000000000000000B2 /* Prototypes/MatMind/Features/Profile/CalendarSyncSection.swift */; };
 		E51C4262A228ACD9BEBE661E /* KeychainAccountStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EC84A54BEC8701A1983BFA0 /* KeychainAccountStore.swift */; };
 		E749E3039BA705AB9E8CF0FA /* Prototypes/MatMind/App/Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52E20B8D3C7F9EF3DCD41EDA /* Prototypes/MatMind/App/Models.swift */; };
 		EA2A2EB09E5B6D261ED2496B /* Prototypes/MatMind/Resources/Fonts/JetBrainsMono-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 6C53363CF4C8897E20849676 /* Prototypes/MatMind/Resources/Fonts/JetBrainsMono-SemiBold.ttf */; };
@@ -129,20 +147,6 @@
 		FCC34BEEAFE4315EC462E806 /* EditGoalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34054973AF74DF97EC9FB9E7 /* EditGoalView.swift */; };
 		FDA08AA9543940DFA3D16F7A /* MatMind/App/MatMindRoot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BED19C66D014F69CB85DAF1 /* MatMind/App/MatMindRoot.swift */; };
 		FF9D41E4984D999850CCDA56 /* NotebookMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBD748A9B80AF0639DDEF66B /* NotebookMigration.swift */; };
-		574944474554000000000013 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57494447455400000000000F /* WidgetSnapshot.swift */; };
-		574944474554000000000014 /* WidgetLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 574944474554000000000010 /* WidgetLinks.swift */; };
-		574944474554000000000015 /* WidgetBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 574944474554000000000011 /* WidgetBridge.swift */; };
-		574944474554000000000016 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57494447455400000000000F /* WidgetSnapshot.swift */; };
-		574944474554000000000017 /* WidgetLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 574944474554000000000010 /* WidgetLinks.swift */; };
-		574944474554000000000018 /* MMColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EAD3F47114F1098775D008D /* MMColor.swift */; };
-		574944474554000000000019 /* MMLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D58D28CC82097FBE1DB5BD5 /* MMLayout.swift */; };
-		57494447455400000000001A /* WidgetSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 574944474554000000000012 /* WidgetSnapshotTests.swift */; };
-		57494447455400000000000C /* MatMonkeyWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 574944474554000000000002 /* MatMonkeyWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
-		574944474554000000000028 /* Archivo-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 69C76BB96D5C9F671AAF3EB4 /* Archivo-Regular.ttf */; };
-		574944474554000000000029 /* Archivo-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EFEC913CE37DAC65E5E79403 /* Archivo-Medium.ttf */; };
-		57494447455400000000002A /* Archivo-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = C755D63629D9085C443F6B20 /* Archivo-SemiBold.ttf */; };
-		57494447455400000000002B /* Archivo-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D4176253C4E816229200FDAC /* Archivo-Bold.ttf */; };
-		57494447455400000000002C /* BricolageGrotesque-ExtraBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 09FF8DEEBF13C1EF44E5C30C /* BricolageGrotesque-ExtraBold.ttf */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -177,16 +181,18 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		CA1E00000000000000000002 /* CalendarSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarSyncTests.swift; sourceTree = "<group>"; };
-		670A1C2D3E4F5A6B7C8D9E02 /* GoalVideoPreparation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Goals/GoalVideoPreparation.swift; sourceTree = SOURCE_ROOT; };
-		5708A1E2C3D4B5A6F7E8D902 /* StoryShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Activity/StoryShare.swift; sourceTree = SOURCE_ROOT; };
-		670A1C2D3E4F5A6B7C8D9E12 /* GoalVideoPreparationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntentionalTrainingNotesTests/GoalVideoPreparationTests.swift; sourceTree = SOURCE_ROOT; };
+		53484152454C494E4B000002 /* SessionInvitationLinkCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/App/SessionInvitationLinkCache.swift; sourceTree = SOURCE_ROOT; };
 		00D9410DAE471A52E02E873C /* Formatters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Formatters.swift; path = IntentionalTrainingNotes/Core/Foundation/Formatters.swift; sourceTree = SOURCE_ROOT; };
 		01874984A7A67C246DE559D8 /* AppTypography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppTypography.swift; path = IntentionalTrainingNotes/Core/DesignSystem/AppTypography.swift; sourceTree = SOURCE_ROOT; };
 		033943B6A8C0B326294C38AA /* SpeechRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SpeechRecognizer.swift; path = IntentionalTrainingNotes/Core/Services/SpeechRecognizer.swift; sourceTree = SOURCE_ROOT; };
 		081949FFBAFE072E686B9F07 /* AppSessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppSessionStore.swift; path = IntentionalTrainingNotes/Core/Stores/AppSessionStore.swift; sourceTree = SOURCE_ROOT; };
 		09EED90C8E8CA5985FBA5243 /* Prototypes/MatMind/Features/Friends/QRScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Friends/QRScreen.swift; sourceTree = SOURCE_ROOT; };
 		09FF8DEEBF13C1EF44E5C30C /* Prototypes/MatMind/Resources/Fonts/BricolageGrotesque-ExtraBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Prototypes/MatMind/Resources/Fonts/BricolageGrotesque-ExtraBold.ttf"; sourceTree = SOURCE_ROOT; };
+		0A3E4A7000000000000000B1 /* Prototypes/MatMind/App/OpenMats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/App/OpenMats.swift; sourceTree = SOURCE_ROOT; };
+		0A3E4A7000000000000000B2 /* Prototypes/MatMind/Features/OpenMats/OpenMatScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/OpenMats/OpenMatScreens.swift; sourceTree = SOURCE_ROOT; };
+		4D4F4E5245560000000000A2 /* Prototypes/MatMind/App/MonthReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/App/MonthReview.swift; sourceTree = SOURCE_ROOT; };
+		4D4F4E5245560000000000B2 /* Prototypes/MatMind/Features/Review/MonthReviewScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Review/MonthReviewScreen.swift; sourceTree = SOURCE_ROOT; };
+		4D4F4E5245560000000000C2 /* MonthReviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonthReviewTests.swift; sourceTree = "<group>"; };
 		0D58D28CC82097FBE1DB5BD5 /* Prototypes/MatMind/DesignSystem/Tokens/MMLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/DesignSystem/Tokens/MMLayout.swift; sourceTree = SOURCE_ROOT; };
 		0F274C908A3954EC933DE3B3 /* NotebookPersistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NotebookPersistence.swift; path = IntentionalTrainingNotes/Core/Persistence/NotebookPersistence.swift; sourceTree = SOURCE_ROOT; };
 		111111111111111111111001 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
@@ -207,7 +213,6 @@
 		34054973AF74DF97EC9FB9E7 /* EditGoalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = EditGoalView.swift; path = IntentionalTrainingNotes/Features/Goals/EditGoalView.swift; sourceTree = SOURCE_ROOT; };
 		348BD8E8056701917AE42710 /* Prototypes/MatMind/Features/Complete/CompleteScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Complete/CompleteScreen.swift; sourceTree = SOURCE_ROOT; };
 		349B61C14F9B845AB22E7FC7 /* Prototypes/MatMind/Features/Friends/FriendsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Friends/FriendsScreen.swift; sourceTree = SOURCE_ROOT; };
-		C0A7AC7000000000000000B2 /* Prototypes/MatMind/Features/Friends/RollCallScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Friends/RollCallScreen.swift; sourceTree = SOURCE_ROOT; };
 		37864580BA5D4B9811E21CC8 /* AuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AuthService.swift; path = IntentionalTrainingNotes/Core/Services/AuthService.swift; sourceTree = SOURCE_ROOT; };
 		37B94804BDF66C5DD8081BDB /* TrainingModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TrainingModels.swift; path = IntentionalTrainingNotes/Core/Models/TrainingModels.swift; sourceTree = SOURCE_ROOT; };
 		37C9882DBABB2AC2D47FD25F /* Prototypes/MatMind/DesignSystem/Tokens/MMTypography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/DesignSystem/Tokens/MMTypography.swift; sourceTree = SOURCE_ROOT; };
@@ -222,6 +227,12 @@
 		5278404089CCE534F92E5776 /* Onboarding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Onboarding.swift; path = IntentionalTrainingNotes/Features/Onboarding/Onboarding.swift; sourceTree = SOURCE_ROOT; };
 		52E20B8D3C7F9EF3DCD41EDA /* Prototypes/MatMind/App/Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/App/Models.swift; sourceTree = SOURCE_ROOT; };
 		534C4A4A8F5712500788773C /* NetworkStatusStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NetworkStatusStore.swift; path = IntentionalTrainingNotes/Core/Services/NetworkStatusStore.swift; sourceTree = SOURCE_ROOT; };
+		5708A1E2C3D4B5A6F7E8D902 /* Prototypes/MatMind/Features/Activity/StoryShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Activity/StoryShare.swift; sourceTree = SOURCE_ROOT; };
+		574944474554000000000002 /* MatMonkeyWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MatMonkeyWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		57494447455400000000000F /* MatMonkeyWidgets/Shared/WidgetSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatMonkeyWidgets/Shared/WidgetSnapshot.swift; sourceTree = SOURCE_ROOT; };
+		574944474554000000000010 /* MatMonkeyWidgets/Shared/WidgetLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatMonkeyWidgets/Shared/WidgetLinks.swift; sourceTree = SOURCE_ROOT; };
+		574944474554000000000011 /* Prototypes/MatMind/App/WidgetBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/App/WidgetBridge.swift; sourceTree = SOURCE_ROOT; };
+		574944474554000000000012 /* IntentionalTrainingNotesTests/WidgetSnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntentionalTrainingNotesTests/WidgetSnapshotTests.swift; sourceTree = SOURCE_ROOT; };
 		57BB4BC0A82D0D4405E29438 /* Icons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Icons.swift; path = IntentionalTrainingNotes/Core/DesignSystem/Icons.swift; sourceTree = SOURCE_ROOT; };
 		5D97BD0D27AB580CB8A20980 /* Prototypes/MatMind/Features/Create/CreateScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Create/CreateScreen.swift; sourceTree = SOURCE_ROOT; };
 		5E713E7D58AE12AB67911BEC /* MatMind/App/SocialAppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatMind/App/SocialAppModel.swift; sourceTree = SOURCE_ROOT; };
@@ -229,6 +240,8 @@
 		5EC84A54BEC8701A1983BFA0 /* KeychainAccountStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = KeychainAccountStore.swift; path = IntentionalTrainingNotes/Core/Persistence/KeychainAccountStore.swift; sourceTree = SOURCE_ROOT; };
 		5F5144D590323BEFB368EA1C /* ActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ActivityView.swift; path = IntentionalTrainingNotes/Shared/ActivityView.swift; sourceTree = SOURCE_ROOT; };
 		60F147CF8701015D9FA2778D /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HomeView.swift; path = IntentionalTrainingNotes/Features/Home/HomeView.swift; sourceTree = SOURCE_ROOT; };
+		670A1C2D3E4F5A6B7C8D9E02 /* Prototypes/MatMind/Features/Goals/GoalVideoPreparation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Goals/GoalVideoPreparation.swift; sourceTree = SOURCE_ROOT; };
+		670A1C2D3E4F5A6B7C8D9E12 /* IntentionalTrainingNotesTests/GoalVideoPreparationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntentionalTrainingNotesTests/GoalVideoPreparationTests.swift; sourceTree = SOURCE_ROOT; };
 		6853435CA176C81CBE8EFADF /* GoalListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GoalListView.swift; path = IntentionalTrainingNotes/Features/Goals/GoalListView.swift; sourceTree = SOURCE_ROOT; };
 		69C76BB96D5C9F671AAF3EB4 /* Prototypes/MatMind/Resources/Fonts/Archivo-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Prototypes/MatMind/Resources/Fonts/Archivo-Regular.ttf"; sourceTree = SOURCE_ROOT; };
 		6B68EAF4266303AB7F935C0F /* Prototypes/MatMind/DesignSystem/Components/Navigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/DesignSystem/Components/Navigation.swift; sourceTree = SOURCE_ROOT; };
@@ -259,22 +272,22 @@
 		AD4F4F94851A7CF714C53D76 /* MonthStats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MonthStats.swift; path = IntentionalTrainingNotes/Features/Stats/MonthStats.swift; sourceTree = SOURCE_ROOT; };
 		AED48F3A8238BCA6049583B0 /* MatMind/App/SocialPushCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatMind/App/SocialPushCoordinator.swift; sourceTree = SOURCE_ROOT; };
 		B0A7C3E1D2F4051627384902 /* Prototypes/MatMind/Features/Profile/MonkeyScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Profile/MonkeyScreens.swift; sourceTree = SOURCE_ROOT; };
-		0A3E4A7000000000000000B1 /* Prototypes/MatMind/App/OpenMats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/App/OpenMats.swift; sourceTree = SOURCE_ROOT; };
-		0A3E4A7000000000000000B2 /* Prototypes/MatMind/Features/OpenMats/OpenMatScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/OpenMats/OpenMatScreens.swift; sourceTree = SOURCE_ROOT; };
 		B15F6A784CA14D3B8E070102 /* Prototypes/MatMind/Features/Activity/QuickLogSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Activity/QuickLogSheet.swift; sourceTree = SOURCE_ROOT; };
 		B15F6A784CA14D3B8E070202 /* Prototypes/MatMind/App/TechniqueTrend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/App/TechniqueTrend.swift; sourceTree = SOURCE_ROOT; };
 		B15F6A784CA14D3B8E070212 /* Prototypes/MatMind/Features/Profile/TechniqueStats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Profile/TechniqueStats.swift; sourceTree = SOURCE_ROOT; };
-		C27A1E5D4B3F4A6E9D0C1102 /* Prototypes/MatMind/Features/Profile/TrainingCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Profile/TrainingCalendar.swift; sourceTree = SOURCE_ROOT; };
 		B7294687A3A9918588C4CBAE /* StatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StatView.swift; path = IntentionalTrainingNotes/Features/Stats/StatView.swift; sourceTree = SOURCE_ROOT; };
 		B8E24E279FD368FAEE345E24 /* BountyViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = BountyViews.swift; path = IntentionalTrainingNotes/Features/Bounty/BountyViews.swift; sourceTree = SOURCE_ROOT; };
-		C0C54DC883CF40FD83AEE754 /* GoalDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GoalDetailView.swift; path = IntentionalTrainingNotes/Features/Goals/GoalDetailView.swift; sourceTree = SOURCE_ROOT; };
-		C1CF40F5AAB7DF206F5732D6 /* NotebookStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NotebookStore.swift; path = IntentionalTrainingNotes/Core/Stores/NotebookStore.swift; sourceTree = SOURCE_ROOT; };
-		C3384E529239898B88FDF77C /* ReminderScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ReminderScheduler.swift; path = IntentionalTrainingNotes/Core/Services/ReminderScheduler.swift; sourceTree = SOURCE_ROOT; };
-		C755D63629D9085C443F6B20 /* Prototypes/MatMind/Resources/Fonts/Archivo-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Prototypes/MatMind/Resources/Fonts/Archivo-SemiBold.ttf"; sourceTree = SOURCE_ROOT; };
-		CA475D8E9179524D5255ADB4 /* Prototypes/MatMind/App/TrainingFocus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/App/TrainingFocus.swift; sourceTree = SOURCE_ROOT; };
 		C0A7AC7000000000000000B1 /* Prototypes/MatMind/App/ContactRollCall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/App/ContactRollCall.swift; sourceTree = SOURCE_ROOT; };
+		C0A7AC7000000000000000B2 /* Prototypes/MatMind/Features/Friends/RollCallScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Friends/RollCallScreen.swift; sourceTree = SOURCE_ROOT; };
 		C0A7CA1000000000000000B1 /* Prototypes/MatMind/App/CalendarSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/App/CalendarSync.swift; sourceTree = SOURCE_ROOT; };
 		C0A7CA1000000000000000B2 /* Prototypes/MatMind/Features/Profile/CalendarSyncSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Profile/CalendarSyncSection.swift; sourceTree = SOURCE_ROOT; };
+		C0C54DC883CF40FD83AEE754 /* GoalDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GoalDetailView.swift; path = IntentionalTrainingNotes/Features/Goals/GoalDetailView.swift; sourceTree = SOURCE_ROOT; };
+		C1CF40F5AAB7DF206F5732D6 /* NotebookStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NotebookStore.swift; path = IntentionalTrainingNotes/Core/Stores/NotebookStore.swift; sourceTree = SOURCE_ROOT; };
+		C27A1E5D4B3F4A6E9D0C1102 /* Prototypes/MatMind/Features/Profile/TrainingCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/Features/Profile/TrainingCalendar.swift; sourceTree = SOURCE_ROOT; };
+		C3384E529239898B88FDF77C /* ReminderScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ReminderScheduler.swift; path = IntentionalTrainingNotes/Core/Services/ReminderScheduler.swift; sourceTree = SOURCE_ROOT; };
+		C755D63629D9085C443F6B20 /* Prototypes/MatMind/Resources/Fonts/Archivo-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Prototypes/MatMind/Resources/Fonts/Archivo-SemiBold.ttf"; sourceTree = SOURCE_ROOT; };
+		CA1E00000000000000000002 /* CalendarSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarSyncTests.swift; sourceTree = "<group>"; };
+		CA475D8E9179524D5255ADB4 /* Prototypes/MatMind/App/TrainingFocus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/App/TrainingFocus.swift; sourceTree = SOURCE_ROOT; };
 		CAA0DC92F3E2740105EDE4FE /* MatMind/Data/BackendClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatMind/Data/BackendClient.swift; sourceTree = SOURCE_ROOT; };
 		CBF3A4A0210818A1E7017D69 /* Prototypes/MatMind/App/DemoPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prototypes/MatMind/App/DemoPanel.swift; sourceTree = SOURCE_ROOT; };
 		CDF443869EF35C5563141DBA /* ReflectionQuotesSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ReflectionQuotesSheet.swift; path = IntentionalTrainingNotes/Features/Stats/ReflectionQuotesSheet.swift; sourceTree = SOURCE_ROOT; };
@@ -303,11 +316,6 @@
 		FA00FA00FA00FA00FA000021 /* PlannedSessionCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlannedSessionCard.swift; path = IntentionalTrainingNotes/Features/Home/PlannedSessionCard.swift; sourceTree = SOURCE_ROOT; };
 		FA00FA00FA00FA00FA000102 /* Prototypes/MatMind/PreviewAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Prototypes/MatMind/PreviewAssets.xcassets; sourceTree = SOURCE_ROOT; };
 		FBD748A9B80AF0639DDEF66B /* NotebookMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NotebookMigration.swift; path = IntentionalTrainingNotes/Core/Persistence/NotebookMigration.swift; sourceTree = SOURCE_ROOT; };
-		574944474554000000000002 /* MatMonkeyWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MatMonkeyWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		57494447455400000000000F /* WidgetSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MatMonkeyWidgets/Shared/WidgetSnapshot.swift"; sourceTree = SOURCE_ROOT; };
-		574944474554000000000010 /* WidgetLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MatMonkeyWidgets/Shared/WidgetLinks.swift"; sourceTree = SOURCE_ROOT; };
-		574944474554000000000011 /* WidgetBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Prototypes/MatMind/App/WidgetBridge.swift"; sourceTree = SOURCE_ROOT; };
-		574944474554000000000012 /* WidgetSnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "IntentionalTrainingNotesTests/WidgetSnapshotTests.swift"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -315,7 +323,6 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
-				MatMonkeyWidgets.entitlements,
 			);
 			target = 574944474554000000000001 /* MatMonkeyWidgets */;
 		};
@@ -407,6 +414,7 @@
 			children = (
 				111111111111111111111005 /* IntentionalTrainingNotesTests.swift */,
 				CA1E00000000000000000002 /* CalendarSyncTests.swift */,
+				4D4F4E5245560000000000C2 /* MonthReviewTests.swift */,
 			);
 			path = IntentionalTrainingNotesTests;
 			sourceTree = "<group>";
@@ -553,7 +561,11 @@
 				D4176253C4E816229200FDAC /* Prototypes/MatMind/Resources/Fonts/Archivo-Bold.ttf */,
 				977657C94B85D16C36551670 /* Prototypes/MatMind/Resources/Fonts/BricolageGrotesque-Bold.ttf */,
 				F53A8B15C380716E617782C8 /* IntentionalTrainingNotesTests/LegacyArchiveTests.swift */,
-				670A1C2D3E4F5A6B7C8D9E12 /* GoalVideoPreparationTests.swift */,
+				670A1C2D3E4F5A6B7C8D9E12 /* IntentionalTrainingNotesTests/GoalVideoPreparationTests.swift */,
+				57494447455400000000000F /* MatMonkeyWidgets/Shared/WidgetSnapshot.swift */,
+				574944474554000000000010 /* MatMonkeyWidgets/Shared/WidgetLinks.swift */,
+				574944474554000000000011 /* Prototypes/MatMind/App/WidgetBridge.swift */,
+				574944474554000000000012 /* IntentionalTrainingNotesTests/WidgetSnapshotTests.swift */,
 			);
 			name = "Recovered References";
 			sourceTree = "<group>";
@@ -596,6 +608,7 @@
 			isa = PBXGroup;
 			children = (
 				F6F3AF58A9C8BAFFE9919648 /* Prototypes/MatMind/App/AppModel.swift */,
+				53484152454C494E4B000002 /* SessionInvitationLinkCache.swift */,
 				8182F59E074E8D8CFAB263CA /* Prototypes/MatMind/App/AppShell.swift */,
 				DEE9B88C33A25FA4D029D153 /* Prototypes/MatMind/App/ComponentGallery.swift */,
 				CBF3A4A0210818A1E7017D69 /* Prototypes/MatMind/App/DemoPanel.swift */,
@@ -612,6 +625,8 @@
 				B15F6A784CA14D3B8E070212 /* Prototypes/MatMind/Features/Profile/TechniqueStats.swift */,
 				C27A1E5D4B3F4A6E9D0C1102 /* Prototypes/MatMind/Features/Profile/TrainingCalendar.swift */,
 				B15F6A784CA14D3B8E070202 /* Prototypes/MatMind/App/TechniqueTrend.swift */,
+				4D4F4E5245560000000000B2 /* Prototypes/MatMind/Features/Review/MonthReviewScreen.swift */,
+				4D4F4E5245560000000000A2 /* Prototypes/MatMind/App/MonthReview.swift */,
 				348BD8E8056701917AE42710 /* Prototypes/MatMind/Features/Complete/CompleteScreen.swift */,
 				5D97BD0D27AB580CB8A20980 /* Prototypes/MatMind/Features/Create/CreateScreen.swift */,
 				8E011F642F514AAEA036CD02 /* Prototypes/MatMind/Features/Create/SessionDaySelection.swift */,
@@ -628,8 +643,8 @@
 				D7F285EF93474C48B1273D02 /* Prototypes/MatMind/Features/Training/ParticipantPhotoComposer.swift */,
 				6F0A1C2D3E4F5A6B7C8D9E02 /* Prototypes/MatMind/Features/Goals/GoalsScreen.swift */,
 				6F0A1C2D3E4F5A6B7C8D9E12 /* Prototypes/MatMind/Features/Goals/GoalSharing.swift */,
-				670A1C2D3E4F5A6B7C8D9E02 /* GoalVideoPreparation.swift */,
-				5708A1E2C3D4B5A6F7E8D902 /* StoryShare.swift */,
+				670A1C2D3E4F5A6B7C8D9E02 /* Prototypes/MatMind/Features/Goals/GoalVideoPreparation.swift */,
+				5708A1E2C3D4B5A6F7E8D902 /* Prototypes/MatMind/Features/Activity/StoryShare.swift */,
 				422A1AEEAD6C015FED0939DF /* Prototypes/MatMind/Features/Welcome/WelcomeScreen.swift */,
 			);
 			name = "Shared Mat Monkey UI";
@@ -826,15 +841,15 @@
 					111111111111111111111201 = {
 						CreatedOnToolsVersion = 16.0;
 					};
+					111111111111111111111202 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = 111111111111111111111201;
+					};
 					4D4D50524F544F0000000004 = {
 						CreatedOnToolsVersion = 26.0;
 					};
 					574944474554000000000001 = {
 						CreatedOnToolsVersion = 26.0;
-					};
-					111111111111111111111202 = {
-						CreatedOnToolsVersion = 16.0;
-						TestTargetID = 111111111111111111111201;
 					};
 				};
 			};
@@ -904,11 +919,11 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				574944474554000000000028 /* Archivo-Regular.ttf in Resources */,
-				574944474554000000000029 /* Archivo-Medium.ttf in Resources */,
-				57494447455400000000002A /* Archivo-SemiBold.ttf in Resources */,
-				57494447455400000000002B /* Archivo-Bold.ttf in Resources */,
-				57494447455400000000002C /* BricolageGrotesque-ExtraBold.ttf in Resources */,
+				574944474554000000000028 /* Prototypes/MatMind/Resources/Fonts/Archivo-Regular.ttf in Resources */,
+				574944474554000000000029 /* Prototypes/MatMind/Resources/Fonts/Archivo-Medium.ttf in Resources */,
+				57494447455400000000002A /* Prototypes/MatMind/Resources/Fonts/Archivo-SemiBold.ttf in Resources */,
+				57494447455400000000002B /* Prototypes/MatMind/Resources/Fonts/Archivo-Bold.ttf in Resources */,
+				57494447455400000000002C /* Prototypes/MatMind/Resources/Fonts/BricolageGrotesque-ExtraBold.ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -919,10 +934,11 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				574944474554000000000013 /* WidgetSnapshot.swift in Sources */,
-				574944474554000000000014 /* WidgetLinks.swift in Sources */,
-				574944474554000000000015 /* WidgetBridge.swift in Sources */,
+				574944474554000000000013 /* MatMonkeyWidgets/Shared/WidgetSnapshot.swift in Sources */,
+				574944474554000000000014 /* MatMonkeyWidgets/Shared/WidgetLinks.swift in Sources */,
+				574944474554000000000015 /* Prototypes/MatMind/App/WidgetBridge.swift in Sources */,
 				1842720BC5932ACE459210FB /* Prototypes/MatMind/App/AppModel.swift in Sources */,
+				53484152454C494E4B000001 /* SessionInvitationLinkCache.swift in Sources */,
 				60B79A8025ECF713E69E4B68 /* Prototypes/MatMind/App/AppShell.swift in Sources */,
 				DA38EE2FD93B0A143C11A5B6 /* Prototypes/MatMind/App/ComponentGallery.swift in Sources */,
 				CD7589E04BF5DFE71060FB40 /* Prototypes/MatMind/App/DemoPanel.swift in Sources */,
@@ -939,6 +955,8 @@
 				B15F6A784CA14D3B8E070211 /* Prototypes/MatMind/Features/Profile/TechniqueStats.swift in Sources */,
 				C27A1E5D4B3F4A6E9D0C1101 /* Prototypes/MatMind/Features/Profile/TrainingCalendar.swift in Sources */,
 				B15F6A784CA14D3B8E070201 /* Prototypes/MatMind/App/TechniqueTrend.swift in Sources */,
+				4D4F4E5245560000000000B1 /* Prototypes/MatMind/Features/Review/MonthReviewScreen.swift in Sources */,
+				4D4F4E5245560000000000A1 /* Prototypes/MatMind/App/MonthReview.swift in Sources */,
 				2A7AAF37A22E06B2F714D488 /* Prototypes/MatMind/Features/Complete/CompleteScreen.swift in Sources */,
 				AB9B2BC30629B3A05BFD3C49 /* Prototypes/MatMind/Features/Create/CreateScreen.swift in Sources */,
 				8E011F642F514AAEA036CD01 /* Prototypes/MatMind/Features/Create/SessionDaySelection.swift in Sources */,
@@ -954,10 +972,9 @@
 				D7F285EF93474C48B1273D01 /* Prototypes/MatMind/Features/Training/ParticipantPhotoComposer.swift in Sources */,
 				6F0A1C2D3E4F5A6B7C8D9E01 /* Prototypes/MatMind/Features/Goals/GoalsScreen.swift in Sources */,
 				6F0A1C2D3E4F5A6B7C8D9E11 /* Prototypes/MatMind/Features/Goals/GoalSharing.swift in Sources */,
-				670A1C2D3E4F5A6B7C8D9E01 /* GoalVideoPreparation.swift in Sources */,
-				5708A1E2C3D4B5A6F7E8D901 /* StoryShare.swift in Sources */,
+				670A1C2D3E4F5A6B7C8D9E01 /* Prototypes/MatMind/Features/Goals/GoalVideoPreparation.swift in Sources */,
+				5708A1E2C3D4B5A6F7E8D901 /* Prototypes/MatMind/Features/Activity/StoryShare.swift in Sources */,
 				9BD7C9D1D6E4215CC06CA25C /* Prototypes/MatMind/Features/Welcome/WelcomeScreen.swift in Sources */,
-
 				111111111111111111111101 /* AppDelegate.swift in Sources */,
 				111111111111111111111102 /* SceneDelegate.swift in Sources */,
 				517745A58AD9136DFC15CF3B /* Typography.swift in Sources */,
@@ -1033,9 +1050,10 @@
 			files = (
 				111111111111111111111105 /* IntentionalTrainingNotesTests.swift in Sources */,
 				59C22185C8FCBF95BB4F07BA /* IntentionalTrainingNotesTests/LegacyArchiveTests.swift in Sources */,
-				670A1C2D3E4F5A6B7C8D9E11 /* GoalVideoPreparationTests.swift in Sources */,
-				57494447455400000000001A /* WidgetSnapshotTests.swift in Sources */,
+				670A1C2D3E4F5A6B7C8D9E11 /* IntentionalTrainingNotesTests/GoalVideoPreparationTests.swift in Sources */,
+				57494447455400000000001A /* IntentionalTrainingNotesTests/WidgetSnapshotTests.swift in Sources */,
 				CA1E00000000000000000001 /* CalendarSyncTests.swift in Sources */,
+				4D4F4E5245560000000000C1 /* MonthReviewTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1043,8 +1061,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				574944474554000000000016 /* WidgetSnapshot.swift in Sources */,
-				574944474554000000000017 /* WidgetLinks.swift in Sources */,
+				574944474554000000000016 /* MatMonkeyWidgets/Shared/WidgetSnapshot.swift in Sources */,
+				574944474554000000000017 /* MatMonkeyWidgets/Shared/WidgetLinks.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1052,8 +1070,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				574944474554000000000018 /* MMColor.swift in Sources */,
-				574944474554000000000019 /* MMLayout.swift in Sources */,
+				574944474554000000000018 /* Prototypes/MatMind/DesignSystem/Tokens/MMColor.swift in Sources */,
+				574944474554000000000019 /* Prototypes/MatMind/DesignSystem/Tokens/MMLayout.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1133,7 +1151,7 @@
 				CODE_SIGN_ENTITLEMENTS = MatMind/Configuration/MatMind.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 12;
 				DEVELOPMENT_TEAM = 9R4A2F8F94;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = IntentionalTrainingNotes/Info.plist;
@@ -1159,7 +1177,7 @@
 				CODE_SIGN_ENTITLEMENTS = MatMind/Configuration/MatMind.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 12;
 				DEVELOPMENT_TEAM = 9R4A2F8F94;
 				EXCLUDED_SOURCE_FILE_NAMES = (
 					"$(inherited)",

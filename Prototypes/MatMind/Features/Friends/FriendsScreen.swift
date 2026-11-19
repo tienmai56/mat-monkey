@@ -71,26 +71,6 @@ struct FriendsScreen: View {
             .padding(.horizontal, 16)
             .padding(.top, 4)
 
-            Button { mm.go(.rollCall) } label: {
-                HStack(spacing: 12) {
-                    MMIcon("users", size: 20, color: MMColor.ink900)
-                        .frame(width: 44, height: 44)
-                        .background(Circle().fill(MMColor.paper2))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Find your crew in your contacts").mmFont(.display, 16, tracking: -0.015, lineHeight: 1.2).foregroundStyle(MMColor.ink900)
-                        Text("See who in your phone already trains here.").mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
-                    }
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    MMIcon("chevron-right", size: 20, color: MMColor.textTertiary)
-                }
-                .padding(14)
-                .mmCardSurface()
-            }
-            .buttonStyle(MMPressStyle())
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-
             section("New friends", list: all.filter { $0.streak == 0 && $0.best == 0 })
             section("Keep it going", sub: "Weeks run Mon–Sun", list: all.filter { $0.streak > 0 && $0.thisWeek == .pending })
             section("Trained together this week", list: all.filter { $0.thisWeek == .done })
@@ -248,8 +228,7 @@ struct PeopleSearchScreen: View {
                 Text("Suggestions show up once your training partners have rolled with people you haven't met yet.")
                     .mmFont(.body, 15, lineHeight: 1.45).foregroundStyle(MMColor.textSecondary)
                     .multilineTextAlignment(.center)
-                MMButton("Check my contacts", iconLeft: "users") { mm.go(.rollCall) }
-                MMButton("Share my code", variant: .secondary, iconLeft: "qr-code") { mm.go(.qr()) }
+                MMButton("Share my code", iconLeft: "qr-code") { mm.go(.qr()) }
             }
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 32)
@@ -258,9 +237,6 @@ struct PeopleSearchScreen: View {
             LazyVStack(spacing: 0) {
                 ForEach(people) { PersonSearchRow(person: $0, showsBelt: false) }
             }
-            MMButton("Find your crew in your contacts", variant: .secondary, size: .sm, iconLeft: "users") { mm.go(.rollCall) }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 18)
             Text("Know someone's username? Search it above, or scan their code to follow them.")
                 .mmFont(.body, 13, lineHeight: 1.45).foregroundStyle(MMColor.textTertiary)
                 .multilineTextAlignment(.center)

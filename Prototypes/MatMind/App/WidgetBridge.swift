@@ -4,8 +4,7 @@ import WidgetKit
 /// App side of the home-screen widgets: builds the snapshot they read and routes their taps.
 /// Widgets never write data; the app saves, then republishes this snapshot.
 extension AppModel {
-    /// What Your rhythm and Next session show. Uses the same definitions as the app:
-    /// day entries match Stats › Your rhythm, sessions match Activity's Coming up.
+    /// Your rhythm counts quick logs only; Next session matches Activity's Coming up.
     func widgetSnapshot(now: Date = Date(), updatedAt: Date? = nil) -> WidgetSnapshot {
         guard isSignedIn else { return .signedOut }
         let calendar = TrainingCalendar.calendar
@@ -13,13 +12,8 @@ extension AppModel {
         if quickTrainingLogEnabled {
             for day in WidgetCalendar.weeks(13, endingAt: now, calendar: calendar).joined()
             where calendar.startOfDay(for: day) <= calendar.startOfDay(for: now) {
-                let count = entryCount(day)
+                let count = dayLogs(day).count
                 if count > 0 { entries[WidgetCalendar.key(day, calendar: calendar)] = count }
-            }
-        } else {
-            // Older backends: the read-only rhythm, one entry per past session you hosted or joined.
-            for date in rhythmSessionDates ?? [] where date <= now {
-                entries[WidgetCalendar.key(date, calendar: calendar), default: 0] += 1
             }
         }
 

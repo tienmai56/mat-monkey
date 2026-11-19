@@ -190,8 +190,8 @@ Nothing is written until **Add goal** / **Save goal**: picked photos are then sa
 
 ## Rich session links
 
-In the live app, a host's Upcoming → Share session action creates an invitation
-URL before opening the native share sheet, so messaging apps receive a URL they
+In the live app, a host's Upcoming → Share session action and the session detail
+share button create an invitation URL before opening the native share sheet, so messaging apps receive a URL they
 can preview. Other participants retain the plain-text session summary; this does
 not expand invitation permissions. Copy link uses the same URL generator. HTTPS
 previews require the staged rollout in `website-link-handoff/README.md`; custom

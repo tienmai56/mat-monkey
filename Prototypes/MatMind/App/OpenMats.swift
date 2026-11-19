@@ -178,6 +178,8 @@ struct OpenMatBoard: Equatable {
     var live: [OpenMat] = []
     /// Every submission an admin can act on.
     var review: [OpenMat] = []
+    /// Unpublished open mats for which you received a cancellation notification.
+    var cancelled: [OpenMat] = []
     /// Your home gym's city as the server last saved it, for "New open mat near you".
     var homeCity: String? = nil
     /// City alerts are enabled by default; there is no account-level switch.
@@ -281,6 +283,18 @@ enum PlaceCity {
 }
 
 extension AppModel {
+    /// Use the same invitation URL and sign-in continuation as a training link.
+    /// Copying or opening it never answers the recipient's attendance choice.
+    func copyOpenMatLink(_ id: String) async {
+        guard !savingOpenMat, openMat(id)?.status == .live else { return }
+        savingOpenMat = true
+        defer { savingOpenMat = false }
+        if isLive {
+            guard let runtime, await runtime.copyOpenMatLink(id) else { return }
+        }
+        showToast("Invite link copied", .success)
+    }
+
     var openMatsNearby: [OpenMat] { openMatBoard.live }
     var myOpenMats: [OpenMat] { openMatBoard.mine }
     /// Your newest submission that isn't live yet: shown on the Activity card.
@@ -336,7 +350,7 @@ extension AppModel {
 
     /// Creators outside your circle still get a name on their tickets.
     private func remember(_ board: OpenMatBoard) {
-        for mat in board.mine + board.live + board.review where mat.createdBy != "me" && people[mat.createdBy] == nil {
+        for mat in board.mine + board.live + board.review + board.cancelled where mat.createdBy != "me" && people[mat.createdBy] == nil {
             listedPeople[mat.createdBy] = Person(id: mat.createdBy, name: mat.creatorName, belt: .white, stripes: 0,
                                                  gym: "", hue: .coral, username: mat.creatorUsername)
         }
@@ -378,7 +392,9 @@ extension AppModel {
         savingOpenMat = true
         defer { savingOpenMat = false }
         if isLive {
-            guard let runtime, await runtime.perform("set_open_mat_attendance", ["id": id, "going": going]) else { return }
+            var payload: [String: Any] = ["id": id, "going": going]
+            if let day = mat.nextOn { payload["occurs_on"] = day }
+            guard let runtime, await runtime.perform("set_open_mat_attendance", payload) else { return }
             await loadOpenMats()
         } else {
             updatePreviewOpenMat(id) { mat in
