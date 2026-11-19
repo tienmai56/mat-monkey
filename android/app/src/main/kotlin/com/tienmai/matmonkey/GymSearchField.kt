@@ -28,7 +28,7 @@ import kotlinx.coroutines.*
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-private data class GymSuggestion(
+internal data class GymSuggestion(
     val title: String,
     val subtitle: String = "",
     val fromGoogle: Boolean = false,
@@ -131,7 +131,7 @@ private data class GymSuggestion(
     }
 }
 
-@Composable private fun GymSuggestionRow(suggestion: GymSuggestion, select: () -> Unit) {
+@Composable internal fun GymSuggestionRow(suggestion: GymSuggestion, select: () -> Unit) {
     val description = listOf(suggestion.title, suggestion.subtitle).filter(String::isNotBlank).joinToString(", ")
     TextButton(
         onClick = select,
@@ -161,7 +161,7 @@ private data class GymSuggestion(
     }
 }
 
-private suspend fun PlacesClient.autocomplete(query: String, sessionToken: AutocompleteSessionToken): List<GymSuggestion> =
+internal suspend fun PlacesClient.autocomplete(query: String, sessionToken: AutocompleteSessionToken): List<GymSuggestion> =
     suspendCancellableCoroutine { continuation ->
         val cancellation = CancellationTokenSource()
         val request = FindAutocompletePredictionsRequest.builder()

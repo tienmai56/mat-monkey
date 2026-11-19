@@ -24,13 +24,10 @@ class ParityFixtureActivity : ComponentActivity() {
                     androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MMColor.bgApp) {
                     val fixture = intent.getStringExtra("fixture")
                     when (fixture) {
-                        "welcome" -> WelcomeContent(false) {}
-                        "profile-setup-details" -> ProfileSetupPreview(ProfileSetupStep.Details)
-                        "profile-setup-meet" -> ProfileSetupPreview(ProfileSetupStep.Meet)
-                        "profile-setup-build" -> ProfileSetupPreview(ProfileSetupStep.Build)
-                        "profile-setup-reveal" -> ProfileSetupPreview(ProfileSetupStep.Reveal)
+                        "welcome" -> WelcomeContent(busy = false, onContinue = {})
+                        "profile-setup" -> ProfileSetupParityFixture()
                         else -> ScreenContent("Android parity checks") {
-                        when (fixture) {
+                            when (fixture) {
                             "calendar" -> {
                                 var picked by remember { mutableStateOf(setOf("2028-02-29")) }
                                 SessionCalendar(picked, false, editingDate = "2028-02-29") { picked = it }
@@ -81,7 +78,8 @@ class ParityFixtureActivity : ComponentActivity() {
                                         jsonObject("id" to "old", "author" to "me", "occurred_at" to "${now.minusMonths(1).atDay(4)}T18:00:00Z", "title" to "Earlier memory")))
                                 ProfileActivityCalendar(snapshot, "me") {}
                             }
-                        } }
+                            }
+                        }
                     }
                     }
                 }
