@@ -208,6 +208,7 @@ fun ProfileSetupScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot) {
 
     fun save() {
         if (!canAdvance || uid.isBlank()) return
+        val savedPhone = number.takeIf { phone.isNotBlank() }
         saving = true
         model.run {
             try {
@@ -229,17 +230,23 @@ fun ProfileSetupScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot) {
                 check(model.owner.value == uid) { "Sign-in changed. Try again." }
                 val profile = jsonObject(
                     "name" to name.trim(), "gym" to gym.trim(), "belt" to belt,
-                    "stripes" to 0, "timezone" to model.timezone, "phone" to number,
+                    "stripes" to 0, "timezone" to model.timezone, "phone" to savedPhone,
                 ).let { base -> avatar?.let { kotlinx.serialization.json.JsonObject(base + jsonObject("avatar_key" to it)) } ?: base }
                 model.command("save_profile", profile, refresh = false)
-                try {
-                    model.contactDiscovery.value = model.repository.backend
-                        .rpc("set_contact_discovery", jsonObject("enabled" to true), uid).jsonObject
+                if (savedPhone == null) {
+                    model.contactDiscovery.value = jsonObject("phone_confirmed" to false, "phone_hint" to null, "discoverable" to false)
                     model.contactDiscoveryLoaded.value = true
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                    // The profile trigger owns the default; the direct call only makes it visible sooner.
+                    model.answerAnnouncement("phone")
+                } else {
+                    try {
+                        model.contactDiscovery.value = model.repository.backend
+                            .rpc("set_contact_discovery", jsonObject("enabled" to true), uid).jsonObject
+                        model.contactDiscoveryLoaded.value = true
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        // The profile trigger owns the default; the direct call only makes it visible sooner.
+                    }
                 }
                 val monkeySaved = try {
                     model.command("set_monkey", jsonObject("monkey" to monkeyCode, "extras" to extrasCode))
@@ -327,7 +334,7 @@ private fun PhoneSetupField(
 ) {
     var countryMenu by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SetupFieldLabel("Phone number", required = true)
+        SetupFieldLabel("Phone number (optional)", required = false)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box {
                 Row(
@@ -364,7 +371,7 @@ private fun PhoneSetupField(
             )
         }
         Text(
-            "Required and private. We'll text a code to confirm it's yours before setup finishes.",
+            "Optional for now. Confirm it by text if you want training partners to find you by number.",
             style = MaterialTheme.typography.bodySmall,
             color = MMColor.textTertiary,
         )
@@ -1133,7 +1140,7 @@ internal fun ProfileSetupParityFixture() {
     var name by rememberSaveable { mutableStateOf("Sam Rivera") }
     var gym by rememberSaveable { mutableStateOf("Mat Academy") }
     var country by rememberSaveable { mutableStateOf("+1") }
-    var phone by rememberSaveable { mutableStateOf("4155552671") }
+    var phone by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
     var belt by rememberSaveable { mutableStateOf<String?>("blue") }
     var mood by rememberSaveable { mutableStateOf("happy") }
@@ -1147,7 +1154,7 @@ internal fun ProfileSetupParityFixture() {
     when (step) {
         1 -> ProfileDetailsStep(
             name, { name = it }, gym, { gym = it }, emptyList(), country, { country = it }, phone, { phone = it }, code, { code = it },
-            verificationSent = false, verified = true, phoneProblem = null, phoneBusy = false, phoneValid = true,
+            verificationSent = false, verified = false, phoneProblem = null, phoneBusy = false, phoneValid = false,
             belt = belt, onBelt = { belt = it }, photoPath = null, loadingPhoto = false, onPhoto = {}, onRemovePhoto = {},
             onSendCode = {}, onConfirmCode = {}, onSignOut = {}, canAdvance = true, controlsBusy = false, onNext = { step = 2 },
         )

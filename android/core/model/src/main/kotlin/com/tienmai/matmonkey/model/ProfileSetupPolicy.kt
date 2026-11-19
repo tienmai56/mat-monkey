@@ -1,6 +1,6 @@
 package com.tienmai.matmonkey.model
 
-/** Pure profile-setup rules shared by UI and tests. Mirrors LiveProfileSetup on iOS. */
+/** Pure profile-setup rules shared by UI and tests. */
 object ProfileSetupPolicy {
     data class CountryCode(val code: String, val name: String)
 
@@ -24,7 +24,7 @@ object ProfileSetupPolicy {
     fun phoneNumber(countryCode: String, localNumber: String): String =
         countryCode + localDigits(localNumber)
 
-    /** Required E.164: country code + number, 7–15 digits total and 6+ local digits. */
+    /** E.164 validation for an entered number: 7–15 total digits and 6+ local digits. */
     fun phoneValid(countryCode: String, localNumber: String): Boolean {
         val local = localDigits(localNumber)
         val total = countryCode.count(Char::isDigit) + local.length
@@ -49,8 +49,10 @@ object ProfileSetupPolicy {
         appBusy: Boolean = false,
     ): Boolean {
         val number = phoneNumber(countryCode, localNumber)
+        val phoneReady = localNumber.isBlank() ||
+            (phoneValid(countryCode, localNumber) && verifiedPhone == number)
         return name.isNotBlank() && gym.isNotBlank() && belt in adultBelts &&
-            phoneValid(countryCode, localNumber) && verifiedPhone == number &&
+            phoneReady &&
             !phoneBusy && !photoBusy && !saving && !appBusy
     }
 }

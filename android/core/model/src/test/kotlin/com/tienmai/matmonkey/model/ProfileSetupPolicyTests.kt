@@ -18,13 +18,16 @@ class ProfileSetupPolicyTests {
         assertNull(ProfileSetupPolicy.splitConfirmedPhone("4155552671"))
     }
 
-    @Test fun detailsRequireAllIOSFieldsAndTheExactVerifiedNumber() {
+    @Test fun detailsAllowBlankPhoneButVerifyAnyEnteredNumber() {
         fun valid(belt: String? = "blue", verified: String? = "+14155552671", busy: Boolean = false) =
             ProfileSetupPolicy.canAdvance("Sam", "Mat Academy", belt, "+1", "4155552671", verified, appBusy = busy)
 
         assertTrue(valid())
+        assertTrue(ProfileSetupPolicy.canAdvance("Sam", "Mat Academy", "blue", "+1", "", null))
+        assertTrue(ProfileSetupPolicy.canAdvance("Sam", "Mat Academy", "blue", "+1", "   ", null))
         assertFalse(valid(belt = null))
         assertFalse(valid(belt = "yellow"))
+        assertFalse(ProfileSetupPolicy.canAdvance("Sam", "Mat Academy", "blue", "+1", "12345", null))
         assertFalse(valid(verified = "+14155550000"))
         assertFalse(valid(busy = true))
         assertFalse(ProfileSetupPolicy.canAdvance("", "Mat Academy", "blue", "+1", "4155552671", "+14155552671"))
