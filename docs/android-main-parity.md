@@ -1,5 +1,35 @@
 # Android synchronization with main
 
+## November 16 onboarding UI parity correction
+
+The source remains pinned to main `858c7a098b818c84dd516e11f388c49ae45663ac`. An audit of the actual production `MatMindRoot.LiveProfileSetup`, shared `WelcomeScreen` and monkey screens found that Android's first-run UI still exposed an older two-state form even though its Auth and profile commands were current.
+
+| iOS production behavior | Android mapping |
+| --- | --- |
+| Silverback welcome with tape confetti, the current promise and provider actions | Android now uses the same supplied mark, wordmark, friend-hue tape art, **Make plans. Meet on the mat.** copy and primary Google action. Google remains native Credential Manager; Apple's native authorization control is platform-only. |
+| Four-step setup: Details → Meet → Build → Reveal | Compose now has four separate production screens with progress, Back/Skip behavior, a random waiting monkey, fixed option previews, extras, the reveal card and **Complete my profile**. The retired **Meet your crew** layout is no longer wired. |
+| Details gate and final-save timing | Name, home gym, adult belt and Auth-confirmed E.164 phone are required before **Next**. Stripes are omitted and saved as zero. Photo remains optional. Profile, discovery default and monkey save only from Reveal, preserving the iOS retry boundary. |
+| Accessibility and regression coverage | The steps expose progress labels, 44 dp controls and semantic belt choices. Pure model tests cover required fields, verified-phone matching and reveal copy; debug fixtures cover the welcome and all four production step composables without creating account data. |
+
+No database migration or Edge Function change is required for this correction; it reuses the already-deployed profile, Auth phone and monkey contracts. Authenticated emulator/device verification remains separate from compilation because this environment has no emulator executable, system image or attached device.
+
+Generated-token and whitespace checks pass. The full Gradle baseline passes with **125 JVM tests** (87 model, 23 network, 15 data), zero failures/errors/skips; the app unit-test target is `NO-SOURCE`. Staging-debug lint has zero errors and 24 existing warnings. The debug runtime fixture suite compiles, but could not execute here without a device. The staging-debug APK assembles, verifies with APK Signature Scheme v2 and passes 16 KB ZIP alignment; its SHA-256 is `2a5b96944d4af299a8963415b8c6030c324850c21cdde1e0583f347ed87bc565`. This workspace generated an ephemeral Android debug certificate, so its fingerprint differs from prior preserved artifacts and Google OAuth registration may need updating before sign-in testing.
+
+## November 16 follow-up (implemented and deployed to staging; production unchanged)
+
+Android is now mapped through main `858c7a098b818c84dd516e11f388c49ae45663ac`, starting from the prior pinned source `5b6542e6619eed623dc36c649bbeaf9e00c3c0a5`.
+
+| Main change after the prior cutoff | Android mapping |
+| --- | --- |
+| Goal-note deletion sheet (`38be29d4`) | Already equivalent: Android uses its native Material bottom sheet with destructive **Delete note** and **Keep note** actions, so no source change was needed. |
+| A month in review (`5653b49e`, `5a24ae0a`) | Activity shows last month's entry during the first two local days. The native eight-card Compose story derives sessions, private logged days, partner, technique hits, session photos and new topics locally; it caches one account/month topic answer, falls back locally when the service is unavailable, handles the push deep link, and renders a 1080×1920 PNG for Android's share sheet. The matching authenticated Edge Function, push migration and SQL regression are included. |
+| Quick-log removal locking (`39c52696`) | Removal is optimistic and serialized per day. Repeated taps on that day's 44 dp count target are disabled while its request is open, failure restores the log, and other Activity days remain usable without entering the global busy state. |
+| Rhythm widgets show trained days (`858c7a09`) | The Android home/Lock Screen-compatible rhythm provider counts distinct quick-log dates in the current month and says **day(s) trained this month**. Multiple logs on one date count once; sessions still do not contribute. |
+
+Staging project `kwqqglnpoqresgqttkbr` received the migration as remote `20261116184118_month_in_review` and `month-review-topic` version 1. The hosted rollback regression passed for local-time timing, deduplication, the December/January boundary, device-token filtering and notification privacy; all synthetic users and rows were absent afterward. The five-minute cron job is active with a succeeded run, app roles cannot invoke its queue function, and advisor categories match the pre-deployment baseline. Production was not modified during this deployment; its separate project already had `month_in_review` and an active function with the same deployed bundle hash. Generated topic names require `OPENROUTER_API_KEY`; the management connection used here cannot reveal whether that secret already exists, while the Android client retains its on-device fallback.
+
+The Android model, network and data suites pass with **122 unit tests** (84 model, 23 network, 15 data), zero failures or skips. Staging-debug Kotlin compilation, lint and APK assembly also pass with no errors. The full isolated PostgreSQL regression chain passes, including the new Month Review timing, timezone, deduplication, year-boundary, device-token and notification-privacy checks.
+
 ## November 15 follow-up (implementation and staging deployment complete; production release blocked)
 
 The pinned iOS source is main `5b6542e6619eed623dc36c649bbeaf9e00c3c0a5`. The audited two-day window is **2026-11-13 05:44:27 UTC through 2026-11-15 05:44:27 UTC** (November 12, 9:44 p.m. through November 14, 9:44 p.m. Pacific). Android work continues from `f3c59f43` on `codex/android-main-parity`; the source cutoff will not move during this run.

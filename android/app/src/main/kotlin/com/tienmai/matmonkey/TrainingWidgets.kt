@@ -45,8 +45,9 @@ object TrainingWidgets {
         rhythm.setTextViewText(R.id.widget_title, "Your rhythm")
         val stale = snapshot?.server_time?.let { runCatching { Instant.parse(it).isBefore(Instant.now().minusSeconds(21600)) }.getOrDefault(false) } == true
         val asOf = if (stale) " · As of ${displayDate(snapshot?.server_time.orEmpty())}" else ""
-        val count = if (snapshot != null && owner != null) WidgetPolicy.monthlySessions(snapshot, owner, Instant.now(), ZoneId.systemDefault()) else 0
-        rhythm.setTextViewText(R.id.widget_detail, if (owner == null) "Sign in to see your training" else "$count sessions this month$asOf")
+        val count = if (snapshot != null && owner != null) WidgetPolicy.monthlyTrainingDays(snapshot, Instant.now(), ZoneId.systemDefault()) else 0
+        val days = if (count == 1) "day" else "days"
+        rhythm.setTextViewText(R.id.widget_detail, if (owner == null) "Sign in to see your training" else "$count $days trained this month$asOf")
         rhythm.setTextViewText(R.id.widget_action, "Log training")
         rhythm.setOnClickPendingIntent(R.id.widget_action, intent("com.tienmai.matmonkey.WIDGET_LOG"))
         rhythm.setOnClickPendingIntent(R.id.widget_root, intent("com.tienmai.matmonkey.WIDGET_STATS"))

@@ -346,7 +346,8 @@
   ],
   "edge_functions": [
     "delete-account",
-    "notification-worker"
+    "notification-worker",
+    "month-review-topic"
   ],
   "validation": {
     "hosted_smoke": "passed; all synthetic rows rolled back",
@@ -811,5 +812,53 @@
     "security_advisor_categories_changed": false,
     "production_modified": false,
     "evidence": "android-sync-nov10.md"
+  },
+  "nov16_month_review_deployment": {
+    "checked_at_utc": "2026-11-16T18:44:14Z",
+    "project_id": "kwqqglnpoqresgqttkbr",
+    "migration": {
+      "source": "supabase/migrations/20261116120000_month_in_review.sql",
+      "source_sha256": "0e9cfd6e57cccaee39a8576e1b3560a1319a431a8f610e05067b3a8e0c9f0ce3",
+      "remote_version": "20261116184118",
+      "remote_name": "month_in_review"
+    },
+    "edge_function": {
+      "name": "month-review-topic",
+      "id": "d2339dcc-43d1-4cfc-a6c4-9a85a369859d",
+      "version": 1,
+      "status": "ACTIVE",
+      "verify_jwt": false,
+      "authentication": "handler validates the caller Authorization header against Auth /user before reading input or calling OpenRouter",
+      "source_sha256": "616f8b7974397bbe460d2a4ad3fb904991b736dcac430017e7d388d523fa9952",
+      "deployed_bundle_sha256": "65c7cb566c223a122240fdba7098194b7c32bc65bbe72315face4d6d91134d7b",
+      "openrouter_secret_status": "not exposed by the deployment management connection; generated topics require OPENROUTER_API_KEY"
+    },
+    "cron": {
+      "job": "month-reviews",
+      "schedule": "*/5 * * * *",
+      "command": "select public.queue_month_reviews()",
+      "active": true,
+      "latest_status": "succeeded"
+    },
+    "hosted_rollback_regression": "passed with the portable fixture's explicit Auth user id column",
+    "rollback_cleanup": {
+      "auth_users": 0,
+      "month_review_notifications": 0
+    },
+    "queue_execute_for_anon": false,
+    "queue_execute_for_authenticated": false,
+    "notification_policy_hides_month_review": true,
+    "advisor_categories_changed": false,
+    "security_advisor_errors": 0,
+    "health_advisor_findings": 0,
+    "direct_http_check": "blocked by workspace proxy: 403 CONNECT",
+    "production_modified": false,
+    "production_existing_state": {
+      "migration_version": "20261112044732",
+      "migration_name": "month_in_review",
+      "function_version": 2,
+      "function_status": "ACTIVE",
+      "deployed_bundle_sha256": "65c7cb566c223a122240fdba7098194b7c32bc65bbe72315face4d6d91134d7b"
+    }
   }
 }

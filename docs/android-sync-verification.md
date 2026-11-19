@@ -1,5 +1,29 @@
 # Android sync verification
 
+## Current run — iOS main `858c7a098b818c84dd516e11f388c49ae45663ac`
+
+The current `android-main-parity-work` working tree replaces Android's stale welcome/profile-setup UI with the production iOS welcome and four-step Details → Meet → Build → Reveal behavior. The prior **Meet your crew** production route and its duplicate setup code were removed. Google Credential Manager remains the native Android authentication provider; Apple's native authorization control is iOS-only. This UI correction required no Supabase migration or Edge Function deployment.
+
+| Check | Result |
+| --- | --- |
+| Generated tokens / whitespace | Passed |
+| Model / network / data JVM | 87 / 23 / 15 passed; **125 total**, zero failures/errors/skips |
+| App JVM | `NO-SOURCE`; excluded from executed counts |
+| Staging Kotlin + Android test fixture compilation | Passed; three existing legacy-runner deprecation warnings |
+| Lint | Zero errors; 24 warnings (`GradleDependency` 1, `HardcodedText` 3, `IconLauncherShape` 1, `ModifierParameter` 1, `ObsoleteSdkInt` 1, `UnusedAttribute` 1, `UseKtx` 16) |
+| Staging APK / signature / 16 KB ZIP alignment | Passed |
+| Runtime execution | Not run: no emulator executable, system image, or attached Android device was available |
+
+APK: `android/app/build/outputs/apk/staging/debug/app-staging-debug.apk`, 49,207,293 bytes.
+
+- APK SHA-256: `2a5b96944d4af299a8963415b8c6030c324850c21cdde1e0583f347ed87bc565`
+- Signing SHA-1: `FE:D0:E4:5E:61:74:EB:4A:19:5E:60:FF:75:2B:67:AA:09:7B:27:8D`
+- Signing SHA-256: `83:6C:B6:38:82:8A:C3:97:DD:81:EE:7F:2F:3B:77:C2:07:3F:D1:CF:E6:1F:5D:9D:9B:33:62:C1:6B:63:48:E7`
+
+This is an ephemeral host debug certificate and differs from the older artifact documented below. Install it only as a staging/debug build; Google OAuth must include package `com.tienmai.matmonkey.staging.debug` with this SHA-1 before device sign-in can succeed. Authenticated SMS, photo, keyboard, screen-size, large-text and process-recreation acceptance remain for a configured emulator/device. Debug fixtures are present for the welcome and each setup step, but compilation is not runtime evidence.
+
+## Historical `44249eaa` verification
+
 Android implements iOS/main through `44249eaafab7b8847f3b981e8f215a6b5d105e42`. Android source revision: `9f39ac1b039a9510ab6c42421a13dd0f5b04859a`. Draft [PR #147](https://github.com/tienmai56/Calculated-Reps/pull/147). No production deployment or merge was performed.
 
 ## Result

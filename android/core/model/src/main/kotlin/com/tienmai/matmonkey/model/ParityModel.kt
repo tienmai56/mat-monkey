@@ -81,7 +81,7 @@ object AnnouncementPolicy {
 
 @Serializable data class GoalNote(val id: String = UUID.randomUUID().toString(), val text: String = "", val links: List<String> = emptyList(), val photos: List<String> = emptyList(), val videos: List<String> = emptyList())
 @Serializable data class GoalPart(val id: String = UUID.randomUUID().toString(), val title: String = "", val noteItems: List<GoalNote> = emptyList())
-@Serializable data class LocalGoal(val id: String = UUID.randomUUID().toString(), val title: String = "", val parts: List<GoalPart> = emptyList(), val sharedID: String? = null)
+@Serializable data class LocalGoal(val id: String = newLocalGoalID(), val title: String = "", val parts: List<GoalPart> = emptyList(), val sharedID: String? = null)
 @Serializable data class QuickTechnique(val id: String = UUID.randomUUID().toString(), val name: String)
 @Serializable data class TechniqueHit(val id: String, val name: String, val count: Int)
 @Serializable data class PrivateTechniques(

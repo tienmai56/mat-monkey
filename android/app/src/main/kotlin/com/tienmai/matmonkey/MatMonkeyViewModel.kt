@@ -145,6 +145,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     fun dismissSuggestions(uid: String, ids: Set<String>) { if (owner.value == uid) announcements.edit().putStringSet("$uid:suggestions", ids).apply() }
     val undoLog = MutableStateFlow<String?>(null)
     val undoTraining = MutableStateFlow<String?>(null)
+    val removingQuickLogDays = MutableStateFlow<Set<String>>(emptySet())
     private val logSaves = mutableMapOf<String, Job>()
     private val likeLocks = mutableMapOf<String, Mutex>()
     private val likeVersions = mutableMapOf<String, Int>()
@@ -209,6 +210,8 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         }
     }
     val goals = MutableStateFlow<List<LocalGoal>>(emptyList())
+    val monthReviewTopics = MutableStateFlow<Map<String, String>>(emptyMap())
+    private val monthReviewTopicRequests = mutableSetOf<String>()
     val showOnboardingContacts = MutableStateFlow(false)
     val announcement = MutableStateFlow<String?>(null)
     private var announcementShown = false
@@ -279,13 +282,24 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     fun undoQuickLog(id: String) {
         val uid = owner.value ?: return
         val old = snapshot.value?.quick_logs.orEmpty().firstOrNull { it.id == id }
+        val day = old?.text("logged_on")?.takeIf(String::isNotBlank) ?: return
+        if (day in removingQuickLogDays.value) return
+        removingQuickLogDays.value = removingQuickLogDays.value + day
         repository.hideLog(id); undoLog.value = activityUndo.removed(id, android.os.SystemClock.elapsedRealtime())
         background {
-            logSaves[id]?.join()
-            if (owner.value != uid) return@background
-            try { repository.command("delete_quick_log", jsonObject("id" to id), "delete-quick:$id"); repository.refresh() }
-            catch (e: Exception) { old?.let(repository::optimisticLog); throw e }
-            finally { repository.finishLog(id); TrainingWidgets.update(app) }
+            try {
+                logSaves[id]?.join()
+                if (owner.value != uid) return@background
+                repository.command("delete_quick_log", jsonObject("id" to id), "delete-quick:$id")
+                repository.refresh()
+            } catch (e: Exception) {
+                if (owner.value == uid) old?.let(repository::optimisticLog)
+                throw e
+            } finally {
+                repository.finishLog(id)
+                if (owner.value == uid) removingQuickLogDays.value = removingQuickLogDays.value - day
+                TrainingWidgets.update(app)
+            }
         }
     }
     fun markTrainingDone(id: String) = run {
@@ -344,10 +358,46 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         repository.saveDraft("local-goals", wireJson.encodeToString(kotlinx.serialization.builtins.ListSerializer(LocalGoal.serializer()), durable))
         goals.value = durable
     }
+    fun monthReview(period: MonthReviewPeriod, value: SocialSnapshot, uid: String): MonthReview {
+        val answer = when {
+            !monthReviewTopics.value.containsKey(period.key) -> MonthReviewTopicAnswer.Unavailable
+            monthReviewTopics.value[period.key].isNullOrEmpty() -> MonthReviewTopicAnswer.None
+            else -> MonthReviewTopicAnswer.Topic(monthReviewTopics.value.getValue(period.key))
+        }
+        return MonthReview.make(period, value, uid, techniques.value, goals.value, answer)
+    }
+    /** Fetches at most one durable answer per account/month; failure keeps the local guess. */
+    fun loadMonthReviewTopic(period: MonthReviewPeriod, value: SocialSnapshot, uid: String) {
+        if (owner.value != uid || !monthReviewTopicRequests.add(period.key)) return
+        viewModelScope.launch {
+            val key = "month-review-topic:${period.key}"
+            try {
+                val saved = repository.draft(key)
+                if (owner.value != uid) return@launch
+                if (saved != null) {
+                    monthReviewTopics.value = monthReviewTopics.value + (period.key to saved)
+                    return@launch
+                }
+                val entries = monthReview(period, value, uid).topicEntries
+                if (entries.isEmpty()) return@launch
+                val topic = try { repository.backend.monthReviewTopic(entries) } catch (e: CancellationException) { throw e } catch (_: Exception) { return@launch }
+                if (owner.value != uid) return@launch
+                val result = topic.orEmpty()
+                repository.saveDraft(key, result)
+                if (owner.value == uid) monthReviewTopics.value = monthReviewTopics.value + (period.key to result)
+            } finally {
+                monthReviewTopicRequests.remove(period.key)
+            }
+        }
+    }
     fun notification(intent: android.content.Intent) {
         val recipient = intent.getStringExtra("recipient") ?: return
         if (recipient != repository.backend.identity) { return }
         val kind = intent.getStringExtra("kind") ?: return
+        if (kind == "month_review") {
+            notificationTap.value = kind to ""
+            return
+        }
         val id = intent.getStringExtra("entity_id") ?: return
         if (runCatching { UUID.fromString(id) }.isSuccess) notificationTap.value = kind to id
     }
@@ -398,10 +448,11 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     val jobs = owner.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else app.database.dao().jobs(id) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     init {
         viewModelScope.launch { owner.collect { uid ->
-            openMatRequest++; openMatBoard.value = null; openMatError.value = null; openMatGym = null; openMatCity = null; clearActivityUndo()
+            openMatRequest++; openMatBoard.value = null; openMatError.value = null; openMatGym = null; openMatCity = null; clearActivityUndo(); removingQuickLogDays.value = emptySet()
             onboardingIntroductions = false; gymMates.value = emptyList(); contactSuggestions.value = emptyList(); suggestionsLoaded = null
             announcementShown = false; announcement.value = null; showStatsActivity.value = false; showStatsProgress.value = false
             contactDiscovery.value = null; contactDiscoveryLoaded.value = false; requestContactPermission.value = false
+            monthReviewTopics.value = emptyMap(); monthReviewTopicRequests.clear()
             quickDetailsSync?.cancel(); invitationLinks.reset(uid)
             if (uid == null) { showOnboardingContacts.value = false; announcement.value = null }
             else viewModelScope.launch { loadContactDiscovery() }

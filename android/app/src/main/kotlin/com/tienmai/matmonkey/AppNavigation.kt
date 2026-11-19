@@ -21,6 +21,7 @@ import androidx.navigation.toRoute
 import com.tienmai.matmonkey.design.*
 import com.tienmai.matmonkey.model.*
 import kotlinx.serialization.Serializable
+import java.time.ZoneId
 
 @Serializable data object Home
 @Serializable data object Create
@@ -40,6 +41,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class OpenMatForm(val id: String? = null)
 @Serializable data object OpenMatReview
 @Serializable data object EditProfile
+@Serializable data class MonthReviewStory(val period: String)
 
 @Composable fun MatMonkeyApp(model: MatMonkeyViewModel) {
     val ready by model.ready.collectAsStateWithLifecycle()
@@ -68,7 +70,7 @@ import kotlinx.serialization.Serializable
                     !ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     owner == null -> WelcomeScreen(model)
                     snapshot == null -> ScreenContent("Your training") { MMEmpty("Let's reconnect", "Your training could not load. Check your connection and try again.", action = "Try again", onAction = model::refresh); MMButton("Sign out", model::signOut, primary = false) }
-                    snapshot!!.person(owner!!) == null -> ProfileEditor(model, snapshot!!, setup = true, onDone = {})
+                    snapshot!!.person(owner!!) == null -> ProfileSetupFlow(model, snapshot!!, onDone = {})
                     else -> key(owner) { SignedInNavigation(model, snapshot!!, owner!!) }
                 }
             }
@@ -94,6 +96,8 @@ import kotlinx.serialization.Serializable
     }
     LaunchedEffect(tap) { tap?.let { (kind,id) ->
         when (kind) {
+            "month_review" -> MonthReviewPeriod.current()?.let { nav.navigate(MonthReviewStory(it.key)) }
+                ?: run { nav.navigate(Home) { popUpTo<Home>() }; model.message.value = "That review has rolled off. The next one lands on the 1st." }
             in NotificationPolicy.trainingKinds -> nav.navigate(TrainingDetail(id))
             "open_mat_review" -> nav.navigate(OpenMatReview)
             "open_mat_live", "open_mat_sent_back", "open_mat_nearby", "open_mat_cancelled" -> nav.navigate(OpenMatDetail(id))
@@ -126,8 +130,14 @@ import kotlinx.serialization.Serializable
         composable<OpenMatForm> { entry -> OpenMatEditor(model, owner, entry.toRoute<OpenMatForm>().id, nav) }
         composable<OpenMatReview> { OpenMatReviewScreen(model, nav) }
         composable<Settings> { SettingsScreen(model, nav) }
-        composable<EditMonkey> { ProfileEditor(model, snapshot, false, { nav.popBackStack() }, monkeyOnly = true) }
-        composable<EditProfile> { ProfileEditor(model, snapshot, false, onDone = { nav.popBackStack() }) }
+        composable<EditMonkey> { ProfileEditor(model, snapshot, { nav.popBackStack() }, monkeyOnly = true) }
+        composable<EditProfile> { ProfileEditor(model, snapshot, onDone = { nav.popBackStack() }) }
+        composable<MonthReviewStory> { entry ->
+            val key = entry.toRoute<MonthReviewStory>().period
+            val period = MonthReviewPeriod.parse(key, ZoneId.systemDefault())
+            if (period == null) ScreenContent("A month in review", { nav.popBackStack() }) { Text("This review could not be opened.") }
+            else MonthReviewStoryScreen(model, snapshot, owner, period, nav)
+        }
     }
 }
 @Composable fun ScreenContent(title: String, back: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null, footer: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
@@ -139,25 +149,6 @@ import kotlinx.serialization.Serializable
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
         footer?.invoke()
-    }
-}
-@Composable private fun WelcomeScreen(model: MatMonkeyViewModel) {
-    val context = LocalContext.current
-    val busy by model.busy.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { MMLogo(); Text("mat monkey.", style = MaterialTheme.typography.headlineMedium) }
-        Spacer(Modifier.height(24.dp))
-        MMCard(color = MMColor.sun100) {
-            Spacer(Modifier.height(16.dp))
-            MMIcon("swords", null, Modifier.size(56.dp))
-            Text("Good rolls.\nBetter company.", style = MaterialTheme.typography.displayLarge)
-            Text("Make a plan. Show up for your people. Keep the memories.", style = MaterialTheme.typography.bodyLarge)
-            Spacer(Modifier.height(16.dp))
-        }
-        Text("Rolls are better\nwith friends.", style = MaterialTheme.typography.headlineLarge)
-        Text("Your little corner of jiu-jitsu. Plan training, connect with partners, and keep showing up together.", color = MMColor.textSecondary)
-        MMButton("Continue with Google", { model.signIn(context) }, Modifier.fillMaxWidth(), enabled = !busy)
-        Text("Have an invitation? Open your link again after you sign in.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
     }
 }
 @Composable private fun HomeScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, nav: androidx.navigation.NavHostController) {

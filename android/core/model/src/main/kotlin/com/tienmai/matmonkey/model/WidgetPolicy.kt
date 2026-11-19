@@ -22,4 +22,13 @@ object WidgetPolicy {
         }.distinctBy { it.id }.size
         return logs + sessions
     }
+
+    /** Your rhythm mirrors iOS: distinct private quick-log days, not total logs or sessions. */
+    fun monthlyTrainingDays(snapshot: SocialSnapshot, now: Instant, zone: ZoneId): Int {
+        val today = now.atZone(zone).toLocalDate()
+        val first = today.withDayOfMonth(1)
+        return snapshot.quick_logs.orEmpty().mapNotNull { row ->
+            runCatching { LocalDate.parse(row.text("logged_on")) }.getOrNull()?.takeIf { it in first..today }
+        }.toSet().size
+    }
 }

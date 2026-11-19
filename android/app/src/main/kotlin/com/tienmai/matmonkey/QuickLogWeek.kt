@@ -21,12 +21,13 @@ import java.time.format.DateTimeFormatter
 
 @Composable fun QuickLogWeek(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String) {
     val undo by model.undoLog.collectAsStateWithLifecycle()
+    val removing by model.removingQuickLogDays.collectAsStateWithLifecycle()
     DisposableEffect(owner) { onDispose { model.clearActivityUndo() } }
     QuickLogWeekContent(snapshot, owner, undo, onLog = { day -> model.quickLog(day); model.undoLog.value },
-        onRemove = model::undoQuickLog, onTechniques = { model.techniqueLog.value = it })
+        onRemove = model::undoQuickLog, onTechniques = { model.techniqueLog.value = it }, removingDays = removing)
 }
 
-@Composable fun QuickLogWeekContent(snapshot: SocialSnapshot, owner: String, undo: String?, onLog: (LocalDate) -> String?, onRemove: (String) -> Unit, onTechniques: (String) -> Unit) {
+@Composable fun QuickLogWeekContent(snapshot: SocialSnapshot, owner: String, undo: String?, onLog: (LocalDate) -> String?, onRemove: (String) -> Unit, onTechniques: (String) -> Unit, removingDays: Set<String> = emptySet()) {
     var week by rememberSaveable(owner) { mutableIntStateOf(0) }
     var followUp by rememberSaveable(owner) { mutableStateOf<String?>(null) }
     fun page(delta: Int) { week = (week + delta).coerceIn(-52, 0); followUp = null }
@@ -49,18 +50,23 @@ import java.time.format.DateTimeFormatter
         }, horizontalArrangement = Arrangement.SpaceBetween) {
             days.forEach { day ->
                 val logs = snapshot.quick_logs.orEmpty().filter { it.text("logged_on") == day.toString() }
+                val removing = day.toString() in removingDays
                 val planned = snapshot.upcoming(owner, Instant.now()).any { it.instant("starts_at")?.atZone(ZoneId.systemDefault())?.toLocalDate() == day }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(day.dayOfWeek.name.take(1), style = MaterialTheme.typography.bodySmall, color = MMColor.ink300)
-                    Box(Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp).semantics {
+                    Box(Modifier.size(52.dp).semantics {
                         contentDescription = "${day.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))}, ${logs.size} training logs"
-                        if (logs.isNotEmpty()) customActions = listOf(CustomAccessibilityAction("Remove one quick log") { onRemove(logs.maxBy { it.text("logged_at") }.id); true })
+                        if (logs.isNotEmpty() && !removing) customActions = listOf(CustomAccessibilityAction("Remove one quick log") { onRemove(logs.maxBy { it.text("logged_at") }.id); true })
                     }.clickable(enabled = day <= today && day >= today.minusYears(1)) { followUp = onLog(day) }, contentAlignment = Alignment.Center) {
                         Box(Modifier.size(40.dp).background(if (logs.isNotEmpty()) MMColor.accent else MMColor.ink700, CircleShape), contentAlignment = Alignment.Center) {
                             if (logs.isNotEmpty() && !me?.text("monkey").isNullOrBlank()) MMMonkey(me!!.text("monkey"), 28.dp, me.text("monkey_extras"))
                             else Text(day.dayOfMonth.toString(), color = if (day > today) MMColor.ink400 else MMColor.paper)
                         }
-                        if (logs.isNotEmpty()) TextButton({ onRemove(logs.maxBy { it.text("logged_at") }.id) }, Modifier.align(Alignment.TopEnd).size(24.dp), contentPadding = PaddingValues(0.dp)) { Text(logs.size.toString(), color = MMColor.paper, style = MaterialTheme.typography.labelSmall) }
+                        if (logs.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd).size(44.dp).clickable(enabled = !removing) { onRemove(logs.maxBy { it.text("logged_at") }.id) }, contentAlignment = Alignment.TopEnd) {
+                            Surface(Modifier.size(24.dp), shape = CircleShape, color = if (removing) MMColor.ink500 else MMColor.ink900) {
+                                Box(contentAlignment = Alignment.Center) { Text(logs.size.toString(), color = MMColor.paper, style = MaterialTheme.typography.labelSmall) }
+                            }
+                        }
                         if (planned) MMIcon("calendar", null, Modifier.size(12.dp).align(Alignment.BottomEnd), tint = MMColor.paper)
                     }
                 }

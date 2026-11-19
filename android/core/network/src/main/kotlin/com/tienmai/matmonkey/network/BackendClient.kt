@@ -119,6 +119,13 @@ class BackendClient(
     suspend fun postDetails(id: String) = rpc("post_details", jsonObject("post_id" to id)).jsonObject
     suspend fun comments(post: String, before: JsonObject) = rpc("comment_page", jsonObject("target_post" to post, "before_time" to before.text("created_at"), "before_id" to before.id)).jsonArray.map { it.jsonObject }
     suspend fun partners(person: String): List<JsonObject>? = rpc("partners_of", jsonObject("person" to person)).let { if (it == JsonNull) null else it.jsonArray.map { row -> row.jsonObject } }
+    /** Names the one new topic in a month; null is a valid "nothing new" answer. */
+    suspend fun monthReviewTopic(entries: List<MonthReviewTopicEntry>): String? {
+        require(entries.isNotEmpty() && entries.size <= MonthReviewTopicEntry.maxEntries)
+        val body = jsonObject("entries" to JsonArray(entries.map(MonthReviewTopicEntry::payload)))
+        val value = request("functions/v1/month-review-topic", body).objectValue()["topic"]
+        return (value as? JsonPrimitive)?.contentOrNull
+    }
     private fun storagePath(bucket: String, key: String): String {
         require(bucket in setOf("session-photos", "avatars", "goal-media"))
         require(key.split('/').all { it.isNotBlank() && it != "." && it != ".." && Regex("[A-Za-z0-9._-]+").matches(it) })

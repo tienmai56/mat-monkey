@@ -23,6 +23,19 @@ class BackendClientTests {
         assertEquals("{}", request.body.readUtf8())
         assertEquals("Bearer valid", request.getHeader("Authorization"))
     }
+    @Test fun monthReviewTopicUsesAuthenticatedFunctionAndAcceptsNull() = runBlocking {
+        val api = client(MemoryCredentialStore(credential()))
+        server.enqueue(response("{\"topic\":\"Half guard sweeps\"}"))
+        val entries = listOf(MonthReviewTopicEntry(MonthReviewTopicKind.SessionGoal, "Half guard sweeps"))
+        assertEquals("Half guard sweeps", api.monthReviewTopic(entries))
+        val request = server.takeRequest()
+        assertEquals("/functions/v1/month-review-topic", request.path)
+        assertEquals("Bearer valid", request.getHeader("Authorization"))
+        assertTrue(request.body.readUtf8().contains("session_goal"))
+
+        server.enqueue(response("{\"topic\":null}"))
+        assertNull(api.monthReviewTopic(entries))
+    }
     @Test fun photoCommentCursorUsesServerOrderedIdAndNoClientTimestamp() = runBlocking {
         val api = client(MemoryCredentialStore(credential()))
         server.enqueue(response("[]"))

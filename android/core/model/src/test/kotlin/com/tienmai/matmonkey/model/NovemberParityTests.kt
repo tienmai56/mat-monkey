@@ -70,4 +70,17 @@ class NovemberParityTests {
         assertEquals(2, WidgetPolicy.monthlySessions(s, "me", now, ZoneId.of("America/Los_Angeles")))
         assertEquals(0, WidgetPolicy.monthlySessions(s, "me", now, ZoneOffset.UTC))
     }
+    @Test fun rhythmWidgetCountsDistinctQuickLogDaysAndIgnoresSessions() {
+        val now = Instant.parse("2026-11-16T12:00:00Z")
+        val snapshot = SocialSnapshot(
+            quick_logs = listOf(
+                jsonObject("id" to "a", "logged_on" to "2026-11-02"),
+                jsonObject("id" to "b", "logged_on" to "2026-11-02"),
+                jsonObject("id" to "c", "logged_on" to "2026-11-15"),
+                jsonObject("id" to "old", "logged_on" to "2026-10-31"),
+            ),
+            sessions = listOf(jsonObject("id" to "session", "organizer" to "me", "starts_at" to "2026-11-10T12:00:00Z", "status" to "completed")),
+        )
+        assertEquals(2, WidgetPolicy.monthlyTrainingDays(snapshot, now, ZoneOffset.UTC))
+    }
 }

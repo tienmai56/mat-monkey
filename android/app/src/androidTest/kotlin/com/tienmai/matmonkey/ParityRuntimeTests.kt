@@ -11,6 +11,7 @@ import java.io.File
 class ParityRuntimeTests : InstrumentationTestCase() {
     private var activity: Activity? = null
     private fun launch(fixture: String, fontScale: Float = 1f, videoPath: String? = null) {
+        activity?.let { previous -> instrumentation.runOnMainSync { previous.finish() }; instrumentation.waitForIdleSync() }
         val intent = Intent(instrumentation.targetContext, ParityFixtureActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra("fixture", fixture).putExtra("fontScale", fontScale).putExtra("videoPath", videoPath)
         activity = instrumentation.startActivitySync(intent)
@@ -67,6 +68,29 @@ class ParityRuntimeTests : InstrumentationTestCase() {
             assertNull(dao.draft(uid, "contact-suggestions"))
             assertEquals("other contacts", dao.draft(other, "contact-suggestions")?.json)
         } finally { dao.clearAccount(uid); dao.clearPrivateData(uid); dao.clearAccount(other); dao.clearPrivateData(other) }
+    }
+    fun testWelcomeAndFourProfileStepsMatchCurrentIOSStructure() {
+        launch("welcome")
+        waitFor("Make plans. Meet on the mat."); waitFor("Continue with Google")
+        assertNull(find("Good rolls.\nBetter company."))
+        screenshot("welcome-ios-parity")
+
+        launch("profile-setup-details")
+        waitFor("First, who's rolling?"); waitFor("Step 1 of 4")
+        assertNull(find("Meet your crew")); assertNull(find("Stripes"))
+        screenshot("profile-setup-details")
+
+        launch("profile-setup-meet")
+        waitFor("Meet your monkey."); waitFor("Build my monkey"); waitFor("Keep this one")
+        screenshot("profile-setup-meet")
+
+        launch("profile-setup-build")
+        waitFor("Step 3 of 4"); waitFor("Looks like me"); waitFor("Extras")
+        screenshot("profile-setup-build")
+
+        launch("profile-setup-reveal")
+        waitFor("Looking sharp, Sam."); waitFor("Complete my profile")
+        screenshot("profile-setup-reveal")
     }
     fun testSavedDateIsRevealedAndCannotBeDeselected() {
         launch("calendar")

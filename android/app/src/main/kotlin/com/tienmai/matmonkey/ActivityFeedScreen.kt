@@ -31,6 +31,9 @@ import java.time.*
             IconButton({ nav.navigate(Notifications) }) { MMIcon("bell", "Notifications") }
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            MonthReviewPeriod.current()?.let { period -> item(key = "month-review:${period.key}") {
+                MonthReviewEntryCard(model, snapshot, owner, period) { nav.navigate(MonthReviewStory(period.key)) }
+            } }
             if (snapshot.quick_logs != null) item { QuickLogWeek(model, snapshot, owner) }
             if (snapshot.quick_logs == null) snapshot.sessions.filter { session ->
                 session.text("status") == "planned" && session.instant("starts_at")?.isAfter(Instant.now()) == false &&

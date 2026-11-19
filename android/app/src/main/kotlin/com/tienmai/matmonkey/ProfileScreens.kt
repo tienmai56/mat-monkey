@@ -37,16 +37,12 @@ import java.util.UUID
         } else MMMonkey(person.text("monkey"), if (large) 28.dp else 20.dp, person.text("monkey_extras"))
     }
 }
-@Composable fun ProfileEditor(model: MatMonkeyViewModel, snapshot: SocialSnapshot, setup: Boolean, onDone: () -> Unit, monkeyOnly: Boolean = false) {
+@Composable fun ProfileEditor(model: MatMonkeyViewModel, snapshot: SocialSnapshot, onDone: () -> Unit, monkeyOnly: Boolean = false) {
     val owner = model.owner.collectAsStateWithLifecycle().value.orEmpty()
     val me = snapshot.person(owner)
     val context = LocalContext.current
     var name by rememberSaveable { mutableStateOf(me?.text("name").orEmpty()) }
     var gym by rememberSaveable { mutableStateOf(me?.text("gym").orEmpty()) }
-    var phone by rememberSaveable { mutableStateOf("") }
-    var verifiedPhone by rememberSaveable { mutableStateOf<String?>(null) }
-    var phoneCode by rememberSaveable { mutableStateOf("") }
-    var codeSentTo by rememberSaveable { mutableStateOf<String?>(null) }
     var belt by rememberSaveable { mutableStateOf(me?.text("belt") ?: "white") }
     var stripes by rememberSaveable { mutableIntStateOf(me?.number("stripes") ?: 0) }
     var mood by rememberSaveable { mutableStateOf(me?.text("monkey")?.split('.')?.getOrNull(0)?.ifBlank { null } ?: "happy") }
@@ -57,64 +53,35 @@ import java.util.UUID
     var eyes by rememberSaveable { mutableStateOf(initialExtras.getOrNull(1)?.ifBlank { null } ?: "none") }
     var mouth by rememberSaveable { mutableStateOf(initialExtras.getOrNull(2)?.ifBlank { null } ?: "none") }
     var photo by rememberSaveable { mutableStateOf<String?>(null) }
-    var step by rememberSaveable { mutableIntStateOf(0) }
     val busy by model.busy.collectAsStateWithLifecycle()
-    LaunchedEffect(owner, setup) {
-        if (setup) runCatching { model.repository.backend.confirmedPhone() }.getOrNull()?.let { confirmed -> phone = confirmed; verifiedPhone = confirmed }
-    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) model.run { photo = PhotoPipeline.import(context, uri, owner, square = true).absolutePath } }
-    ScreenContent(if (setup) "Meet your crew" else if (monkeyOnly) "Your monkey" else "Edit profile", if (setup) null else onDone) {
-        if ((!setup || step == 0) && !monkeyOnly) {
+    ScreenContent(if (monkeyOnly) "Your monkey" else "Edit profile", onDone) {
+        if (!monkeyOnly) {
             Text("A face your partners know.", style = MaterialTheme.typography.headlineMedium)
             photo?.let { LocalPhoto(it) }
             MMButton("Choose a profile photo", { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, primary = false)
             MMInput(name, { name = it }, "Your name")
             GymSearchField(gym, { gym = it }, snapshot.profiles.map { it.text("gym") }.filter { it.isNotBlank() }.distinct())
-            if (setup) {
-                MMInput(phone, {
-                    phone = it.filterNot(Char::isWhitespace)
-                    if (phone != verifiedPhone) { codeSentTo = null; phoneCode = "" }
-                }, "Phone number, including country code")
-                Text("Required and private. We'll text a code to confirm it's yours before setup finishes.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
-                if (verifiedPhone == phone && Regex("\\+[1-9][0-9]{6,14}").matches(phone)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        MMIcon("circle-check", null, tint = MMColor.mint700); Text("Number confirmed", color = MMColor.mint700)
-                    }
-                } else if (codeSentTo == phone) {
-                    MMInput(phoneCode, { phoneCode = it.filter(Char::isDigit).take(6) }, "Verification code")
-                    MMButton("Confirm number", { model.run {
-                        model.repository.backend.confirmPhoneCode(phone, phoneCode)
-                        verifiedPhone = phone; phoneCode = ""
-                    } }, Modifier.fillMaxWidth(), enabled = phoneCode.length == 6 && !busy, primary = false)
-                } else MMButton("Text me a code", { model.run {
-                    require(Regex("\\+[1-9][0-9]{6,14}").matches(phone)) { "Use a full international number, such as +14155552671." }
-                    model.repository.backend.sendPhoneCode(phone); codeSentTo = phone
-                } }, Modifier.fillMaxWidth(), enabled = Regex("\\+[1-9][0-9]{6,14}").matches(phone) && !busy, primary = false)
-            }
             Text("Your belt", style = MaterialTheme.typography.titleMedium)
             ChipChoices(listOf("white", "blue", "purple", "brown", "black", "coral", "red", "grey", "yellow", "orange", "green"), belt) { belt = it }
             Text("Stripes", style = MaterialTheme.typography.titleMedium)
             ChipChoices((0..4).map(Int::toString), stripes.toString()) { stripes = it.toInt() }
         }
-        if (setup && step == 0) MMButton("Meet your monkey", { step = 1 }, Modifier.fillMaxWidth(), enabled = name.isNotBlank() && name.length <= 120 && verifiedPhone == phone && !busy)
-        else {
-            Text("A little you. A little monkey.", style = MaterialTheme.typography.headlineMedium)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { MMMonkey("$mood.$fur.$hair", 160.dp, "$head.$eyes.$mouth") }
-            Text("Mood", style = MaterialTheme.typography.titleMedium)
-            ChipChoices(listOf("happy", "grin", "focused", "tired", "side", "tapped"), mood) { mood = it }
-            Text("Fur", style = MaterialTheme.typography.titleMedium)
-            ChipChoices(listOf("ink-900", "ink-700", "ink-500", "coral-700", "sky-700", "plum-700", "mint-700"), fur) { fur = it }
-            Text("Haircut", style = MaterialTheme.typography.titleMedium)
-            ChipChoices(listOf("clean", "tuft", "fringe", "mohawk", "topknot", "curls"), hair) { hair = it }
-            Text("Extras", style = MaterialTheme.typography.titleLarge)
-            Text("Up to three, one per spot.", color = MMColor.textTertiary)
-            ChipChoices(MonkeyExtras.heads, head) { head = it }
-            ChipChoices(MonkeyExtras.eyes, eyes) { eyes = it }
-            ChipChoices(MonkeyExtras.mouths, mouth) { mouth = it }
-            if (setup) TextButton({ step = 0 }) { Text("Back to your details") }
-            MMButton(if (setup) "That's my monkey" else if (monkeyOnly) "Save monkey" else "Save profile", { model.run {
-                if (setup) require(verifiedPhone == phone && Regex("\\+[1-9][0-9]{6,14}").matches(phone)) { "Confirm your phone number before finishing setup." }
-                if (!monkeyOnly) {
+        Text("A little you. A little monkey.", style = MaterialTheme.typography.headlineMedium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { MMMonkey("$mood.$fur.$hair", 160.dp, "$head.$eyes.$mouth") }
+        Text("Mood", style = MaterialTheme.typography.titleMedium)
+        ChipChoices(listOf("happy", "grin", "focused", "tired", "side", "tapped"), mood) { mood = it }
+        Text("Fur", style = MaterialTheme.typography.titleMedium)
+        ChipChoices(listOf("ink-900", "ink-700", "ink-500", "coral-700", "sky-700", "plum-700", "mint-700"), fur) { fur = it }
+        Text("Haircut", style = MaterialTheme.typography.titleMedium)
+        ChipChoices(listOf("clean", "tuft", "fringe", "mohawk", "topknot", "curls"), hair) { hair = it }
+        Text("Extras", style = MaterialTheme.typography.titleLarge)
+        Text("Up to three, one per spot.", color = MMColor.textTertiary)
+        ChipChoices(MonkeyExtras.heads, head) { head = it }
+        ChipChoices(MonkeyExtras.eyes, eyes) { eyes = it }
+        ChipChoices(MonkeyExtras.mouths, mouth) { mouth = it }
+        MMButton(if (monkeyOnly) "Save monkey" else "Save profile", { model.run {
+            if (!monkeyOnly) {
                 var avatar = me?.text("avatar_key")
                 photo?.let { path ->
                     val bytes = withContext(Dispatchers.IO) { java.io.File(path).readBytes() }
@@ -122,19 +89,12 @@ import java.util.UUID
                     model.repository.backend.upload(bytes, avatar!!, "avatars")
                 }
                 val profile = jsonObject("name" to name.trim(), "gym" to gym.trim(), "belt" to belt, "stripes" to stripes, "timezone" to model.timezone, "avatar_key" to avatar)
-                model.command("save_profile", if (setup) JsonObject(profile + jsonObject("phone" to phone)) else profile, refresh = false)
-                if (setup) {
-                    model.contactDiscovery.value = model.repository.backend.rpc("set_contact_discovery", jsonObject("enabled" to true), owner).jsonObject
-                    model.contactDiscoveryLoaded.value = true
-                }
-                }
-                model.command("set_monkey", jsonObject("monkey" to "$mood.$fur.$hair", "extras" to "$head.$eyes.$mouth"))
-                if (setup) model.completedProfileSetup()
-                else { model.answerAnnouncement("monkey"); model.answerAnnouncement("extras") }
-                onDone()
-            } }, Modifier.fillMaxWidth(), enabled = !busy && name.isNotBlank() && name.length <= 120)
-        }
-        if (setup) TextButton(model::signOut) { Text("Sign out") }
+                model.command("save_profile", profile, refresh = false)
+            }
+            model.command("set_monkey", jsonObject("monkey" to "$mood.$fur.$hair", "extras" to "$head.$eyes.$mouth"))
+            model.answerAnnouncement("monkey"); model.answerAnnouncement("extras")
+            onDone()
+        } }, Modifier.fillMaxWidth(), enabled = !busy && name.isNotBlank() && name.length <= 120)
     }
 }
 @Composable fun ChipChoices(values: List<String>, selected: String, onSelect: (String) -> Unit) {
