@@ -1,6 +1,6 @@
 # Mat Monkey for Android
 
-Native Kotlin / Jetpack Compose client alongside the existing iOS app. Android 10+ (API 29), target/compile API 36, JDK 21. This workspace now has the live staging URL and publishable key in the ignored staging config. The supplied public Google Web client ID is configured for staging; hosted provider settings and Android OAuth registration still need device verification. The source ZIP excludes the actual config file. It contains no sample users or fake network actions.
+Native Kotlin / Jetpack Compose client alongside the existing iOS app. Android 10+ (API 29), target/compile API 36, JDK 21. Staging builds load the checked-in public Supabase URL, publishable key, Google Web client ID and privacy URL from `config/staging.properties.example`. Hosted provider settings and Android OAuth registration still need device verification. The repository contains no service-role keys, sample users or fake network actions.
 
 ## Run
 
@@ -8,8 +8,6 @@ Open this directory in Android Studio, select `stagingDebug`, and run on a devic
 
 ```sh
 cd android
-cp config/staging.properties.example config/staging.properties
-# Set the staging URL, publishable key, Google Web client ID, Places API key, and policy URLs.
 ./gradlew :app:assembleStagingDebug
 adb install -r app/build/outputs/apk/staging/debug/app-staging-debug.apk
 ```
@@ -20,7 +18,7 @@ The separate staging backend is `kwqqglnpoqresgqttkbr` in `us-east-1`. Its authe
 
 ## Configuration
 
-`config/staging.properties` and `config/prod.properties` are ignored. Their `.example` files list every setting. Register Android OAuth clients for each package/signing-certificate SHA-1 and configure Supabase Google Auth with the same web client ID. Enable **Places API (New)** in Google Cloud and set `GOOGLE_PLACES_API_KEY` to an Android-restricted key for the matching package and signing-certificate SHA-1. Gym autocomplete uses Google Places when configured and falls back to Android's system geocoder when it is not. Credential Manager receives a hashed nonce; Supabase receives the original nonce. Cancellation returns to Welcome.
+`config/staging.properties.example` supplies safe public defaults so `stagingDebug` works from a clean checkout. To override a staging value locally, copy that file to the ignored `config/staging.properties` and edit the copy. `config/prod.properties` remains ignored and has no bundled defaults. Register Android OAuth clients for each package/signing-certificate SHA-1 and configure Supabase Google Auth with the same web client ID. Enable **Places API (New)** in Google Cloud and set `GOOGLE_PLACES_API_KEY` to an Android-restricted key for the matching package and signing-certificate SHA-1. Gym autocomplete uses Google Places when configured and falls back to Android's system geocoder when it is not. Credential Manager receives a hashed nonce; Supabase receives the original nonce. Cancellation returns to Welcome.
 
 Push defaults off. After applying `android_push_providers`, deploying the new worker and setting its `FCM_SERVICE_ACCOUNT_JSON` secret, set `PUSH_ENABLED=true` and the four `FIREBASE_*` public app settings. Copy these from the matching Firebase Android application's `google-services.json` (application ID, API key, project ID, project number). These are client configuration, not service-account credentials. SDK auto-init and analytics collection default off. Ask for notifications from Settings after creating a profile. Foreground/background notifications carry the recipient ID and route to the corresponding training, partner, memory or shared goal.
 

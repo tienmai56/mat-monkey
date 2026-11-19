@@ -14,7 +14,10 @@ android {
         listOf("staging", "prod").forEach { env -> create(env) {
             dimension = "environment"
             if (env == "staging") applicationIdSuffix = ".staging"
-            val config = Properties().apply { rootProject.file("config/$env.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
+            val config = Properties().apply {
+                if (env == "staging") rootProject.file("config/staging.properties.example").inputStream().use { load(it) }
+                rootProject.file("config/$env.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+            }
             listOf("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "GOOGLE_WEB_CLIENT_ID", "GOOGLE_PLACES_API_KEY", "TERMS_URL", "PRIVACY_URL", "FIREBASE_APP_ID", "FIREBASE_API_KEY", "FIREBASE_PROJECT_ID", "FIREBASE_SENDER_ID").forEach { key ->
                 val value = config.getProperty(key, "").replace("\\", "\\\\").replace("\"", "\\\"")
                 buildConfigField("String", key, "\"$value\"")
