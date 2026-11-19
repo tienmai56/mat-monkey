@@ -20,12 +20,24 @@ Deno.serve(async (request: Request) => {
     return response.status===204 ? null : response.json();
   }
   try {
+    // Cleanup is durable and independent of APNs configuration. Keep failed keys
+    // queued for the next scheduled invocation; the Storage API handles missing files.
+    const media = await api('session_media_deletions?select=object_key&order=created_at.asc&limit=100');
+    for (const row of media) {
+      try {
+        const removed = await fetch(`${base}/storage/v1/object/session-photos`, {
+          method:'DELETE', headers, body:JSON.stringify({prefixes:[row.object_key]})
+        });
+        if (removed.ok) await api(`session_media_deletions?object_key=eq.${encodeURIComponent(row.object_key)}`, 'DELETE');
+      } catch { /* Retry on the next invocation, including after a worker crash. */ }
+    }
     // Fail before claiming work if APNs secrets are not configured.
     const jwt = await apnsJWT();
     const batch = await api('rpc/claim_notifications','POST',{batch_size:25});
     for (const job of batch) {
       try {
         const [note] = await api(`notifications?id=eq.${job.id}&select=*`);
+        if (!note) continue; // A deleted session also removes its queued notifications.
         // Session-day reminders and "New open mat near you" are quiet pushes.
         const quiet = note.kind === 'session_today' || note.kind === 'open_mat_nearby';
         if (note.kind === 'open_mat_nearby') {
