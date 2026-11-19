@@ -811,7 +811,13 @@ final class LiveMatMindRuntime: AppRuntime {
         }
         // Older caches and QR connections also represent mutual follows.
         ui.following = Set((model.snapshot.follows ?? []).map { localID($0.text("followee")) }).union(ui.friends.map(\.id))
-        ui.trainingInvitations = (model.snapshot.training_invitations ?? []).map { row in
+        // Once invitation_previews is available it is the authoritative list of
+        // actionable invitations. A cancelled session can linger in an older
+        // training_invitations projection, but it must not retain RSVP controls.
+        let previewIDs = model.snapshot.invitation_previews.map { Set($0.map(\.id)) }
+        ui.trainingInvitations = (model.snapshot.training_invitations ?? []).filter { row in
+            previewIDs?.contains(row.text("id")) ?? true
+        }.map { row in
             let host = localID(row.text("organizer"))
             if ui.people[host] == nil {
                 ui.people[host] = Person(id: host, name: row.text("organizer_name"), belt: .white, stripes: 0, gym: "", hue: .coral)
@@ -822,14 +828,18 @@ final class LiveMatMindRuntime: AppRuntime {
         }
         // Invitation details stay separate from accepted plans and training history.
         let previews = Dictionary((model.snapshot.invitation_previews ?? []).map { ($0.text("id"), $0) }, uniquingKeysWith: { first, _ in first })
-        // Old caches may still contain invited sessions; render only their invitation.
-        for row in model.snapshot.sessions where row.text("organizer") != userID && model.attendees(row.id).contains(where: { $0.text("user_id") == userID && $0.text("rsvp") == "invited" }) {
-            let seriesID = row.text("series_id")
-            if let existing = ui.trainingInvitations.firstIndex(where: { $0.id == row.id }) {
-                if !seriesID.isEmpty { ui.trainingInvitations[existing].seriesID = seriesID }
-            } else {
-                ui.trainingInvitations.append(TrainingInvitation(id: row.id, organizer: localID(row.text("organizer")),
-                                                                 seriesID: seriesID.isEmpty ? nil : seriesID))
+        // Old caches may still contain invited sessions. Use them only when the
+        // backend predates invitation_previews; otherwise an absent preview is a
+        // revocation, cancellation, completion or block.
+        if model.snapshot.invitation_previews == nil {
+            for row in model.snapshot.sessions where row.text("organizer") != userID && model.attendees(row.id).contains(where: { $0.text("user_id") == userID && $0.text("rsvp") == "invited" }) {
+                let seriesID = row.text("series_id")
+                if let existing = ui.trainingInvitations.firstIndex(where: { $0.id == row.id }) {
+                    if !seriesID.isEmpty { ui.trainingInvitations[existing].seriesID = seriesID }
+                } else {
+                    ui.trainingInvitations.append(TrainingInvitation(id: row.id, organizer: localID(row.text("organizer")),
+                                                                     seriesID: seriesID.isEmpty ? nil : seriesID))
+                }
             }
         }
         for i in ui.trainingInvitations.indices {
@@ -1540,6 +1550,11 @@ final class LiveMatMindRuntime: AppRuntime {
     }
     func prepareSessionInvitation(_ sessionID: String) async {
         _ = await invitationURL(sessionID)
+    }
+    func refreshTrainingInvitation(_ sessionID: String) async {
+        guard model.userID != nil else { return }
+        await model.refresh(force: true)
+        sync()
     }
     private func invitationURL(_ sessionID: String) async -> URL? {
         guard let owner = model.userID,
