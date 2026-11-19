@@ -1,4 +1,4 @@
 <resources>
 <style name="Theme.MatMonkey" parent="android:style/Theme.Material.Light.NoActionBar"><item name="android:fontFamily">sans</item><item name="android:windowLightStatusBar">true</item><item name="android:windowActionModeOverlay">true</item><item name="android:windowBackground">@color/mm_paper</item></style>
-<style name="Theme.MatMonkey.Starting" parent="Theme.SplashScreen"><item name="windowSplashScreenBackground">@color/mm_paper</item><item name="windowSplashScreenAnimatedIcon">@drawable/logo_mark</item><item name="postSplashScreenTheme">@style/Theme.MatMonkey</item></style>
+<style name="Theme.MatMonkey.Starting" parent="Theme.SplashScreen"><item name="windowSplashScreenBackground">@color/mm_paper</item><item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item><item name="postSplashScreenTheme">@style/Theme.MatMonkey</item></style>
 </resources>
