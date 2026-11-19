@@ -68,7 +68,7 @@ import kotlinx.serialization.Serializable
                     !ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     owner == null -> WelcomeScreen(model)
                     snapshot == null -> ScreenContent("Your training") { MMEmpty("Let's reconnect", "Your training could not load. Check your connection and try again.", action = "Try again", onAction = model::refresh); MMButton("Sign out", model::signOut, primary = false) }
-                    snapshot!!.person(owner!!) == null -> ProfileEditor(model, snapshot!!, setup = true, onDone = {})
+                    snapshot!!.person(owner!!) == null -> ProfileSetupScreen(model, snapshot!!)
                     else -> key(owner) { SignedInNavigation(model, snapshot!!, owner!!) }
                 }
             }
@@ -126,8 +126,8 @@ import kotlinx.serialization.Serializable
         composable<OpenMatForm> { entry -> OpenMatEditor(model, owner, entry.toRoute<OpenMatForm>().id, nav) }
         composable<OpenMatReview> { OpenMatReviewScreen(model, nav) }
         composable<Settings> { SettingsScreen(model, nav) }
-        composable<EditMonkey> { ProfileEditor(model, snapshot, false, { nav.popBackStack() }, monkeyOnly = true) }
-        composable<EditProfile> { ProfileEditor(model, snapshot, false, onDone = { nav.popBackStack() }) }
+        composable<EditMonkey> { ProfileEditor(model, snapshot, { nav.popBackStack() }, monkeyOnly = true) }
+        composable<EditProfile> { ProfileEditor(model, snapshot, onDone = { nav.popBackStack() }) }
     }
 }
 @Composable fun ScreenContent(title: String, back: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null, footer: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {

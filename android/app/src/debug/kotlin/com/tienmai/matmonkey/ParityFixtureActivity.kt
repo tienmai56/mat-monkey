@@ -24,6 +24,8 @@ class ParityFixtureActivity : ComponentActivity() {
                     androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MMColor.bgApp) {
                     if (intent.getStringExtra("fixture") == "welcome") {
                         WelcomeScreenContent(isBusy = false, reduceMotion = true, onGoogle = {})
+                    } else if (intent.getStringExtra("fixture") == "profile-setup") {
+                        ProfileSetupParityFixture()
                     } else ScreenContent("Android parity checks") {
                         when (intent.getStringExtra("fixture")) {
                             "calendar" -> {

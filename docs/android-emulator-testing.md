@@ -18,7 +18,7 @@ adb install -r /path/to/Mat-Monkey-staging-44249eaa.apk
 
 ## What to exercise
 
-- Complete profile setup, skip or finish Roll call, then check that widget guidance leads to the stamp introduction. **See my stamps** opens **Stats → Activity**.
+- Complete the four setup steps: required details and SMS confirmation, Meet, Build and Reveal. Confirm only adult belts appear, Stripes does not, the phone/OTP fields use numeric keyboards, and the sticky CTA stays visible while typing. After **Complete my profile**, widget guidance leads to the stamp introduction; **See my stamps** opens **Stats → Activity**.
 - On an existing staging account, the stamp announcement appears before older announcements, once per account. Browse a month and tap a stamp to open its session memories.
 - On Activity, check suggestion reasons, Follow, Following, dismiss/Undo, and reappearance when a new person qualifies. Suggestions come from opted-in contact matches, mutual training partners, and the same home gym. Contacts require emulator contact records and permission; permission denial must remain usable.
 - Confirm **Your rhythm** has no day editing or deletion controls, and free open mats always says **Coming soon**.

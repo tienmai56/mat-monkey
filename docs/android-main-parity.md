@@ -1,5 +1,28 @@
 # Android synchronization with main
 
+## November 18 profile-setup parity follow-up
+
+The pinned iOS source for this pass is main `858c7a098b818c84dd516e11f388c49ae45663ac` (2026-11-15 08:50:31 UTC, `Show days trained in rhythm widgets`). Android continues from `7c9ba6c37cc9c271053518fca026427bcf4d90e6` on `codex/android-main-parity`; the source cutoff did not move during implementation. No backend schema, RPC, Storage policy, Auth setting or Edge Function changed in this UI follow-up.
+
+The reported Android screen was the post-Google first-run profile setup, not the iOS-equivalent welcome screen. The Android implementation had remained on an older monolithic profile editor. The audited gaps and their resolutions are:
+
+| Latest iOS behavior | Previous Android gap | Android implementation in this follow-up |
+| --- | --- | --- |
+| Dedicated four-step Details → Meet → Build → Reveal setup | One details step and one generic monkey editor; different copy and no reveal | Added a dedicated, state-restorable setup flow with matching progress dots, headers, copy, back/skip actions, CTA labels and sticky footers. Account profile editing remains separate. |
+| External labels, 50 dp inputs, 16 dp gutters, Bricolage/Archivo typography and paper/coral/ink surfaces | Large floating-label Material fields and mismatched hierarchy | Added setup-specific design-system surfaces using the generated Mat Monkey tokens, exact field/button dimensions, 3 dp button edges, focus/error states and iOS wordmark treatment. |
+| Optional circular photo with dashed placeholder, square JPEG processing and retry-safe avatar upload | Generic full-width photo preview/button and no setup-specific presentation | Added the circular photo row, camera affordance, remove action, bounded square import, stale-request/account guards and existing-object verification after a dropped upload response. |
+| Required private phone split into country menu and local number, phone keyboard, inline SMS states and restored confirmed number | One international text field using a generic keyboard and global errors | Added the same ten country codes, E.164 rules, longest-prefix restoration, phone/OTP keyboards, inline send/confirm/errors, and exact-number invalidation when the member edits either part. |
+| Name, confirmed phone, home gym and an adult belt are all required before Next | Home gym and belt did not gate progress; belt defaulted to white | Centralized the iOS validation policy and kept Next disabled until all required values are present and the current E.164 number is confirmed. |
+| Adult belts only; stripes are edited later | Youth belts and Stripes appeared during setup | Setup now offers only White, Blue, Purple, Brown and Black belt tiles and always saves `stripes: 0`. |
+| Random waiting monkey; Meet crew; full Mood/Fur/Haircut/Extras builder; final polaroid/name preview | No Meet or Reveal screen and generic horizontal chips | Added the current iOS option titles/codes, fixed option thumbnails, three-column tiles, worn-extra removal, one extra per slot, crew row, profile preview and reveal card. Empty extras save as the same empty string iOS sends. |
+| Fixed header/scrolling body/sticky CTA that remains usable with the keyboard | Form and CTA could be obscured by the IME | The setup shell independently scrolls its body and applies IME padding only to the sticky footer; phone and verification inputs use their native numeric keyboards. |
+
+`ProfileSetupPolicyTests` cover formatted-number normalization, iOS E.164 bounds, longest country-prefix restoration, adult-belt enforcement, exact verified-number matching and all required Details fields. A deterministic debug fixture and instrumentation test cover the four iOS steps, reject the retired copy/Stripes field, and compile into the staging Android-test APK.
+
+Generated-token and whitespace checks pass. The required Gradle baseline passes with **119 unit tests** (82 model, 22 network, 15 data), zero failures/skips; the app unit-test target remains `NO-SOURCE`. Staging-debug lint passes with 0 errors and 26 warnings. Both the staging-debug app and Android-test APKs compile. Staging-debug assembly, APK v2 signature verification and 16 KB ZIP alignment pass. The locally built staging APK has SHA-256 `711356b8d167f104c759f8c6c996d835a8359f195000cd0dedfa0a48e2e7dd22` and an ephemeral host debug certificate SHA-256 `cff2385f15a4acc90ace0d99e553c1d546295c23d4c3d58c9dcd77ef73755a4b`; it is build evidence, not a distribution artifact.
+
+Runtime instrumentation remains unexecuted in this worker. There was no connected device or preinstalled emulator, and a provisioned software-only API 35 emulator had no KVM. Its first boot never completed package/storage initialization; APK installation failed inside Android's `StorageManagerService` before application code launched. Run the compiled focused fixture on a hardware-accelerated emulator/device before release. Google Credential Manager's reported “Add a Google account to your device” path is already mapped intentionally and requires a Google-enabled image/device with an enrolled account; an AOSP-only emulator cannot complete that sign-in path.
+
 ## November 15 follow-up (implementation and staging deployment complete; production release blocked)
 
 The pinned iOS source is main `5b6542e6619eed623dc36c649bbeaf9e00c3c0a5`. The audited two-day window is **2026-11-13 05:44:27 UTC through 2026-11-15 05:44:27 UTC** (November 12, 9:44 p.m. through November 14, 9:44 p.m. Pacific). Android work continues from `f3c59f43` on `codex/android-main-parity`; the source cutoff will not move during this run.
