@@ -183,7 +183,7 @@ music = np.zeros((2, N))
 
 
 def section(t):
-    if t < 4:
+    if t < 2:
         return "intro"
     if t < 52:
         return "main"
@@ -238,15 +238,17 @@ for b in range(bars):
                 add(music, bell(m, 1.0), t0 + beat * BEAT, 0.12, pan=0.25)
 
 # intro hits under the polaroid slams, riser into the plan scene and the end card
-for at in (0.0, 0.5, 1.0):
-    add(music, kick(0.8), at, 0.7)
+for at in (0.0, 0.5, 1.0, 1.5):
+    add(music, kick(0.8), at, 0.75)
+for s16 in range(8):  # shaker drives the first bar before the groove lands
+    add(music, shaker(), s16 * BEAT / 2 + BEAT / 4, 0.07, pan=-0.35)
 add(music, riser(1.6), 2.4, 0.22)
 add(music, riser(2.0), 52.0, 0.26)
 for s16 in range(8):  # snare roll in the last beat before the end card
     add(music, clap(), 53.0 + s16 * BEAT / 4, 0.1 + 0.03 * s16)
 add(music, crash(), 4.0, 0.16)
-add(music, crash(3.0), 54.0, 0.2)
-add(music, kick(), 54.0, 1.0)
+add(music, crash(3.0), 54.0, 0.12)
+add(music, kick(), 54.0, 0.6)
 # final chord rings out
 add(music, pad([62, 66, 69, 74], 4.0), 56.0, 0.5)
 for i, m in enumerate([62, 66, 69, 74, 78]):

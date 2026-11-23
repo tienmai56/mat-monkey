@@ -332,8 +332,8 @@ function renderHook(lt) {
     const drift = Math.sin(lt * 1.3 + i * 1.7) * 6 * prog(lt, at + .5, at + 1.2);
     css(el, { opacity: ko.toFixed(3), transform: `translateY(${(lerp(-90, 0, k) + drift).toFixed(1)}px) scale(${lerp(1.35, 1, k).toFixed(4)}) rotate(${lerp(rot * 2.2, rot, k).toFixed(2)}deg)` });
   });
-  headlineAt($$('#hookH1 .ln>span'), lt, 1.45, 1e9, .12);
-  const kl = tw(lt, 2.35, .45, E.bounce);
+  headlineAt($$('#hookH1 .ln>span'), lt, .55, 1e9, .3);
+  const kl = tw(lt, 1.9, .45, E.bounce);
   css($('#hookLock'), { opacity: Math.min(1, kl * 2).toFixed(3), transform: `translateY(${lerp(30, 0, kl).toFixed(1)}px) scale(${lerp(.85, 1, kl).toFixed(4)})` });
   return L;
 }
@@ -694,7 +694,7 @@ function seek(t) {
 /* ================= sound cues ================= */
 function buildCues() {
   [-0.12, 0.38, 0.88].forEach(a => cue('slam', a));
-  cue('pop', 2.35);
+  cue('pop', 1.9);
   for (const s of SCENES) if (s.wipe) cue('whoosh', s.start - .32);
   cue('rise', 3.9);
   for (const id in TAPLIST) TAPLIST[id].forEach(tp => cue('tap', SC[id].start + tp.t));
