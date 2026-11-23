@@ -8,8 +8,11 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -17,6 +20,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -135,7 +140,6 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
     if (!loaded) { ScreenContent("Training", back) { Text("Loading your saved plan…") }; return }
     ScreenContent(if (editing == null) "Plan a training" else "Edit training", back) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Get the crew on the mat.", style = MaterialTheme.typography.headlineMedium)
         MMInput(draft.title, { update(draft.copy(title = it)) }, "Session title")
         if (editing == null && !draft.locked) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MMChoiceChip(!draft.past, { update(draft.copy(past = false, dates = emptySet())) }, "Upcoming")
@@ -171,22 +175,37 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
         MMInput(draft.note, { update(draft.copy(note = it)) }, "Anything your partners should know?", singleLine = false)
         Text("What are we working on?", style = MaterialTheme.typography.titleMedium)
         val localGoals by model.goals.collectAsStateWithLifecycle()
-        localGoals.forEach { goal -> TextButton({ update(draft.copy(focus = draft.focus + TrainingFocus(title = goal.title, goalID = goal.id))) }) { Text("Add ${goal.title}") } }
-        FocusEditor(draft.focus, onChange = { update(draft.copy(focus = it)) })
-        Text("Bring your people", style = MaterialTheme.typography.titleMedium)
-        if (snapshot.inviteeIDs(owner).isEmpty()) Text("Connect with a partner from your Profile to invite them.", color = MMColor.textTertiary)
+        if (localGoals.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            localGoals.forEach { goal ->
+                val picked = draft.focus.any { it.goalID == goal.id }
+                MMChoiceChip(picked, {
+                    update(draft.copy(focus = if (picked) draft.focus.filterNot { it.goalID == goal.id }
+                    else FocusTree.optional(draft.focus) + TrainingFocus(title = goal.title, goalID = goal.id)))
+                }, goal.title)
+            }
+        }
+        FocusEditor(draft.focus, allowsCompletion = draft.past, onChange = { update(draft.copy(focus = it)) })
+        Text(if (draft.past) "Who was there" else "Invite friends", style = MaterialTheme.typography.titleMedium)
         SessionInvitePicker(snapshot, (snapshot.inviteeIDs(owner) + draft.invited).distinct(), draft.invited, !draft.locked) { update(draft.copy(invited = it)) }
         if (editing != null) Text("Guests you keep retain their RSVP.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
         else {
             Text("Who can join?", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MMChoiceChip(draft.privacy == "friends", { update(draft.copy(privacy = "friends")) }, "Invited partners")
-                MMChoiceChip(draft.privacy == "link", { update(draft.copy(privacy = "link")) }, "Anyone with the link")
+                MMChoiceChip(draft.privacy == "friends", { update(draft.copy(privacy = "friends")) }, "Invited people")
+                MMChoiceChip(draft.privacy == "link", { update(draft.copy(privacy = "link")) }, "Anyone with link")
             }
         }
         }
         if (draft.locked) Text(if (draft.originalSaved) "Session updated. Retry to save any remaining additional sessions." else "Your schedule is saved for retry. Completed sessions will not be created again.", color = MMColor.textSecondary)
-        MMButton(if (draft.locked) "Retry remaining sessions" else if (editing != null) "Save training" else if (draft.past) "Log a past session" else if (draft.intervalWeeks > 0) "Plan recurring training" else "Plan a training", { model.run {
+        val createTitle = when {
+            draft.locked -> "Retry remaining sessions"
+            editing != null -> "Save training"
+            draft.past -> "Next: add a photo"
+            draft.intervalWeeks > 0 -> if (draft.invited.isEmpty()) "Create recurring training" else "Send recurring invites to ${draft.invited.size}"
+            draft.invited.isNotEmpty() -> "Send invites to ${draft.invited.size}"
+            else -> "Create session"
+        }
+        MMButton(createTitle, { model.run {
             val chosen = draft.dates.ifEmpty { setOf(draft.date) }.sorted()
             require(chosen.isNotEmpty()) { "Choose at least one day." }
             val window = CalendarWindow(LocalDate.now(), draft.past)
@@ -228,17 +247,110 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
         } }, Modifier.fillMaxWidth(), enabled = !busy && loaded && draft.gym.isNotBlank() && runCatching { draft.schedules(ZoneId.systemDefault()); true }.getOrDefault(false))
     }
 }
-@Composable private fun FocusEditor(items: List<TrainingFocus>, onChange: (List<TrainingFocus>) -> Unit, depth: Int = 0) {
-    Column(Modifier.padding(start = if (depth == 0) 0.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items.forEach { item -> key(item.id) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                MMInput(item.title, { title -> onChange(items.map { if (it.id == item.id) it.copy(title = title) else it }) }, if (depth == 0) "Focus on…" else "Break it down…", Modifier.weight(1f))
-                IconButton({ onChange(items.filterNot { it.id == item.id }) }) { MMIcon("x", "Remove focus item") }
-            }
-            if (depth < 3) FocusEditor(item.children, { children -> onChange(items.map { if (it.id == item.id) it.copy(children = children) else it }) }, depth+1)
-        } }
-        TextButton({ onChange(items + TrainingFocus()) }) { Text(if (depth == 0) "+ Add focus" else "+ Add detail") }
+@Composable
+internal fun FocusEditor(items: List<TrainingFocus>, allowsCompletion: Boolean, onChange: (List<TrainingFocus>) -> Unit) {
+    LaunchedEffect(items.isEmpty()) { if (items.isEmpty()) onChange(listOf(TrainingFocus())) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        MMCard {
+            items.forEach { item -> key(item.id) {
+                var menu by remember(item.id) { mutableStateOf(false) }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Checkbox(
+                        checked = item.isCompleted,
+                        onCheckedChange = { checked -> onChange(items.map { if (it.id == item.id) it.copy(isCompleted = checked) else it }) },
+                        modifier = Modifier.size(24.dp),
+                        enabled = allowsCompletion && item.title.isNotBlank(),
+                        colors = CheckboxDefaults.colors(checkedColor = MMColor.accent),
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        CompactFocusField(
+                            value = item.title,
+                            onValue = { title -> onChange(items.map { if (it.id == item.id) it.copy(title = title) else it }) },
+                            placeholder = "Focus title",
+                            strong = true,
+                        )
+                        val description = item.children.firstOrNull()
+                        CompactFocusField(
+                            value = description?.title.orEmpty(),
+                            onValue = { value ->
+                                val children = if (description == null) {
+                                    if (value.isBlank()) item.children else listOf(TrainingFocus(title = value)) + item.children
+                                } else item.children.map { if (it.id == description.id) it.copy(title = value) else it }
+                                onChange(items.map { if (it.id == item.id) it.copy(children = children) else it })
+                            },
+                            placeholder = "Add a description",
+                        )
+                        item.children.drop(1).forEach { detail -> key(detail.id) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CompactFocusField(
+                                    value = detail.title,
+                                    onValue = { value ->
+                                        onChange(items.map { root ->
+                                            if (root.id == item.id) root.copy(children = root.children.map { if (it.id == detail.id) it.copy(title = value) else it }) else root
+                                        })
+                                    },
+                                    placeholder = "Detail",
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton({
+                                    onChange(items.map { if (it.id == item.id) it.copy(children = it.children.filterNot { child -> child.id == detail.id }) else it })
+                                }, Modifier.size(MMSpacing.tapTarget)) { MMIcon("x", "Remove detail", Modifier.size(18.dp), MMColor.textTertiary) }
+                            }
+                        } }
+                    }
+                    Box {
+                        IconButton({ menu = true }, Modifier.size(MMSpacing.tapTarget)) { MMIcon("ellipsis", "Focus options", Modifier.size(18.dp), MMColor.textTertiary) }
+                        DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem({ Text("Add a detail") }, {
+                                menu = false
+                                onChange(items.map { if (it.id == item.id) it.copy(children = it.children + TrainingFocus()) else it })
+                            })
+                            DropdownMenuItem({ Text("Remove focus", color = MMColor.danger500) }, {
+                                menu = false
+                                val remaining = items.filterNot { it.id == item.id }
+                                onChange(if (remaining.isEmpty()) listOf(TrainingFocus()) else remaining)
+                            })
+                        }
+                    }
+                }
+            } }
+        }
+        TextButton({
+            val blank = items.any { it.title.isBlank() && it.children.all { child -> child.title.isBlank() } }
+            if (!blank) onChange(FocusTree.optional(items) + TrainingFocus())
+        }, Modifier.heightIn(min = MMSpacing.tapTarget)) {
+            MMIcon("plus", null, Modifier.size(14.dp), MMColor.textLink)
+            Spacer(Modifier.width(6.dp))
+            Text("Add focus", color = MMColor.textLink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        }
+        if (!FocusTree.valid(FocusTree.optional(items))) {
+            Text("Name each focus, or remove the blank one.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+        }
     }
+}
+
+@Composable
+private fun CompactFocusField(
+    value: String,
+    onValue: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    strong: Boolean = false,
+) {
+    val style = if (strong) MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.bodySmall
+    BasicTextField(
+        value = value,
+        onValueChange = onValue,
+        modifier = modifier.fillMaxWidth().heightIn(min = 28.dp),
+        textStyle = style.copy(color = MMColor.textPrimary),
+        cursorBrush = SolidColor(MMColor.accent),
+        decorationBox = { field ->
+            Box(contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) Text(placeholder, style = style, color = MMColor.textTertiary)
+                field()
+            }
+        },
+    )
 }
 @Composable fun SessionScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, id: String, nav: NavHostController) {
     val session = snapshot.session(id)

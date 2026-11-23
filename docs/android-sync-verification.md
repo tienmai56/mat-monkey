@@ -1,5 +1,27 @@
 # Android sync verification
 
+## Current run — iOS main `8e7223287c5b553671d4b877754749bcb08efb96`
+
+Android's Activity open mats, Friends/Search/Add Friends, Plan a Training focus composer and Add/Edit Goal flow now follow the production SwiftUI structure and shared design system. The obsolete combined partner screen and visible training **Break it down…** field are no longer wired. No backend or deployment change was required.
+
+| Check | Result |
+| --- | --- |
+| Generated tokens / whitespace | Passed |
+| Model / network / data JVM | 87 / 23 / 15 passed; **125 total**, zero failures/errors/skips |
+| App JVM | `NO-SOURCE`; excluded from executed counts |
+| Staging Kotlin + Android test fixture compilation | Passed; three existing legacy-runner deprecation warnings |
+| Lint | Zero errors; 29 warnings |
+| Staging app + isolated UI-test APK | Assembled |
+| APK signature / 16 KB ZIP alignment | Passed; APK Signature Scheme v2 |
+| Runtime execution | Not run: no Android device is attached to this workspace |
+
+APK: `android/app/build/outputs/apk/staging/debug/app-staging-debug.apk`, 61,794,711 bytes.
+
+- APK SHA-256: `60d2af6d22d6a15656192d1e96abfe92462a2704e85daf7f4dbdad63b1d97a8c`
+- Signing SHA-256: `83:6C:B6:38:82:8A:C3:97:DD:81:EE:7F:2F:3B:77:C2:07:3F:D1:CF:E6:1F:5D:9D:9B:33:62:C1:6B:63:48:E7`
+
+The open-mat empty state and focus composer have isolated runtime fixtures. Compilation is not device visual evidence; final acceptance still requires the signed-in Pixel flow at the target display/font scale.
+
 ## Current run — iOS main `858c7a098b818c84dd516e11f388c49ae45663ac`
 
 The current `android-main-parity-work` working tree replaces Android's stale welcome/profile-setup UI with the production iOS welcome and four-step Details → Meet → Build → Reveal behavior. The prior **Meet your crew** production route and its duplicate setup code were removed. Google Credential Manager remains the native Android authentication provider; Apple's native authorization control is iOS-only. This UI correction required no Supabase migration or Edge Function deployment.

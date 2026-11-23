@@ -1,5 +1,20 @@
 # Android synchronization with main
 
+## November 23 full-flow design parity correction
+
+The production Activity open-mat section, Friends/Search/Add Friends flows, training composer and goal editor were audited against pinned iOS main `8e7223287c5b553671d4b877754749bcb08efb96` and the Mat Monkey design-system specification. This is a client-only Compose/navigation correction: no schema, RPC, Storage policy, Auth setting, migration or Edge Function changed.
+
+| Current iOS behavior | Android implementation |
+| --- | --- |
+| Open mats uses compact schedule rows and a paper-map empty invitation | Activity now shows the matching date tile, time/style, recurring/one-off metadata, Going state, checked-add footer and map invitation. **See all** has a real board route. |
+| Friends, People Search and Add Friends are separate flows | The retired all-in-one partners page is removed. Friends shows weekly streak groups; Search stays within the training circle unless an explicit valid username is entered; Add Friends has dedicated My code and Scan tabs with link fallback. |
+| Plan a training uses the current repeat row and compact focus composer | Repeat is an unboxed design-system row. Focus uses one checklist card with borderless title/description, menu-based details and a compact **Add focus** action. The obsolete visible **Break it down…** field is absent from training. Invitation/privacy labels and submission copy follow iOS state. |
+| Goal creation is a dedicated editor | Add/Edit Goal opens above the tab shell, uses current Goal and Objective hierarchy, plain inline note fields, part cards, **Add a part** treatment and sticky Add/Save action. **Break it down** remains only as the empty goal-parts prompt. |
+
+Generated-token and whitespace checks pass. The full Gradle baseline passes with **125 JVM tests** (87 model, 23 network, 15 data), zero failures/errors/skips; app JVM remains `NO-SOURCE`. Staging-debug lint passes with zero errors and 29 warnings, and both the staging app and isolated UI-test APK assemble. The staging APK verifies with APK Signature Scheme v2 and 16 KB ZIP alignment; its SHA-256 is `60d2af6d22d6a15656192d1e96abfe92462a2704e85daf7f4dbdad63b1d97a8c`, signed by the local debug certificate SHA-256 `836cb638828ac397dd81ee7f2f3b77c2073fd1cfe61f5d9d9b3362c16b6348e7`.
+
+Debug fixtures cover the open-mat empty state and training focus composer and reject retired focus copy. No device is attached to this workspace, so final authenticated Pixel visual acceptance remains a separate device check.
+
 ## November 22 cross-platform design-system parity audit
 
 The production SwiftUI shell, `TrainingScreen`, `GoalsScreen`, `ProfileScreen`, `MMEmptyState`, `MMTabs` and `MMTabBar` were audited against pinned main `2606309a150b875002c7ae34d3fae958cc429f93`. This was a client-only presentation and navigation pass: no schema, RPC, Storage policy, Auth setting, migration or Edge Function changed.

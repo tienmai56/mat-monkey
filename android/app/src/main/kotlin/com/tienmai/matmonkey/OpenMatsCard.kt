@@ -1,6 +1,8 @@
 package com.tienmai.matmonkey
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -9,8 +11,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -29,40 +37,139 @@ import java.time.*
 @Composable fun OpenMatsCard(model: MatMonkeyViewModel, owner: String, nav: NavHostController) {
     val board by model.openMatBoard.collectAsStateWithLifecycle()
     val failure by model.openMatError.collectAsStateWithLifecycle()
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
         SectionHeading("Open mats in town", "map-pin")
         if (board == null) {
-            Text(if (failure != null) failure!! else "Loading open mats…", color = MMColor.textSecondary)
-            if (failure != null) TextButton({ model.run { model.loadOpenMats() } }) { Text("Try again") }
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(if (failure != null) failure!! else "Loading open mats…", color = MMColor.textSecondary)
+                if (failure != null) TextButton({ model.run { model.loadOpenMats() } }) { Text("Try again") }
+            }
         } else {
-            OpenMatList(board!!.live) { nav.navigate(OpenMatDetail(it)) }
+            val nearby = board!!.live.sortedBy(::nextOpenMatDate)
+            if (nearby.isEmpty()) OpenMatsEmptyCard { nav.navigate(OpenMatForm()) }
+            else {
+                OpenMatList(nearby.take(3), owner) { nav.navigate(OpenMatDetail(it)) }
+                Row(Modifier.padding(start = 24.dp, top = 0.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Your gym runs one?", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+                    TextButton({ nav.navigate(OpenMatForm()) }, Modifier.heightIn(min = MMSpacing.tapTarget)) { Text("Add an open mat") }
+                    Spacer(Modifier.weight(1f))
+                    if (nearby.size > 3) TextButton({ nav.navigate(OpenMats) }) { Text("See all ${nearby.size}") }
+                }
+            }
             board!!.mine.firstOrNull { it.text("status") in setOf("in_review", "sent_back") }?.let { mat ->
-                TextButton({ nav.navigate(OpenMatDetail(mat.id)) }) { Text(if (mat.text("status") == "sent_back") "Your open mat needs a tweak" else "Your open mat is in review") }
+                TextButton({ nav.navigate(OpenMatDetail(mat.id)) }, Modifier.padding(horizontal = 16.dp)) { Text(if (mat.text("status") == "sent_back") "Your open mat needs a tweak" else "Your open mat is in review") }
             }
         }
-        TextButton({ nav.navigate(OpenMatForm()) }) { MMIcon("plus", null); Text("Add an open mat") }
     }
 }
 
-@Composable fun OpenMatList(mats: List<JsonObject>, open: (String) -> Unit) {
-    if (mats.isEmpty()) MMCard {
-        MMIcon("map-pin", null)
-        Text("Add the first one near you", style = MaterialTheme.typography.titleMedium)
-    } else MMCard {
+@Composable
+fun OpenMatsBoardScreen(model: MatMonkeyViewModel, owner: String, nav: NavHostController) {
+    val board by model.openMatBoard.collectAsStateWithLifecycle()
+    LaunchedEffect(owner) { model.loadOpenMats() }
+    ScreenContent("Open mats in town", { nav.popBackStack() }) {
+        val nearby = board?.live.orEmpty().sortedBy(::nextOpenMatDate)
+        if (nearby.isEmpty()) OpenMatsEmptyCard { nav.navigate(OpenMatForm()) }
+        else OpenMatList(nearby, owner) { nav.navigate(OpenMatDetail(it)) }
+        if (nearby.isNotEmpty()) MMButton("Add an open mat", { nav.navigate(OpenMatForm()) }, Modifier.fillMaxWidth(), primary = false)
+    }
+}
+
+@Composable fun OpenMatList(mats: List<JsonObject>, owner: String, open: (String) -> Unit) {
+    MMCard(Modifier.padding(horizontal = 16.dp)) {
         mats.forEachIndexed { index, mat ->
             if (index > 0) HorizontalDivider(color = MMColor.ink100)
-            Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable { open(mat.id) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(mat.text("venue"), style = MaterialTheme.typography.titleMedium)
-                    Text(mat.openMatSchedule(), style = MaterialTheme.typography.bodySmall)
-                    Text(when (mat.text("style")) { "gi" -> "Gi"; "nogi" -> "No-gi"; else -> "Gi and no-gi" }, color = MMColor.textSecondary, style = MaterialTheme.typography.bodySmall)
+            val next = nextOpenMatDate(mat)
+            val mine = mat.text("created_by") == owner
+            Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).clickable { open(mat.id) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    Modifier.size(width = 52.dp, height = 60.dp).background(MMColor.accentTint, RoundedCornerShape(MMRadius.radiusMd)),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(next.dayOfWeek.name.take(3), style = MaterialTheme.typography.labelMedium, color = MMColor.coral700)
+                    Text(next.dayOfMonth.toString(), style = MaterialTheme.typography.titleLarge, color = MMColor.coral700)
                 }
-                if (mat.flag("me_going")) MMIcon("check", "You're going", tint = MMColor.mint700)
-                MMIcon("chevron-right", "Open open mat details")
+                Column(Modifier.weight(1f)) {
+                    Text(mat.text("title").ifBlank { mat.text("venue") }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${openMatClock(mat)} · ${openMatStyle(mat)}", color = MMColor.textSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MMIcon(if (mat.text("occurs_on").isBlank()) "repeat-2" else "calendar", null, Modifier.size(12.dp), MMColor.textTertiary)
+                        Text(if (mat.text("occurs_on").isBlank()) "Every ${next.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }}${if (mine) " · You host" else ""}" else "One-off${if (mine) " · You host" else ""}", color = MMColor.textTertiary, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                    }
+                }
+                if (!mine && mat.flag("me_going")) Surface(shape = CircleShape, color = MMColor.mint100) {
+                    Text("Going", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium, color = MMColor.mint700)
+                }
             }
         }
     }
 }
+
+@Composable
+internal fun OpenMatsEmptyCard(add: () -> Unit) {
+    MMCard(Modifier.padding(horizontal = 16.dp)) {
+        OpenMatsMap()
+        Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Your gym runs one?", style = MaterialTheme.typography.titleSmall)
+                Text("Add it. We'll check it and put it on the map.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+            }
+            MMButton("Add", add)
+        }
+    }
+}
+
+@Composable
+private fun OpenMatsMap() {
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(16.dp)).background(MMColor.surfaceSunken),
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            fun road(start: Offset, end: Offset, width: Float) = drawLine(MMColor.white, start, end, width, StrokeCap.Round)
+            road(Offset(-20f, size.height * .28f), Offset(size.width + 20f, size.height * .20f), 18f)
+            road(Offset(-20f, size.height * .80f), Offset(size.width + 20f, size.height * .72f), 15f)
+            road(Offset(size.width * .24f, -20f), Offset(size.width * .30f, size.height + 20f), 15f)
+            road(Offset(size.width * .78f, -20f), Offset(size.width * .73f, size.height + 20f), 18f)
+        }
+        val points = listOf(.13f to .18f, .84f to .16f, .18f to .70f, .86f to .68f)
+        points.forEachIndexed { index, point ->
+            MMIcon(
+                "map-pin", null,
+                Modifier.size(22.dp).offset(x = maxWidth * point.first - 11.dp, y = maxHeight * point.second - 11.dp),
+                MMColor.ink900,
+            )
+            if (index == 1 || index == 3) Box(
+                Modifier.size(28.dp).offset(x = maxWidth * point.first - 36.dp, y = maxHeight * point.second - 22.dp)
+                    .shadow(2.dp, CircleShape).background(MMColor.white, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { MMLogo(Modifier.size(20.dp)) }
+        }
+        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy((-10).dp)) {
+            MMLogo(Modifier.size(48.dp).rotate(4f))
+            Text(
+                "Add the first one near you",
+                Modifier.rotate(-2f).shadow(2.dp, RoundedCornerShape(8.dp)).background(MMColor.white, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MMColor.textSecondary,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+private fun nextOpenMatDate(mat: JsonObject, today: LocalDate = LocalDate.now()): LocalDate {
+    mat.text("occurs_on").takeIf(String::isNotBlank)?.let { return runCatching { LocalDate.parse(it) }.getOrDefault(today) }
+    val weekday = mat.number("weekday").coerceIn(1, 7)
+    val offset = (weekday - today.dayOfWeek.value + 7) % 7
+    return today.plusDays(offset.toLong())
+}
+
+private fun openMatClock(mat: JsonObject): String = runCatching {
+    LocalTime.ofSecondOfDay(mat.number("starts_minute").toLong() * 60).format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))
+}.getOrDefault("")
+
+private fun openMatStyle(mat: JsonObject): String = when (mat.text("style")) { "gi" -> "Gi"; "nogi" -> "No-gi"; else -> "Gi and no-gi" }
 
 @Composable fun OpenMatScreen(model: MatMonkeyViewModel, owner: String, id: String, nav: NavHostController) {
     val board by model.openMatBoard.collectAsStateWithLifecycle()

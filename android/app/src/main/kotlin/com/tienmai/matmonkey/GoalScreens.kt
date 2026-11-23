@@ -1,6 +1,7 @@
 package com.tienmai.matmonkey
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -8,6 +9,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
@@ -25,15 +27,7 @@ import java.io.File
 @Composable fun GoalsScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, nav: NavHostController) {
     val goals by model.goals.collectAsStateWithLifecycle()
     var shared by rememberSaveable { mutableStateOf(false) }
-    var draft by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(owner) { model.loadGoals() }
-    if (draft != null) {
-        val goal = wireJson.decodeFromString<LocalGoal>(draft!!)
-        GoalEditor(model, owner, goal, { draft = wireJson.encodeToString(LocalGoal.serializer(), it) }, {
-            model.run { model.saveGoals((model.goals.value.filterNot { it.id == goal.id } + goal)); if (goal.sharedID != null) model.publishGoal(goal); draft = null }
-        }, { draft = null })
-        return
-    }
     ScreenContent(
         title = "Goals",
         action = { MainHeaderActions(snapshot, nav) },
@@ -55,7 +49,7 @@ import java.io.File
                     message = "Name it. Bring it to the mat.",
                     actionTitle = "Add a goal",
                     actionIcon = "plus",
-                    onAction = { draft = wireJson.encodeToString(LocalGoal.serializer(), LocalGoal()) },
+                    onAction = { nav.navigate(GoalEditorRoute()) },
                 )
             } else Column(
                 Modifier.padding(horizontal = MMSpacing.gutterScreen),
@@ -63,7 +57,7 @@ import java.io.File
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text("Working on", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    TextButton({ draft = wireJson.encodeToString(LocalGoal.serializer(), LocalGoal()) }) {
+                    TextButton({ nav.navigate(GoalEditorRoute()) }) {
                         MMIcon("plus", null, Modifier.size(18.dp), tint = MMColor.accent)
                         Spacer(Modifier.width(MMSpacing.space3))
                         Text("Add a goal", color = MMColor.textAccent)
@@ -72,7 +66,7 @@ import java.io.File
                 goals.forEach { goal -> MMCard {
                     Text(goal.title, style = MaterialTheme.typography.titleLarge)
                     Text("${goal.parts.size} parts · ${goal.parts.sumOf { it.noteItems.size }} notes", color = MMColor.textTertiary)
-                    MMButton("Open goal", { draft = wireJson.encodeToString(LocalGoal.serializer(), goal) }, primary = false)
+                    MMButton("Open goal", { nav.navigate(GoalEditorRoute(goal.id)) }, primary = false)
                     GoalSharing(model, snapshot, owner, goal)
                 } }
                 Text("Your own notes are saved on this device. Only goals you choose to share leave it.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
@@ -91,23 +85,68 @@ import java.io.File
     }
 }
 
+@Composable
+fun GoalEditorRouteScreen(model: MatMonkeyViewModel, owner: String, id: String?, back: () -> Unit) {
+    val goals by model.goals.collectAsStateWithLifecycle()
+    val original = id?.let { goalID -> goals.firstOrNull { it.id == goalID } }
+    if (id != null && original == null) {
+        ScreenContent("Edit goal", back) { Text("This goal is unavailable. Go back and try again.") }
+        return
+    }
+    var raw by rememberSaveable(id) {
+        mutableStateOf(wireJson.encodeToString(LocalGoal.serializer(), original ?: LocalGoal()))
+    }
+    val goal = remember(raw) { wireJson.decodeFromString<LocalGoal>(raw) }
+    GoalEditor(
+        model = model,
+        owner = owner,
+        goal = goal,
+        isNew = id == null,
+        update = { raw = wireJson.encodeToString(LocalGoal.serializer(), it) },
+        save = {
+            model.run {
+                model.saveGoals(model.goals.value.filterNot { it.id == goal.id } + goal)
+                if (goal.sharedID != null) model.publishGoal(goal)
+                back()
+            }
+        },
+        back = back,
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun GoalEditor(model: MatMonkeyViewModel, owner: String, goal: LocalGoal, update: (LocalGoal) -> Unit, save: () -> Unit, back: () -> Unit) {
+@Composable private fun GoalEditor(model: MatMonkeyViewModel, owner: String, goal: LocalGoal, isNew: Boolean, update: (LocalGoal) -> Unit, save: () -> Unit, back: () -> Unit) {
     val uriHandler = LocalUriHandler.current
     var removePart by remember { mutableStateOf<String?>(null) }
     var focusNote by remember { mutableStateOf<String?>(null) }
     var delete by remember { mutableStateOf(false) }
     var editingParts by remember(goal.id) { mutableStateOf(goal.parts.filter { it.title.isBlank() }.mapTo(mutableSetOf()) { it.id }.toSet()) }
     fun changePart(part: GoalPart) = update(goal.copy(parts = goal.parts.map { if (it.id == part.id) part else it }))
-    ScreenContent("Your goal", back) {
-        MMInput(goal.title, { update(goal.copy(title = it)) }, "What are you working on?")
+    val canSave = goal.title.isNotBlank() && goal.title.length <= 160 && goal.parts.all {
+        it.title.isNotBlank() && it.title.length <= 160 && it.noteItems.all { note -> note.text.length <= 4000 }
+    }
+    ScreenContent(
+        title = if (isNew) "Add a goal" else "Edit goal",
+        back = back,
+        footer = {
+            MMButton(if (isNew) "Add goal" else "Save goal", {
+                val links = goal.parts.flatMap { it.noteItems }.flatMap { it.links }
+                if (links.any { !it.startsWith("https://") || runCatching { java.net.URI(it).host }.getOrNull().isNullOrBlank() }) {
+                    model.error.value = "Use full HTTPS links for your references."
+                } else save()
+            }, Modifier.fillMaxWidth(), enabled = canSave)
+        },
+    ) {
+        Text("Goal", style = MaterialTheme.typography.titleMedium)
+        MMInput(goal.title, { update(goal.copy(title = it)) }, "Single leg from standing")
+        if (goal.parts.isEmpty()) Text("Break it down", style = MaterialTheme.typography.titleMedium)
         Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             goal.parts.forEach { part -> key(part.id) {
                 val editing = part.id in editingParts
                 var menu by remember(part.id) { mutableStateOf(false) }
                 MMCard {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        if (editing) MMInput(part.title, { changePart(part.copy(title = it)) }, "Objective", Modifier.weight(1f))
+                        if (editing) GoalInlineField(part.title, { changePart(part.copy(title = it)) }, "Objective", Modifier.weight(1f), strong = true)
                         else Text(part.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                         Box {
                             IconButton({ menu = true }) { MMIcon("ellipsis", "Goal part actions") }
@@ -133,7 +172,7 @@ import java.io.File
                             if (editing || hasSavedContent) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("${index + 1}.", color = MMColor.ink900, style = MaterialTheme.typography.titleSmall)
-                                    if (editing) MMInput(note.text, { change(note.copy(text = it)) }, "Note", Modifier.weight(1f).focusRequester(requester), singleLine = false)
+                                    if (editing) GoalInlineField(note.text, { change(note.copy(text = it)) }, "Note", Modifier.weight(1f).focusRequester(requester))
                                     else Text(note.text, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                                 }
                                 if (editing) {
@@ -164,17 +203,23 @@ import java.io.File
                 }
             } }
         }
-        MMButton("Add a part", {
-            val part = GoalPart()
-            update(goal.copy(parts = goal.parts + part))
-            editingParts = editingParts + part.id
-        }, primary = false)
-        MMButton("Save goal", {
-            val links = goal.parts.flatMap { it.noteItems }.flatMap { it.links }
-            if (links.any { !it.startsWith("https://") || runCatching { java.net.URI(it).host }.getOrNull().isNullOrBlank() }) model.error.value = "Use full HTTPS links for your references."
-            else save()
-        }, Modifier.fillMaxWidth(), enabled = goal.title.isNotBlank() && goal.title.length <= 160 && goal.parts.all { it.title.isNotBlank() && it.title.length <= 160 && it.noteItems.all { n -> n.text.length <= 4000 } })
-        TextButton({ delete = true }) { Text("Delete goal", color = MMColor.danger500) }
+        Surface(
+            onClick = {
+                val part = GoalPart(noteItems = listOf(GoalNote()))
+                update(goal.copy(parts = goal.parts + part))
+                editingParts = editingParts + part.id
+            },
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = androidx.compose.foundation.shape.CircleShape,
+            color = MMColor.paper2,
+        ) {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                MMIcon("plus", null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (goal.parts.isEmpty()) "Add a part" else "Add another part", style = MaterialTheme.typography.titleSmall)
+            }
+        }
+        if (!isNew) TextButton({ delete = true }) { Text("Delete goal", color = MMColor.danger500) }
     }
     if (removePart != null) ModalBottomSheet(onDismissRequest = { removePart = null }, containerColor = MMColor.bgApp) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -195,6 +240,34 @@ import java.io.File
             MMButton("Keep goal", { delete = false }, Modifier.fillMaxWidth(), primary = false)
         }
     }
+}
+
+@Composable
+private fun GoalInlineField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    strong: Boolean = false,
+) {
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.heightIn(min = 44.dp),
+        textStyle = if (strong) MaterialTheme.typography.titleLarge.copy(color = MMColor.ink900)
+        else MaterialTheme.typography.bodyLarge.copy(color = MMColor.ink900),
+        cursorBrush = SolidColor(MMColor.accent),
+        decorationBox = { field ->
+            Box(Modifier.fillMaxWidth(), contentAlignment = androidx.compose.ui.Alignment.CenterStart) {
+                if (value.isBlank()) Text(
+                    placeholder,
+                    style = if (strong) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
+                    color = MMColor.textTertiary,
+                )
+                field()
+            }
+        },
+    )
 }
 
 @Composable private fun GoalSharing(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, goal: LocalGoal) {

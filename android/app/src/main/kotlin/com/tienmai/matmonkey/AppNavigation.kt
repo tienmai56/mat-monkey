@@ -36,12 +36,16 @@ import java.time.ZoneId
 @Serializable data class Complete(val id: String)
 @Serializable data object RollCall
 @Serializable data object Friends
+@Serializable data object PeopleSearch
+@Serializable data class AddFriends(val scan: Boolean = false)
 @Serializable data class FriendDetail(val id: String)
+@Serializable data class GoalEditorRoute(val id: String? = null)
 @Serializable data object Notifications
 @Serializable data object BlockedPeople
 @Serializable data object Settings
 @Serializable data object EditMonkey
 @Serializable data class OpenMatDetail(val id: String)
+@Serializable data object OpenMats
 @Serializable data class OpenMatForm(val id: String? = null)
 @Serializable data object OpenMatReview
 @Serializable data object EditProfile
@@ -137,10 +141,14 @@ import java.time.ZoneId
         composable<Complete> { entry -> CompleteScreen(model, snapshot, owner, entry.toRoute<Complete>().id, nav) }
         composable<RollCall> { RollCallScreen(model, snapshot, owner, back = { nav.popBackStack() }) }
         composable<Friends> { FriendsScreen(model, snapshot, owner, nav) }
+        composable<PeopleSearch> { PeopleSearchScreen(model, snapshot, owner, nav) }
+        composable<AddFriends> { entry -> AddFriendsScreen(model, snapshot, owner, nav, entry.toRoute<AddFriends>().scan) }
         composable<FriendDetail> { entry -> FriendScreen(model, snapshot, owner, entry.toRoute<FriendDetail>().id, nav) }
+        composable<GoalEditorRoute> { entry -> GoalEditorRouteScreen(model, owner, entry.toRoute<GoalEditorRoute>().id) { nav.popBackStack() } }
         composable<Notifications> { NotificationsScreen(model, snapshot, nav) }
         composable<BlockedPeople> { BlockedPeopleScreen(model) { nav.popBackStack() } }
         composable<OpenMatDetail> { entry -> OpenMatScreen(model, owner, entry.toRoute<OpenMatDetail>().id, nav) }
+        composable<OpenMats> { OpenMatsBoardScreen(model, owner, nav) }
         composable<OpenMatForm> { entry -> OpenMatEditor(model, owner, entry.toRoute<OpenMatForm>().id, nav) }
         composable<OpenMatReview> { OpenMatReviewScreen(model, nav) }
         composable<Settings> { SettingsScreen(model, nav) }
@@ -240,9 +248,9 @@ import java.time.ZoneId
 
 @Composable fun MainHeaderActions(snapshot: SocialSnapshot, nav: androidx.navigation.NavHostController) {
     val unread = snapshot.notifications.count { it.text("read_at").isBlank() }
-    HeaderIconButton("search", "Search people", filled = true) { nav.navigate(Friends) }
+    HeaderIconButton("search", "Search people", filled = true) { nav.navigate(PeopleSearch) }
     HeaderIconButton("bell", "Notifications", badge = unread) { nav.navigate(Notifications) }
-    HeaderIconButton("qr-code", "My code", filled = true) { nav.navigate(Friends) }
+    HeaderIconButton("qr-code", "My code", filled = true) { nav.navigate(AddFriends()) }
 }
 @Composable private fun HomeScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, nav: androidx.navigation.NavHostController) {
     var tab by rememberSaveable { mutableIntStateOf(0) }

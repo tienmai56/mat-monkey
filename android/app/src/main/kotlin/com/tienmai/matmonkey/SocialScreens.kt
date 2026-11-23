@@ -3,9 +3,6 @@ package com.tienmai.matmonkey
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -23,9 +20,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
-import com.google.zxing.*
-import com.google.zxing.common.HybridBinarizer
-import com.google.zxing.qrcode.QRCodeWriter
 import com.tienmai.matmonkey.design.*
 import com.tienmai.matmonkey.model.*
 import kotlinx.coroutines.Dispatchers
@@ -177,80 +171,6 @@ private fun JsonObject.commentIdentity() = text("client_id").ifBlank { id }
     if (edit) AlertDialog(onDismissRequest = { edit = false }, title = { Text("Edit caption") }, text = { MMInput(caption, { caption = it }, "How were the rolls?", Modifier.heightIn(min = 180.dp), singleLine = false) }, confirmButton = { TextButton({ model.run { val post = snapshot.posts.first { it.id == id }; model.command("edit_post", jsonObject("post_id" to id, "version" to post.number("version"), "caption" to caption)); edit = false; model.message.value = "Caption saved" } }, enabled = caption.length <= 4000) { Text("Save caption") } }, dismissButton = { TextButton({ edit = false }) { Text("Cancel") } })
     if (report) AlertDialog(onDismissRequest = { report = false }, title = { Text("Report this memory") }, text = { MMInput(reason, { reason = it }, "What should be reviewed?", singleLine = false) }, confirmButton = { TextButton({ report = false; model.run { model.command("report_post", jsonObject("post_id" to id, "reason" to reason)); model.message.value = "Report sent. Thank you for looking out for your crew." } }, enabled = reason.isNotBlank() && reason.length <= 2000) { Text("Send report") } }, dismissButton = { TextButton({ report = false }) { Text("Cancel") } })
     if (delete) AlertDialog(onDismissRequest = { delete = false }, title = { Text("Delete this memory?") }, text = { Text("This removes it from Activity for everyone.") }, confirmButton = { TextButton({ delete = false; model.run { val post = snapshot.posts.first { it.id == id }; model.command("delete_post", jsonObject("post_id" to id, "version" to post.number("version"))); nav.popBackStack() } }) { Text("Delete memory") } }, dismissButton = { TextButton({ delete = false }) { Text("Keep memory") } })
-}
-@Composable fun FriendsScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, nav: NavHostController) {
-    val context = LocalContext.current
-    var link by rememberSaveable { mutableStateOf("") }
-    var code by rememberSaveable { mutableStateOf("") }
-    var search by rememberSaveable { mutableStateOf("") }
-    var results by remember { mutableStateOf(emptyList<JsonObject>()) }
-    LaunchedEffect(search, owner) {
-        val term = search.trim().removePrefix("@")
-        if (term.length < 3) { results = emptyList(); return@LaunchedEffect }
-        delay(300)
-        try {
-            val found = model.repository.backend.rpc("search_usernames", jsonObject("query" to term)).jsonArray.map { it.jsonObject }
-            if (model.owner.value == owner) results = found
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (_: Exception) { results = emptyList() }
-    }
-    val qrPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) model.run {
-        val decoded = withContext(Dispatchers.IO) {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it, null, bounds) }
-            var sample = 1; while (maxOf(bounds.outWidth, bounds.outHeight)/sample > 2048) sample *= 2
-            val bitmap = context.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) } ?: error("Choose a QR code photo.")
-            val pixels = IntArray(bitmap.width*bitmap.height); bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-            try { MultiFormatReader().decode(BinaryBitmap(HybridBinarizer(RGBLuminanceSource(bitmap.width, bitmap.height, pixels)))).text } finally { bitmap.recycle() }
-        }
-        require(InvitationLinks.parse(decoded, BuildConfig.APP_LINK_HOST) != null) { "That isn't a Mat Monkey invitation." }
-        model.repository.receiveLink(decoded, BuildConfig.APP_LINK_HOST); model.repository.redeemPending(BuildConfig.APP_LINK_HOST); model.message.value = "You're connected. Time for a roll."
-    } }
-    ScreenContent("Training partners", { nav.popBackStack() }) {
-        MMInput(search, { search = it }, "Find a partner by @username")
-        results.forEach { person -> MMCard {
-            MemberName(person); Text("@${person.text("username")}", fontFamily = MonoFont)
-            MMButton(if (person.id in snapshot.connectionIDs(owner)) "Connected" else "Follow", { model.run {
-                model.command("follow_username", jsonObject("username" to person.text("username"), "user_id" to person.id))
-            } }, primary = false, enabled = person.id !in snapshot.connectionIDs(owner))
-        } }
-        MMEmpty("Bring your people", "Share your code or open a partner's invitation. No stranger matching. Just your crew.", "qr-code")
-        if (code.isBlank()) MMButton("Show my QR code", { model.run {
-            val token = model.command("friend_token", jsonObject(), refresh = false).text("token")
-            code = InvitationLinks.make(Invitation("friend", token), BuildConfig.APP_LINK_HOST, BuildConfig.APP_LINKS_ENABLED)
-        } }, Modifier.fillMaxWidth())
-        else {
-            val qr = remember(code) {
-                val matrix = QRCodeWriter().encode(code, BarcodeFormat.QR_CODE, 600, 600)
-                Bitmap.createBitmap(600, 600, Bitmap.Config.ARGB_8888).apply {
-                    val pixels = IntArray(600*600) { i -> if (matrix[i%600, i/600]) android.graphics.Color.rgb(29,27,24) else android.graphics.Color.WHITE }
-                    setPixels(pixels, 0, 600, 0, 0, 600, 600)
-                }
-            }
-            Image(qr.asImageBitmap(), "Your Mat Monkey invitation QR code", Modifier.fillMaxWidth().height(260.dp))
-            MMButton("Share my invitation", { share(context, code) }, Modifier.fillMaxWidth())
-            Text("Your code stays the same. Share it with your training partners.", style = MaterialTheme.typography.bodySmall)
-        }
-        MMInput(link, { link = it }, "Paste an invitation link")
-        MMButton("Open invitation", { model.run {
-            require(InvitationLinks.parse(link.trim(), BuildConfig.APP_LINK_HOST) != null) { "Paste a valid Mat Monkey invitation." }
-            model.repository.receiveLink(link.trim(), BuildConfig.APP_LINK_HOST); model.repository.redeemPending(BuildConfig.APP_LINK_HOST); link = ""
-        } }, enabled = link.isNotBlank(), primary = false)
-        MMButton("Scan a partner's code", {
-            val options = com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions.Builder().setBarcodeFormats(com.google.mlkit.vision.barcode.common.Barcode.FORMAT_QR_CODE).build()
-            com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(context, options).startScan()
-                .addOnSuccessListener { barcode ->
-                    val value = barcode.rawValue
-                    if (value != null && InvitationLinks.parse(value, BuildConfig.APP_LINK_HOST) != null) { model.receiveLink(value); model.redeemPending() }
-                    else model.error.value = "That isn't a Mat Monkey invitation."
-                }.addOnFailureListener { model.error.value = "The scanner couldn't open. Try again, paste a link, or read a QR photo." }
-        }, primary = false)
-        MMButton("Read QR from a photo", { qrPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, primary = false)
-        Text("Your partners", style = MaterialTheme.typography.titleLarge)
-        snapshot.connectionIDs(owner).forEach { friend -> MMCard(Modifier.clickable { nav.navigate(FriendDetail(friend)) }) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { MMAvatar(snapshot.name(friend)); snapshot.person(friend)?.let { MemberName(it) } }
-        } }
-    }
 }
 @Composable fun FriendScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, id: String, nav: NavHostController) {
     var block by remember { mutableStateOf(false) }

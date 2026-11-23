@@ -89,7 +89,13 @@ class ParityFixtureActivity : ComponentActivity() {
                             "waitlist" -> {
                                 var opened by remember { mutableStateOf(false) }
                                 if (opened) Text("Open mat details opened")
-                                OpenMatList(listOf(jsonObject("id" to "mat", "venue" to "Test academy", "weekday" to 6, "starts_minute" to 660, "style" to "both", "me_going" to true))) { opened = true }
+                                OpenMatList(listOf(jsonObject("id" to "mat", "venue" to "Test academy", "weekday" to 6, "starts_minute" to 660, "style" to "both", "me_going" to true)), owner = "fixture-owner") { opened = true }
+                            }
+                            "open-mats-empty" -> OpenMatsEmptyCard {}
+                            "training-focus" -> {
+                                var items by remember { mutableStateOf(emptyList<TrainingFocus>()) }
+                                Text("What are we working on?", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                                FocusEditor(items, allowsCompletion = false) { items = it }
                             }
                             "repeat" -> {
                                 var weeks by remember { mutableIntStateOf(0) }

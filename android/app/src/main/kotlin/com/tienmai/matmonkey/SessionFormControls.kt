@@ -2,6 +2,7 @@ package com.tienmai.matmonkey
 
 import android.app.TimePickerDialog
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -33,6 +34,10 @@ import java.time.format.DateTimeFormatter
 @Composable fun SessionInvitePicker(snapshot: SocialSnapshot, people: List<String>, invited: Set<String>, enabled: Boolean, select: (Set<String>) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    if (people.isEmpty()) {
+        Text("Follow friends to invite them here.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+        return
+    }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         people.take(8).forEach { id -> MMChoiceChip(id in invited, { select(if (id in invited) invited - id else invited + id) }, snapshot.name(id), enabled = enabled) }
     }
@@ -58,8 +63,16 @@ import java.time.format.DateTimeFormatter
     var menu by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     Box {
-        TextButton({ menu = true }, enabled = enabled) {
-            Text("Repeat · ${when (weeks) { 1 -> "Every week"; 2 -> "Every 2 weeks"; else -> "Doesn't repeat" }}")
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = MMSpacing.tapTarget).clickable(enabled = enabled) { menu = true },
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            MMIcon("repeat-2", null, Modifier.size(22.dp))
+            Text("Repeat", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.weight(1f))
+            Text(when (weeks) { 1 -> "Every week"; 2 -> "Every 2 weeks"; else -> "Doesn't repeat" }, color = MMColor.textSecondary)
+            MMIcon("chevron-right", null, Modifier.size(18.dp), MMColor.textSecondary)
         }
         DropdownMenu(menu, { menu = false }) {
             listOf(0 to "Doesn't repeat", 1 to "Every week", 2 to "Every 2 weeks").forEach { (value, label) ->

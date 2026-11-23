@@ -155,17 +155,35 @@ class ParityRuntimeTests : InstrumentationTestCase() {
     }
     fun testOpenMatListShowsScheduleAndRoutesThroughDetails() {
         launch("waitlist")
-        waitFor("Test academy"); waitFor("Every Saturday · 11:00 AM")
+        waitFor("Test academy"); waitFor("11:00 AM · Gi and no-gi"); waitFor("Every Saturday")
         assertNull(find("Coming soon"))
         screenshot("open-mat-list")
         tap("Test academy"); waitFor("Open mat details opened")
     }
+    fun testOpenMatEmptyStateUsesIOSMapCardAndReviewCopy() {
+        launch("open-mats-empty")
+        waitFor("Add the first one near you")
+        waitFor("Your gym runs one?")
+        waitFor("Add it. We'll check it and put it on the map.")
+        waitFor("Add")
+        screenshot("open-mats-empty-ios-parity")
+    }
+    fun testTrainingFocusUsesOneCompactChecklistInsteadOfBreakItDownFields() {
+        launch("training-focus")
+        waitFor("What are we working on?")
+        waitFor("Focus title")
+        waitFor("Add a description")
+        waitFor("Add focus")
+        assertNull(find("Break it down…"))
+        assertNull(find("+ Add detail"))
+        screenshot("training-focus-ios-parity")
+    }
     fun testRepeatRowSwitchesWeeklyFortnightlyAndOff() {
         launch("repeat")
-        tap("Repeat · Doesn't repeat"); tap("Every week"); waitFor("Interval: 1")
-        tap("Repeat · Every week"); tap("Every 2 weeks"); waitFor("Interval: 2")
+        tap("Repeat"); tap("Every week"); waitFor("Interval: 1")
+        tap("Repeat"); tap("Every 2 weeks"); waitFor("Interval: 2")
         screenshot("repeat-row")
-        tap("Repeat · Every 2 weeks"); tap("Doesn't repeat"); waitFor("Interval: 0")
+        tap("Repeat"); tap("Doesn't repeat"); waitFor("Interval: 0")
         assertNull(find("Add an end date (optional)"))
     }
     fun testOlderWeeksLogRepeatedlyAndUndoOneAtATime() {
