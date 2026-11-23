@@ -23,10 +23,10 @@ import java.util.UUID
     Text("Friends: tagged partners and their friends. Everyone: all signed-in members, after you publish. Invitations stay separate.", style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("friends", "everyone").forEach { audience ->
-            FilterChip(current == audience, { model.run {
+            MMChoiceChip(current == audience, { model.run {
                 model.command("set_session_post_audience", jsonObject("session_id" to session.id, "audience" to audience, "expected_audience" to current))
                 snapshot.posts.firstOrNull { it.text("session_id") == session.id }?.let { model.repository.hydratePost(it.id) }
-            } }, enabled = !busy, label = { Text(audience.replaceFirstChar { it.uppercase() }) })
+            } }, audience.replaceFirstChar { it.uppercase() }, enabled = !busy)
         }
     }
 }

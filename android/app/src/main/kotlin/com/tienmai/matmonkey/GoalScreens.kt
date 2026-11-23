@@ -34,27 +34,59 @@ import java.io.File
         }, { draft = null })
         return
     }
-    ScreenContent("Goals", action = { IconButton({ draft = wireJson.encodeToString(LocalGoal.serializer(), LocalGoal()) }) { MMIcon("plus", "Add a goal") } }) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!shared, { shared = false }, { Text("My goals") }); FilterChip(shared, { shared = true }, { Text("Shared with me") })
-        }
+    ScreenContent(
+        title = "Goals",
+        action = { MainHeaderActions(snapshot, nav) },
+        horizontalPadding = 0.dp,
+    ) {
+        val sharedCount = snapshot.goal_shares.orEmpty().count { it.text("recipient") == owner && it.text("status") == "pending" }
+        MMTabs(
+            labels = listOf("Mine", "Shared"),
+            selectedIndex = if (shared) 1 else 0,
+            onSelect = { shared = it == 1 },
+            modifier = Modifier.padding(horizontal = MMSpacing.gutterScreen),
+            counts = listOf(null, sharedCount),
+        )
         if (!shared) {
-            if (goals.isEmpty()) MMEmpty("A little focus for your next roll", "Keep a goal, break it into parts, and attach references to each note.", "notebook-pen", "Add a goal", { draft = wireJson.encodeToString(LocalGoal.serializer(), LocalGoal()) })
-            goals.forEach { goal -> MMCard {
-                Text(goal.title, style = MaterialTheme.typography.titleLarge)
-                Text("${goal.parts.size} parts · ${goal.parts.sumOf { it.noteItems.size }} notes", color = MMColor.textTertiary)
-                MMButton("Open goal", { draft = wireJson.encodeToString(LocalGoal.serializer(), goal) }, primary = false)
-                GoalSharing(model, snapshot, owner, goal)
-            } }
-            Text("Your own notes are saved on this device. Only goals you choose to share leave it.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+            if (goals.isEmpty()) {
+                MMIllustratedEmptyState(
+                    artwork = MMEmptyArtwork.Goals,
+                    title = "What are you\nchasing?",
+                    message = "Name it. Bring it to the mat.",
+                    actionTitle = "Add a goal",
+                    actionIcon = "plus",
+                    onAction = { draft = wireJson.encodeToString(LocalGoal.serializer(), LocalGoal()) },
+                )
+            } else Column(
+                Modifier.padding(horizontal = MMSpacing.gutterScreen),
+                verticalArrangement = Arrangement.spacedBy(MMSpacing.space5),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("Working on", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    TextButton({ draft = wireJson.encodeToString(LocalGoal.serializer(), LocalGoal()) }) {
+                        MMIcon("plus", null, Modifier.size(18.dp), tint = MMColor.accent)
+                        Spacer(Modifier.width(MMSpacing.space3))
+                        Text("Add a goal", color = MMColor.textAccent)
+                    }
+                }
+                goals.forEach { goal -> MMCard {
+                    Text(goal.title, style = MaterialTheme.typography.titleLarge)
+                    Text("${goal.parts.size} parts · ${goal.parts.sumOf { it.noteItems.size }} notes", color = MMColor.textTertiary)
+                    MMButton("Open goal", { draft = wireJson.encodeToString(LocalGoal.serializer(), goal) }, primary = false)
+                    GoalSharing(model, snapshot, owner, goal)
+                } }
+                Text("Your own notes are saved on this device. Only goals you choose to share leave it.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+            }
         } else {
             val available = snapshot.shared_goals.orEmpty().filter { goal -> goal.text("owner") != owner && snapshot.goal_shares.orEmpty().any { it.text("goal_id") == goal.id && it.text("recipient") == owner && it.text("status") in setOf("pending", "accepted") } }
             if (available.isEmpty()) MMEmpty("Nothing shared yet", "Goals your training partners share with you land here.", "notebook-pen")
-            available.forEach { goal -> MMCard {
-                Text(goal.text("title"), style = MaterialTheme.typography.titleLarge)
-                Text("Shared by ${snapshot.name(goal.text("owner"))}")
-                MMButton("Open shared goal", { nav.navigate(SharedGoal(goal.id)) }, primary = false)
-            } }
+            else Column(Modifier.padding(horizontal = MMSpacing.gutterScreen), verticalArrangement = Arrangement.spacedBy(MMSpacing.space5)) {
+                available.forEach { goal -> MMCard {
+                    Text(goal.text("title"), style = MaterialTheme.typography.titleLarge)
+                    Text("Shared by ${snapshot.name(goal.text("owner"))}")
+                    MMButton("Open shared goal", { nav.navigate(SharedGoal(goal.id)) }, primary = false)
+                } }
+            }
         }
     }
 }

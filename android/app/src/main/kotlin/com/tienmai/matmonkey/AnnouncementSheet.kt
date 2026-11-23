@@ -38,7 +38,7 @@ import java.time.*
     key(current) {
         ModalBottomSheet(onDismissRequest = { model.answerAnnouncement(current) }, containerColor = MMColor.bgApp) {
             if (current == "widget") {
-                WidgetIntroduction { model.answerAnnouncement(current) }
+                WidgetIntroduction(onDone = { model.answerAnnouncement(current) })
             } else {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     if (current == "phone") {

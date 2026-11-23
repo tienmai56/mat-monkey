@@ -1,5 +1,22 @@
 # Android synchronization with main
 
+## November 22 cross-platform design-system parity audit
+
+The production SwiftUI shell, `TrainingScreen`, `GoalsScreen`, `ProfileScreen`, `MMEmptyState`, `MMTabs` and `MMTabBar` were audited against pinned main `2606309a150b875002c7ae34d3fae958cc429f93`. This was a client-only presentation and navigation pass: no schema, RPC, Storage policy, Auth setting, migration or Edge Function changed.
+
+| iOS production design | Android implementation |
+| --- | --- |
+| Paper-canvas Training empty states with an undated ticket and two supplied Silverbacks | Upcoming now uses **Summon your crew** and the exact primary/secondary actions; Past uses **Your past training** and opens the composer directly in past mode. The ticket, head-bump/tie loop, sun knot and disabled-animation still state are native Compose. The retired yellow **Make room for a roll** block is no longer wired. |
+| Athletic-tape Goals invitation and technique index-card invitation | Goals uses the three falling/swaying tape strips with iOS copy. Empty technique stats use the shared peek-and-nod Silverback behind the ruled card; no fabricated chart or generic yellow card appears. |
+| Custom segmented tabs, profile section tabs and 86 pt tab bar | Material `FilterChip`, `NavigationBar` and `NavigationBarItem` are removed from production Android. Shared ink/paper pills, icon-and-underline Profile tabs and the raised coral plan action now drive all primary navigation; choice chips across forms use the same design-system treatment. |
+| Stats is the personal profile, with no header mark or white wrapper card | Stats hides the Silverback header mark, shows the settings-only header, belt-ring avatar, name/monkey, username, gym, belt strip, streak/session line and training-partner row directly on paper. Progress, Activity and Gallery use the current iOS icon tabs; the obsolete yellow friendship block and **Edit your profile** card treatment are gone. |
+| Tab headers expose Search, Notifications and My code; elapsed hosted plans use the ink post-roll prompt | Activity, Training and Goals share 44 dp header actions and unread count treatment. Activity's eligible hosted plan now uses the 24 dp ink **How was …?** card with tilted camera tile and compact **Complete & share** action. |
+| Generic empty/error content does not substitute a yellow friend-hue card | `MMEmpty` is now a neutral paper-canvas pattern. Sun tint remains only on deliberate status/warning surfaces, rather than serving as the app-wide empty-state container. |
+
+Debug-only fixtures cover Training, Goals and Stats alongside the existing Activity fixture. Runtime regressions assert the current copy/actions and reject retired yellow-card copy. Generated-token and whitespace checks pass. The full Gradle baseline passes with **125 JVM tests** (87 model, 23 network, 15 data), zero failures/errors/skips; the app unit-test target remains `NO-SOURCE`. Staging-debug lint passes with zero errors and 29 warnings, and both the staging app and isolated UI-test APK assemble. The staging APK verifies with APK Signature Scheme v2 and 16 KB ZIP alignment; its SHA-256 is `6b10d9582b261bc8dba70137bc9b7f0eefac8a510010440f0b7cf8c5b727d9fd`, signed by the local debug certificate SHA-256 `836cb638828ac397dd81ee7f2f3b77c2073fd1cfe61f5d9d9b3362c16b6348e7`.
+
+No emulator or device is attached to this workspace, and the bundled SDK has no system image, so the new fixtures could be compiled but not executed here. Final acceptance still requires running `ParityRuntimeTests` on the user's Pixel emulator/device and visually comparing the animation timing at normal and disabled animator scales.
+
 ## November 20 Activity empty-state parity correction
 
 The production iOS `ActivityScreen` and shared `MMEmptyState(.memory)` were audited at pinned main `e888a7e3f2888aac57ac397932da08e8955ac550`. Android no longer renders the retired yellow **Your crew's story starts here** card when Activity has no memories. It now uses the same paper-canvas invitation, copy and actions as iOS: the supplied Silverback mark peeks from behind a tilted photo-memory frame, the camera flashes, the mark nods, and the sequence hides and repeats on an approximately five-second loop. The mark is moved as one original asset and is not redrawn or recolored. Android's disabled animator-duration setting holds the accessible still peeking pose, matching iOS Reduce Motion.

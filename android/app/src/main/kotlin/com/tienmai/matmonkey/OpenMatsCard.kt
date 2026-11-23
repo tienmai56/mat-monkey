@@ -162,8 +162,8 @@ import java.time.*
         MMInput(draft.city, { change(draft.copy(city = it)) }, "City")
         Text("When", style = MaterialTheme.typography.titleLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(draft.repeats, { change(draft.copy(repeats = true)) }, { Text("Every week") })
-            FilterChip(!draft.repeats, { change(draft.copy(repeats = false)) }, { Text("One-off") })
+            MMChoiceChip(draft.repeats, { change(draft.copy(repeats = true)) }, "Every week")
+            MMChoiceChip(!draft.repeats, { change(draft.copy(repeats = false)) }, "One-off")
         }
         if (draft.repeats) {
             var days by remember { mutableStateOf(false) }
@@ -174,7 +174,7 @@ import java.time.*
         } else SessionCalendar(setOf(draft.date), false, single = true) { change(draft.copy(date = it.single())) }
         SessionTimeChoices(draft.time, !busy) { change(draft.copy(time = it)) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("gi" to "Gi", "nogi" to "No-gi", "both" to "Both").forEach { (value, title) -> FilterChip(draft.style == value, { change(draft.copy(style = value)) }, { Text(title) }) }
+            listOf("gi" to "Gi", "nogi" to "No-gi", "both" to "Both").forEach { (value, title) -> MMChoiceChip(draft.style == value, { change(draft.copy(style = value)) }, title) }
         }
         Text("At the gym", style = MaterialTheme.typography.titleMedium)
         openMatAmenities.forEach { (value, data) ->

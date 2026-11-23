@@ -32,9 +32,11 @@ import java.util.UUID
 @Composable fun MemberName(person: JsonObject, large: Boolean = false, editMonkey: (() -> Unit)? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(person.text("name"), style = if (large) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium)
-        if (editMonkey != null && person.text("monkey").isNotBlank()) {
-            IconButton(editMonkey, Modifier.semantics { contentDescription = "Edit my monkey" }) { MMMonkey(person.text("monkey"), 28.dp, person.text("monkey_extras")) }
-        } else MMMonkey(person.text("monkey"), if (large) 28.dp else 20.dp, person.text("monkey_extras"))
+        if (person.text("monkey").isNotBlank()) {
+            if (editMonkey != null) {
+                IconButton(editMonkey, Modifier.semantics { contentDescription = "Edit my monkey" }) { MMMonkey(person.text("monkey"), 28.dp, person.text("monkey_extras")) }
+            } else MMMonkey(person.text("monkey"), if (large) 28.dp else 20.dp, person.text("monkey_extras"))
+        }
     }
 }
 @Composable fun ProfileEditor(model: MatMonkeyViewModel, snapshot: SocialSnapshot, onDone: () -> Unit, monkeyOnly: Boolean = false) {
@@ -100,7 +102,7 @@ import java.util.UUID
 }
 @Composable fun ChipChoices(values: List<String>, selected: String, onSelect: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        values.forEach { value -> FilterChip(value == selected, { onSelect(value) }, { Text(value.replaceFirstChar { it.uppercase() }) }) }
+        values.forEach { value -> MMChoiceChip(value == selected, { onSelect(value) }, value.replaceFirstChar { it.uppercase() }) }
     }
 }
 @Composable fun SettingsScreen(model: MatMonkeyViewModel, nav: NavHostController) {

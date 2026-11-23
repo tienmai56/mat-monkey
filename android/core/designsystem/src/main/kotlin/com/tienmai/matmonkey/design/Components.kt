@@ -68,6 +68,28 @@ val MonoFont = FontFamily(Font(R.font.jetbrains_mono))
     if (primary) Button(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(MMRadius.radiusPill), colors = ButtonDefaults.buttonColors(containerColor = MMColor.accent)) { Text(text) }
     else OutlinedButton(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(MMRadius.radiusPill)) { Text(text, color = if (enabled) MMColor.ink900 else MMColor.textDisabled) }
 }
+@Composable fun MMChoiceChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val background = if (selected) MMColor.ink900 else MMColor.white
+    val foreground = if (selected) MMColor.paper else if (enabled) MMColor.textPrimary else MMColor.textDisabled
+    Surface(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 40.dp),
+        enabled = enabled,
+        shape = CircleShape,
+        color = background,
+        border = if (selected) null else BorderStroke(1.5.dp, MMColor.ink900.copy(alpha = 0.12f)),
+    ) {
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
+            Text(label, style = MaterialTheme.typography.labelLarge, color = foreground, maxLines = 1)
+        }
+    }
+}
 @Composable fun MMCard(modifier: Modifier = Modifier, color: Color = MMColor.surfaceCard, content: @Composable ColumnScope.() -> Unit) {
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(MMRadius.radiusLg), color = color, shadowElevation = 2.dp) {
         Column(Modifier.padding(MMSpacing.space6), verticalArrangement = Arrangement.spacedBy(MMSpacing.space5), content = content)
@@ -77,16 +99,61 @@ val MonoFont = FontFamily(Font(R.font.jetbrains_mono))
     OutlinedTextField(value, onChange, modifier.fillMaxWidth(), label = { Text(label) }, singleLine = singleLine, shape = RoundedCornerShape(MMRadius.radiusMd))
 }
 @Composable fun MMEmpty(title: String, body: String, icon: String = "swords", action: String? = null, onAction: () -> Unit = {}) {
-    MMCard(color = MMColor.sun100) {
-        MMIcon(icon, null, Modifier.size(40.dp))
-        Text(title, style = MaterialTheme.typography.titleLarge)
-        Text(body, color = MMColor.textSecondary)
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = MMSpacing.space8, vertical = MMSpacing.space9),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(MMSpacing.space5),
+    ) {
+        Box(Modifier.size(64.dp).background(MMColor.surfaceSunken, CircleShape), contentAlignment = Alignment.Center) {
+            MMIcon(icon, null, Modifier.size(32.dp), tint = MMColor.textSecondary)
+        }
+        Text(title, style = MaterialTheme.typography.titleLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(body, color = MMColor.textSecondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         if (action != null) MMButton(action, onAction, primary = false)
     }
 }
 @Composable fun MMAvatar(name: String, modifier: Modifier = Modifier) {
     Box(modifier.size(44.dp).clip(CircleShape).background(MMColor.mint100), contentAlignment = Alignment.Center) {
         Text(name.split(' ').mapNotNull { it.firstOrNull()?.toString() }.take(2).joinToString(""), style = MaterialTheme.typography.titleMedium, color = MMColor.mint700)
+    }
+}
+
+fun MMBeltColor(rank: String): Color = when (rank.lowercase()) {
+        "blue" -> MMColor.beltBlue
+        "purple" -> MMColor.beltPurple
+        "brown" -> MMColor.beltBrown
+        "black" -> MMColor.beltBlack
+        "coral" -> MMColor.beltCoral
+        "red" -> MMColor.beltRed
+        "grey" -> MMColor.beltGrey
+        "yellow" -> MMColor.beltYellow
+        "orange" -> MMColor.beltOrange
+        "green" -> MMColor.beltGreen
+        else -> MMColor.beltWhite
+}
+
+@Composable fun MMBelt(rank: String, stripes: Int, modifier: Modifier = Modifier, showLabel: Boolean = true) {
+    val belt = MMBeltColor(rank)
+    val bar = if (rank.lowercase() in setOf("black", "coral", "red")) MMColor.beltBarRed else MMColor.beltBarBlack
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(MMSpacing.space2)) {
+        Row(
+            Modifier.width(120.dp).height(12.dp).clip(RoundedCornerShape(3.dp))
+                .border(1.dp, MMColor.ink900.copy(alpha = 0.12f), RoundedCornerShape(3.dp)),
+        ) {
+            Box(Modifier.weight(1f).fillMaxHeight().background(belt))
+            Row(
+                Modifier.width(34.dp).fillMaxHeight().background(bar).padding(horizontal = 3.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                repeat(stripes.coerceIn(0, 4)) { Box(Modifier.width(2.dp).fillMaxHeight().background(MMColor.beltStripe)) }
+            }
+        }
+        if (showLabel) Text(
+            "${rank.replaceFirstChar { it.uppercase() }} belt · $stripes ${if (stripes == 1) "stripe" else "stripes"}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MMColor.textSecondary,
+        )
     }
 }
 @Composable fun MMStreak(weeks: List<Boolean>, current: Int, best: Int) {

@@ -20,12 +20,12 @@ import java.time.format.DateTimeFormatter
     val context = LocalContext.current
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         (listOf("06:30", "12:15", "18:00", "19:30") + time).distinct().forEach { value ->
-            FilterChip(time == value, { select(value) }, { Text(LocalTime.parse(value).format(DateTimeFormatter.ofPattern("h:mm a"))) }, enabled = enabled)
+            MMChoiceChip(time == value, { select(value) }, LocalTime.parse(value).format(DateTimeFormatter.ofPattern("h:mm a")), enabled = enabled)
         }
-        FilterChip(false, {
+        MMChoiceChip(false, {
             val value = LocalTime.parse(time)
             TimePickerDialog(context, { _, h, m -> select(LocalTime.of(h, m).toString()) }, value.hour, value.minute, false).show()
-        }, { Text("Other") }, enabled = enabled)
+        }, "Other", enabled = enabled)
     }
 }
 
@@ -34,7 +34,7 @@ import java.time.format.DateTimeFormatter
     var expanded by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        people.take(8).forEach { id -> FilterChip(id in invited, { select(if (id in invited) invited - id else invited + id) }, { Text(snapshot.name(id)) }, enabled = enabled) }
+        people.take(8).forEach { id -> MMChoiceChip(id in invited, { select(if (id in invited) invited - id else invited + id) }, snapshot.name(id), enabled = enabled) }
     }
     TextButton({ expanded = true }, enabled = enabled) { Text("Search / See all") }
     if (expanded) ModalBottomSheet(onDismissRequest = { expanded = false }, containerColor = MMColor.bgApp) {

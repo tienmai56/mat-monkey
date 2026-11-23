@@ -58,25 +58,65 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
         it.text("organizer") == owner && it.text("status") == "planned" && it.instant("starts_at")?.isAfter(Instant.now()) == true
     }.sortedBy { it.text("starts_at") }.take(4).map { it.id }
     LaunchedEffect(owner, prepareIDs) { prepareIDs.forEach(model::prepareSessionInvitation) }
-    ScreenContent("Training", action = { IconButton(model::refresh) { MMIcon("repeat-2", "Refresh training") } }) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!past, { past = false }, { Text("Upcoming") })
-            FilterChip(past, { past = true }, { Text("Past") })
-        }
-        if (!past) snapshot.pendingInvitations(owner).forEach { invite -> InvitationCard(model, invite, snapshot.invitationPreview(invite.id)) { nav.navigate(TrainingDetail(invite.id)) } }
+    ScreenContent(
+        title = "Training",
+        action = { MainHeaderActions(snapshot, nav) },
+        horizontalPadding = 0.dp,
+    ) {
+        MMTabs(
+            labels = listOf("Upcoming", "Past"),
+            selectedIndex = if (past) 1 else 0,
+            onSelect = { past = it == 1 },
+            modifier = Modifier.padding(horizontal = MMSpacing.gutterScreen),
+        )
         val mine = snapshot.sessions.filter { session ->
             val participant = snapshot.participants.firstOrNull { it.text("session_id") == session.id && it.text("user_id") == owner }
             session.text("status") != "cancelled" && participant?.text("rsvp") != "declined" && participant?.text("rsvp") != "invited" &&
                 if (past) session.text("status") == "completed" || (session.instant("starts_at")?.isBefore(Instant.now()) == true)
                 else session.text("status") == "planned" && session.instant("starts_at")?.isBefore(Instant.now()) != true
         }.sortedBy { it.text("starts_at") }.let { if (past) it.reversed() else it }
-        if (mine.isEmpty()) MMEmpty(if (past) "The good rolls are ahead" else "Make room for a roll", if (past) "Your completed training will land here." else "Pick a time, invite your partners, and get something on the calendar.", "calendar", "Plan a training", { nav.navigate(Create) })
-        mine.forEach { SessionTicket(it, snapshot) { nav.navigate(TrainingDetail(it.id)) } }
+        if (mine.isEmpty()) {
+            if (past) {
+                MMIllustratedEmptyState(
+                    artwork = MMEmptyArtwork.Plan,
+                    title = "Your past training",
+                    message = "Sessions show up here once their start time has passed. No photo needed.",
+                    actionTitle = "Log a past session",
+                    actionIcon = "history",
+                    onAction = { nav.navigate(Create(past = true)) },
+                )
+            } else {
+                MMIllustratedEmptyState(
+                    artwork = MMEmptyArtwork.Plan,
+                    title = "Summon\nyour crew",
+                    message = "Pick a day. Bring your people.\nThe rounds will follow.",
+                    actionTitle = "Plan a training session",
+                    actionIcon = "plus",
+                    secondaryTitle = "Already trained? Log it",
+                    secondaryIcon = "history",
+                    onAction = { nav.navigate(Create()) },
+                    onSecondaryAction = { nav.navigate(Create(past = true)) },
+                )
+            }
+        }
+        mine.forEach { session ->
+            Box(Modifier.padding(horizontal = MMSpacing.gutterScreen)) {
+                SessionTicket(session, snapshot) { nav.navigate(TrainingDetail(session.id)) }
+            }
+        }
     }
 }
-@Composable fun CreateScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, back: () -> Unit, created: (String) -> Unit, editing: JsonObject? = null) {
-    val initial = remember(editing?.id) {
-        if (editing == null) PlanDraft(gym = snapshot.person(owner)?.text("gym").orEmpty())
+@Composable fun CreateScreen(
+    model: MatMonkeyViewModel,
+    snapshot: SocialSnapshot,
+    owner: String,
+    back: () -> Unit,
+    created: (String) -> Unit,
+    editing: JsonObject? = null,
+    initialPast: Boolean = false,
+) {
+    val initial = remember(editing?.id, initialPast) {
+        if (editing == null) PlanDraft(gym = snapshot.person(owner)?.text("gym").orEmpty(), past = initialPast)
         else {
             val start = editing.instant("starts_at")!!.atZone(ZoneId.systemDefault())
             val note = SessionNoteCodec.decode(editing.text("note"))
@@ -98,8 +138,8 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
         Text("Get the crew on the mat.", style = MaterialTheme.typography.headlineMedium)
         MMInput(draft.title, { update(draft.copy(title = it)) }, "Session title")
         if (editing == null && !draft.locked) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!draft.past, { update(draft.copy(past = false, dates = emptySet())) }, { Text("Upcoming") })
-            FilterChip(draft.past, { update(draft.copy(past = true, intervalWeeks = 0, endsOn = null, dates = setOf(LocalDate.now().toString()))) }, { Text("Already happened") })
+            MMChoiceChip(!draft.past, { update(draft.copy(past = false, dates = emptySet())) }, "Upcoming")
+            MMChoiceChip(draft.past, { update(draft.copy(past = true, intervalWeeks = 0, endsOn = null, dates = setOf(LocalDate.now().toString()))) }, "Already happened")
         }
         Text("When", style = MaterialTheme.typography.titleMedium)
         SessionCalendar(draft.dates.ifEmpty { setOf(draft.date) }, draft.past, !draft.locked, editingDate = if (editing != null) initial.date else null, single = draft.intervalWeeks > 0) { selected ->
@@ -140,8 +180,8 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
         else {
             Text("Who can join?", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(draft.privacy == "friends", { update(draft.copy(privacy = "friends")) }, { Text("Invited partners") })
-                FilterChip(draft.privacy == "link", { update(draft.copy(privacy = "link")) }, { Text("Anyone with the link") })
+                MMChoiceChip(draft.privacy == "friends", { update(draft.copy(privacy = "friends")) }, "Invited partners")
+                MMChoiceChip(draft.privacy == "link", { update(draft.copy(privacy = "link")) }, "Anyone with the link")
             }
         }
         }
@@ -309,7 +349,7 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
 @Composable fun TermsAcceptance(accept: () -> Unit) {
     val context = LocalContext.current
     val configured = BuildConfig.TERMS_URL.startsWith("https://") && BuildConfig.PRIVACY_URL.startsWith("https://")
-    MMCard(color = MMColor.sun100) {
+    MMCard {
         Text("Keep it kind. Keep it on the mat.", style = MaterialTheme.typography.titleMedium)
         Text("Share training you took part in. Ask before sharing photos of others. Harassment, hate, sexual content, and threats have no place here. Report content or block people from their profile.")
         if (configured) {
@@ -325,7 +365,7 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
 }
 
 @Composable fun InvitationCard(model: MatMonkeyViewModel, invite: JsonObject, preview: JsonObject? = null, onDetails: () -> Unit = {}) {
-    MMCard(color = MMColor.sun100) {
+    MMCard {
         Text("${invite.text("organizer_name").ifBlank { "A training partner" }} invited you to train", style = MaterialTheme.typography.titleMedium)
         preview?.let { Text(it.text("title"), style = MaterialTheme.typography.titleMedium); Text(it.text("venue"), color = MMColor.textSecondary) }
         MMButton("View details", onDetails, primary = false)

@@ -12,7 +12,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -24,7 +28,7 @@ import kotlinx.serialization.Serializable
 import java.time.ZoneId
 
 @Serializable data object Home
-@Serializable data object Create
+@Serializable data class Create(val past: Boolean = false)
 @Serializable data class EditTraining(val id: String)
 @Serializable data class TrainingDetail(val id: String)
 @Serializable data class SharedGoal(val id: String)
@@ -90,7 +94,7 @@ import java.time.ZoneId
             if (requestedOwner != owner) return@let
             if (action.endsWith("WIDGET_LOG")) { nav.navigate(Home) { popUpTo<Home>() }; model.quickLog() }
             else if (action.endsWith("WIDGET_STATS")) { nav.navigate(Home) { popUpTo<Home>() }; model.showStatsProgress.value = true }
-            else if (action.endsWith("WIDGET_PLAN")) nav.navigate(Create)
+            else if (action.endsWith("WIDGET_PLAN")) nav.navigate(Create())
             else if (id != null) nav.navigate(TrainingDetail(id))
         }
     }
@@ -111,7 +115,17 @@ import java.time.ZoneId
     TechniqueSheet(model)
     NavHost(nav, startDestination = Home) {
         composable<Home> { HomeScreen(model, snapshot, owner, nav) }
-        composable<Create> { CreateScreen(model, snapshot, owner, { nav.popBackStack() }, { id -> nav.navigate(TrainingDetail(id)) { popUpTo<Create> { inclusive = true } } }) }
+        composable<Create> { entry ->
+            val route = entry.toRoute<Create>()
+            CreateScreen(
+                model,
+                snapshot,
+                owner,
+                { nav.popBackStack() },
+                { id -> nav.navigate(TrainingDetail(id)) { popUpTo<Create> { inclusive = true } } },
+                initialPast = route.past,
+            )
+        }
         composable<EditTraining> { entry ->
             val session = snapshot.session(entry.toRoute<EditTraining>().id)
             if (session == null) ScreenContent("Edit training", { nav.popBackStack() }) { Text("Training unavailable. Refresh and try again.") }
@@ -140,16 +154,95 @@ import java.time.ZoneId
         }
     }
 }
-@Composable fun ScreenContent(title: String, back: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null, footer: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+@Composable fun ScreenContent(
+    title: String,
+    back: (() -> Unit)? = null,
+    action: (@Composable () -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null,
+    horizontalPadding: Dp = MMSpacing.gutterScreen,
+    showMark: Boolean = back == null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (back != null) IconButton(back) { MMIcon("arrow-left", "Go back") } else MMLogo(Modifier.size(32.dp))
-            Text(title, Modifier.weight(1f).padding(start = 8.dp), style = if (back == null) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge)
-            action?.invoke()
+        if (back == null) {
+            TopLevelHeader(title, showMark, action)
+        } else {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = MMSpacing.headerHeight).padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(back) { MMIcon("chevron-left", "Go back") }
+                Text(
+                    title,
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                )
+                action?.invoke() ?: Spacer(Modifier.size(MMSpacing.tapTarget))
+            }
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = horizontalPadding)
+                .padding(bottom = MMSpacing.space8).imePadding(),
+            verticalArrangement = Arrangement.spacedBy(MMSpacing.space6),
+            content = content,
+        )
         footer?.invoke()
     }
+}
+
+@Composable fun TopLevelHeader(
+    title: String,
+    showMark: Boolean = true,
+    actions: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = MMSpacing.headerHeight)
+            .padding(start = 20.dp, end = 10.dp, top = 6.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (showMark) {
+            MMLogo(Modifier.size(32.dp))
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(
+            title,
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.headlineMedium.copy(fontSize = 32.sp, lineHeight = 32.sp, letterSpacing = (-1.12).sp),
+            maxLines = 1,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) { actions?.invoke() }
+    }
+}
+
+@Composable fun HeaderIconButton(
+    icon: String,
+    label: String,
+    filled: Boolean = false,
+    badge: Int = 0,
+    onClick: () -> Unit,
+) {
+    Box(Modifier.size(MMSpacing.tapTarget)) {
+        IconButton(
+            onClick,
+            Modifier.fillMaxSize().then(if (filled) Modifier.background(MMColor.paper2, androidx.compose.foundation.shape.CircleShape) else Modifier),
+        ) { MMIcon(icon, label, Modifier.size(22.dp)) }
+        if (badge > 0) {
+            Box(
+                Modifier.align(Alignment.TopEnd).size(18.dp).background(MMColor.accent, androidx.compose.foundation.shape.CircleShape)
+                    .semantics { contentDescription = "$badge unread" },
+                contentAlignment = Alignment.Center,
+            ) { Text(badge.coerceAtMost(99).toString(), color = MMColor.white, style = MaterialTheme.typography.labelSmall) }
+        }
+    }
+}
+
+@Composable fun MainHeaderActions(snapshot: SocialSnapshot, nav: androidx.navigation.NavHostController) {
+    val unread = snapshot.notifications.count { it.text("read_at").isBlank() }
+    HeaderIconButton("search", "Search people", filled = true) { nav.navigate(Friends) }
+    HeaderIconButton("bell", "Notifications", badge = unread) { nav.navigate(Notifications) }
+    HeaderIconButton("qr-code", "My code", filled = true) { nav.navigate(Friends) }
 }
 @Composable private fun HomeScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, nav: androidx.navigation.NavHostController) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -169,35 +262,20 @@ import java.time.ZoneId
                 }
                 1 -> TrainingScreen(model, snapshot, owner, nav)
                 2 -> GoalsScreen(model, snapshot, owner, nav)
-                else -> ScreenContent("Stats", action = { IconButton({ nav.navigate(Settings) }) { MMIcon("settings", "Settings") } }) {
-                    val me = snapshot.person(owner)!!
-                    MMCard {
-                        MMAvatar(me.text("name"), Modifier.size(80.dp))
-                        MemberName(me, large = true, editMonkey = { nav.navigate(EditMonkey) })
-                        Text(me.text("gym"), color = MMColor.textSecondary)
-                        Text("${me.text("belt").replaceFirstChar { it.uppercase() }} belt · ${me.number("stripes")} stripes")
-                        if (me.text("username").isNotBlank()) Text("@${me.text("username")}", fontFamily = MonoFont)
-                        MMButton("Edit your profile", { nav.navigate(EditProfile) }, primary = false)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(statsTab == 0, { statsTab = 0 }, label = { Text("Progress") })
-                        FilterChip(statsTab == 1, { statsTab = 1 }, label = { Text("Activity") })
-                    }
-                    if (statsTab == 1) ProfileActivityCalendar(snapshot, owner) { nav.navigate(PostDetail(it)) }
-                    else { ProfileRhythm(snapshot, owner); TechniqueStats(model, snapshot) }
-                    MMButton("Find your training partners", { nav.navigate(Friends) }, Modifier.fillMaxWidth())
-                    MMEmpty("Make time for your people", "A weekly roll is a good excuse to catch up. Your friendship streaks live with your partners.", "users")
-                }
+                else -> StatsScreen(model, snapshot, owner, nav, statsTab) { statsTab = it }
             }
         }
-        NavigationBar(containerColor = MMColor.white) {
-            listOf("Activity" to "activity", "Training" to "calendar", "Plan" to "plus", "Goals" to "notebook-pen", "Stats" to "chart-column").forEachIndexed { i, (label, icon) ->
-                if (i == 2) NavigationBarItem(false, { nav.navigate(Create) }, icon = { MMIcon(icon, "Plan a training", tint = MMColor.accent) }, label = { Text("Plan") })
-                else { val index = if (i > 2) i - 1 else i
-                    NavigationBarItem(tab == index, { tab = index }, icon = { MMIcon(icon, null, tint = if (tab == index) MMColor.accent else MMColor.ink500) }, label = { Text(label) }, colors = NavigationBarItemDefaults.colors(indicatorColor = MMColor.accentTint))
-                }
-            }
-        }
+        MMTabBar(
+            items = listOf(
+                MMTabBarItem("Activity", "house"),
+                MMTabBarItem("Training", "calendar"),
+                MMTabBarItem("Goals", "notebook-pen"),
+                MMTabBarItem("Stats", "user"),
+            ),
+            selectedIndex = tab,
+            onSelect = { tab = it },
+            onPlan = { nav.navigate(Create()) },
+        )
     }
 }
 fun share(context: android.content.Context, text: String) { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share with a partner")) }

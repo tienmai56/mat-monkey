@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -25,9 +27,57 @@ class ParityFixtureActivity : ComponentActivity() {
                     val fixture = intent.getStringExtra("fixture")
                     when (fixture) {
                         "welcome" -> WelcomeContent(busy = false, onContinue = {})
-                        "widget-prompt" -> WidgetIntroduction {}
+                        "widget-prompt" -> WidgetIntroduction(onDone = {})
                         "profile-setup" -> ProfileSetupParityFixture()
                         "activity-empty" -> ActivityMemoryEmptyState(false, {}, {}, {})
+                        "training-empty" -> EmptyTabFixture("Training", 1) {
+                            MMTabs(listOf("Upcoming", "Past"), 0, {}, Modifier.padding(horizontal = MMSpacing.gutterScreen))
+                            MMIllustratedEmptyState(
+                                MMEmptyArtwork.Plan,
+                                "Summon\nyour crew",
+                                "Pick a day. Bring your people.\nThe rounds will follow.",
+                                "Plan a training session",
+                                "plus",
+                                "Already trained? Log it",
+                                "history",
+                                {},
+                                {},
+                            )
+                        }
+                        "goals-empty" -> EmptyTabFixture("Goals", 2) {
+                            MMTabs(listOf("Mine", "Shared"), 0, {}, Modifier.padding(horizontal = MMSpacing.gutterScreen))
+                            MMIllustratedEmptyState(
+                                MMEmptyArtwork.Goals,
+                                "What are you\nchasing?",
+                                "Name it. Bring it to the mat.",
+                                "Add a goal",
+                                "plus",
+                                onAction = {},
+                            )
+                        }
+                        "stats-design" -> {
+                            val snapshot = SocialSnapshot(
+                                profiles = listOf(
+                                    jsonObject("id" to "me", "name" to "Test member", "username" to "test_member", "gym" to "Ralph Gracie Jiu Jitsu", "belt" to "blue", "stripes" to 0, "monkey" to "happy.ink-900.clean"),
+                                    jsonObject("id" to "friend", "name" to "Training partner"),
+                                ),
+                                friendships = listOf(jsonObject("id" to "friendship", "a" to "me", "b" to "friend", "active" to true)),
+                                quick_logs = listOf(jsonObject("id" to "log", "logged_on" to LocalDate.now().toString())),
+                            )
+                            Column(Modifier.fillMaxSize()) {
+                                TopLevelHeader("Stats", showMark = false) { HeaderIconButton("settings", "Settings", filled = true) {} }
+                                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(MMSpacing.space6)) {
+                                    StatsProfileHeader(snapshot, "me", {}, {})
+                                    MMSectionTabs(
+                                        listOf(MMSectionTab("Progress", "chart-column"), MMSectionTab("Activity", "activity"), MMSectionTab("Gallery", "images")),
+                                        0,
+                                        {},
+                                    )
+                                    ProfileRhythm(snapshot, "me")
+                                }
+                                FixtureTabBar(3)
+                            }
+                        }
                         else -> ScreenContent("Android parity checks") {
                             when (fixture) {
                             "calendar" -> {
@@ -88,4 +138,32 @@ class ParityFixtureActivity : ComponentActivity() {
             }
         }
     }
+}
+
+@Composable
+private fun EmptyTabFixture(title: String, selected: Int, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        TopLevelHeader(title) { HeaderIconButton("search", "Search people", filled = true) {} }
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(MMSpacing.space6),
+            content = content,
+        )
+        FixtureTabBar(selected)
+    }
+}
+
+@Composable
+private fun FixtureTabBar(selected: Int) {
+    MMTabBar(
+        listOf(
+            MMTabBarItem("Activity", "house"),
+            MMTabBarItem("Training", "calendar"),
+            MMTabBarItem("Goals", "notebook-pen"),
+            MMTabBarItem("Stats", "user"),
+        ),
+        selected,
+        {},
+        {},
+    )
 }

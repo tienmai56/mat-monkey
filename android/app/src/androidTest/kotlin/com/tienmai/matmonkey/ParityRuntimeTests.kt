@@ -107,6 +107,43 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         Thread.sleep(1_300)
         screenshot("activity-empty-memory-animation")
     }
+    fun testTrainingEmptyStateMatchesIOSPlanInvitation() {
+        launch("training-empty")
+        waitFor("Summon\nyour crew")
+        waitFor("Pick a day. Bring your people.\nThe rounds will follow.")
+        waitFor("Plan a training session")
+        waitFor("Already trained? Log it")
+        waitFor("Plan a training")
+        assertNull(find("Make room for a roll"))
+        assertNull(find("Pick a time, invite your partners, and get something on the calendar."))
+        Thread.sleep(1_300)
+        screenshot("training-empty-plan-animation")
+    }
+    fun testGoalsEmptyStateMatchesIOSGoalTapes() {
+        launch("goals-empty")
+        waitFor("What are you\nchasing?")
+        waitFor("Name it. Bring it to the mat.")
+        waitFor("Add a goal")
+        assertNull(find("A little focus for your next roll"))
+        Thread.sleep(1_100)
+        screenshot("goals-empty-tapes-animation")
+    }
+    fun testStatsUsesProfileLayoutAndIOSSectionTabs() {
+        launch("stats-design")
+        waitFor("Stats")
+        waitFor("Settings")
+        waitFor("Test member")
+        waitFor("@test_member")
+        waitFor("Ralph Gracie Jiu Jitsu")
+        waitFor("Progress")
+        waitFor("Activity")
+        waitFor("Gallery")
+        waitFor("Your rhythm")
+        assertNull(find("Make time for your people"))
+        assertNull(find("Edit your profile"))
+        assertNull(find("Mat Monkey"))
+        screenshot("stats-ios-profile-layout")
+    }
     fun testSavedDateIsRevealedAndCannotBeDeselected() {
         launch("calendar")
         waitFor("Selected: 2028-02-29")

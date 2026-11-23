@@ -293,8 +293,8 @@ private fun JsonObject.commentIdentity() = text("client_id").ifBlank { id }
     LaunchedEffect(Unit) { model.run { model.command("read_notifications", jsonObject()) } }
     ScreenContent("Notifications", { nav.popBackStack() }) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!invitesOnly, { invitesOnly = false }, { Text("All") })
-            FilterChip(invitesOnly, { invitesOnly = true }, { Text("Invites") })
+            MMChoiceChip(!invitesOnly, { invitesOnly = false }, "All")
+            MMChoiceChip(invitesOnly, { invitesOnly = true }, "Invites")
         }
         if (snapshot.notifications.isEmpty()) MMEmpty("All quiet on the mat", "Invitations and good words from your crew will show up here.", "bell")
         snapshot.notifications.filter { !invitesOnly || it.text("kind") == "invite" || it.text("kind") == "goal_share" }.sortedByDescending { it.text("created_at") }.forEach { note -> MMCard(Modifier.clickable {

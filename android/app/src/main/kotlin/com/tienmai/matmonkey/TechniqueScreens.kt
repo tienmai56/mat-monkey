@@ -58,15 +58,17 @@ import java.time.LocalDate
     val stored by model.techniques.collectAsStateWithLifecycle()
     val today = LocalDate.now()
     var monthly by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(!monthly, { monthly = false }, { Text("Weekly") })
-        FilterChip(monthly, { monthly = true }, { Text("Monthly") })
-    }
     val trends = stored.periodTrends(snapshot.quick_logs.orEmpty(), today, monthly)
     Text("Techniques", style = MaterialTheme.typography.titleLarge)
-    if (trends.isEmpty() && snapshot.quick_logs != null) MMEmpty("What did you hit?", "Your technique charts start with one log.", "notebook-pen", "Log hits", {
-        model.quickLog(); model.techniqueLog.value = model.undoLog.value
-    })
+    if (trends.isEmpty() && snapshot.quick_logs != null) MMIllustratedEmptyState(
+        artwork = MMEmptyArtwork.Techniques,
+        title = "What did you hit?",
+        message = "Your technique charts start with one log.",
+        actionTitle = "Log hits",
+        actionIcon = "plus",
+        onAction = { model.quickLog(); model.techniqueLog.value = model.undoLog.value },
+    )
+    if (trends.isNotEmpty()) MMTabs(listOf("Weekly", "Monthly"), if (monthly) 1 else 0, { monthly = it == 1 })
     trends.forEach { trend -> MMCard {
         Text(trend.name, style = MaterialTheme.typography.titleMedium)
         Text(if (monthly) "${trend.current.sum()} hits this month · ${trend.previous.sum()} last month" else "${trend.current.sum()} hits this week · ${trend.previous.sum()} last week", style = MaterialTheme.typography.bodySmall)
