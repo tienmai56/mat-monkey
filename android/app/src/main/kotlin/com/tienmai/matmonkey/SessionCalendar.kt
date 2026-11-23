@@ -22,7 +22,13 @@ import kotlinx.coroutines.delay
     var today by remember { mutableStateOf(LocalDate.now()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); today = LocalDate.now() } }
     var window by remember(past, editingDate) { mutableStateOf(CalendarWindow(today, past, editingDate = editingDate?.let(LocalDate::parse), anchor = if (editingDate != null) LocalDate.parse(selected.firstOrNull() ?: editingDate) else if (single) selected.firstOrNull()?.let(LocalDate::parse) ?: today else CalendarWindow.home(today, past))) }
-    LaunchedEffect(today) { window = window.copy(today = today) }
+    LaunchedEffect(today, past, editingDate) {
+        window = window.copy(today = today)
+        if (editingDate == null) {
+            val valid = selected.filter { value -> runCatching { window.contains(LocalDate.parse(value)) }.getOrDefault(false) }.toSet()
+            if (valid != selected) onSelect(valid)
+        }
+    }
     val days = window.days
     val range = DateTimeFormatter.ofPattern("MMM d")
     val title = if (window.expanded) window.anchor.format(DateTimeFormatter.ofPattern(if (window.anchor.year == today.year) "MMMM" else "MMMM yyyy"))

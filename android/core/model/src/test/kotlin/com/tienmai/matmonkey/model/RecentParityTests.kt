@@ -27,6 +27,16 @@ class RecentParityTests {
         assertEquals(dates, draft.repeating(2).repeating(0).dates)
         assertEquals(1, draft.schedules(ZoneId.of("UTC")).size)
     }
+    @Test fun staleCreationDraftRebasesBeforeTheCalendarCanRejectSubmission() {
+        val today = LocalDate.of(2026, 11, 23)
+        val upcoming = PlanDraft(date = "2026-11-19", dates = setOf("2026-11-19")).refreshed(today)
+        assertEquals(setOf("2026-11-24"), upcoming.dates)
+        assertTrue(upcoming.dates.all { CalendarWindow(today, false).contains(LocalDate.parse(it)) })
+        val past = PlanDraft(date = "2026-11-25", dates = setOf("2026-11-25"), past = true).refreshed(today)
+        assertEquals(setOf("2026-11-22"), past.dates)
+        val retry = PlanDraft(date = "2026-11-19", dates = setOf("2026-11-19"), locked = true)
+        assertEquals(retry, retry.refreshed(today))
+    }
     @Test fun recurringInvitationsRenderOnceAndKeepTheEarliestOccurrence() {
         val sessions = listOf(
             jsonObject("id" to "first", "organizer" to "host", "status" to "planned", "series_id" to "weekly", "starts_at" to "2099-01-01T18:00:00Z"),

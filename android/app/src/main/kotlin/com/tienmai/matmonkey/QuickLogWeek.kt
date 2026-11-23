@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -62,7 +63,18 @@ import java.time.format.DateTimeFormatter
                             if (logs.isNotEmpty() && !me?.text("monkey").isNullOrBlank()) MMMonkey(me!!.text("monkey"), 28.dp, me.text("monkey_extras"))
                             else Text(day.dayOfMonth.toString(), color = if (day > today) MMColor.ink400 else MMColor.paper)
                         }
-                        if (logs.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd).size(44.dp).clickable(enabled = !removing) { onRemove(logs.maxBy { it.text("logged_at") }.id) }, contentAlignment = Alignment.TopEnd) {
+                        if (logs.isNotEmpty()) Box(
+                            Modifier.align(Alignment.TopEnd)
+                                // Keep the required 44dp remove target, but park it outside the
+                                // center of the day. Previously it covered almost the entire 52dp
+                                // log target, so a second physical tap removed instead of logging.
+                                .offset(x = 20.dp, y = (-20).dp)
+                                .size(MMSpacing.tapTarget)
+                                .zIndex(1f)
+                                .semantics { contentDescription = "Remove one quick log from ${day.format(DateTimeFormatter.ofPattern("MMMM d"))}" }
+                                .clickable(enabled = !removing) { onRemove(logs.maxBy { it.text("logged_at") }.id) },
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Surface(Modifier.size(24.dp), shape = CircleShape, color = if (removing) MMColor.ink500 else MMColor.ink900) {
                                 Box(contentAlignment = Alignment.Center) { Text(logs.size.toString(), color = MMColor.paper, style = MaterialTheme.typography.labelSmall) }
                             }

@@ -6,12 +6,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.tienmai.matmonkey.data.*
@@ -93,11 +96,33 @@ import java.util.UUID
     }
     preparing?.let { Text("Preparing video… $it%", style = MaterialTheme.typography.bodySmall) }
     if (compactAction && !singlePhoto) {
-        TextButton({ multiple.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }, enabled = paths.size < maxItems) {
-            MMIcon("image-plus", null)
-            Spacer(Modifier.width(8.dp))
-            Text("Photo / video")
+        Column(verticalArrangement = Arrangement.spacedBy(MMSpacing.space2)) {
+            TextButton(
+                { multiple.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+                enabled = paths.size < maxItems,
+                modifier = Modifier.heightIn(min = MMSpacing.tapTarget),
+                colors = ButtonDefaults.textButtonColors(contentColor = MMColor.textTertiary),
+            ) {
+                MMIcon("image-plus", null, Modifier.size(16.dp), tint = MMColor.textTertiary)
+                Spacer(Modifier.width(MMSpacing.space3))
+                Text("Photo/video", style = MaterialTheme.typography.bodySmall)
+            }
+            if (paths.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(MMSpacing.space4)) {
+                paths.forEachIndexed { index, path ->
+                    Box(Modifier.size(56.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(MMRadius.radiusSm)).background(MMColor.surfaceSunken)) {
+                        if (SessionMedia.isVideo(path)) VideoThumbnail(path)
+                        else android.graphics.BitmapFactory.decodeFile(path)?.let { bitmap ->
+                            androidx.compose.foundation.Image(bitmap.asImageBitmap(), "Photo ${index + 1}", Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                        }
+                        IconButton(
+                            { currentChange(paths - path) },
+                            modifier = Modifier.align(androidx.compose.ui.Alignment.TopEnd).size(32.dp),
+                        ) { MMIcon("x", "Remove attachment ${index + 1}", Modifier.size(14.dp), MMColor.white) }
+                    }
+                }
+            }
         }
+        return
     } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         MMButton(if (singlePhoto) "Choose photo" else "Add photos or videos", {
             if (singlePhoto) single.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -119,7 +144,7 @@ import java.util.UUID
             }
         }
     } }
-    if (!singlePhoto) Text("${paths.size} of $maxItems · videos up to 50 MB", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+    if (!singlePhoto && !compactAction) Text("${paths.size} of $maxItems · videos up to 50 MB", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
 }
 
 @Composable fun PrivateMedia(model: MatMonkeyViewModel, row: JsonObject, owner: String, bucket: String = "session-photos") {

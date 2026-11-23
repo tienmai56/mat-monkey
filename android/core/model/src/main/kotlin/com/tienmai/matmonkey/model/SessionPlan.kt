@@ -15,6 +15,28 @@ import java.util.UUID
     val frozenStarts: Map<String, String> = emptyMap(), val frozenZone: String? = null, val editPayload: kotlinx.serialization.json.JsonObject? = null,
 ) {
     val submittedTitle get() = title.trim().ifBlank { "Jiu-Jitsu training" }
+    /**
+     * Rebase an unfinished creation draft when the civil day changed while it was
+     * saved or open. Editing/locked retries keep their original dates; a new plan
+     * drops only out-of-range picks and falls back to tomorrow (or yesterday).
+     */
+    fun refreshed(today: LocalDate = LocalDate.now()): PlanDraft {
+        if (locked) return this
+        val window = CalendarWindow(today, past)
+        fun valid(values: Set<String>): Set<String> = values.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
+            .filter(window::contains).mapTo(linkedSetOf()) { it.toString() }
+        val fallback = if (past) today.minusDays(1) else today.plusDays(1)
+        val kept = valid(dates.ifEmpty { setOf(date) }).ifEmpty { setOf(fallback.toString()) }
+        val normalized = if (intervalWeeks > 0) setOf(kept.min()) else kept
+        val restoredOneOff = valid(oneOffDates)
+        val start = normalized.min()
+        return copy(
+            date = start,
+            dates = normalized,
+            oneOffDates = restoredOneOff,
+            endsOn = endsOn?.takeIf { runCatching { LocalDate.parse(it) >= LocalDate.parse(start) }.getOrDefault(false) },
+        )
+    }
     fun repeating(weeks: Int): PlanDraft {
         require(weeks in setOf(0, 1, 2))
         require(!past || weeks == 0) { "Past training cannot repeat." }

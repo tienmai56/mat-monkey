@@ -126,6 +126,22 @@ class SessionRepositoryTests {
             assertEquals(1, repo.snapshot.value!!.quick_logs!!.size)
         }
     }
+    @Test fun rapidQuickLogsOnTheSameDayRemainSeparateThroughRefresh() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val first = jsonObject("id" to "first", "user_id" to "me", "logged_on" to "2026-11-23", "logged_at" to "2026-11-23T18:00:00Z")
+            val second = jsonObject("id" to "second", "user_id" to "me", "logged_on" to "2026-11-23", "logged_at" to "2026-11-23T18:00:01Z")
+            val repo = SessionRepository(BackendClient(BackendConfiguration(server.url("/").toString(), "public"), MemoryCredentialStore(credential())), Dao(), Links())
+            server.enqueue(response(SocialSnapshot(quick_logs = emptyList()))); repo.restore()
+            repo.optimisticLog(first); repo.optimisticLog(second)
+            assertEquals(listOf("first", "second"), repo.snapshot.value!!.quick_logs!!.map { it.id })
+            server.enqueue(response(SocialSnapshot(quick_logs = listOf(first)))); repo.refresh()
+            assertEquals(setOf("first", "second"), repo.snapshot.value!!.quick_logs!!.map { it.id }.toSet())
+            repo.finishLog("first"); repo.finishLog("second")
+            server.enqueue(response(SocialSnapshot(quick_logs = listOf(first, second)))); repo.refresh()
+            assertEquals(2, repo.snapshot.value!!.quick_logs!!.count { it.text("logged_on") == "2026-11-23" })
+        }
+    }
     @Test fun refreshKeepsNewerOptimisticFocusUntilAcknowledged() = runBlocking {
         MockWebServer().use { server ->
             server.start()

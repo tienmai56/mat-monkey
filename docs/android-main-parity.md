@@ -1,5 +1,18 @@
 # Android synchronization with main
 
+## November 23 quick-log, technique, goal and calendar correction
+
+The production SwiftUI quick-log week, `QuickLogSheet`, `MatGoalEditorSheet` and planning calendar were audited against pinned main `44c1934e3195c8ff06e1ab80c41ead56a3c570c9` and the Mat Monkey design-system specification. This is a client-only Android correction: no schema, RPC, Storage policy, Auth setting, migration or Edge Function changed.
+
+| Current iOS behavior | Android implementation |
+| --- | --- |
+| Every Activity day tap creates another private log; removal is a separate badge action | Android keeps the 44 dp remove affordance away from the day target's center, so physical repeat taps create unique optimistic logs instead of being intercepted as removals. Same-day logs remain separate through refresh and Undo still walks them back one at a time. |
+| Existing-log technique counts save on every −/+ tap | The sheet now uses the date-specific **What landed on {weekday}?** title, actual filled minus/plus controls, Edit-only removal with Undo, conditional add form, mint **Saved to Stats** feedback and an ink **Done** action. Count and list writes are immediate, account-guarded and serialized. Stats' **Log hits** keeps a draft until a positive count is saved. |
+| Add/Edit Goal uses compact part cards and plain numbered note rows | Goal title input, Objective typography, collapse/menu controls, numbered entry dots, compact Link and Photo/video actions, attachment thumbnails, Add note/Done actions, confirmation copy and padded sticky footer now match SwiftUI. The always-visible oversized attachment count and Remove note text action are gone. |
+| An unfinished plan refreshes its calendar when the civil day changes | Restored creation drafts now discard expired/out-of-range picks and rebase to tomorrow (or yesterday for past logs) before rendering. Midnight refresh removes newly invalid picks. Locked partial-save retries and edits keep their original dates. |
+
+Pure regressions cover multiple optimistic logs on one date and stale draft rebasing. Debug/runtime coverage checks repeated Activity taps, non-overlapping day/remove centers, the technique sheet hierarchy, immediate counters and Edit-only removal. The full Gradle baseline passes with **127 JVM tests**, zero failures/errors; staging lint passes with zero errors and 29 warnings, and both app and runtime-test APKs assemble. The staging APK verifies with APK Signature Scheme v2 and 16 KB ZIP alignment; its SHA-256 is `3b8c808f3b9deae0ef83c165c7cbb4745c165485fee56d0ea03f579f55b50db5`. Final authenticated Pixel visual acceptance remains a device check because no emulator is attached to this workspace.
+
 ## November 23 full-flow design parity correction
 
 The production Activity open-mat section, Friends/Search/Add Friends flows, training composer and goal editor were audited against pinned iOS main `8e7223287c5b553671d4b877754749bcb08efb96` and the Mat Monkey design-system specification. This is a client-only Compose/navigation correction: no schema, RPC, Storage policy, Auth setting, migration or Edge Function changed.

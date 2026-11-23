@@ -192,10 +192,30 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         val day = com.tienmai.matmonkey.model.CalendarWindow.monday(java.time.LocalDate.now()).minusWeeks(1)
         val label = day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d"))
         tap("$label, 0 training logs"); waitFor("Private logs: 1")
+        val dayBounds = android.graphics.Rect().also { waitFor("$label, 1 training logs").getBoundsInScreen(it) }
+        val removeBounds = android.graphics.Rect().also { waitFor("Remove one quick log from ${day.format(java.time.format.DateTimeFormatter.ofPattern("MMMM d"))}").getBoundsInScreen(it) }
+        assertFalse("The remove target must not intercept the center of the quick-log day", removeBounds.contains(dayBounds.centerX(), dayBounds.centerY()))
         tap("$label, 1 training logs"); waitFor("Private logs: 2")
         screenshot("older-week-logs")
         tap("Undo"); waitFor("Private logs: 1"); tap("Undo"); waitFor("Private logs: 0")
         tap("Today"); waitFor("This week")
+    }
+    fun testTechniqueLoggerMatchesIOSHierarchyAndImmediateCounters() {
+        launch("technique-sheet")
+        waitFor("What landed on Sunday?")
+        waitFor("Subs, sweeps, passes. Optional, and it saves as you tap.")
+        waitFor("One fewer Heel hook")
+        waitFor("One more Heel hook")
+        waitFor("Add technique")
+        waitFor("Done")
+        assertNull(find("Remove Heel hook"))
+        tap("One more Heel hook"); tap("One more Heel hook")
+        waitFor("Heel hook, 2 reps")
+        waitFor("Saved to Stats")
+        screenshot("technique-sheet-ios-parity")
+        tap("Edit")
+        waitFor("Remove Heel hook")
+        assertNull(find("One more Heel hook"))
     }
     fun testEmptyProfileStillShowsStampCalendarAtLargeText() {
         launch("empty-calendar", 1.3f)

@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -110,6 +111,41 @@ class ParityFixtureActivity : ComponentActivity() {
                                     onLog = { day -> val id = java.util.UUID.randomUUID().toString(); rows = rows + jsonObject("id" to id, "logged_on" to day.toString()); undo = id; id },
                                     onRemove = { id -> rows = rows.filterNot { it.id == id }; undo = rows.lastOrNull()?.id }, onTechniques = {})
                                 Text("Private logs: ${rows.size}")
+                            }
+                            "technique-sheet" -> {
+                                val techniques = remember { listOf(QuickTechnique("heel-hook", "Heel hook"), QuickTechnique("back-take", "Back take"), QuickTechnique("armbar", "Armbar")) }
+                                var counts by remember { mutableStateOf(mapOf<String, Int>()) }
+                                var editing by remember { mutableStateOf(false) }
+                                var adding by remember { mutableStateOf(false) }
+                                var name by remember { mutableStateOf("") }
+                                Surface(Modifier.fillMaxSize(), color = MMColor.surfaceCard) {
+                                    TechniqueSheetContent(
+                                        title = "What landed on Sunday?",
+                                        description = "Subs, sweeps, passes. Optional, and it saves as you tap.",
+                                        rows = techniques,
+                                        counts = counts,
+                                        editing = editing,
+                                        adding = adding,
+                                        name = name,
+                                        nameError = null,
+                                        removedName = null,
+                                        saved = counts.values.any { it > 0 },
+                                        saving = false,
+                                        saveFailed = false,
+                                        draft = false,
+                                        onClose = {},
+                                        onToggleEditing = { editing = !editing },
+                                        onChangeCount = { technique, delta -> counts = counts + (technique.id to ((counts[technique.id] ?: 0) + delta).coerceAtLeast(0)) },
+                                        onRemove = {},
+                                        onUndoRemove = {},
+                                        onBeginAdd = { adding = true },
+                                        onNameChange = { name = it },
+                                        onCancelAdd = { adding = false },
+                                        onConfirmAdd = { adding = false },
+                                        onDone = {},
+                                        onSave = {},
+                                    )
+                                }
                             }
                             "empty-calendar" -> ProfileActivityCalendar(SocialSnapshot(), "me") {}
                             "stamps" -> {

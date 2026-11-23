@@ -174,8 +174,101 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     }
     val techniques = MutableStateFlow(PrivateTechniques())
     val techniqueLog = MutableStateFlow<String?>(null)
+    private val techniqueListLock = Mutex()
+    private val techniqueHitLocks = mutableMapOf<String, Mutex>()
+    private var techniqueListVersion = 0
+    private val techniqueHitVersions = mutableMapOf<String, Int>()
     private fun techniquePayload(values: List<QuickTechnique>) = JsonArray(values.map { jsonObject("id" to it.id, "name" to it.name) })
     private fun hitPayload(values: List<TechniqueHit>) = JsonArray(values.filter { it.count > 0 }.map { jsonObject("id" to it.id, "name" to it.name, "count" to it.count) })
+
+    /**
+     * Keep the private usual-technique list responsive and durable. Server writes are
+     * serialized, but unlike the old sheet there is no separate Save button: iOS saves
+     * additions and removals as they happen.
+     */
+    fun setQuickLogTechniques(values: List<QuickTechnique>) {
+        val uid = owner.value ?: return
+        val current = techniques.value
+        val next = current.copy(techniques = values)
+        techniques.value = next
+        val version = ++techniqueListVersion
+        background {
+            if (owner.value != uid) return@background
+            repository.saveDraft("private-techniques", wireJson.encodeToString(PrivateTechniques.serializer(), next))
+            if (owner.value != uid || snapshot.value?.quick_log_details_available != true) return@background
+            techniqueListLock.withLock {
+                if (owner.value != uid || version != techniqueListVersion) return@withLock
+                repository.command("save_quick_log_techniques", jsonObject("techniques" to techniquePayload(techniques.value.techniques)), "quick-techniques")
+            }
+        }
+    }
+
+    /** Counts on an existing Activity log save immediately, and rapid +/- taps coalesce. */
+    fun setQuickLogHits(logID: String, counts: Map<String, Int>) {
+        val uid = owner.value ?: return
+        if (snapshot.value?.quick_logs.orEmpty().none { it.id == logID }) return
+        val current = techniques.value
+        val listed = current.techniques.map { it.id }.toSet()
+        val preservedSnapshots = current.hitsByID[logID.lowercase()].orEmpty().filter { it.id !in listed }
+        val hits = current.techniques.mapNotNull { technique ->
+            counts[technique.id]?.takeIf { it > 0 }?.let { TechniqueHit(technique.id, technique.name, it) }
+        } + preservedSnapshots
+        val next = current.copy(hitsByID = current.hitsByID + (logID.lowercase() to hits))
+        techniques.value = next
+        val version = (techniqueHitVersions[logID] ?: 0) + 1
+        techniqueHitVersions[logID] = version
+        background {
+            if (owner.value != uid) return@background
+            repository.saveDraft("private-techniques", wireJson.encodeToString(PrivateTechniques.serializer(), next))
+            if (owner.value != uid || snapshot.value?.quick_log_details_available != true) return@background
+            techniqueHitLocks.getOrPut(logID) { Mutex() }.withLock {
+                if (owner.value != uid || techniqueHitVersions[logID] != version) return@withLock
+                val desired = techniques.value.hitsByID[logID.lowercase()].orEmpty()
+                repository.command("save_quick_log_hits", jsonObject("id" to logID, "hits" to hitPayload(desired)), "quick-hits:$logID")
+            }
+        }
+    }
+
+    /** Stats starts with a draft; Save log creates the record only after a positive count. */
+    suspend fun saveNewQuickLog(counts: Map<String, Int>, day: LocalDate = LocalDate.now()): Boolean {
+        val uid = owner.value ?: return false
+        val hits = techniques.value.techniques.mapNotNull { technique ->
+            counts[technique.id]?.takeIf { it > 0 }?.let { TechniqueHit(technique.id, technique.name, it) }
+        }
+        if (hits.isEmpty() || snapshot.value?.quick_logs == null || day > LocalDate.now()) return false
+        val id = UUID.randomUUID().toString()
+        val row = jsonObject(
+            "id" to id, "user_id" to uid, "logged_on" to day.toString(),
+            "logged_at" to Instant.now().toString(), "timezone" to timezone, "hits" to hitPayload(hits),
+        )
+        repository.optimisticLog(row)
+        val previous = techniques.value
+        val next = previous.copy(hitsByID = previous.hitsByID + (id.lowercase() to hits))
+        techniques.value = next
+        repository.saveDraft("private-techniques", wireJson.encodeToString(PrivateTechniques.serializer(), next))
+        return try {
+            snapshot.value?.let { syncQuickLogDetails(it, uid) }
+            val fields = mutableMapOf<String, JsonElement>(
+                "id" to JsonPrimitive(id), "logged_on" to JsonPrimitive(day.toString()), "timezone" to JsonPrimitive(timezone),
+            )
+            if (snapshot.value?.quick_log_details_available == true) {
+                fields["hits"] = hitPayload(hits)
+                fields["techniques"] = techniquePayload(techniques.value.techniques)
+            }
+            repository.command("create_quick_log", JsonObject(fields), "quick:$id")
+            repository.refresh()
+            true
+        } catch (error: Exception) {
+            repository.hideLog(id)
+            techniques.value = previous
+            repository.saveDraft("private-techniques", wireJson.encodeToString(PrivateTechniques.serializer(), previous))
+            false
+        } finally {
+            repository.finishLog(id, clearDeletion = false)
+            TrainingWidgets.update(app)
+        }
+    }
+
     suspend fun saveTechniques(value: PrivateTechniques, logID: String) {
         val uid = owner.value ?: return
         snapshot.value?.let { syncQuickLogDetails(it, uid) }
@@ -449,6 +542,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     init {
         viewModelScope.launch { owner.collect { uid ->
             openMatRequest++; openMatBoard.value = null; openMatError.value = null; openMatGym = null; openMatCity = null; clearActivityUndo(); removingQuickLogDays.value = emptySet()
+            techniqueListVersion++; techniqueHitVersions.clear(); techniqueHitLocks.clear()
             onboardingIntroductions = false; gymMates.value = emptyList(); contactSuggestions.value = emptyList(); suggestionsLoaded = null
             announcementShown = false; announcement.value = null; showStatsActivity.value = false; showStatsProgress.value = false
             contactDiscovery.value = null; contactDiscoveryLoaded.value = false; requestContactPermission.value = false

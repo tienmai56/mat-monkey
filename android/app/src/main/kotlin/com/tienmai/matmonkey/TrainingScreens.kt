@@ -121,7 +121,7 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
     initialPast: Boolean = false,
 ) {
     val initial = remember(editing?.id, initialPast) {
-        if (editing == null) PlanDraft(gym = snapshot.person(owner)?.text("gym").orEmpty(), past = initialPast)
+        if (editing == null) PlanDraft(gym = snapshot.person(owner)?.text("gym").orEmpty(), past = initialPast).refreshed()
         else {
             val start = editing.instant("starts_at")!!.atZone(ZoneId.systemDefault())
             val note = SessionNoteCodec.decode(editing.text("note"))
@@ -135,18 +135,25 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
     fun update(value: PlanDraft, force: Boolean = false) { if (!draft.locked || force) raw = wireJson.encodeToString(PlanDraft.serializer(), value) }
     val context = LocalContext.current
     val busy by model.busy.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { model.repository.draft(draftKey)?.let { if (runCatching { wireJson.decodeFromString<PlanDraft>(it) }.isSuccess) raw = it }; loaded = true }
+    LaunchedEffect(Unit) {
+        model.repository.draft(draftKey)?.let { saved ->
+            runCatching { wireJson.decodeFromString<PlanDraft>(saved) }.getOrNull()?.let { restored ->
+                raw = wireJson.encodeToString(PlanDraft.serializer(), if (editing == null) restored.refreshed() else restored)
+            }
+        }
+        loaded = true
+    }
     LaunchedEffect(raw, loaded) { if (loaded) { delay(350); model.repository.saveDraft(draftKey, raw) } }
     if (!loaded) { ScreenContent("Training", back) { Text("Loading your saved plan…") }; return }
     ScreenContent(if (editing == null) "Plan a training" else "Edit training", back) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         MMInput(draft.title, { update(draft.copy(title = it)) }, "Session title")
         if (editing == null && !draft.locked) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MMChoiceChip(!draft.past, { update(draft.copy(past = false, dates = emptySet())) }, "Upcoming")
-            MMChoiceChip(draft.past, { update(draft.copy(past = true, intervalWeeks = 0, endsOn = null, dates = setOf(LocalDate.now().toString()))) }, "Already happened")
+            MMChoiceChip(!draft.past, { update(draft.copy(past = false, dates = setOf(LocalDate.now().plusDays(1).toString())).refreshed()) }, "Upcoming")
+            MMChoiceChip(draft.past, { update(draft.copy(past = true, intervalWeeks = 0, endsOn = null, dates = setOf(LocalDate.now().minusDays(1).toString())).refreshed()) }, "Already happened")
         }
         Text("When", style = MaterialTheme.typography.titleMedium)
-        SessionCalendar(draft.dates.ifEmpty { setOf(draft.date) }, draft.past, !draft.locked, editingDate = if (editing != null) initial.date else null, single = draft.intervalWeeks > 0) { selected ->
+        SessionCalendar(draft.dates, draft.past, !draft.locked, editingDate = if (editing != null) initial.date else null, single = draft.intervalWeeks > 0) { selected ->
             update(draft.copy(dates = if (draft.intervalWeeks > 0) setOf((selected - draft.dates).firstOrNull() ?: selected.first()) else selected))
         }
         SessionTimeChoices(draft.time, !draft.locked) { update(draft.copy(time = it)) }
@@ -206,7 +213,7 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
             else -> "Create session"
         }
         MMButton(createTitle, { model.run {
-            val chosen = draft.dates.ifEmpty { setOf(draft.date) }.sorted()
+            val chosen = draft.dates.sorted()
             require(chosen.isNotEmpty()) { "Choose at least one day." }
             val window = CalendarWindow(LocalDate.now(), draft.past)
             val starts = draft.schedules(ZoneId.systemDefault()).mapValues { Instant.parse(it.value) }
@@ -244,7 +251,7 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
                 model.repository.refresh()
                 model.repository.clearDraft(draftKey); created(editing.id)
             }
-        } }, Modifier.fillMaxWidth(), enabled = !busy && loaded && draft.gym.isNotBlank() && runCatching { draft.schedules(ZoneId.systemDefault()); true }.getOrDefault(false))
+        } }, Modifier.fillMaxWidth(), enabled = !busy && loaded && draft.gym.isNotBlank() && draft.dates.isNotEmpty() && runCatching { draft.schedules(ZoneId.systemDefault()); true }.getOrDefault(false))
     }
 }
 @Composable
