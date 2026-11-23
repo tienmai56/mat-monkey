@@ -6,7 +6,8 @@ soundtrack and doesn't rely on voiceover: the headlines carry the story for peop
 
 | File | What it is |
 |---|---|
-| `out/mat-monkey-promo.mp4` | Final video with music and UI sound effects |
+| `out/mat-monkey-promo.mp4` | Final video with the marimba groove and UI sound effects |
+| `out/mat-monkey-promo-anime.mp4` | Same cut with an anime-adventure style score: taiko, shamisen riff, shakuhachi-style flute, koto and strings. Original melodies, not taken from any show |
 | `out/mat-monkey-promo-effects-only.mp4` | Same cut with UI sounds only, so you can add a trending track inside Instagram |
 | `out/cover.png` | Reel cover frame (3.6s) |
 | `index.html` + `scenes.js` + `lib.js` | The animation. Open it through a local server to watch it live |
@@ -37,6 +38,9 @@ rankings) and reuses in-app strings where they exist.
 - Keep the cover frame (`out/cover.png`) so the grid shows the headline and lockup.
 - Instagram's caption and buttons cover the bottom-left and right edge; key UI sits in the middle band.
 - For reach, post `mat-monkey-promo-effects-only.mp4` and add a trending track in Instagram's editor at about 15–20% volume.
+- Don't bake commercial songs (anime openings included) into the file: Instagram mutes or blocks them, and
+  business accounts can only use the royalty-free library. If an official song is in your account's music
+  library, add it inside Instagram on top of the effects-only cut instead.
 
 ## Re-render
 

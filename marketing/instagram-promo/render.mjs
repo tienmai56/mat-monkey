@@ -3,7 +3,8 @@
 //   python3 -m http.server 8765 --bind 127.0.0.1   (from the repository root)
 //   node marketing/instagram-promo/render.mjs [outDir] [--workers 3] [--fps 30]
 //
-// Writes mat-monkey-promo.mp4 (music + effects), mat-monkey-promo-effects-only.mp4 and cover.png.
+// Writes mat-monkey-promo.mp4 (marimba groove), mat-monkey-promo-anime.mp4 (anime-adventure style),
+// mat-monkey-promo-effects-only.mp4 and cover.png.
 import { createRequire } from 'module';
 import { spawn, execFileSync } from 'child_process';
 import fs from 'fs';
@@ -74,6 +75,7 @@ execFileSync('python3', [path.join(here, 'music.py'), path.join(tmp, 'cues.json'
 const mux = (wav, out, af = []) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', silent, '-i', wav, '-map', '0:v', '-map', '1:a',
   '-c:v', 'copy', ...af, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-shortest', '-movflags', '+faststart', out]);
 mux(path.join(tmp, 'soundtrack.wav'), path.join(outDir, 'mat-monkey-promo.mp4'), ['-af', 'loudnorm=I=-14:TP=-1:LRA=11']);
+mux(path.join(tmp, 'soundtrack-anime.wav'), path.join(outDir, 'mat-monkey-promo-anime.mp4'), ['-af', 'loudnorm=I=-14:TP=-1:LRA=11']);
 mux(path.join(tmp, 'effects-only.wav'), path.join(outDir, 'mat-monkey-promo-effects-only.mp4'));
 fs.copyFileSync(path.join(tmp, 'soundtrack.wav'), path.join(outDir, 'soundtrack.wav'));
 console.log(`done in ${((Date.now() - t0) / 1000).toFixed(0)}s → ${outDir}`);
