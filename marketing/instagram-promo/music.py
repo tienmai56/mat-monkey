@@ -2,8 +2,10 @@
 scene cuts land on bar lines.
 
 - original: a warm, bouncy marimba groove in D major.
-- anime: a shonen-adventure style piece in D minor (taiko, shamisen riff, shakuhachi-style flute,
-  koto, strings). The style is a genre nod; every melody and riff here is written for this promo.
+- anime: a fighting-anime style piece in D minor: double-time drums, distorted power chords, racing
+  string sixteenths, brass stabs, taiko on every scene cut, an overdriven lead guitar theme, with a
+  shamisen riff and shakuhachi-style flute for colour. The style is a genre nod; every melody and
+  riff here is written for this promo.
 
 Everything is synthesized here (no samples, no existing songs), so the tracks are free to use anywhere.
 
@@ -361,26 +363,6 @@ RIFF16 = [0, 0, 12, 0, 7, 0, 12, 7, 0, 0, 12, 0, 10, 7, 5, 7]
 HOOK_CALL = [(1.5, .25, 69), (1.75, .25, 74), (2.0, .25, 76), (2.25, 1.0, 77), (3.25, .25, 76), (3.5, .5, 74)]
 
 
-def anime_plan(b):
-    """Chord and section for bar b (scenes: hook 0–1, plan 2–7, notes 8–12, log 13–17, feed 18–22, mats 23–25)."""
-    chord = {0: "Dm", 1: "A", 26: "A", 27: "Dm", 28: "Bb", 29: "Dm"}.get(b, CYCLE[(b - 2) % 4])
-    if b < 2:
-        sec = "hook"
-    elif b < 10:
-        sec = "full"
-    elif b < 14:
-        sec = "light"
-    elif b < 18:
-        sec = "drive"
-    elif b < 26:
-        sec = "full"
-    elif b == 26:
-        sec = "build"
-    else:
-        sec = "outro"
-    return chord, sec
-
-
 def play_melody(buf, phrase, bar0, gain, octave=0):
     prev = None
     for k, bar in enumerate(phrase):
@@ -390,105 +372,231 @@ def play_melody(buf, phrase, bar0, gain, octave=0):
             prev = m
 
 
+# ---------------------------------------------------------------- battle-anime instruments
+def saw_osc(freq, n):
+    """Naive sawtooth (Hz, scalar or per sample). The distortion and filters downstream tame the aliasing."""
+    ph = np.cumsum(np.broadcast_to(freq, (n,))) / SR + rng.uniform(0, 1)
+    return 2 * (ph % 1.0) - 1
+
+
+def power_chord(root, length, mute=True):
+    """Distorted root–fifth–octave; palm-muted chugs or a ringing hit."""
+    n = int(length * SR)
+    t = np.arange(n) / SR
+    raw = sum(saw_osc(note_hz(m + d), n) for m in (root, root + 7, root + 12) for d in (-0.07, 0.07))
+    env = np.exp(-t * (26 if mute else 2.2)) * np.minimum(t / 0.002, 1) * np.clip((length - t) / 0.012, 0, 1)
+    return np.tanh(raw * env * 2.5)
+
+
+def lead_gtr(midi, length, from_midi=None):
+    """Overdriven lead with a slide in from the previous note and delayed vibrato."""
+    n = int(length * SR)
+    t = np.arange(n) / SR
+    m = np.full(n, float(midi))
+    if from_midi is not None:
+        m += (from_midi - midi) * np.exp(-t / 0.04)
+    m += 0.28 * np.sin(2 * np.pi * 5.8 * t) * np.clip((t - 0.18) / 0.25, 0, 1)
+    f = 440.0 * 2 ** ((m - 69) / 12)
+    raw = saw_osc(f, n) + 0.6 * saw_osc(f * 1.004, n)
+    env = np.minimum(t / 0.006, 1) * np.clip((length - t) / 0.05, 0, 1)
+    return np.tanh(raw * 3.5) * env
+
+
+def string_stab(midi, length=0.13):
+    n = int(length * SR)
+    t = np.arange(n) / SR
+    raw = sum(saw_osc(note_hz(midi + d), n) for d in (-0.1, 0.0, 0.1)) / 3
+    return raw * np.minimum(t / 0.004, 1) * np.exp(-t * 14)
+
+
+def brass_stab(midis, length=0.4):
+    n = int(length * SR)
+    t = np.arange(n) / SR
+    raw = sum(saw_osc(note_hz(m + d), n) for m in midis for d in (-0.08, 0.08)) / (2 * len(midis))
+    dark = np.convolve(raw, np.ones(14) / 14, mode="same")
+    k = np.exp(-t * 9)  # bright blat, then it mellows
+    env = np.minimum(t / 0.012, 1) * np.exp(-t * 3.5) * np.clip((length - t) / 0.04, 0, 1)
+    return (raw * k + dark * (1 - k)) * env
+
+
+def fft_filt(x, h):
+    n = 1 << int(np.ceil(np.log2(len(x) + len(h))))
+    y = np.fft.irfft(np.fft.rfft(x, n) * np.fft.rfft(h, n), n)
+    d = (len(h) - 1) // 2
+    return y[d : d + len(x)]
+
+
+def mono_add(bus, sig, at, gain=1.0):
+    i = int(round(at * SR))
+    if i >= N:
+        return
+    sig = sig[: N - i]
+    bus[i : i + len(sig)] += sig * gain
+
+
+# ---------------------------------------------------------------- battle-anime arrangement
+S16 = BEAT / 4
+# Sixteenth steps per bar. "drive" is the double-time beat (kick on every beat, snare on every "and").
+BATTLE_STEPS = {
+    "full": {"kick": (0, 6, 8, 11, 14), "snare": (4, 12), "ghost": (10, 15)},
+    "groove": {"kick": (0, 6, 8, 14), "snare": (4, 12), "ghost": (7,)},
+    "drive": {"kick": (0, 4, 8, 12), "snare": (2, 6, 10, 14), "ghost": ()},
+}
+
+
+def battle_plan(b):
+    """Chord and section per bar. Scenes: hook 0–1, plan 2–7, notes 8–12, log 13–17, feed + mats 18–25, end 27–29."""
+    chord = {0: "Dm", 1: "A", 26: "A", 27: "Dm", 28: "Bb", 29: "Dm"}.get(b, CYCLE[(b - 2) % 4])
+    if b < 2:
+        sec = "hook"
+    elif b < 8:
+        sec = "full"
+    elif b < 13:
+        sec = "groove"
+    elif b < 18:
+        sec = "drive"
+    elif b < 26:
+        sec = "full"
+    elif b == 26:
+        sec = "build"
+    elif b < 29:
+        sec = "full"
+    else:
+        sec = "final"
+    return chord, sec
+
+
+def play_lead(bus, phrase, bar0, gain, bars=None):
+    prev = None
+    for k, bar in enumerate(phrase[:bars] if bars else phrase):
+        for beat, length, m in bar:
+            mono_add(bus, lead_gtr(m, length * BEAT * 0.97 + 0.04, prev), (bar0 + k) * BAR + beat * BEAT, gain)
+            prev = m
+
+
 def arrange_anime():
     buf = np.zeros((2, N))
+    gtr_l, gtr_r, strings, lead, brass = (np.zeros(N) for _ in range(5))
+
+    def chug(root, at, length, gain, mute=True):
+        mono_add(gtr_l, power_chord(root, length, mute), at, gain)
+        mono_add(gtr_r, power_chord(root, length, mute), at + 0.008, gain)
+
     for b in range(int(DUR / BAR)):
         t0 = b * BAR
-        chord, sec = anime_plan(b)
+        chord, sec = battle_plan(b)
         root, tones = A_CHORDS[chord]
+        add(buf, pad(tones, BAR + 0.3), t0, 0.5 if sec == "final" else 0.3)
 
-        # strings under everything, swelling in the big sections
-        add(buf, pad(tones + [tones[0] - 12], BAR + 0.3), t0, {"hook": .5, "light": .45, "full": .62, "drive": .5, "build": .6, "outro": .7}[sec])
-
-        for beat in range(4):
-            tb = t0 + beat * BEAT
-            if sec in ("full", "drive", "build"):
-                if sec == "drive" or beat in (0, 2):
-                    add(buf, kick(), tb, .8)
-                if beat in (1, 3):
-                    add(buf, snare(), tb, .34, pan=.05)
-                add(buf, rim(), tb + BEAT / 2, .16, pan=.35)
+        if sec in BATTLE_STEPS:
+            st = BATTLE_STEPS[sec]
+            for s in range(16):
+                at = t0 + s * S16
+                if s in st["kick"]:
+                    add(buf, kick(), at, 0.85)
+                if s in st["snare"]:
+                    add(buf, snare(), at, 0.5, pan=0.05)
+                if s in st["ghost"]:
+                    add(buf, snare(), at, 0.1, pan=0.05)
+                add(buf, hat(), at, 0.1 if s % 2 == 0 else 0.05, pan=0.3)
+                # strings race in sixteenths everywhere the band plays
+                m = tones[[0, 1, 2, 1][s % 4]] - 12 + (12 if s in (8, 9, 10, 11) else 0)
+                mono_add(strings, string_stab(m), at, 0.9 if s % 4 == 0 else 0.6)
+            if (b - 2) % 4 == 0 or (sec == "drive" and b % 2 == 1):  # cymbal on phrase starts
+                add(buf, crash(1.5), t0, 0.05, pan=-0.3)
+            add(buf, taiko(), t0, 0.45, pan=-0.1)
             if sec == "full":
-                if beat == 0:
-                    add(buf, taiko(), tb, .75, pan=-.1)
-                if beat == 2:
-                    add(buf, taiko(.8, 1.15), tb + BEAT / 2, .55, pan=.1)
+                add(buf, taiko(0.8, 1.15), t0 + 10 * S16, 0.35, pan=0.1)
             if sec == "drive":
-                for s16, hit in enumerate("Ddkd"):  # D big don, d small don, k rim
-                    at = tb + s16 * BEAT / 4
-                    if hit == "D":
-                        add(buf, taiko(), at, .7, pan=-.1)
-                    elif hit == "d":
-                        add(buf, taiko(.6, 1.2), at, .35, pan=.15)
-                    else:
-                        add(buf, rim(), at, .14, pan=.3)
-            if sec == "light":
-                if beat in (0, 2):
-                    add(buf, kick(.8), tb, .65)
-                if beat == 0:
-                    add(buf, taiko(.7, 1.1), tb, .5)
-                if beat in (1, 3):
-                    add(buf, rim(), tb, .26, pan=.2)
-                add(buf, rim(), tb + BEAT / 2, .1, pan=.35)
-                for s16 in range(2):
-                    add(buf, shaker(), tb + s16 * BEAT / 2 + BEAT / 4, .06, pan=-.35)
-            if sec == "build":
-                for s16 in range(4):
-                    k = (beat * 4 + s16) / 16
-                    add(buf, taiko(.5 + .5 * k, 1.1), tb + s16 * BEAT / 4, .25 + .45 * k, pan=(-.3 if s16 % 2 else .3))
+                for s in (3, 6, 10, 14):
+                    add(buf, taiko(0.7, 1.15), t0 + s * S16, 0.3, pan=0.15)
+            # bass: eighths, galloping sixteenths in the drive
+            step = 1 if sec == "drive" else 2
+            for s in range(0, 16, step):
+                add(buf, bass(root + (12 if s in (6, 14) else 0), S16 * step * 0.9), t0 + s * S16, 0.38)
+            # guitars: ring the downbeat, then palm-muted chugs
+            if sec in ("full", "drive"):
+                for s in range(0, 16, step):
+                    ring = s == 0
+                    chug(root + 12, t0 + s * S16, 0.5 if ring else S16 * step * 0.95, 0.55 if ring else 0.4, mute=not ring)
+            # brass stabs drive the quick log and mark every other bar elsewhere
+            if sec == "drive" or (sec == "full" and b % 2 == 0):
+                for s in ((0, 6, 12) if sec == "drive" else (0,)):
+                    mono_add(brass, brass_stab(tones), t0 + s * S16, 0.9)
+            # shamisen riff keeps the Japanese colour in the plan scene and the drive
+            if sec == "drive" or (sec == "full" and b < 6):
+                riff, rstep = (RIFF16, S16) if sec == "drive" else (RIFF8, BEAT / 2)
+                for i, off in enumerate(riff):
+                    add(buf, shamisen(root + 12 + off, 0.22 if sec == "drive" else 0.3), t0 + i * rstep, 0.13, pan=-0.25)
 
-        # bass
-        if sec in ("full", "drive", "build"):
-            for e8 in range(8):
-                add(buf, bass(root + (12 if e8 in (3, 7) else 0), BEAT / 2 * .9), t0 + e8 * BEAT / 2, .4)
-        elif sec == "light":
-            for q in range(4):
-                add(buf, bass(root, BEAT * .9), t0 + q * BEAT, .32)
+        elif sec == "build":  # snare and taiko roll up into the end card
+            for s in range(16):
+                k = s / 15
+                at = t0 + s * S16
+                add(buf, snare(), at, 0.12 + 0.35 * k, pan=0.05)
+                add(buf, taiko(0.5 + 0.5 * k, 1.1), at, 0.2 + 0.3 * k, pan=(-0.3 if s % 2 else 0.3))
+                add(buf, hat(), at, 0.1, pan=0.3)
+                mono_add(strings, string_stab(tones[s % 3] + (12 if s > 7 else 0)), at, 0.5 + 0.5 * k)
+                if s % 2 == 0:
+                    add(buf, bass(root, S16 * 1.8), at, 0.38)
+                    chug(root + 12, at, S16 * 1.9, 0.3 + 0.25 * k)
 
-        # shamisen riff: eighths in the plan and feed stretches, sixteenths in the quick-log drive
-        sham_root = root + 12
-        if sec == "drive":
-            for i, off in enumerate(RIFF16):
-                add(buf, shamisen(sham_root + off, .2), t0 + i * BEAT / 4, .2, pan=-.25)
-        elif sec == "full":
-            under_melody = 6 <= b < 10 or 18 <= b < 26  # step back while the flute sings
-            for i, off in enumerate(RIFF8):
-                add(buf, shamisen(sham_root + off, .32), t0 + i * BEAT / 2, .12 if under_melody else .2, pan=-.25)
-
-        elif sec == "light":
-            for i, off in enumerate(RIFF8):
-                add(buf, shamisen(sham_root + off, .3), t0 + i * BEAT / 2, .1, pan=-.25)
-
-        # koto runs in the lighter notes section and the end card
-        if sec in ("light", "outro"):
-            for i, m in enumerate(tones + [tones[0] + 12, tones[1] + 12]):
-                add(buf, koto(m), t0 + i * BEAT / 2, .2, pan=.3 - .12 * i)
-
-    # melodies: the hook call, phrase A in the plan and feed, phrase B in the notes and open mats
+    # hook: guitar, brass and taiko on every polaroid slam, then strings race into the plan scene
+    for at, ch in ((0.0, "Dm"), (0.5, "Dm"), (1.0, "Bb"), (1.5, "C")):
+        r, tn = A_CHORDS[ch]
+        chug(r + 12, at, 0.45, 0.55, mute=False)
+        add(buf, taiko(), at, 0.8)
+        add(buf, kick(), at, 0.7)
+        mono_add(brass, brass_stab(tn), at, 0.7)
+    add(buf, crash(1.5), 0.0, 0.12)
+    r, tn = A_CHORDS["A"]
+    for s in range(16):
+        at = 2.0 + s * S16
+        k = s / 15
+        mono_add(strings, string_stab(tn[[0, 1, 2, 1][s % 4]] - 12 + (12 if s >= 8 else 0)), at, 0.4 + 0.6 * k)
+        add(buf, hat(), at, 0.05 + 0.07 * k, pan=0.3)
+        if s % 4 == 0:
+            add(buf, kick(), at, 0.7)
+        if s >= 8:
+            add(buf, snare(), at, 0.1 + 0.3 * (s - 8) / 7, pan=0.05)
+        if s % 2 == 0:
+            add(buf, bass(r, S16 * 1.8), at, 0.35)
     for beat, length, m in HOOK_CALL:
-        add(buf, flute(m, length + .05), beat, .3, pan=.12)
-    play_melody(buf, PHRASE_A, 6, .3)
-    play_melody(buf, PHRASE_B, 10, .26)
-    play_melody(buf, PHRASE_A, 18, .32)
-    play_melody(buf, PHRASE_B, 22, .32)
+        add(buf, flute(m, length + 0.05), beat, 0.3, pan=0.12)
 
-    # hook: taiko under each polaroid slam, rims building, a roll into the plan scene
-    for at in (0.0, 0.5, 1.0, 1.5):
-        add(buf, taiko(1.0), at, .85)
-    for i in range(8):
-        add(buf, rim(), 2.0 + i * BEAT / 2, .1 + .02 * i, pan=.3)
-    for s16 in range(8):
-        add(buf, taiko(.6 + .05 * s16, 1.1), 3.0 + s16 * BEAT / 4, .3 + .05 * s16)
-    add(buf, crash(), 4.0, .14)
-    add(buf, riser(2.0), 52.0, .2)
-    # end card: one big hit, a long held flute note, then the final chord rings out
-    add(buf, taiko(1.0, .9), 54.0, 1.0)
-    add(buf, kick(), 54.0, .5)
-    add(buf, crash(3.0), 54.0, .12)
-    add(buf, flute(74, 3.4, 69), 54.5, .3, pan=.12)
-    add(buf, flute(81, 1.9, 77), 58.0, .24, pan=.12)
+    # a taiko and cymbal hit on every scene cut
+    for at in (4, 16, 26, 36, 46):
+        add(buf, taiko(1.0, 0.9), at, 0.6)
+        add(buf, crash(2.0), at, 0.1, pan=0.2)
+
+    # melodies: lead guitar carries the theme, the flute answers in the notes scene
+    play_lead(lead, PHRASE_A, 6, 1.0)
+    play_melody(buf, PHRASE_B, 10, 0.3)
+    play_lead(lead, PHRASE_A, 18, 1.0)
+    play_lead(lead, PHRASE_B, 22, 1.0)
+    play_lead(lead, PHRASE_A, 27, 1.0, bars=2)
+
+    # end card: one big hit at 54s, the theme once more, a final ringing chord at 58s
+    add(buf, taiko(1.0, 0.9), 54.0, 1.0)
+    add(buf, kick(), 54.0, 0.6)
+    add(buf, crash(3.0), 54.0, 0.14)
+    r, tn = A_CHORDS["Dm"]
+    for at in (54.0, 58.0):
+        chug(r + 12, at, 1.9, 0.6, mute=False)
+        mono_add(brass, brass_stab(tn + [tn[0] + 12], 1.2), at, 1.0)
+    add(buf, taiko(1.0, 0.9), 58.0, 0.9)
+    add(buf, crash(2.0), 58.0, 0.12)
+    mono_add(lead, lead_gtr(74, 1.9, 77), 58.0, 1.0)
     for i, m in enumerate([50, 57, 62, 65, 69, 74]):
-        add(buf, koto(m, 2.5), 58.0 + i * .07, .22, pan=-.3 + .12 * i)
+        add(buf, koto(m, 2.0), 58.0 + i * 0.05, 0.18, pan=-0.3 + 0.12 * i)
+
+    # buses: guitar cabinet, strings, lead and brass each get their own tone filter
+    cab = np.convolve(fir("lp", 3400, 255), fir("hp", 90, 255))
+    add(buf, fft_filt(gtr_l, cab), 0, 0.3, pan=-0.6)
+    add(buf, fft_filt(gtr_r, cab), 0, 0.3, pan=0.6)
+    add(buf, fft_filt(strings, fir("lp", 3200, 255)), 0, 0.2, pan=0.15)
+    add(buf, fft_filt(lead, fir("lp", 4800, 255)), 0, 0.24)
+    add(buf, fft_filt(brass, fir("lp", 3800, 255)), 0, 0.2, pan=-0.1)
     return buf * fade
 
 

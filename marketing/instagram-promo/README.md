@@ -7,7 +7,7 @@ soundtrack and doesn't rely on voiceover: the headlines carry the story for peop
 | File | What it is |
 |---|---|
 | `out/mat-monkey-promo.mp4` | Final video with the marimba groove and UI sound effects |
-| `out/mat-monkey-promo-anime.mp4` | Same cut with an anime-adventure style score: taiko, shamisen riff, shakuhachi-style flute, koto and strings. Original melodies, not taken from any show |
+| `out/mat-monkey-promo-anime.mp4` | Same cut with a fighting-anime style score: double-time drums, distorted guitars, racing strings, brass, taiko hits on every cut, a lead-guitar theme, plus shamisen and flute. Original melodies, not taken from any show |
 | `out/mat-monkey-promo-effects-only.mp4` | Same cut with UI sounds only, so you can add a trending track inside Instagram |
 | `out/cover.png` | Reel cover frame (3.6s) |
 | `index.html` + `scenes.js` + `lib.js` | The animation. Open it through a local server to watch it live |

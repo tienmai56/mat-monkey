@@ -74,8 +74,8 @@ execFileSync('python3', [path.join(here, 'music.py'), path.join(tmp, 'cues.json'
 // The effects-only cut is mostly silence, so it keeps music.py's level instead.
 const mux = (wav, out, af = []) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', silent, '-i', wav, '-map', '0:v', '-map', '1:a',
   '-c:v', 'copy', ...af, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-shortest', '-movflags', '+faststart', out]);
-mux(path.join(tmp, 'soundtrack.wav'), path.join(outDir, 'mat-monkey-promo.mp4'), ['-af', 'loudnorm=I=-14:TP=-1:LRA=11']);
-mux(path.join(tmp, 'soundtrack-anime.wav'), path.join(outDir, 'mat-monkey-promo-anime.mp4'), ['-af', 'loudnorm=I=-14:TP=-1:LRA=11']);
+mux(path.join(tmp, 'soundtrack.wav'), path.join(outDir, 'mat-monkey-promo.mp4'), ['-af', 'loudnorm=I=-14:TP=-1.5:LRA=11']);
+mux(path.join(tmp, 'soundtrack-anime.wav'), path.join(outDir, 'mat-monkey-promo-anime.mp4'), ['-af', 'loudnorm=I=-14:TP=-1.5:LRA=11']);
 mux(path.join(tmp, 'effects-only.wav'), path.join(outDir, 'mat-monkey-promo-effects-only.mp4'));
 fs.copyFileSync(path.join(tmp, 'soundtrack.wav'), path.join(outDir, 'soundtrack.wav'));
 console.log(`done in ${((Date.now() - t0) / 1000).toFixed(0)}s → ${outDir}`);
