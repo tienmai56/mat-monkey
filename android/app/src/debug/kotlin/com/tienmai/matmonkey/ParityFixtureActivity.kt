@@ -25,6 +25,7 @@ class ParityFixtureActivity : ComponentActivity() {
                     val fixture = intent.getStringExtra("fixture")
                     when (fixture) {
                         "welcome" -> WelcomeContent(busy = false, onContinue = {})
+                        "widget-prompt" -> WidgetIntroduction {}
                         "profile-setup" -> ProfileSetupParityFixture()
                         "activity-empty" -> ActivityMemoryEmptyState(false, {}, {}, {})
                         else -> ScreenContent("Android parity checks") {

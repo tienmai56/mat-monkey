@@ -106,7 +106,7 @@ Source cutoff: `44249eaafab7b8847f3b981e8f215a6b5d105e42` (pinned at the start o
 | Static customization choices | Native choice chips stay still while the main preview changes |
 | Monkey extras | Three spots: head, eyes and mouth; shared fields and renderer |
 | What's-new timing and recovery (`#140`, `#141`) | Account-owned snapshot first; one sheet per launch; stamps before monkey/extras before widgets; unknown widget state shows nothing; extras recovery uses a v2 key |
-| Home-screen widgets | Native Your rhythm and Next session providers; account-bound taps, Log training, accepted/organized next plan |
+| Home-screen widgets | Native Your rhythm and Next session providers; account-bound taps, Log training, accepted/organized next plan; the Activity announcement previews Your rhythm, then progressively reveals three Android setup steps without changing account-scoped dismissal |
 | Private rhythm history | Paginated RLS-filtered 17-week query; completed sessions require attendance; started accepted plans count |
 | Contact search and existing partners (#145) | Search loaded results locally by saved/profile names, username or formatted phone fragment; retain existing partners in their own section; selection changes affect visible new partners only; bulk-follow and invite steps retain all picks |
 | Roll call and optional number discovery | Permission-gated contacts, normalized phone numbers, bounded matching batches, SMS confirmation, member-bound Follow, compact account setting |

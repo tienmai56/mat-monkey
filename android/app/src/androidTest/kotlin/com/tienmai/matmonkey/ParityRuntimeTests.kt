@@ -166,6 +166,20 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         tap("See my stamps")
         waitFor("Stats Activity opened")
     }
+    fun testWidgetIntroductionProgressesToVisualAndroidStepsAtLargeText() {
+        launch("widget-prompt", 1.3f)
+        waitFor("The Your rhythm widget, with a Log training button")
+        waitFor("Log training in one tap")
+        assertNull(find("Step 1. Press and hold. An empty area on your home screen."))
+        screenshot("widget-introduction")
+        tap("Show me how")
+        waitFor("Add Your rhythm")
+        waitFor("Step 1. Press and hold. An empty area on your home screen.")
+        waitFor("Step 2. Open Widgets. Then choose Mat Monkey.")
+        waitFor("Step 3. Add Your rhythm. Place it where you want.")
+        waitFor("Supported lock screens can add Mat Monkey too.")
+        screenshot("widget-setup-steps-large-text")
+    }
     fun testSuggestionFollowKeepsFollowingState() {
         launch("suggestions")
         tap("Follow Test")
