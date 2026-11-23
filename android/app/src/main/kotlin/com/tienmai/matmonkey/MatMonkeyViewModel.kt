@@ -198,7 +198,13 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             if (owner.value != uid || snapshot.value?.quick_log_details_available != true) return@background
             techniqueListLock.withLock {
                 if (owner.value != uid || version != techniqueListVersion) return@withLock
-                repository.command("save_quick_log_techniques", jsonObject("techniques" to techniquePayload(techniques.value.techniques)), "quick-techniques")
+                try {
+                    repository.command("save_quick_log_techniques", jsonObject("techniques" to techniquePayload(techniques.value.techniques)), "quick-techniques")
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // The account-scoped device draft is authoritative until a later edit retries.
+                }
             }
         }
     }
@@ -224,7 +230,13 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             techniqueHitLocks.getOrPut(logID) { Mutex() }.withLock {
                 if (owner.value != uid || techniqueHitVersions[logID] != version) return@withLock
                 val desired = techniques.value.hitsByID[logID.lowercase()].orEmpty()
-                repository.command("save_quick_log_hits", jsonObject("id" to logID, "hits" to hitPayload(desired)), "quick-hits:$logID")
+                try {
+                    repository.command("save_quick_log_hits", jsonObject("id" to logID, "hits" to hitPayload(desired)), "quick-hits:$logID")
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // Keep the immediate local count. The next edit retries the latest value.
+                }
             }
         }
     }
@@ -247,7 +259,13 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         techniques.value = next
         repository.saveDraft("private-techniques", wireJson.encodeToString(PrivateTechniques.serializer(), next))
         return try {
-            snapshot.value?.let { syncQuickLogDetails(it, uid) }
+            try {
+                snapshot.value?.let { syncQuickLogDetails(it, uid) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // Saving this log is still safe; its idempotent payload carries the new hits.
+            }
             val fields = mutableMapOf<String, JsonElement>(
                 "id" to JsonPrimitive(id), "logged_on" to JsonPrimitive(day.toString()), "timezone" to JsonPrimitive(timezone),
             )
@@ -256,8 +274,12 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
                 fields["techniques"] = techniquePayload(techniques.value.techniques)
             }
             repository.command("create_quick_log", JsonObject(fields), "quick:$id")
-            repository.refresh()
             true
+        } catch (error: CancellationException) {
+            repository.hideLog(id)
+            techniques.value = previous
+            repository.saveDraft("private-techniques", wireJson.encodeToString(PrivateTechniques.serializer(), previous))
+            throw error
         } catch (error: Exception) {
             repository.hideLog(id)
             techniques.value = previous
@@ -282,8 +304,10 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     }
     private var quickDetailsSync: Job? = null
     private val quickDetailsLock = Mutex()
+    private var quickDetailsMigrationRevision: Long? = null
     private suspend fun syncQuickLogDetails(value: SocialSnapshot, uid: String) = quickDetailsLock.withLock {
         if (value.quick_log_details_available != true || owner.value != uid) return
+        if (quickDetailsMigrationRevision?.let { repository.refreshRevision.value <= it } == true) return
         val local = repository.draft("private-techniques")?.let { runCatching { wireJson.decodeFromString<PrivateTechniques>(it) }.getOrNull() } ?: techniques.value
         if (repository.draft("quick-log-recovery-v1") == null) {
             val liveIDs = value.quick_logs.orEmpty().map { it.id.lowercase() }.toSet()
@@ -294,10 +318,14 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             repository.command("migrate_quick_log_details", jsonObject("techniques" to techniquePayload(local.techniques), "logs" to logs), "quick-log-recovery-v1")
             if (owner.value != uid) return
             repository.saveDraft("quick-log-recovery-v1", "done")
-            repository.refresh()
+            // The pre-migration snapshot is stale by definition. Keep the device copy until
+            // the next ordinary refresh returns the server echo instead of replacing it here.
+            quickDetailsMigrationRevision = repository.refreshRevision.value
+            return
         }
         val resolved = repository.snapshot.value?.serverTechniques() ?: return
         if (owner.value == uid) {
+            quickDetailsMigrationRevision = null
             techniques.value = resolved
             repository.saveDraft("private-techniques", wireJson.encodeToString(PrivateTechniques.serializer(), resolved))
         }
@@ -355,7 +383,13 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         undoTraining.value = null; activityUndo.added(id, android.os.SystemClock.elapsedRealtime()); undoLog.value = id; expireActivityUndo(id)
         logSaves[id] = background {
             try {
-                snapshot.value?.let { syncQuickLogDetails(it, uid) }
+                try {
+                    snapshot.value?.let { syncQuickLogDetails(it, uid) }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // A details migration must not block the day-only private log.
+                }
                 if (owner.value != uid) return@background
                 val fields = mutableMapOf<String, JsonElement>(
                     "id" to JsonPrimitive(id), "logged_on" to JsonPrimitive(day.toString()), "timezone" to JsonPrimitive(timezone)
@@ -365,11 +399,19 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
                     fields["techniques"] = techniquePayload(techniques.value.techniques)
                 }
                 repository.command("create_quick_log", JsonObject(fields), "quick:$id")
-                repository.refresh()
-            } catch (e: Exception) {
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
                 repository.hideLog(id); undoLog.value = activityUndo.removed(id, android.os.SystemClock.elapsedRealtime())
-                throw e
-            } finally { repository.finishLog(id, clearDeletion = false); TrainingWidgets.update(app) }
+                if (owner.value == uid) {
+                    if (error is CloudError && error.sessionExpired) repository.clearSession()
+                    else message.value = "Couldn't save training. Try again."
+                }
+            } finally {
+                logSaves.remove(id)
+                repository.finishLog(id, clearDeletion = false)
+                TrainingWidgets.update(app)
+            }
         }
     }
     fun undoQuickLog(id: String) {
@@ -384,10 +426,14 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
                 logSaves[id]?.join()
                 if (owner.value != uid) return@background
                 repository.command("delete_quick_log", jsonObject("id" to id), "delete-quick:$id")
-                repository.refresh()
-            } catch (e: Exception) {
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
                 if (owner.value == uid) old?.let(repository::optimisticLog)
-                throw e
+                if (owner.value == uid) {
+                    if (error is CloudError && error.sessionExpired) repository.clearSession()
+                    else message.value = "Couldn't undo. Try again."
+                }
             } finally {
                 repository.finishLog(id)
                 if (owner.value == uid) removingQuickLogDays.value = removingQuickLogDays.value - day
@@ -547,7 +593,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             announcementShown = false; announcement.value = null; showStatsActivity.value = false; showStatsProgress.value = false
             contactDiscovery.value = null; contactDiscoveryLoaded.value = false; requestContactPermission.value = false
             monthReviewTopics.value = emptyMap(); monthReviewTopicRequests.clear()
-            quickDetailsSync?.cancel(); invitationLinks.reset(uid)
+            quickDetailsSync?.cancel(); quickDetailsMigrationRevision = null; invitationLinks.reset(uid)
             if (uid == null) { showOnboardingContacts.value = false; announcement.value = null }
             else viewModelScope.launch { loadContactDiscovery() }
         } }
@@ -574,7 +620,24 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         if (e is CloudError && e.sessionExpired) repository.clearSession()
         error.value = (e as? CloudError)?.message ?: e.message?.takeIf { e is IllegalArgumentException } ?: "Could not connect. Check your connection and try again."
     }
-    fun refresh() = run { repository.refresh(); loadOpenMats() }
+    /** Cached Activity remains usable offline; the saved-training banner is the retry UI. */
+    fun refresh() {
+        if (busy.value) return
+        viewModelScope.launch {
+            busy.value = true
+            try {
+                repository.refresh()
+                loadOpenMats()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (error is CloudError && error.sessionExpired) repository.clearSession()
+                // A normal connection failure is already represented by repository.offline.
+            } finally {
+                busy.value = false
+            }
+        }
+    }
     fun receiveLink(url: String) {
         try { repository.receiveLink(url, BuildConfig.APP_LINK_HOST); linkVersion.value++ } catch (e: Exception) { error.value = e.message }
     }

@@ -81,6 +81,23 @@ class BackendClientTests {
         val first = server.takeRequest(); server.takeRequest(); val second = server.takeRequest()
         assertEquals(first.body.readUtf8(), second.body.readUtf8()); assertEquals("Bearer renewed", second.getHeader("Authorization"))
     }
+    @Test fun retriesTransientCommandFailureWithTheSameIdempotencyPayload() = runBlocking {
+        val api = client(MemoryCredentialStore(credential()))
+        server.enqueue(response("{\"message\":\"temporarily unavailable\"}", 503))
+        server.enqueue(response("{\"id\":\"log\"}"))
+        assertEquals("log", api.command("create_quick_log", jsonObject("id" to "log"), "quick:log").text("id"))
+        val first = server.takeRequest()
+        val second = server.takeRequest()
+        assertEquals(first.body.readUtf8(), second.body.readUtf8())
+        assertEquals(2, server.requestCount)
+    }
+    @Test fun doesNotRetryARejectedCommand() = runBlocking {
+        val api = client(MemoryCredentialStore(credential()))
+        server.enqueue(response("{\"message\":\"invalid log\"}", 400))
+        try { api.command("create_quick_log", jsonObject("id" to "bad"), "quick:bad"); fail("Expected rejection") }
+        catch (error: CloudError) { assertEquals(400, error.status) }
+        assertEquals(1, server.requestCount)
+    }
     @Test fun refreshReturningDifferentAccountForcesSignOut() = runBlocking {
         val store = MemoryCredentialStore(credential(expired = true)); val api = client(store)
         server.enqueue(response(wireJson.encodeToString(CloudCredential.serializer(), credential("other"))))

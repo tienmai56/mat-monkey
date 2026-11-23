@@ -2,6 +2,8 @@ package com.tienmai.matmonkey.network
 
 import com.tienmai.matmonkey.model.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -13,6 +15,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.io.IOException
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.util.Base64
 import java.util.UUID
@@ -111,7 +114,19 @@ class BackendClient(
         wireJson.parseToJsonElement(request("rest/v1/rpc/$name", body, expectedOwner = expectedOwner).decodeToString())
     suspend fun command(operation: String, payload: JsonObject, key: String = UUID.randomUUID().toString(), expectedOwner: String? = identity): JsonObject {
         if (identity == null || identity != expectedOwner) throw CloudError.expired()
-        return wireJson.parseToJsonElement(request("rest/v1/rpc/command", jsonObject("operation" to operation, "payload" to payload, "idempotency_key" to key), expectedOwner = expectedOwner).decodeToString()).jsonObject
+        val body = jsonObject("operation" to operation, "payload" to payload, "idempotency_key" to key)
+        var attempt = 0
+        while (true) {
+            try {
+                return wireJson.parseToJsonElement(request("rest/v1/rpc/command", body, expectedOwner = expectedOwner).decodeToString()).jsonObject
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (!transientCommandFailure(error) || attempt >= 2 || identity != expectedOwner) throw error
+                delay(150L * (1L shl attempt))
+                attempt++
+            }
+        }
     }
     suspend fun feed(before: JsonObject): List<JsonObject> = rpc("feed_page", jsonObject("before_time" to before.text("published_at"), "before_id" to before.id)).jsonArray.map { it.jsonObject }
     suspend fun gymMates(): List<JsonObject> = rpc("gym_mates", jsonObject()).jsonArray.map { it.jsonObject }
@@ -212,6 +227,8 @@ class BackendClient(
             val message = error.text("message").lowercase()
             return error.text("code") == "InvalidJWT" || error.text("error") == "InvalidJWT" || message.contains("jwt expired") || message.contains("\"exp\" claim timestamp check failed")
         }
+        fun transientCommandFailure(error: Exception): Boolean =
+            error is IOException || (error is CloudError && error.status in setOf(408, 409, 503, 504))
     }
 }
 private fun ByteArray.objectValue(): JsonObject = wireJson.parseToJsonElement(decodeToString()).jsonObject

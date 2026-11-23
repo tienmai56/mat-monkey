@@ -142,6 +142,19 @@ class SessionRepositoryTests {
             assertEquals(2, repo.snapshot.value!!.quick_logs!!.count { it.text("logged_on") == "2026-11-23" })
         }
     }
+    @Test fun refreshRevisionIgnoresOptimisticQuickLogRecompositions() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val base = SocialSnapshot(quick_logs = emptyList())
+            val repo = SessionRepository(BackendClient(BackendConfiguration(server.url("/").toString(), "public"), MemoryCredentialStore(credential())), Dao(), Links())
+            server.enqueue(response(base)); repo.restore()
+            assertEquals(1L, repo.refreshRevision.value)
+            repo.optimisticLog(jsonObject("id" to "local", "user_id" to "me", "logged_on" to "2026-11-23"))
+            assertEquals(1L, repo.refreshRevision.value)
+            server.enqueue(response(base)); repo.refresh()
+            assertEquals(2L, repo.refreshRevision.value)
+        }
+    }
     @Test fun refreshKeepsNewerOptimisticFocusUntilAcknowledged() = runBlocking {
         MockWebServer().use { server ->
             server.start()

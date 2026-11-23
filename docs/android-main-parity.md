@@ -1,5 +1,13 @@
 # Android synchronization with main
 
+## November 23 quick-log offline and retry correction
+
+The Activity quick-log failure boundary was compared with production SwiftUI at Android base `d8f4e3021ce286dadeeae8c542851941d145dfdd`. iOS keeps the optimistic day entry while its idempotent save runs, does not force a full snapshot reload after each create/delete, and reports an actual save failure with the compact **Couldn't save training. Try again.** feedback. Android had been forcing a snapshot refresh after the command and promoting any transient refresh failure to the blocking **Couldn't finish that** dialog, even though cached Activity remained usable.
+
+Android now retries an idempotent command twice with bounded backoff for network failures and transient 408/409/503/504 responses, preserving the exact idempotency payload. Quick-log create/delete and Stats log saves no longer depend on an immediate full refresh. Failed quick-log saves roll back only that optimistic entry and use compact feedback; failed background refreshes keep the saved snapshot and the existing **Showing saved training · Retry** banner without a modal. Technique drafts and counts remain account-scoped on device when their background sync fails, matching iOS's local-first behavior. A just-migrated technique cache cannot be replaced by the pre-migration snapshot.
+
+The Mat Monkey staging project reported `ACTIVE_HEALTHY` during diagnosis; no schema, migration, RLS policy, Auth setting or Edge Function changed. Generated-token and whitespace checks pass. The full Gradle baseline passes with **130 JVM tests**, zero failures/errors; staging lint passes with zero errors and 29 warnings, and both app and runtime-test APKs assemble. The staging APK verifies with APK Signature Scheme v2 and 16 KB ZIP alignment; its SHA-256 is `1cb569588b6380ff52b7964b2b7a0e50301b0f1fa26d61dad1d309dfa890366c`. No device is attached to this workspace, so the final authenticated offline/online transition remains a Pixel device check.
+
 ## November 23 quick-log, technique, goal and calendar correction
 
 The production SwiftUI quick-log week, `QuickLogSheet`, `MatGoalEditorSheet` and planning calendar were audited against pinned main `44c1934e3195c8ff06e1ab80c41ead56a3c570c9` and the Mat Monkey design-system specification. This is a client-only Android correction: no schema, RPC, Storage policy, Auth setting, migration or Edge Function changed.
