@@ -21,6 +21,10 @@ import java.time.*
     val undoTraining by model.undoTraining.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val techniqueLog by model.techniqueLog.collectAsStateWithLifecycle()
+    val now = Instant.now()
+    val upcomingPlans = snapshot.upcoming(owner, now)
+    val openCrewSessions = snapshot.openCrewSessions(owner, now)
+    val activityIsEmpty = snapshot.posts.isEmpty() && upcomingPlans.isEmpty() && openCrewSessions.isEmpty()
     LaunchedEffect(owner, snapshot.person(owner)?.text("gym")) { model.loadOpenMats() }
     LaunchedEffect(owner, snapshot, busy, techniqueLog) { model.checkAnnouncement(snapshot, owner) }
     Column(Modifier.fillMaxSize()) {
@@ -58,14 +62,41 @@ import java.time.*
             items(snapshot.pendingInvitations(owner), key = { "invite:${it.id}" }) { invite -> InvitationCard(model, invite, snapshot.invitationPreview(invite.id)) { nav.navigate(TrainingDetail(invite.id)) } }
             item(key = "follow-suggestions") { FollowSuggestions(model, snapshot, owner) { nav.navigate(FriendDetail(it)) } }
             item(key = "open-mats") { OpenMatsCard(model, owner, nav) }
-            if (snapshot.upcoming(owner, Instant.now()).isNotEmpty()) item(key = "upcoming-roll") { UpcomingTickets(snapshot.upcoming(owner, Instant.now()), snapshot) { nav.navigate(TrainingDetail(it)) } }
-            if (snapshot.openCrewSessions(owner, Instant.now()).isNotEmpty()) item(key = "crew-plans") {
-                UpcomingTickets(snapshot.openCrewSessions(owner, Instant.now()), snapshot, title = "Open from your crew") { nav.navigate(TrainingDetail(it)) }
+            if (upcomingPlans.isNotEmpty()) item(key = "upcoming-roll") { UpcomingTickets(upcomingPlans, snapshot) { nav.navigate(TrainingDetail(it)) } }
+            if (openCrewSessions.isNotEmpty()) item(key = "crew-plans") {
+                UpcomingTickets(openCrewSessions, snapshot, title = "Open from your crew") { nav.navigate(TrainingDetail(it)) }
             }
             if (snapshot.posts.isNotEmpty()) item { SectionHeading("Activity", "house") }
-            if (snapshot.posts.isEmpty()) item { MMEmpty("Your crew's story starts here", "Train together, then share a memory. Your partners' rolls will show up here.", action = "Find your partners", onAction = { nav.navigate(Friends) }) }
+            if (activityIsEmpty) item(key = "activity-memory-empty") {
+                ActivityMemoryEmptyState(
+                    hasPartners = snapshot.friendIDs(owner).isNotEmpty(),
+                    onPlan = { nav.navigate(Create) },
+                    onPartners = { nav.navigate(Friends) },
+                    onLogPast = { nav.navigate(Create) },
+                )
+            }
             items(snapshot.posts.sortedByDescending { it.text("published_at") }, key = { "post:${it.id}" }) { post -> PostCard(model, snapshot, owner, post, openPerson = { nav.navigate(FriendDetail(it)) }) { nav.navigate(PostDetail(post.id)) } }
             if (snapshot.posts.size >= 30) item { MMButton("Load more memories", { model.run { model.repository.moreFeed() } }, primary = false) }
         }
     }
+}
+
+/** Matches iOS EmptyActivity's first-time state while keeping Android navigation native. */
+@Composable
+internal fun ActivityMemoryEmptyState(
+    hasPartners: Boolean,
+    onPlan: () -> Unit,
+    onPartners: () -> Unit,
+    onLogPast: () -> Unit,
+) {
+    MMMemoryEmptyState(
+        title = "Good memories\nstart on the mat.",
+        message = "Plan a training with your people.\nShare the photo after the rolls.",
+        actionTitle = "Plan a training session",
+        actionIcon = "plus",
+        secondaryTitle = if (hasPartners) "Already trained? Log it" else "Add your mat people",
+        secondaryIcon = if (hasPartners) "history" else "qr-code",
+        onAction = onPlan,
+        onSecondaryAction = if (hasPartners) onLogPast else onPartners,
+    )
 }

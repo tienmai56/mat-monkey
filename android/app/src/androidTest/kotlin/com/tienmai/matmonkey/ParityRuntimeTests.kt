@@ -97,6 +97,16 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("Complete my profile")
         screenshot("profile-setup-reveal-ios-parity")
     }
+    fun testActivityEmptyStateMatchesIOSMemoryInvitation() {
+        launch("activity-empty")
+        waitFor("Good memories\nstart on the mat.")
+        waitFor("Plan a training with your people.\nShare the photo after the rolls.")
+        waitFor("Plan a training session")
+        waitFor("Add your mat people")
+        assertNull(find("Your crew's story starts here"))
+        Thread.sleep(1_300)
+        screenshot("activity-empty-memory-animation")
+    }
     fun testSavedDateIsRevealedAndCannotBeDeselected() {
         launch("calendar")
         waitFor("Selected: 2028-02-29")

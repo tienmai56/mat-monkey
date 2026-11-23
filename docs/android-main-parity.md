@@ -1,5 +1,13 @@
 # Android synchronization with main
 
+## November 20 Activity empty-state parity correction
+
+The production iOS `ActivityScreen` and shared `MMEmptyState(.memory)` were audited at pinned main `e888a7e3f2888aac57ac397932da08e8955ac550`. Android no longer renders the retired yellow **Your crew's story starts here** card when Activity has no memories. It now uses the same paper-canvas invitation, copy and actions as iOS: the supplied Silverback mark peeks from behind a tilted photo-memory frame, the camera flashes, the mark nods, and the sequence hides and repeats on an approximately five-second loop. The mark is moved as one original asset and is not redrawn or recolored. Android's disabled animator-duration setting holds the accessible still peeking pose, matching iOS Reduce Motion.
+
+The empty-state gate now also matches the iOS feed rule: it appears only when completed posts, upcoming plans and open crew sessions are all absent, so it cannot sit below a valid session ticket. A debug-only fixture and device regression assert the new title, message and actions and reject the retired copy. This client-only correction changes no schema, RPC, Storage policy, Auth setting or Edge Function.
+
+Generated-token and whitespace checks pass. The full Gradle baseline passes with **125 JVM tests** (87 model, 23 network, 15 data), zero failures/errors/skips; the app unit-test target remains `NO-SOURCE`. Staging-debug lint passes with zero errors and 29 warnings, and both the staging app and isolated UI-test APK assemble. No usable emulator is attached to this workspace, so the new motion fixture still needs the final Pixel device check. The staging APK verifies with APK Signature Scheme v2 and 16 KB ZIP alignment; its SHA-256 is `8ca77cf60b313994ad6a687fb995a00a18f7dc68159db9853d1f0073bc5ab85e`, signed by the local debug certificate SHA-256 `836cb638828ac397dd81ee7f2f3b77c2073fd1cfe61f5d9d9b3362c16b6348e7`.
+
 ## November 19 profile-setup parity correction
 
 The current production `MatMindRoot.LiveProfileSetup`, shared `WelcomeScreen` and monkey screens were audited against Android before merging this correction. Android now keeps the newer Google Places integration while matching the iOS first-run structure, validation and presentation. No backend schema, RPC, Storage policy, Auth setting or Edge Function changed.

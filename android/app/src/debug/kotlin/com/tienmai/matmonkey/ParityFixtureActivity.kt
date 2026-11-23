@@ -26,6 +26,7 @@ class ParityFixtureActivity : ComponentActivity() {
                     when (fixture) {
                         "welcome" -> WelcomeContent(busy = false, onContinue = {})
                         "profile-setup" -> ProfileSetupParityFixture()
+                        "activity-empty" -> ActivityMemoryEmptyState(false, {}, {}, {})
                         else -> ScreenContent("Android parity checks") {
                             when (fixture) {
                             "calendar" -> {
