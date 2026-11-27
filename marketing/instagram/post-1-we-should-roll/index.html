@@ -21,11 +21,10 @@
   #figs { left: 0; top: 0; }
 
   /* Hook */
-  #hook { left: 70px; top: 520px; width: 940px; text-align: center; }
+  #hook { left: 70px; top: 790px; width: 940px; text-align: center; }
   #hook .l { display: block; }
-  #hook .q { font-size: 112px; line-height: .95; }
+  #hook .q { font-size: 132px; line-height: .95; }
   #hook .accent { color: var(--text-accent); }
-  #hook .mid { font-size: 66px; line-height: 1.1; margin: 34px 0 30px; color: var(--text-secondary); letter-spacing: -0.02em; }
 
   /* Athletic-tape label */
   .tape { filter: drop-shadow(0 2px 0 rgba(29,27,24,.05)) drop-shadow(0 12px 22px rgba(29,27,24,.10)); transform-origin: center; }
@@ -131,8 +130,6 @@
 
   <div id="hook">
     <span class="l display q accent" id="h1">“We should roll sometime”</span>
-    <span class="l display mid" id="h2">is the BJJ version of</span>
-    <span class="l display q" id="h3">“Let’s grab coffee.”</span>
   </div>
 
   <div class="tape" id="tape2" style="left:90px; top:330px;"><span>Monday, after class</span></div>
@@ -170,8 +167,8 @@
           </div>
         </div>
         <div class="label">Who’s coming</div>
-        <div class="who"><div class="av">S</div><div><div class="nm">Sarah</div><div class="sub">Training partner</div></div></div>
-        <div class="btn" id="btnA"><svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" data-icon="calendar-plus"></svg>Invite Sarah to train</div>
+        <div class="who"><div class="av">N</div><div><div class="nm">Natalie</div><div class="sub">Training partner</div></div></div>
+        <div class="btn" id="btnA"><svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" data-icon="calendar-plus"></svg>Invite Natalie to train</div>
         <div class="tap" id="tapA" style="left:284px; top:1019px;"></div>
       </div>
 
@@ -203,7 +200,7 @@
     </div>
   </div>
   <div class="tape" id="tapeA" style="left:150px; top:280px;"><span>Mia’s phone</span></div>
-  <div class="tape" id="tapeB" style="left:150px; top:280px;"><span>Sarah’s phone</span></div>
+  <div class="tape" id="tapeB" style="left:150px; top:280px;"><span>Natalie’s phone</span></div>
 
   <div class="tape" id="tape7" style="left:110px; top:780px;"><span>Saturday</span></div>
   <div class="caption" id="cap7" style="top:300px;"><span class="line" id="l71">Send the invite.</span><span class="line" id="l72">Pick a day.</span><span class="line accent" id="l73">Show up.</span></div>
@@ -326,7 +323,7 @@ const DURATION = 25;
 function render(t) {
   // 1 · hook 0–3.2
   const hookOut = P(t, 2.95, .3);
-  ['h1', 'h2', 'h3'].forEach((id, i) => {
+  ['h1'].forEach((id, i) => {
     const p = P(t, .15 + i * .42, .45);
     set($(id), { o: p * (1 - hookOut), y: (1 - p) * 50 - hookOut * 40 });
   });
