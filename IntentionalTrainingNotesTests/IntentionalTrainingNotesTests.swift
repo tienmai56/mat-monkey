@@ -7,6 +7,15 @@ import AuthenticationServices
 
 final class IntentionalTrainingNotesTests: XCTestCase {
     @MainActor
+    func testWidgetSetupGuidePortsTheThreeStepVisualDesignToIOS() {
+        XCTAssertEqual(WidgetPromptSheet.setupSteps, [
+            .init(title: "Press and hold", detail: "An empty area on your Home Screen.", icon: "hand"),
+            .init(title: "Open the widget gallery", detail: "Tap Edit, then Add Widget.", icon: "layout-dashboard"),
+            .init(title: "Add Your rhythm", detail: "Pick Mat Monkey, choose a size, and place it.", icon: "plus"),
+        ])
+    }
+
+    @MainActor
     func testFirstTimeProfileUsesServerPhoneLengthRules() {
         XCTAssertTrue(FirstTimeProfileSetup.isValidPhone(countryCode: "+1", number: "555 000 1234"))
         XCTAssertTrue(FirstTimeProfileSetup.isValidPhone(countryCode: "+84", number: "912345678"))
