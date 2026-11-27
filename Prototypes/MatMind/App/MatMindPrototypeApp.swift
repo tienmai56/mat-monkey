@@ -10,6 +10,7 @@ struct MatMindPrototypeApp: App {
     private let goalNotesReview: Bool
     private let mediaReview: Bool
     private let invitationMock: Bool
+    private let firstTimeUserPrototype: Bool
 
     init() {
         _ = MMFont.registered
@@ -18,10 +19,13 @@ struct MatMindPrototypeApp: App {
         mediaReview = ProcessInfo.processInfo.arguments.contains("--session-media-review")
         let invite = ProcessInfo.processInfo.arguments.contains("--training-invitation-mock")
         invitationMock = invite
+        let firstTime = ProcessInfo.processInfo.arguments.contains("--first-time-user")
+        firstTimeUserPrototype = firstTime
         checklistReview = ProcessInfo.processInfo.arguments.contains("--session-checklist-review")
         goalNotesReview = ProcessInfo.processInfo.arguments.contains("--goal-notes-review")
         let preview = invite ? AppModel.trainingInvitationMock() : mock ? AppModel.quickTrainingLogMock() : AppModel(live: false)
-        preview.loadQuickLogTechniques(account: "preview")
+        if firstTime { preview.run(.welcome) }
+        preview.loadQuickLogTechniques(account: firstTime ? "first-time-preview" : "preview")
         if ProcessInfo.processInfo.arguments.contains("--calendar-stamp-review") {
             preview.run(.calendarStampAnnouncement)
         }
@@ -40,7 +44,8 @@ struct MatMindPrototypeApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if goalNotesReview { GoalNotesReview() }
+                if firstTimeUserPrototype { FirstTimeUserPrototype() }
+                else if goalNotesReview { GoalNotesReview() }
                 else if checklistReview { SessionChecklistReview() }
                 else if invitationMock {
                     VStack(spacing: 0) {
@@ -57,6 +62,119 @@ struct MatMindPrototypeApp: App {
                 .environment(model)
                 .preferredColorScheme(.light)
                 .tint(MMColor.accent)
+        }
+    }
+}
+
+/// Replays the complete production first-run journey without authentication,
+/// Supabase writes, SMS delivery, or a unique phone number.
+private struct FirstTimeUserPrototype: View {
+    @Environment(AppModel.self) private var mm
+    @State private var revision = UUID()
+
+    var body: some View {
+        FirstTimeUserJourney()
+            .id(revision)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HStack(spacing: MMSpace.s3) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("First-time prototype · local only")
+                        Text("Use any valid-looking number and any 6-digit code")
+                            .fontWeight(.regular)
+                            .foregroundStyle(MMColor.textSecondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Start over") {
+                        mm.run(.welcome)
+                        mm.loadQuickLogTechniques(account: "first-time-preview")
+                        revision = UUID()
+                    }
+                    .frame(minHeight: MMLayout.tapTarget)
+                }
+                .mmFont(.body, 12, .semibold)
+                .foregroundStyle(MMColor.ink900)
+                .padding(.horizontal, MMSpace.s5)
+                .padding(.vertical, MMSpace.s2)
+                .background(MMColor.sun100)
+            }
+    }
+}
+
+private struct FirstTimeUserJourney: View {
+    private enum Phase: Equatable { case welcome, profile, app }
+
+    @Environment(AppModel.self) private var mm
+    @State private var phase: Phase = .welcome
+    @State private var problem: String?
+
+    var body: some View {
+        Group {
+            switch phase {
+            case .welcome:
+                WelcomeScreen()
+            case .profile:
+                FirstTimeProfileSetup(
+                    signOut: {
+                        await MainActor.run {
+                            mm.run(.welcome)
+                            mm.loadQuickLogTechniques(account: "first-time-preview")
+                            phase = .welcome
+                        }
+                    },
+                    confirmedPhone: { nil },
+                    requestPhoneCode: { _ in try await Task.sleep(for: .milliseconds(350)) },
+                    verifyPhoneCode: { _, _ in try await Task.sleep(for: .milliseconds(350)) },
+                    phoneProblem: { $0.localizedDescription },
+                    saveProfile: { _ in
+                        try? await Task.sleep(for: .milliseconds(450))
+                        return true
+                    },
+                    reportError: { problem = $0 },
+                    onSaved: finishProfile
+                )
+            case .app:
+                MMAppShell()
+            }
+        }
+        .onChange(of: mm.isSignedIn) { _, signedIn in
+            if phase == .welcome, signedIn {
+                withAnimation(MMMotion.easeOut()) { phase = .profile }
+            }
+        }
+        .alert("Couldn't complete that", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("OK") { problem = nil }
+        } message: {
+            Text(problem ?? "")
+        }
+    }
+
+    private func finishProfile(_ profile: ProfileSetupSubmission) {
+        mm.run(.firstSession)
+        mm.loadQuickLogTechniques(account: "first-time-preview")
+        mm.me = Person(id: "me", name: profile.name, belt: profile.belt, stripes: 0, gym: profile.gym,
+                       hue: .coral, monkey: profile.monkey)
+        mm.people = [:]
+        mm.friends = []
+        mm.circle = []
+        mm.following = []
+        mm.contactSuggestions = []
+        mm.gymMates = []
+        mm.posts = []
+        mm.upcoming = []
+        mm.discoverableSessions = []
+        mm.completedSessions = []
+        mm.quickLogs = []
+        mm.goals = []
+        mm.notifications = []
+        mm.monkeyPromptAnswered = true
+        mm.extrasPromptAnswered = true
+        mm.onboardingRollCall = true
+        mm.setTab(.activity)
+        phase = .app
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            guard phase == .app else { return }
+            mm.beginOnboardingIntroductions()
         }
     }
 }

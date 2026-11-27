@@ -18,6 +18,24 @@ For visual review without Xcode, run `python3 Prototypes/WelcomePreview/serve.py
 
 All data is sample data held in memory (`App/SeedData.swift`, from `ui_kits/app/data.js`). Nothing is saved or sent anywhere.
 
+## First-time user prototype
+
+Choose the **FirstTimeUserPrototype** Xcode scheme and run on an iPhone simulator.
+It replays the current production first-run journey without using an account,
+Supabase, SMS delivery, or a unique phone number:
+
+1. Continue from Welcome with Google or Apple. Both buttons are simulated locally.
+2. Complete **First, who's rolling?** with a name, any valid-looking phone number,
+   home gym and belt. **Text me a code** sends nothing; enter any six digits and
+   confirm it. A photo is optional.
+3. Review **Meet your monkey**, the production monkey builder and the final reveal.
+4. Complete the profile, then review the production home-screen widget and monkey
+   stamp introductions over a fresh Activity account.
+
+The yellow review bar is not part of the shipped UI. **Start over** resets the
+whole journey at any point. All entered information remains in memory only and is
+discarded when the prototype closes.
+
 ## Training invitation UI mock
 
 Choose the **TrainingInvitationMock** Xcode scheme and run on an iPhone simulator.

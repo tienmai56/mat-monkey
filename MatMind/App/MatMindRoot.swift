@@ -1,5 +1,4 @@
 import SwiftUI
-import PhotosUI
 import CryptoKit
 
 /// The installed app renders the same screens as MatMindPrototype, backed by live services.
@@ -225,334 +224,52 @@ struct MatMindRoot: View {
 /// are edited later from Profile; the required phone number is stored privately.
 /// Supabase Auth must confirm the number by SMS before the member can leave Details.
 private struct LiveProfileSetup: View {
-    private struct CountryCode: Hashable { let code: String; let name: String }
-    private static let countryCodes = [
-        CountryCode(code: "+1", name: "United States / Canada"), CountryCode(code: "+44", name: "United Kingdom"),
-        CountryCode(code: "+61", name: "Australia"), CountryCode(code: "+64", name: "New Zealand"),
-        CountryCode(code: "+353", name: "Ireland"), CountryCode(code: "+55", name: "Brazil"),
-        CountryCode(code: "+49", name: "Germany"), CountryCode(code: "+33", name: "France"),
-        CountryCode(code: "+81", name: "Japan"), CountryCode(code: "+84", name: "Vietnam")
-    ]
-
     @Environment(SocialAppModel.self) private var app
-    @State private var name = ""
-    @State private var countryCode = "+1"
-    @State private var phone = ""
-    @State private var verificationCode = ""
-    @State private var verificationSentTo: String?
-    @State private var verifiedPhone: String?
-    @State private var phoneProblem: String?
-    @State private var phoneBusy = false
-    @State private var gym = ""
-    @State private var belt: BeltRank?
-    @State private var pickedPhoto: PhotosPickerItem?
-    @State private var photo: Data?
-    @State private var photoKey = UUID()
-    @State private var photoRequest = UUID()
-    @State private var loadingPhoto = false
-    @State private var saving = false
-    @State private var step: Step = .details
-    /// A random monkey is waiting before they build one, so skipping still leaves them with one.
-    @State private var monkey = MMMonkeyLook.random()
-    /// Called once the verified profile is saved and ready for the final introductions.
     let onSaved: () -> Void
 
-    init(onSaved: @escaping () -> Void) { self.onSaved = onSaved }
-
-    private enum Step { case details, meet, build, reveal }
-
-    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var trimmedGym: String { gym.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var phoneDigits: String { phone.filter(\.isNumber) }
-    private var phoneNumber: String { countryCode + phoneDigits }
-    /// Required E.164: country code + number, 7–15 digits in total (the server checks the same).
-    private var phoneValid: Bool {
-        guard !phoneDigits.isEmpty else { return false }
-        let totalDigits = countryCode.filter(\.isNumber).count + phoneDigits.count
-        return phoneDigits.count >= 6 && (7...15).contains(totalDigits)
-    }
-    private var canSave: Bool {
-        !trimmedName.isEmpty && !trimmedGym.isEmpty && belt != nil && phoneValid
-            && verifiedPhone == phoneNumber && !phoneBusy && !loadingPhoto && !saving && !app.busy
-    }
-
     var body: some View {
-        Group {
-            switch step {
-            case .details:
-                details
-            case .meet:
-                MonkeyMeetView(look: $monkey, onBack: { go(.details) }, onBuild: { go(.build) }, onKeep: { go(.reveal) })
-            case .build:
-                MonkeyBuilderView(look: $monkey, name: trimmedName, mode: .setup,
-                                  onBack: { go(.meet) }, onSkip: { go(.reveal) }, onDone: { go(.reveal) })
-            case .reveal:
-                MonkeyRevealView(look: monkey, name: trimmedName,
-                                 detail: [belt.map { "\($0.title) belt" }, trimmedGym].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
-                                 busy: saving || app.busy,
-                                 onBack: { go(.build) },
-                                 onComplete: { Task { await save() } })
-            }
-        }
-        .transition(.move(edge: .trailing).combined(with: .opacity))
+        FirstTimeProfileSetup(
+            externalBusy: app.busy,
+            signOut: { await app.logout() },
+            confirmedPhone: {
+                do { return try await app.backend.confirmedPhone() }
+                catch { return nil }
+            },
+            requestPhoneCode: { try await app.backend.requestPhoneChange($0) },
+            verifyPhoneCode: { try await app.backend.verifyPhoneChange($0, code: $1) },
+            phoneProblem: { LiveMatMindRuntime.phoneProblem($0) },
+            saveProfile: save,
+            reportError: { app.error = $0 },
+            onSaved: { _ in onSaved() }
+        )
     }
 
-    private func go(_ next: Step) {
-        withAnimation(MMMotion.easeOut()) { step = next }
-    }
-
-    private var details: some View {
-        MMScreen {
-            HStack {
-                MMWordmark(size: 24)
-                Spacer()
-                MMButton("Sign out", variant: .ghost) {
-                    Task { await app.logout() }
-                }
-                .disabled(phoneBusy || saving || app.busy)
-                .accessibilityIdentifier("profile-setup-sign-out")
-            }
-            .padding(.horizontal, MMLayout.gutter)
-            .frame(height: MMLayout.headerHeight)
-        } content: {
-            VStack(alignment: .leading, spacing: 20) {
-                MonkeyStepDots(step: 1)
-                Text("First, who's rolling?").mmFont(.display, 30).foregroundStyle(MMColor.textPrimary)
-                photoRow
-                MMTextField(label: "Name", required: true, placeholder: "What your partners call you", text: $name)
-                    .textContentType(.name)
-                phoneField
-                gymField
-                beltPicker
-            }
-            .padding(.horizontal, MMLayout.gutter)
-            .padding(.top, 8)
-            .padding(.bottom, 24)
-        } footer: {
-            MMButton("Next", size: .lg, fullWidth: true) { go(.meet) }
-                .disabled(!canSave)
-        }
-        .onChange(of: pickedPhoto) { _, item in
-            let request = UUID()
-            photoRequest = request
-            loadingPhoto = item != nil
-            Task { await loadPhoto(item, request: request) }
-        }
-        .task { await restoreConfirmedPhone() }
-    }
-
-    private var gymField: some View {
-        MMPlaceSearchField(label: "Home gym", required: true, placeholder: "Search for your academy", text: $gym)
-    }
-
-    private func fieldLabel(_ text: String, required: Bool = false) -> some View {
-        MMFieldLabel(text, required: required)
-    }
-
-    private var photoRow: some View {
-        HStack(spacing: 16) {
-            PhotosPicker(selection: $pickedPhoto, matching: .images, photoLibrary: .shared()) {
-                ZStack {
-                    if let photo, let image = UIImage(data: photo) {
-                        Image(uiImage: image).resizable().scaledToFill()
-                    } else {
-                        Circle().fill(MMColor.paper2)
-                        Circle().strokeBorder(MMColor.ink300, style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
-                        MMIcon("camera", size: 28, color: MMColor.textSecondary)
-                    }
-                }
-                .frame(width: 96, height: 96)
-                .clipShape(Circle())
-            }
-            .accessibilityLabel(photo == nil ? "Add a profile photo" : "Change profile photo")
-            VStack(alignment: .leading, spacing: 4) {
-                Text(photo == nil ? "Add a photo" : "Looking sharp")
-                    .mmFont(.display, 17).foregroundStyle(MMColor.textPrimary)
-                Text("Optional. Helps your partners spot you on the mat.")
-                    .mmFont(.body, 14).foregroundStyle(MMColor.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if photo != nil {
-                    Button("Remove photo") { photo = nil; pickedPhoto = nil }
-                        .mmFont(.body, 14, .semibold)
-                        .foregroundStyle(MMColor.textLink)
-                        .frame(minHeight: MMLayout.tapTarget)
-                }
-            }
-        }
-    }
-
-    private var phoneField: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            fieldLabel("Phone number", required: true)
-            HStack(spacing: 8) {
-                Menu {
-                    ForEach(Self.countryCodes, id: \.self) { country in
-                        Button("\(country.name) \(country.code)") { countryCode = country.code }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(countryCode).font(MMFont.body(16))
-                        MMIcon("chevron-down", size: 16, color: MMColor.textTertiary)
-                    }
-                    .foregroundStyle(MMColor.textPrimary)
-                    .padding(.horizontal, 12)
-                    .frame(height: 50)
-                    .background(MMColor.surfaceInput, in: RoundedRectangle(cornerRadius: MMRadius.md, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: MMRadius.md, style: .continuous).strokeBorder(MMColor.borderDefault, lineWidth: 1.5))
-                }
-                .accessibilityLabel("Country code \(countryCode)")
-                MMTextField(placeholder: "(555) 000-0000", text: $phone)
-                    .keyboardType(.phonePad)
-                    .textContentType(.telephoneNumber)
-                    .accessibilityLabel("Phone number")
-            }
-            Text("Required and private. We'll text a code to confirm it's yours before setup finishes.")
-                .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
-            if verifiedPhone == phoneNumber, phoneValid {
-                HStack(spacing: 6) {
-                    MMIcon("circle-check", size: 16, weight: .bold, color: MMColor.mint700)
-                    Text("Number confirmed").mmFont(.body, 13, .semibold).foregroundStyle(MMColor.mint700)
-                }
-            } else if verificationSentTo == phoneNumber {
-                MMTextField(label: "Verification code", placeholder: "123456", text: $verificationCode,
-                            error: phoneProblem)
-                    .keyboardType(.numberPad)
-                    .textContentType(.oneTimeCode)
-                MMButton(phoneBusy ? "Confirming…" : "Confirm number", variant: .secondary, fullWidth: true) {
-                    confirmPhone()
-                }
-                .disabled(phoneBusy || verificationCode.filter(\.isNumber).count != 6)
-            } else {
-                MMButton(phoneBusy ? "Sending…" : "Text me a code", variant: .secondary, fullWidth: true) {
-                    sendPhoneCode()
-                }
-                .disabled(phoneBusy || !phoneValid)
-                if let phoneProblem {
-                    Text(phoneProblem).mmFont(.body, 13).foregroundStyle(MMColor.danger500)
-                }
-            }
-        }
-        .onChange(of: phoneNumber) { _, number in
-            guard number != verifiedPhone else { return }
-            verificationSentTo = nil
-            verificationCode = ""
-            phoneProblem = nil
-        }
-    }
-
-    private var beltPicker: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            fieldLabel("Belt", required: true)
-            HStack(spacing: 6) {
-                ForEach(BeltRank.adultRanks, id: \.self) { rank in
-                    let selected = belt == rank
-                    Button { belt = rank } label: {
-                        VStack(spacing: 7) {
-                            HStack(spacing: 0) {
-                                Spacer(minLength: 0)
-                                Rectangle().fill(rank.barColor).frame(width: 10)
-                            }
-                            .frame(width: 40, height: 10)
-                            .background(rank.color)
-                            .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(MMColor.ink900.opacity(0.16), lineWidth: 1))
-                            Text(rank.title).mmFont(.body, 12, .bold).foregroundStyle(MMColor.textPrimary)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 64)
-                        .background(selected ? MMColor.paper2 : MMColor.surfaceCard, in: RoundedRectangle(cornerRadius: MMRadius.md, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: MMRadius.md, style: .continuous)
-                            .strokeBorder(selected ? MMColor.ink900 : MMColor.borderDefault, lineWidth: selected ? 2 : 1.5))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(rank.title) belt")
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
-            }
-        }
-    }
-
-    private func loadPhoto(_ item: PhotosPickerItem?, request: UUID) async {
-        guard let item else { return }
-        defer { if photoRequest == request { loadingPhoto = false } }
-        guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data),
-              let jpeg = AppModel.avatarJPEG(image) else {
-            if photoRequest == request { app.error = "Couldn't read that photo. Try another one." }
-            return
-        }
-        guard photoRequest == request else { return }
-        photo = jpeg
-        photoKey = UUID()
-    }
-
-    private func sendPhoneCode() {
-        guard phoneValid else { return }
-        let number = phoneNumber
-        phoneBusy = true
-        phoneProblem = nil
-        Task {
-            defer { phoneBusy = false }
-            do {
-                try await app.backend.requestPhoneChange(number)
-                verificationSentTo = number
-            } catch {
-                phoneProblem = LiveMatMindRuntime.phoneProblem(error)
-            }
-        }
-    }
-
-    private func confirmPhone() {
-        guard verificationSentTo == phoneNumber else { return }
-        let number = phoneNumber
-        phoneBusy = true
-        phoneProblem = nil
-        Task {
-            defer { phoneBusy = false }
-            do {
-                try await app.backend.verifyPhoneChange(number, code: verificationCode.filter(\.isNumber))
-                verifiedPhone = number
-                verificationCode = ""
-            } catch {
-                phoneProblem = LiveMatMindRuntime.phoneProblem(error)
-            }
-        }
-    }
-
-    private func restoreConfirmedPhone() async {
-        guard phone.isEmpty, let confirmed = try? await app.backend.confirmedPhone() else { return }
-        guard phone.isEmpty,
-              let country = Self.countryCodes.sorted(by: { $0.code.count > $1.code.count })
-                .first(where: { confirmed.hasPrefix($0.code) }) else { return }
-        countryCode = country.code
-        phone = String(confirmed.dropFirst(country.code.count))
-        verifiedPhone = confirmed
-    }
-
-    private func save() async {
-        guard canSave, let belt, let userID = app.userID else { return }
-        saving = true; defer { saving = false }
+    private func save(_ profile: ProfileSetupSubmission) async -> Bool {
+        guard let userID = app.userID else { return false }
         var payload: [String: Any] = [
-            "name": trimmedName, "gym": trimmedGym, "belt": belt.rawValue, "stripes": 0,
-            "timezone": TimeZone.current.identifier, "phone": phoneNumber
+            "name": profile.name, "gym": profile.gym, "belt": profile.belt.rawValue, "stripes": 0,
+            "timezone": TimeZone.current.identifier, "phone": profile.phone
         ]
-        if let photo {
-            let key = "\(userID.lowercased())/\(photoKey.uuidString.lowercased()).jpg"
+        if let photo = profile.photo {
+            let key = "\(userID.lowercased())/\(profile.photoKey.uuidString.lowercased()).jpg"
             do { try await app.backend.upload(photo, objectKey: key, bucket: "avatars") }
             catch {
                 // A retry after a dropped response finds the earlier upload already stored.
                 guard let existing = try? await app.backend.image(key: key, bucket: "avatars"), existing == photo else {
                     app.error = "Couldn't upload your photo: \(error.localizedDescription)"
-                    return
+                    return false
                 }
             }
             payload["avatar_key"] = key
         }
-        guard await app.perform("save_profile", payload, refresh: false) != nil else { return }
+        guard await app.perform("save_profile", payload, refresh: false) != nil else { return false }
         // The database trigger owns this default; the direct call makes it visible before refresh.
         _ = try? await app.backend.setContactDiscovery(true)
         // The profile exists now; if the monkey doesn't stick, Account still offers Build my monkey.
-        if await app.perform("set_monkey", ["monkey": monkey.code, "extras": monkey.extrasCode]) == nil { await app.refresh(force: true) }
-        onSaved()
+        if await app.perform("set_monkey", ["monkey": profile.monkey.code, "extras": profile.monkey.extrasCode]) == nil {
+            await app.refresh(force: true)
+        }
+        return true
     }
 }
 
