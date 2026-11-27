@@ -166,8 +166,8 @@ private struct FirstTimeUserJourney: View {
         mm.quickLogs = []
         mm.goals = []
         mm.notifications = []
-        mm.monkeyPromptAnswered = true
-        mm.extrasPromptAnswered = true
+        mm.answerMonkeyPrompt()
+        mm.answerExtrasPrompt()
         mm.onboardingRollCall = true
         mm.setTab(.activity)
         phase = .app
