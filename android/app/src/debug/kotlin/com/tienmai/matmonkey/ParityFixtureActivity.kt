@@ -113,39 +113,7 @@ class ParityFixtureActivity : ComponentActivity() {
                                 Text("Private logs: ${rows.size}")
                             }
                             "technique-sheet" -> {
-                                val techniques = remember { listOf(QuickTechnique("heel-hook", "Heel hook"), QuickTechnique("back-take", "Back take"), QuickTechnique("armbar", "Armbar")) }
-                                var counts by remember { mutableStateOf(mapOf<String, Int>()) }
-                                var editing by remember { mutableStateOf(false) }
-                                var adding by remember { mutableStateOf(false) }
-                                var name by remember { mutableStateOf("") }
-                                Surface(Modifier.fillMaxSize(), color = MMColor.surfaceCard) {
-                                    TechniqueSheetContent(
-                                        title = "What landed on Sunday?",
-                                        description = "Subs, sweeps, passes. Optional, and it saves as you tap.",
-                                        rows = techniques,
-                                        counts = counts,
-                                        editing = editing,
-                                        adding = adding,
-                                        name = name,
-                                        nameError = null,
-                                        removedName = null,
-                                        saved = counts.values.any { it > 0 },
-                                        saving = false,
-                                        saveFailed = false,
-                                        draft = false,
-                                        onClose = {},
-                                        onToggleEditing = { editing = !editing },
-                                        onChangeCount = { technique, delta -> counts = counts + (technique.id to ((counts[technique.id] ?: 0) + delta).coerceAtLeast(0)) },
-                                        onRemove = {},
-                                        onUndoRemove = {},
-                                        onBeginAdd = { adding = true },
-                                        onNameChange = { name = it },
-                                        onCancelAdd = { adding = false },
-                                        onConfirmAdd = { adding = false },
-                                        onDone = {},
-                                        onSave = {},
-                                    )
-                                }
+                                TechniqueSheetFixture()
                             }
                             "empty-calendar" -> ProfileActivityCalendar(SocialSnapshot(), "me") {}
                             "stamps" -> {
@@ -179,6 +147,43 @@ class ParityFixtureActivity : ComponentActivity() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TechniqueSheetFixture() {
+    val techniques = remember { listOf(QuickTechnique("heel-hook", "Heel hook"), QuickTechnique("back-take", "Back take"), QuickTechnique("armbar", "Armbar")) }
+    var counts by remember { mutableStateOf(mapOf<String, Int>()) }
+    var editing by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    TechniqueModalBottomSheet(onDismissRequest = {}) {
+        TechniqueSheetContent(
+            title = "What landed on Sunday?",
+            description = "Subs, sweeps, passes. Optional, and it saves as you tap.",
+            rows = techniques,
+            counts = counts,
+            editing = editing,
+            adding = adding,
+            name = name,
+            nameError = null,
+            removedName = null,
+            saved = counts.values.any { it > 0 },
+            saving = false,
+            saveFailed = false,
+            draft = false,
+            onClose = {},
+            onToggleEditing = { editing = !editing },
+            onChangeCount = { technique, delta -> counts = counts + (technique.id to ((counts[technique.id] ?: 0) + delta).coerceAtLeast(0)) },
+            onRemove = {},
+            onUndoRemove = {},
+            onBeginAdd = { adding = true },
+            onNameChange = { name = it },
+            onCancelAdd = { adding = false },
+            onConfirmAdd = { adding = false },
+            onDone = {},
+            onSave = {},
+        )
     }
 }
 

@@ -34,6 +34,14 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         }
         throw AssertionError("Missing accessibility node: $label")
     }
+    private fun waitForVisible(label: String): AccessibilityNodeInfo {
+        val deadline = System.currentTimeMillis() + 60_000
+        while (System.currentTimeMillis() < deadline) {
+            find(label)?.takeIf { it.isVisibleToUser }?.let { return it }
+            Thread.sleep(150)
+        }
+        throw AssertionError("Accessibility node is not visible: $label")
+    }
     private fun tap(label: String) {
         var node: AccessibilityNodeInfo? = waitFor(label)
         while (node != null && !node.isClickable) node = node.parent
@@ -207,7 +215,11 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("One fewer Heel hook")
         waitFor("One more Heel hook")
         waitFor("Add technique")
-        waitFor("Done")
+        val done = waitForVisible("Done")
+        val doneBounds = android.graphics.Rect().also { done.getBoundsInScreen(it) }
+        val windowBounds = android.graphics.Rect().also { instrumentation.uiAutomation.rootInActiveWindow.getBoundsInScreen(it) }
+        assertTrue("Done must be visible when the technique sheet opens", done.isVisibleToUser)
+        assertTrue("Done must not be clipped below the window", doneBounds.bottom <= windowBounds.bottom)
         assertNull(find("Remove Heel hook"))
         tap("One more Heel hook"); tap("One more Heel hook")
         waitFor("Heel hook, 2 reps")

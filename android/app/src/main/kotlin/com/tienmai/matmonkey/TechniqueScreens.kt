@@ -63,12 +63,7 @@ private data class RemovedTechnique(val technique: QuickTechnique, val index: In
     }
     fun close() { if (!saving) model.techniqueLog.value = null }
 
-    ModalBottomSheet(
-        onDismissRequest = ::close,
-        containerColor = MMColor.surfaceCard,
-        shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl),
-        dragHandle = { BottomSheetDefaults.DragHandle(color = MMColor.ink700) },
-    ) {
+    TechniqueModalBottomSheet(onDismissRequest = ::close) {
         TechniqueSheetContent(
             title = if (draft) "What did you hit today?" else "What landed on $weekday?",
             description = if (draft) null else "Subs, sweeps, passes. Optional, and it saves as you tap.",
@@ -132,6 +127,25 @@ private data class RemovedTechnique(val technique: QuickTechnique, val index: In
             },
         )
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable internal fun TechniqueModalBottomSheet(
+    onDismissRequest: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    // Material's partial detent is shorter than the default technique form and
+    // leaves its actions below the viewport. Open at the expanded detent; the
+    // content itself remains scrollable on short screens and with large text.
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = sheetState,
+        containerColor = MMColor.surfaceCard,
+        shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl),
+        dragHandle = { BottomSheetDefaults.DragHandle(color = MMColor.ink700) },
+        content = content,
+    )
 }
 
 @Composable internal fun TechniqueSheetContent(
