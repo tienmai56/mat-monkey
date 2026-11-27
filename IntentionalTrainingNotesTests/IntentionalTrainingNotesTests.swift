@@ -7,6 +7,15 @@ import AuthenticationServices
 
 final class IntentionalTrainingNotesTests: XCTestCase {
     @MainActor
+    func testFirstTimeProfileUsesServerPhoneLengthRules() {
+        XCTAssertTrue(FirstTimeProfileSetup.isValidPhone(countryCode: "+1", number: "555 000 1234"))
+        XCTAssertTrue(FirstTimeProfileSetup.isValidPhone(countryCode: "+84", number: "912345678"))
+        XCTAssertFalse(FirstTimeProfileSetup.isValidPhone(countryCode: "+1", number: "12345"))
+        XCTAssertFalse(FirstTimeProfileSetup.isValidPhone(countryCode: "+44", number: "12345678901234"))
+        XCTAssertFalse(FirstTimeProfileSetup.isValidPhone(countryCode: "+1", number: ""))
+    }
+
+    @MainActor
     func testParticipantCanPostPhotoWithCommentAndReplyWithoutHostPublication() async throws {
         let ui = AppModel(live: false)
         ui.run(.participantPhotos)
