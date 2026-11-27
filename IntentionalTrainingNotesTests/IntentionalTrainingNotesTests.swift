@@ -5141,6 +5141,21 @@ final class MonkeyTests: XCTestCase {
         }
     }
 
+    func testDelayedStampDismissalDoesNotOverrideManualTrainingTab() {
+        withWhatsNewAccount { account in
+            let ui = liveWhatsNewModel(account: account, calendarStampAnswered: false)
+            ui.setTab(.training)
+
+            // A sheet's onDismiss callback may arrive after the tab tap that dismissed
+            // or raced it. The direct member choice must remain authoritative.
+            ui.showActivityCalendar()
+
+            XCTAssertEqual(ui.tab, .training)
+            XCTAssertNil(ui.profileActivityRequest)
+            XCTAssertTrue(ui.quickLogs.isEmpty)
+        }
+    }
+
     private func liveWhatsNewModel(account: String, settingUp: Bool = false, calendarStampAnswered: Bool = true) -> AppModel {
         let ui = AppModel(live: true)
         ui.isSignedIn = true
@@ -5708,6 +5723,7 @@ final class QuickLogTechniqueTests: XCTestCase {
         defer { UserDefaults.standard.removeObject(forKey: "matmonkeys.quickLogTechniques.\(owner)") }
         let model = SocialAppModel()
         model.userID = owner
+        model.snapshot.profiles = [SocialRow(values: ["id": .string(owner), "name": .string("Alex")])]
         let logID = UUID().uuidString.lowercased()
         let stamp = ISO8601DateFormatter().string(from: Date())
         model.snapshot.quick_log_details_available = true
@@ -5722,6 +5738,29 @@ final class QuickLogTechniqueTests: XCTestCase {
         LiveMatMindRuntime(model: model, ui: ui).sync()
         XCTAssertEqual(ui.quickLogTechniques, [QuickLogTechnique(id: "guillotine", name: "Guillotine")])
         XCTAssertEqual(ui.quickLogHitsByID[logID], [QuickLogHit(id: "guillotine", name: "Guillotine", count: 2)])
+    }
+
+    @MainActor func testNewAppleAccountDoesNotMigrateTechniquesBeforeProfileSetup() {
+        let owner = UUID().uuidString.lowercased()
+        let model = SocialAppModel(backend: BackendClient(configuration: nil, loadCredential: { nil }, saveCredential: { _ in }))
+        model.userID = owner
+        model.snapshot.quick_log_details_available = true
+        model.snapshot.quick_log_techniques = nil
+        model.snapshot.quick_logs = []
+        model.snapshot.training_days = []
+        model.snapshot.log_matches = []
+        model.snapshot.shared_session_ids = []
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
+        ui.runtime = runtime
+
+        runtime.sync()
+
+        XCTAssertNil(model.me)
+        XCTAssertFalse(ui.quickTrainingLogEnabled)
+        XCTAssertNil(ui.quickLogMigration,
+                     "The profile form must not be covered by a profile-required migration error")
+        XCTAssertNil(model.error)
     }
 
     @MainActor func testExistingServerSettingsCannotEraseAnUnmergedDeviceCache() async throws {

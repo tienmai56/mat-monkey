@@ -676,7 +676,12 @@ final class LiveMatMindRuntime: AppRuntime {
             Task { await MMImageLoader.shared.removeAll() }
         }
         guard let userID = model.userID else { mediaSessionRows = [:]; ui.clearLiveData(); ui.isSignedIn = false; return }
-        ui.quickTrainingLogBackendAvailable = model.snapshot.quick_logs != nil && model.snapshot.training_days != nil
+        let hasProfile = model.me != nil
+        // A brand-new authenticated account receives the feature flags before profile setup.
+        // Do not let that empty snapshot start the automatic technique migration: every training
+        // command intentionally requires a profile, so it would surface "Create a profile first"
+        // over the setup form. The post-save refresh runs sync again and enables it immediately.
+        ui.quickTrainingLogBackendAvailable = hasProfile && model.snapshot.quick_logs != nil && model.snapshot.training_days != nil
             && model.snapshot.log_matches != nil && model.snapshot.shared_session_ids != nil
         ui.participantPhotosAvailable = model.snapshot.participant_photos_available == true
         ui.photoCommentsAvailable = model.snapshot.session_photo_comments_available == true
@@ -764,7 +769,9 @@ final class LiveMatMindRuntime: AppRuntime {
                             timezone: row.text("timezone"), hits: quickLogHits(row))
         }, serverDetailsAuthoritative: quickLogDetailsAvailable && model.snapshot.quick_log_techniques != nil
             && !ui.preservingLegacyQuickLogDetails)
-        ui.applyServerQuickLogTechniques(serverTechniques, detailsAvailable: quickLogDetailsAvailable)
+        if hasProfile {
+            ui.applyServerQuickLogTechniques(serverTechniques, detailsAvailable: quickLogDetailsAvailable)
+        }
         ui.completedSessions = sessions.filter { completedIDs.contains($0.id) }
         let rhythm = model.snapshot.rhythm_sessions ?? model.snapshot.sessions.compactMap { row -> RhythmSession? in
             guard let start = row.date("starts_at") else { return nil }

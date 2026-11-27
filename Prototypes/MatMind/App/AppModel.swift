@@ -1060,6 +1060,10 @@ final class AppModel {
     }
 
     func showActivityCalendar() {
+        // This request normally comes from the one-time stamp sheet on Activity. Its
+        // dismissal completes asynchronously, so do not let a stale callback steal
+        // navigation after the member has already chosen Training or Goals.
+        guard tab == .activity || tab == .profile else { return }
         widgetProfileSectionRequest = nil
         setTab(.profile)
         profileActivityRequest = UUID()
