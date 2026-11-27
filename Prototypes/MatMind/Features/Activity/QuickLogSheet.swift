@@ -330,17 +330,32 @@ struct CalendarStampPromptSheet: View {
 // MARK: - What's new: the widget
 
 /// The one-time "Log training in one tap" sheet for members who haven't put Your rhythm
-/// on a home screen. Same shape as the new-gear sheet: their kind of widget in the
-/// picture, one primary, a ghost Maybe later. Show me how swaps in three steps.
+/// on a Home Screen. Show me how swaps the widget preview for three visual setup cards,
+/// with platform-specific Home and Lock Screen directions.
 struct WidgetPromptSheet: View {
-    @Environment(AppModel.self) private var mm
+    struct SetupStep: Equatable {
+        var title: String
+        var detail: String
+        var icon: String
+    }
+
+    static let setupSteps = [
+        SetupStep(title: "Press and hold", detail: "An empty area on your Home Screen.", icon: "hand"),
+        SetupStep(title: "Open the widget gallery", detail: "Tap Edit, then Add Widget.", icon: "layout-dashboard"),
+        SetupStep(title: "Add Your rhythm", detail: "Pick Mat Monkey, choose a size, and place it.", icon: "plus"),
+    ]
+
     var onDone: () -> Void
     @State private var showingSteps = false
 
     var body: some View {
-        Group {
-            if showingSteps { ScrollView { steps } } else { intro }
+        ScrollView {
+            Group {
+                if showingSteps { steps } else { intro }
+            }
+            .transition(.opacity)
         }
+        .scrollIndicators(.hidden)
         .padding(.horizontal, MMLayout.gutter)
         .padding(.bottom, 12)
         .presentationDetents([.height(showingSteps ? 620 : 530), .large])
@@ -359,10 +374,10 @@ struct WidgetPromptSheet: View {
                 .accessibilityLabel("The Your rhythm widget, with a Log training button")
                 .padding(.top, 18)
             VStack(spacing: 8) {
-                Text("Log training in one tap, \(mm.me.firstName).")
+                Text("Log training in one tap")
                     .mmFont(.display, 28, tracking: -0.03, lineHeight: 1.05)
                     .foregroundStyle(MMColor.ink900)
-                Text("Put Your rhythm on your home screen. Log training opens today's quick log.")
+                Text("Your rhythm opens today’s quick log from your home screen.")
                     .mmFont(.body, 17, lineHeight: 1.45)
                     .foregroundStyle(MMColor.textSecondary)
             }
@@ -376,54 +391,67 @@ struct WidgetPromptSheet: View {
     }
 
     private var steps: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 20) {
             VStack(spacing: 8) {
                 Text("Add Your rhythm")
                     .mmFont(.display, 28, tracking: -0.03, lineHeight: 1.05)
                     .foregroundStyle(MMColor.ink900)
-                Text("Takes ten seconds. Your log stays private to you.")
-                    .mmFont(.body, 17, lineHeight: 1.45)
+                Text("Three quick steps. Your log stays private.")
+                    .mmFont(.body, 15, lineHeight: 1.4)
                     .foregroundStyle(MMColor.textSecondary)
             }
             .multilineTextAlignment(.center)
-            .padding(.top, 30)
-            VStack(alignment: .leading, spacing: 0) {
-                step(1, "Touch and hold the Mat Monkey app icon.")
-                Divider().overlay(MMColor.borderSubtle)
-                step(2, "Pick the size you like, small or medium, and add it.")
-                Divider().overlay(MMColor.borderSubtle)
-                step(3, "Log training in one tap, right from your home screen.")
+            .padding(.top, 24)
+            VStack(spacing: 12) {
+                ForEach(Array(Self.setupSteps.enumerated()), id: \.offset) { index, item in
+                    step(index + 1, item)
+                }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
-            .mmCardSurface()
-            Text("Next session works the same way: when and where you're training next.")
-                .mmFont(.body, 13, lineHeight: 1.4)
-                .foregroundStyle(MMColor.textTertiary)
-                .multilineTextAlignment(.center)
-            Text("For your Lock Screen: touch and hold it, choose Customize → Lock Screen, tap a widget area, then pick Mat Monkey. Choose Your rhythm or Next session, then tap Done to save.")
-                .mmFont(.body, 13, lineHeight: 1.4)
-                .foregroundStyle(MMColor.textSecondary)
-                .multilineTextAlignment(.center)
-            MMButton("Got it", size: .lg, fullWidth: true, action: onDone)
-                .padding(.top, 4)
+            lockScreenNote
+            VStack(spacing: 6) {
+                MMButton("Got it", size: .lg, fullWidth: true, action: onDone)
+                MMButton("Maybe later", variant: .ghost, fullWidth: true, action: onDone)
+            }
         }
     }
 
-    private func step(_ number: Int, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Text("\(number)").mmFont(.body, 11, .bold)
+    private func step(_ number: Int, _ item: SetupStep) -> some View {
+        HStack(spacing: 12) {
+            Text("\(number)").mmFont(.body, 14, .bold)
                 .foregroundStyle(MMColor.white)
-                .frame(width: 20, height: 20)
+                .frame(width: 40, height: 40)
                 .background(Circle().fill(MMColor.ink900))
-                .padding(.top, 1)
                 .accessibilityHidden(true)
-            Text(text).mmFont(.body, 15, lineHeight: 1.45).foregroundStyle(MMColor.textPrimary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.title).mmFont(.body, 16, .bold).foregroundStyle(MMColor.textPrimary)
+                Text(item.detail).mmFont(.body, 14, lineHeight: 1.35).foregroundStyle(MMColor.textSecondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            MMIcon(item.icon, size: 20, color: MMColor.textPrimary)
+                .frame(width: 40, height: 40)
+                .background(RoundedRectangle(cornerRadius: MMRadius.md, style: .continuous).fill(MMColor.surfaceSunken))
         }
-        .padding(.vertical, 12)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Step \(number). \(text)")
+        .padding(16)
+        .mmCardSurface(radius: MMRadius.lg)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Step \(number). \(item.title). \(item.detail)")
+    }
+
+    private var lockScreenNote: some View {
+        HStack(spacing: 12) {
+            MMIcon("lock", size: 20, color: MMColor.textTertiary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Add it to your Lock Screen too")
+                    .mmFont(.body, 14, .semibold)
+                    .foregroundStyle(MMColor.textPrimary)
+                Text("Touch and hold, choose Customize → Lock Screen, then pick Mat Monkey.")
+                    .mmFont(.body, 13, lineHeight: 1.35)
+                    .foregroundStyle(MMColor.textTertiary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(minHeight: MMLayout.tapTarget)
+        .padding(.horizontal, 8)
     }
 }
 
