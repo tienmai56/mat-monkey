@@ -50,7 +50,7 @@ struct SharedGoalsSection: View {
     }
 }
 
-/// "Kenji shared Berimbolo entries": the same Decline / Look / Accept pattern as session invites.
+/// "Kenji shared Berimbolo entries": answer directly with Decline or Accept.
 struct GoalInviteCard: View {
     @Environment(AppModel.self) private var mm
     let shared: SharedGoal
@@ -74,9 +74,6 @@ struct GoalInviteCard: View {
             HStack(spacing: 8) {
                 MMButton("Decline", variant: .ghost, size: .sm, fullWidth: true) {
                     Task { await mm.respondToSharedGoal(shared.id, accept: false) }
-                }
-                MMButton("Look", variant: .secondary, size: .sm, fullWidth: true) {
-                    mm.go(.sharedGoal(id: shared.id))
                 }
                 MMButton("Accept", variant: .inverse, size: .sm, fullWidth: true) {
                     Task { await mm.respondToSharedGoal(shared.id, accept: true) }
