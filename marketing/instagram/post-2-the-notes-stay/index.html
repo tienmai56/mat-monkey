@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The notes stay</title>
+<link rel="stylesheet" href="../../../styles.css">
+<script src="assets.js"></script>
+<style>
+  /* 1080×1920 Instagram Reel canvas. The app's 390pt tokens are scaled ~2.2× here. */
+  html, body { margin: 0; background: var(--bg-app); }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: var(--bg-app); }
+  #stage > * { position: absolute; will-change: transform, opacity; }
+  .display { font-family: var(--font-display); font-weight: 800; letter-spacing: -0.03em; color: var(--text-primary); }
+
+  #mat { left: 0; top: 1500px; width: 1080px; height: 420px; background: var(--surface-sunken); border-top: 6px solid var(--ink-200);
+         background-image: repeating-linear-gradient(90deg, transparent 0 268px, var(--border-subtle) 268px 274px); }
+  #figs { left: 0; top: 0; }
+
+  #hook { left: 70px; top: 780px; width: 940px; text-align: center; font-size: 124px; line-height: .95; color: var(--text-accent); }
+
+  .caption { left: 60px; width: 960px; text-align: center; font-family: var(--font-display); font-weight: 800;
+    letter-spacing: -0.03em; font-size: 88px; line-height: 1; color: var(--text-primary); }
+  .caption .accent { color: var(--text-accent); }
+
+  .bubble { background: var(--surface-card); border-radius: 56px; padding: 34px 44px 38px;
+    box-shadow: 0 2px 0 rgba(29,27,24,.04), 0 14px 36px rgba(29,27,24,.10);
+    font-family: var(--font-display); font-weight: 800; font-size: 54px; line-height: 1.05; letter-spacing: -0.02em; color: var(--text-primary); }
+  .bubble::after { content: ''; position: absolute; bottom: -18px; left: var(--tail, 80px); width: 44px; height: 44px;
+    background: var(--surface-card); transform: rotate(45deg); border-radius: 0 0 10px 0; }
+  .bubble.sm { font-size: 46px; padding: 26px 36px 30px; border-radius: 44px; }
+
+  .av { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; background: var(--sky-100); color: var(--sky-700);
+    font-family: var(--font-display); font-weight: 800; font-size: 40px; flex: none; }
+
+  /* Notification */
+  #notif { left: 110px; top: 300px; width: 860px; box-sizing: border-box; display: flex; align-items: center; gap: 24px;
+    background: var(--surface-card); border-radius: 48px; padding: 26px 32px; box-shadow: 0 24px 60px rgba(29,27,24,.16), 0 0 0 2px var(--border-subtle); }
+  #notif .t { font-family: var(--font-display); font-weight: 800; font-size: 42px; letter-spacing: -0.02em; color: var(--text-primary); line-height: 1.05; }
+  #notif .s { font-family: var(--font-body); font-size: 28px; color: var(--text-tertiary); margin-top: 6px; }
+
+  /* Round timer */
+  #timer { left: 330px; top: 330px; width: 420px; height: 112px; border-radius: 999px; display: flex; align-items: center; justify-content: center; gap: 18px;
+    background: var(--surface-card); box-shadow: 0 2px 0 rgba(29,27,24,.04), 0 14px 36px rgba(29,27,24,.10);
+    font-family: var(--font-display); font-weight: 800; font-size: 48px; letter-spacing: -0.02em; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+  #timer svg { width: 52px; height: 52px; stroke: currentColor; }
+  #timer.time { background: var(--accent); color: var(--text-on-accent); box-shadow: 0 7px 0 var(--accent-shade); }
+
+  #flash { left: 0; top: 0; width: 1080px; height: 1920px; background: var(--surface-card); }
+
+  /* Calendar */
+  #cal { left: 300px; top: 720px; width: 480px; height: 540px; background: var(--surface-card); border-radius: 50px;
+    box-shadow: 0 2px 0 rgba(29,27,24,.04), 0 16px 40px rgba(29,27,24,.10); overflow: hidden; }
+  #cal .head { height: 110px; background: var(--paper-3); position: relative; }
+  #cal .head i { position: absolute; top: 36px; width: 38px; height: 38px; border-radius: 50%; background: var(--bg-app); }
+  #cal .m { font-family: var(--font-display); font-weight: 800; font-size: 200px; letter-spacing: -0.04em; text-align: center; margin-top: 76px; color: var(--text-primary); }
+
+  /* Phone */
+  #phone { left: 240px; top: 340px; width: 600px; height: 1200px; border-radius: 92px; background: var(--ink-900);
+    box-shadow: 0 30px 80px rgba(29,27,24,.22); transform-origin: 50% 50%; }
+  #screen { position: absolute; left: 16px; top: 16px; right: 16px; bottom: 16px; border-radius: 78px; background: var(--bg-app); overflow: hidden; }
+  #screen .island { position: absolute; left: 50%; top: 24px; width: 170px; height: 48px; margin-left: -85px; border-radius: 24px; background: var(--ink-900); z-index: 5; }
+  .pg { position: absolute; left: 0; top: 0; width: 568px; height: 1168px; padding: 104px 36px 0; box-sizing: border-box; }
+  .pg h2 { margin: 0 0 24px; font-family: var(--font-display); font-weight: 800; font-size: 46px; line-height: 1.04; letter-spacing: -0.03em; color: var(--text-primary); }
+  .label { font-family: var(--font-body); font-weight: 600; font-size: 26px; color: var(--text-tertiary); margin: 24px 0 12px; }
+
+  .photo { position: relative; height: 320px; border-radius: 56px; overflow: hidden; background: var(--sky-100); }
+  .photo svg.pic { width: 100%; height: 100%; display: block; }
+  .tapelbl { position: absolute; left: 22px; bottom: 22px; transform: rotate(-4deg); filter: drop-shadow(0 6px 10px rgba(29,27,24,.12)); }
+  .tapelbl span { display: block; background: var(--surface-card); padding: 8px 24px 10px; font-family: var(--font-display); font-weight: 800; font-size: 28px; letter-spacing: -0.02em; color: var(--text-primary);
+    clip-path: polygon(0 0, 100% 0, 97% 25%, 100% 50%, 97% 75%, 100% 100%, 0 100%, 3% 75%, 0 50%, 3% 25%); }
+
+  .chips { display: flex; gap: 14px; align-items: center; }
+  .chip { height: 60px; padding: 0 26px; border-radius: 999px; background: var(--surface-sunken); display: flex; align-items: center;
+    font-family: var(--font-body); font-weight: 600; font-size: 27px; color: var(--text-secondary); }
+  .nb { width: 60px; height: 60px; border-radius: 50%; background: var(--surface-sunken); display: grid; place-items: center; flex: none; }
+  .nb svg { width: 30px; height: 30px; stroke: var(--text-tertiary); }
+
+  .field { background: var(--surface-input); border-radius: 30px; border: 3px solid var(--border-default); padding: 20px 26px; height: 168px; box-sizing: border-box;
+    font-family: var(--font-body); font-size: 30px; line-height: 1.38; color: var(--text-primary); transition: none; }
+  .field.focus { border-color: var(--border-focus); box-shadow: 0 0 0 7px var(--accent-tint); }
+  .field .ph { color: var(--text-tertiary); }
+  .field .mention { color: var(--text-accent); font-weight: 600; }
+  .caret { display: inline-block; width: 3px; height: 36px; background: var(--accent); vertical-align: -7px; margin-left: 2px; }
+
+  .btn { position: absolute; left: 36px; right: 36px; bottom: 80px; height: 118px; border-radius: 999px; background: var(--accent);
+    box-shadow: 0 7px 0 var(--accent-shade); color: var(--text-on-accent); display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-display); font-weight: 800; font-size: 40px; letter-spacing: -0.02em; }
+  .tap { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; background: var(--ink-900); opacity: 0; }
+  .toast { position: absolute; left: 50%; top: 100px; display: flex; align-items: center; gap: 14px; white-space: nowrap;
+    background: var(--surface-inverse); color: var(--text-inverse); border-radius: 999px; padding: 24px 40px 26px; z-index: 6;
+    font-family: var(--font-display); font-weight: 800; font-size: 36px; letter-spacing: -0.02em; box-shadow: 0 24px 60px rgba(29,27,24,.22); }
+  .toast svg { width: 40px; height: 40px; stroke: var(--mint-500); stroke-width: 2.5; }
+
+  /* Saved post card */
+  #post { left: 150px; top: 250px; width: 780px; box-sizing: border-box; background: var(--surface-card); border-radius: 60px; padding: 30px;
+    box-shadow: 0 30px 80px rgba(29,27,24,.18), 0 0 0 2px var(--border-subtle); transform-origin: 50% 50%; }
+  #post .hd { display: flex; align-items: center; gap: 22px; margin-bottom: 22px; }
+  .tied { position: relative; width: 132px; height: 84px; flex: none; }
+  .tied .av { position: absolute; top: 0; border: 5px solid var(--surface-card); box-sizing: border-box; width: 84px; height: 84px; font-size: 36px; }
+  .tied .knot { position: absolute; left: 54px; bottom: -4px; width: 26px; height: 26px; border-radius: 50%; background: var(--sky-500); border: 4px solid var(--surface-card); }
+  #post .nm { font-family: var(--font-display); font-weight: 800; font-size: 40px; letter-spacing: -0.02em; color: var(--text-primary); }
+  #post .sub { font-family: var(--font-body); font-size: 27px; color: var(--text-tertiary); margin-top: 4px; }
+  #post .photo { height: 240px; border-radius: 44px; }
+  #post .chips { margin: 22px 0 16px; }
+  #post .cap { font-family: var(--font-body); font-size: 32px; line-height: 1.4; color: var(--text-primary); }
+  #post .cap .mention { color: var(--text-accent); font-weight: 600; }
+
+  /* End card */
+  #end { left: 0; top: 0; width: 1080px; height: 1920px; }
+  #end .lock { position: absolute; left: 150px; top: 560px; width: 780px; }
+  #end .lock svg { width: 100%; height: auto; display: block; }
+  #end .tag { position: absolute; left: 60px; width: 960px; top: 820px; text-align: center; font-size: 80px; line-height: 1.02; }
+  #end .cta { position: absolute; left: 0; width: 1080px; top: 1110px; text-align: center; font-family: var(--font-body); font-weight: 600; font-size: 38px; color: var(--text-tertiary); }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="mat"></div>
+  <svg id="figs" width="1080" height="1920" viewBox="0 0 1080 1920"></svg>
+
+  <div class="display" id="hook">“Wait… what did we work on last week?”</div>
+
+  <!-- 2 · the invite -->
+  <div class="bubble" id="bJ1" style="left:50px; top:610px; width:560px; --tail:240px;">Open mat Saturday? Let’s work knee cuts.</div>
+  <div class="bubble" id="bD1" style="left:640px; top:700px; white-space:nowrap; --tail:96px;">I’m in.</div>
+  <div id="notif"><div class="av">D</div><div><div class="t">Daniel joined Saturday open mat</div><div class="s">Mat Monkey · now</div></div></div>
+
+  <!-- 3 · the roll -->
+  <div id="timer"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" data-icon="timer"></svg><span id="timerT">Round 3 · 5:00</span></div>
+
+  <!-- 4 · the debrief -->
+  <div class="caption" id="cap4" style="top:330px;">The debrief.</div>
+  <div class="bubble" id="bD2" style="left:430px; top:640px; width:540px; --tail:300px;">You kept posting on your left hand.</div>
+  <div class="bubble" id="bJ2" style="left:60px; top:640px; width:540px; --tail:230px;">You never got the underhook.</div>
+  <div class="bubble sm" id="bD3" style="left:640px; top:760px; white-space:nowrap; --tail:96px;">…fair.</div>
+
+  <!-- 5 · write it down -->
+  <div class="caption" id="cap5" style="top:330px;">Write it down<br><span class="accent">before you forget.</span></div>
+  <div id="flash"></div>
+
+  <div id="phone">
+    <div id="screen">
+      <div class="island"></div>
+      <div class="toast" id="toast"><svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" data-icon="check"></svg>Shared with the crew</div>
+      <div class="pg">
+        <h2>How was Saturday open mat?</h2>
+        <div class="photo" id="photoA"><svg class="pic" viewBox="0 0 496 320" preserveAspectRatio="xMidYMid slice"></svg><div class="tapelbl"><span>Your gym</span></div></div>
+        <div class="label">What we worked on</div>
+        <div class="chips"><div class="chip" id="ch1">Knee cut</div><div class="chip" id="ch2">Underhook</div></div>
+        <div class="label">Caption</div>
+        <div class="field" id="field"></div>
+        <div class="btn" id="btn">Complete &amp; share</div>
+        <div class="tap" id="tap" style="left:284px; top:1029px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6 · six months later -->
+  <div class="caption" id="cap6" style="top:440px;">6 months later</div>
+  <div id="cal"><div class="head"><i style="left:110px"></i><i style="right:110px"></i></div><div class="m" id="calM">Jun</div></div>
+
+  <div id="post">
+    <div class="hd"><div class="tied"><div class="av" style="left:0">J</div><div class="av" style="left:48px">D</div><i class="knot"></i></div>
+      <div><div class="nm">Justin &amp; Daniel</div><div class="sub">Saturday open mat · Jun 13</div></div></div>
+    <div class="photo" id="photoB"><svg class="pic" viewBox="0 0 496 320" preserveAspectRatio="xMidYMid slice"></svg><div class="tapelbl"><span>Your gym</span></div></div>
+    <div class="chips"><div class="nb"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-icon="notebook-pen"></svg></div><div class="chip">Knee cut</div><div class="chip">Underhook</div></div>
+    <div class="cap">Left hand keeps posting. Underhook first, then knee cut. <span class="mention">@Daniel</span></div>
+  </div>
+  <div class="bubble" id="bJ3" style="left:60px; top:700px; white-space:nowrap; --tail:250px;">Remember this?</div>
+  <div class="bubble" id="bD4" style="left:520px; top:820px; white-space:nowrap; --tail:230px;">Bro, you fixed it.</div>
+
+  <div id="end">
+    <div class="lock" data-brand="lockup"></div>
+    <div class="display tag">The roll ends.<br>The notes stay.</div>
+    <div class="cta">Plan your next training · link in bio</div>
+  </div>
+</div>
+
+<script>
+document.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = ICONS[el.dataset.icon]; });
+document.querySelectorAll('[data-brand]').forEach(el => { el.innerHTML = BRAND[el.dataset.brand]; });
+
+const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C = {
+  ink: tok('--ink-900'), ink7: tok('--ink-700'), white: tok('--white'), paper3: tok('--paper-3'), coral: tok('--coral-500'), sky1: tok('--sky-100'),
+  beltBlue: tok('--belt-blue'), beltPurple: tok('--belt-purple'), beltBar: tok('--belt-bar-black'), sky: tok('--sky-500'),
+};
+
+// ---------- easing (DESIGN.md motion tokens) ----------
+function bezier(x1, y1, x2, y2) {
+  const bx = t => 3*x1*t*(1-t)**2 + 3*x2*t*t*(1-t) + t**3;
+  const by = t => 3*y1*t*(1-t)**2 + 3*y2*t*t*(1-t) + t**3;
+  return x => { if (x <= 0) return 0; if (x >= 1) return 1;
+    let lo = 0, hi = 1; for (let i = 0; i < 32; i++) { const m = (lo+hi)/2; bx(m) < x ? lo = m : hi = m; }
+    return by((lo+hi)/2); };
+}
+const easeOut = bezier(.2,.8,.2,1), easeInOut = bezier(.65,0,.35,1), bounce = bezier(.34,1.56,.64,1);
+const clamp = (x, a=0, b=1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, p) => a + (b - a) * p;
+const P = (t, start, dur, ease = easeOut) => ease(clamp((t - start) / dur));
+const win = (t, a, b, fi = .3, fo = .25, ease = easeOut) => Math.min(P(t, a, fi, ease), 1 - P(t, b - fo, fo, easeOut));
+function set(el, { o = 1, x = 0, y = 0, s = 1, r = 0 } = {}) {
+  el.style.opacity = clamp(o);
+  el.style.visibility = o <= 0.001 ? 'hidden' : 'visible';
+  el.style.transform = `translate(${x}px, ${y}px) scale(${s}) rotate(${r}deg)`;
+}
+const $ = id => document.getElementById(id);
+
+// ---------- stick figure ----------
+function dir(a) { a *= Math.PI / 180; return [Math.sin(a), Math.cos(a)]; }
+function limb(x0, y0, a1, a2, l1, l2) {
+  const [s1, c1] = dir(a1), x1 = x0 + l1*s1, y1 = y0 + l1*c1;
+  const [s2, c2] = dir(a2);
+  return { x1, y1, x2: x1 + l2*s2, y2: y1 + l2*c2 };
+}
+function head(o) {
+  const ink = C.ink;
+  let g = `<circle r="62" fill="${C.white}" stroke="${ink}" stroke-width="9"/>`;
+  if (o.hair === 'short') {
+    g += `<path d="M-67 2 C-72 -52 -36 -72 0 -72 C38 -72 72 -52 67 2 C62 -22 54 -32 44 -36 L34 -22 L22 -38 L8 -24 L-6 -40 L-20 -26 L-34 -40 C-48 -32 -60 -18 -67 2 Z" fill="${o.hairC}" stroke="${ink}" stroke-width="5"/>`;
+  } else {
+    g += `<path d="M-64 -8 C-66 -56 -34 -70 0 -70 C34 -70 66 -56 64 -8 C50 -38 26 -46 0 -46 C-26 -46 -50 -38 -64 -8 Z" fill="${o.hairC}" stroke="${ink}" stroke-width="5"/>`;
+  }
+  if (o.beard) g += `<path d="M-60 8 C-58 62 -28 68 0 68 C28 68 58 62 60 8 C50 38 28 54 0 54 C-28 54 -50 38 -60 8 Z" fill="${o.hairC}" stroke="${ink}" stroke-width="5"/>`;
+  const look = o.look || 0, lookY = o.lookY || 0, blink = o.blink || 0;
+  const ey = 12 + lookY, ry = 8 * (1 - 0.9 * blink);
+  g += `<ellipse cx="${-22 + look}" cy="${ey}" rx="7.5" ry="${ry}" fill="${ink}"/><ellipse cx="${22 + look}" cy="${ey}" rx="7.5" ry="${ry}" fill="${ink}"/>`;
+  const mx = look * 0.7, my = 34 + lookY * 0.5;
+  const M = {
+    smile: `<path d="M${mx-15} ${my} Q${mx} ${my+12} ${mx+15} ${my}" fill="none" stroke="${ink}" stroke-width="6" stroke-linecap="round"/>`,
+    open: `<path d="M${mx-16} ${my-3} Q${mx} ${my+22} ${mx+16} ${my-3} Z" fill="${ink}" stroke="${ink}" stroke-width="4" stroke-linejoin="round"/>`,
+    flat: `<path d="M${mx-11} ${my+3} L${mx+11} ${my+3}" stroke="${ink}" stroke-width="6" stroke-linecap="round"/>`,
+    wobble: `<path d="M${mx-16} ${my+4} q8 -7 16 0 t16 0" fill="none" stroke="${ink}" stroke-width="6" stroke-linecap="round"/>`,
+    pant: `<ellipse cx="${mx}" cy="${my+4}" rx="9" ry="11" fill="${ink}"/>`,
+  };
+  g += M[o.mouth || 'smile'];
+  if (o.sweat > 0) {
+    const sy = -6 + 18 * o.sweat;
+    g += `<path d="M76 ${sy-22} C86 ${sy-6} 90 ${sy+4} 76 ${sy+10} C62 ${sy+4} 66 ${sy-6} 76 ${sy-22} Z" fill="${C.sky}" opacity="${clamp(o.sweat*2)}"/>`;
+  }
+  return g;
+}
+function figure(p) {
+  const o = Object.assign({ x: 0, y: 1520, s: 1, op: 1, lean: 0, tilt: 0, look: 0, lookY: 0, blink: 0, mouth: 'smile',
+    armL: [-16, -8], armR: [16, 8], legL: [-9, -4], legR: [9, 4], sweat: 0, phone: false, phoneSide: 1, fistL: false, fistR: false }, p);
+  if (o.op <= 0.001) return '';
+  const ink = C.ink, sw = 13;
+  let g = `<g opacity="${o.op}" transform="translate(${o.x} ${o.y}) scale(${o.s})" stroke-linecap="round" stroke-linejoin="round">`;
+  for (const [sx, lg] of [[-1, o.legL], [1, o.legR]]) {
+    const L = limb(sx*24, -205, lg[0], lg[1], 108, 100);
+    g += `<path d="M${sx*24} -205 L${L.x1} ${L.y1} L${L.x2} ${L.y2} l${sx*22} 0" fill="none" stroke="${ink}" stroke-width="${sw}"/>`;
+  }
+  g += `<g transform="translate(0 -215) rotate(${o.lean})">`;
+  g += `<path d="M0 -180 L0 -214" stroke="${ink}" stroke-width="${sw}"/>`;
+  g += `<path d="M-18 -192 L-50 -178 L-58 14 L58 14 L50 -178 L18 -192 Z" fill="${C.white}" stroke="${ink}" stroke-width="9"/>`;
+  g += `<path d="M-18 -192 L10 -100 M18 -192 L0 -136" fill="none" stroke="${ink}" stroke-width="7"/>`;
+  g += `<path d="M-8 4 L-20 46 M8 4 L18 46" stroke="${ink}" stroke-width="19"/><path d="M-8 4 L-20 46 M8 4 L18 46" stroke="${o.belt}" stroke-width="8"/>`;
+  g += `<rect x="-62" y="-16" width="124" height="22" rx="6" fill="${o.belt}" stroke="${ink}" stroke-width="6"/>`;
+  g += `<rect x="32" y="-13" width="16" height="16" fill="${C.beltBar}"/>`;
+  g += `<rect x="-11" y="-20" width="22" height="30" rx="6" fill="${o.belt}" stroke="${ink}" stroke-width="6"/>`;
+  for (const [sx, ar, fist] of [[-1, o.armL, o.fistL], [1, o.armR, o.fistR]]) {
+    const L = limb(sx*46, -172, ar[0], ar[1], 105, 100);
+    g += `<path d="M${sx*46} -172 L${L.x1} ${L.y1} L${L.x2} ${L.y2}" fill="none" stroke="${ink}" stroke-width="${sw}"/>`;
+    if (fist) g += `<circle cx="${L.x2}" cy="${L.y2}" r="17" fill="${ink}"/>`;
+    if (o.phone && sx === o.phoneSide) g += `<rect x="${L.x2-26}" y="${L.y2-46}" width="52" height="86" rx="12" fill="${ink}"/><rect x="${L.x2-18}" y="${L.y2-38}" width="36" height="66" rx="6" fill="${C.coral}"/>`;
+  }
+  g += `<g transform="translate(0 -272) rotate(${o.tilt})">${head(o)}</g>`;
+  g += `</g></g>`;
+  return g;
+}
+const JUSTIN = { hair: 'short', hairC: C.ink, belt: C.beltBlue };
+const DANIEL = { hair: 'buzz', hairC: C.ink7, beard: true, belt: C.beltPurple };
+const blinkAt = (t, times) => times.some(b => Math.abs(t - b) < 0.06) ? 1 : 0;
+const talk = (t, a, b, rest = 'smile') => (t > a && t < b) ? (Math.floor((t - a) * 7) % 2 === 0 ? 'open' : 'smile') : rest;
+const breathe = (t, ph = 0, k = 1) => Math.sin((t + ph) * Math.PI * 1.6 * k) * 3 * k;
+
+// The roll: a cartoon scuffle cloud with limbs, heads and belts flying out.
+function scuffle(t, cx, cy, s, op) {
+  if (op <= 0.001) return '';
+  const blobs = [[0, 0, 160], [-140, -30, 120], [135, -40, 125], [-100, 100, 112], [110, 92, 118], [0, -125, 108], [10, 130, 104]];
+  const jig = i => [Math.sin(t * 13 + i * 1.7) * 12, Math.cos(t * 11 + i * 2.3) * 12];
+  let g = `<g opacity="${op}" transform="translate(${cx} ${cy}) scale(${s})" stroke-linecap="round" stroke-linejoin="round">`;
+  for (let k = 0; k < 8; k++) {
+    const a = (k * 45 + t * (k % 2 ? 260 : -210) + k * 17) * Math.PI / 180;
+    const len = 345 + Math.sin(t * 9 + k) * 30;
+    const x1 = Math.cos(a) * 120, y1 = Math.sin(a) * 120, x2 = Math.cos(a) * len, y2 = Math.sin(a) * len;
+    if (k === 2 || k === 5) {
+      const b = k === 2 ? C.beltBlue : C.beltPurple;
+      g += `<path d="M${x1} ${y1} L${x2} ${y2}" stroke="${C.ink}" stroke-width="22"/><path d="M${x1} ${y1} L${x2} ${y2}" stroke="${b}" stroke-width="10"/>`;
+    } else {
+      g += `<path d="M${x1} ${y1} L${x2} ${y2}" stroke="${C.ink}" stroke-width="13"/>`;
+      if (k % 3 === 0) g += `<path d="M${x2} ${y2} l${Math.cos(a + 1.57) * 22} ${Math.sin(a + 1.57) * 22}" stroke="${C.ink}" stroke-width="13"/>`;
+    }
+  }
+  blobs.forEach(([x, y, r], i) => { const [jx, jy] = jig(i); g += `<circle cx="${x + jx}" cy="${y + jy}" r="${r + 9}" fill="${C.ink}"/>`; });
+  blobs.forEach(([x, y, r], i) => { const [jx, jy] = jig(i); g += `<circle cx="${x + jx}" cy="${y + jy}" r="${r}" fill="${C.paper3}"/>`; });
+  // heads popping out of the pile
+  const hj = Math.sin(t * 6), hd = Math.sin(t * 6 + 2.6);
+  if (hj > 0.1) g += `<g transform="translate(${-170 + hj * 20} ${-150 - hj * 30}) rotate(${-25 + hj * 20}) scale(.85)">${head({ ...JUSTIN, mouth: 'pant', look: 6 })}</g>`;
+  if (hd > 0.1) g += `<g transform="translate(${170 - hd * 20} ${-140 - hd * 30}) rotate(${25 - hd * 20}) scale(.85)">${head({ ...DANIEL, mouth: 'wobble', look: -6 })}</g>`;
+  // impact ticks
+  for (let k = 0; k < 4; k++) {
+    const on = Math.sin(t * 17 + k * 1.9) > 0.35;
+    if (!on) continue;
+    const a = (k * 90 + 40) * Math.PI / 180, r0 = 300, r1 = 340;
+    g += `<path d="M${Math.cos(a) * r0} ${Math.sin(a) * r0} L${Math.cos(a) * r1} ${Math.sin(a) * r1}" stroke="${C.coral}" stroke-width="12"/>`;
+  }
+  return g + '</g>';
+}
+
+// Selfie used as the session photo (in the composer and the saved post).
+function selfie() {
+  return `<rect width="496" height="320" fill="${C.sky1}"/>` +
+    figure({ ...JUSTIN, x: 170, y: 560, s: .9, lean: 6, tilt: 8, look: 4, mouth: 'open', armL: [-150, -120] }) +
+    figure({ ...DANIEL, x: 330, y: 560, s: .9, lean: -6, tilt: -8, look: -4, mouth: 'open', armR: [40, 172], fistR: true });
+}
+document.querySelectorAll('svg.pic').forEach(el => { el.innerHTML = selfie(); });
+
+// Caption typing
+const NOTE = 'Left hand keeps posting. Underhook first, then knee cut. ', MENTION = '@Daniel';
+function fieldHTML(n, focus, t) {
+  if (n <= 0 && !focus) return `<span class="ph">What happened on the mat?</span>`;
+  const a = NOTE.slice(0, Math.min(n, NOTE.length)), m = MENTION.slice(0, Math.max(0, n - NOTE.length));
+  const caret = focus && Math.floor(t * 2.5) % 2 === 0 ? '<span class="caret"></span>' : (focus ? '<span class="caret" style="opacity:0"></span>' : '');
+  return `${a}${m ? `<span class="mention">${m}</span>` : ''}${caret}`;
+}
+
+const DURATION = 31.4;
+const MONTHS = ['Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function render(t) {
+  let figs = '';
+
+  // 1 · hook 0–2.7
+  { const p = P(t, .15, .45), out = P(t, 2.45, .25); set($('hook'), { o: p * (1 - out), y: (1 - p) * 50 - out * 40 }); }
+
+  const matV = Math.max(win(t, 2.6, 15.1, .35), win(t, 23.0, 28.3, .35));
+  set($('mat'), { o: matV > 0 ? 1 : 0, y: (1 - matV) * 420 });
+
+  // 2 · the invite 2.7–6.3
+  if (t > 2.7 && t < 6.6) {
+    const pj = P(t, 2.8, .45, bounce), pd = P(t, 2.95, .45, bounce);
+    const go = P(t, 6.2, .3, easeInOut); // run into the roll
+    const thumbs = P(t, 4.3, .25, bounce) * (1 - P(t, 5.6, .3));
+    figs += figure({ ...JUSTIN, x: lerp(320, 500, go), y: 1520 + (1 - pj) * 70 + breathe(t), op: clamp(pj * 2), look: 9,
+      mouth: talk(t, 3.25, 4.25), lean: go * 10, blink: blinkAt(t, [4.8, 5.9]) });
+    figs += figure({ ...DANIEL, x: lerp(760, 580, go), y: 1520 + (1 - pd) * 70 + breathe(t, .4), op: clamp(pd * 2), look: -9,
+      mouth: talk(t, 4.35, 4.75), lean: -go * 10, armR: [lerp(16, 40, thumbs), lerp(8, 172, thumbs)], fistR: thumbs > .1, blink: blinkAt(t, [3.6, 5.3]) });
+  }
+  set($('bJ1'), { o: win(t, 3.2, 6.15, .25), s: lerp(.7, 1, P(t, 3.2, .35, bounce)) }); $('bJ1').style.transformOrigin = '240px 100%';
+  set($('bD1'), { o: win(t, 4.3, 6.15, .25), s: lerp(.7, 1, P(t, 4.3, .35, bounce)) }); $('bD1').style.transformOrigin = '96px 100%';
+  set($('notif'), { o: win(t, 4.9, 6.15, .3, .2), y: lerp(-80, 0, P(t, 4.9, .4, bounce)) });
+
+  // 3 · the roll 6.3–9.7
+  const cloudIn = P(t, 6.3, .3, bounce), poof = P(t, 9.25, .3);
+  figs += scuffle(t, 540, 1260, lerp(.4, 1, cloudIn) * (1 + poof * .25), (t > 6.3 ? 1 : 0) * (1 - poof));
+  set($('timer'), { o: win(t, 6.35, 9.75, .3, .2), s: lerp(.7, 1, P(t, 6.35, .35, bounce)) * (t > 9.15 ? lerp(1.2, 1, P(t, 9.15, .3, bounce)) : 1) });
+  {
+    const left = Math.round(300 * (1 - easeInOut(clamp((t - 6.6) / 2.5))));
+    const timeUp = t > 9.15;
+    $('timer').classList.toggle('time', timeUp);
+    $('timerT').textContent = timeUp ? 'Time!' : `Round 3 · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  }
+
+  // 4 · the debrief 9.4–13.6
+  if (t > 9.35 && t < 15.2) {
+    const pin = P(t, 9.35, .3);
+    const close = P(t, 13.6, .3, easeInOut); // squeeze in for the selfie
+    const selfie = P(t, 13.75, .35, bounce);
+    const pant = t < 10.6;
+    figs += figure({ ...JUSTIN, x: lerp(380, 440, close), y: 1520 + breathe(t, 0, pant ? 2 : 1), op: pin,
+      look: t > 10.0 && t < 11.4 ? 3 : 9, lookY: t > 10.0 && t < 11.4 ? 6 : 0,
+      mouth: pant ? 'pant' : (t > 10.0 && t < 11.4 ? 'wobble' : (selfie > 0 ? 'open' : talk(t, 11.45, 12.4))),
+      sweat: P(t, 9.4, .5) * (1 - close), tilt: selfie * 8, lean: selfie * 5,
+      armL: (t > 10.1 && t < 11.3) ? [-150, 150] : [lerp(-16, -140, selfie), lerp(-8, -150, selfie)],
+      phone: selfie > .3, phoneSide: -1, blink: blinkAt(t, [12.9]) });
+    figs += figure({ ...DANIEL, x: lerp(700, 640, close), y: 1520 + breathe(t, .4, pant ? 2 : 1), op: pin, look: -9,
+      lookY: t > 11.45 && t < 12.6 ? 6 : 0,
+      mouth: pant ? 'pant' : (selfie > 0 ? 'open' : (t > 11.45 && t < 12.6 ? 'wobble' : talk(t, 10.05, 11.0, talk(t, 12.65, 13.0)))),
+      sweat: P(t, 9.5, .5) * (1 - close), tilt: -selfie * 8, lean: -selfie * 5,
+      armR: [lerp(16, 40, selfie), lerp(8, 172, selfie)], fistR: selfie > .1, blink: blinkAt(t, [10.4]) });
+  }
+  set($('cap4'), { o: win(t, 9.7, 13.45), y: (1 - P(t, 9.7, .4)) * 30 });
+  set($('bD2'), { o: win(t, 10.05, 11.4, .25, .2), s: lerp(.7, 1, P(t, 10.05, .35, bounce)) }); $('bD2').style.transformOrigin = '300px 100%';
+  set($('bJ2'), { o: win(t, 11.45, 12.6, .25, .2), s: lerp(.7, 1, P(t, 11.45, .35, bounce)) }); $('bJ2').style.transformOrigin = '230px 100%';
+  set($('bD3'), { o: win(t, 12.65, 13.5, .2, .2), s: lerp(.6, 1, P(t, 12.65, .3, bounce)) }); $('bD3').style.transformOrigin = '96px 100%';
+
+  // 5 · selfie, flash, write it down 13.6–21.6
+  set($('cap5'), { o: win(t, 13.65, 14.75, .3, .2), y: (1 - P(t, 13.65, .4)) * 30 });
+  set($('flash'), { o: t > 14.6 ? 1 - P(t, 14.6, .45) : 0 });
+  const z = P(t, 14.85, .5), zOut = P(t, 21.25, .35, easeInOut);
+  set($('phone'), { o: (t >= 14.85 ? clamp(z * 3) : 0) * (1 - zOut), x: lerp(277 - 540, 0, z), y: lerp(966 - 940, 0, z) + zOut * 60, s: lerp(.08, 1, z) * (1 - zOut * .1) });
+  { const p = P(t, 15.3, .45, bounce); set($('photoA'), { o: clamp(p * 2), s: lerp(.9, 1, p) }); }
+  set($('ch1'), { o: P(t, 15.75, .3), s: lerp(.7, 1, P(t, 15.75, .3, bounce)) });
+  set($('ch2'), { o: P(t, 15.9, .3), s: lerp(.7, 1, P(t, 15.9, .3, bounce)) });
+  const focus = t > 16.2 && t < 19.2;
+  const chars = Math.floor(clamp((t - 16.45) / 2.5) * (NOTE.length + MENTION.length));
+  $('field').classList.toggle('focus', focus);
+  $('field').innerHTML = fieldHTML(chars, focus, t);
+  const press = t > 19.65 && t < 19.8;
+  $('btn').style.transform = press ? 'translateY(4px)' : 'none';
+  $('btn').style.boxShadow = press ? '0 3px 0 var(--accent-shade)' : '';
+  set($('tap'), { o: win(t, 19.45, 19.95, .15, .12) * .18, s: lerp(.5, 1, P(t, 19.45, .25, bounce)) * (press ? .85 : 1) });
+  const toastV = win(t, 19.85, 21.15, .35, .2);
+  $('toast').style.opacity = clamp(toastV);
+  $('toast').style.transform = `translateX(-50%) translateY(${lerp(-200, 0, P(t, 19.85, .35, bounce))}px)`;
+
+  // 6 · six months later 21.5–23.1
+  set($('cap6'), { o: win(t, 21.55, 23.05, .3, .2), y: (1 - P(t, 21.55, .4)) * 30 });
+  set($('cal'), { o: win(t, 21.6, 23.05, .3, .2), y: (1 - P(t, 21.6, .4)) * 60 });
+  { const i = Math.floor(clamp((t - 21.85) / 1.0) * (MONTHS.length - 1) + .001); $('calM').textContent = MONTHS[i]; }
+
+  // 7 · still there 23.0–28.3
+  if (t > 23.0 && t < 28.5) {
+    const v = win(t, 23.05, 28.3, .35, .25);
+    const hold = t < 26.95;
+    const reach = P(t, 27.0, .3, easeInOut) * (1 - P(t, 27.75, .3));
+    const kick = t > 27.3 ? Math.sin(clamp((t - 27.3) / .25) * Math.PI) * 6 : 0;
+    const laugh = t > 26.6 && t < 27.9;
+    figs += figure({ ...JUSTIN, x: 300 - kick, y: 1520 + breathe(t), op: v, look: hold ? 4 : 9, lookY: hold && t < 25.6 ? 6 : 0,
+      mouth: laugh ? (Math.floor(t * 8) % 2 ? 'open' : 'smile') : talk(t, 25.65, 26.2), lean: 3 * reach,
+      armR: hold ? [30, 160] : [lerp(16, 72, reach), lerp(8, 90, reach)], phone: hold, fistR: reach > .05, blink: blinkAt(t, [24.2]) });
+    figs += figure({ ...DANIEL, x: 780 + kick, y: 1520 + breathe(t, .4), op: v, look: -9, lean: -3 * reach,
+      mouth: laugh ? (Math.floor(t * 8 + 1) % 2 ? 'open' : 'smile') : talk(t, 26.3, 26.7), fistL: reach > .05,
+      armL: [lerp(-16, -72, reach), lerp(-8, -90, reach)], blink: blinkAt(t, [25.1]) });
+    const b = P(t, 27.3, .4);
+    if (b > 0 && b < 1) for (let i = 0; i < 6; i++) {
+      const a = (-90 + (i - 2.5) * 30) * Math.PI / 180, r0 = 38 + b * 40, r1 = r0 + 34 * (1 - b);
+      figs += `<path d="M${540 + Math.cos(a)*r0} ${1161 + Math.sin(a)*r0} L${540 + Math.cos(a)*r1} ${1161 + Math.sin(a)*r1}" stroke="${C.coral}" stroke-width="10" stroke-linecap="round" opacity="${1 - b}"/>`;
+    }
+  }
+  {
+    // the saved post grows out of Justin's phone, then tucks back in
+    const grow = P(t, 23.45, .5, easeOut), back = P(t, 25.25, .35, easeInOut);
+    const k = grow * (1 - back);
+    set($('post'), { o: t > 23.45 && t < 25.6 ? clamp(k * 3) : 0, x: lerp(451 - 540, 0, k), y: lerp(1130 - 520, 0, k), s: lerp(.06, 1, k) });
+  }
+  set($('bJ3'), { o: win(t, 25.65, 27.0, .25, .2), s: lerp(.7, 1, P(t, 25.65, .35, bounce)) }); $('bJ3').style.transformOrigin = '250px 100%';
+  set($('bD4'), { o: win(t, 26.25, 27.0, .25, .2), s: lerp(.7, 1, P(t, 26.25, .35, bounce)) }); $('bD4').style.transformOrigin = '230px 100%';
+
+  // 8 · end card 28.3–31.4
+  set($('end'), { o: P(t, 28.3, .3) });
+  const lk = P(t, 28.4, .45); set($('end').querySelector('.lock'), { o: lk, s: lerp(.92, 1, lk) });
+  const tg = P(t, 28.75, .4); set($('end').querySelector('.tag'), { o: tg, y: (1 - tg) * 30 });
+  const ct = P(t, 29.1, .4); set($('end').querySelector('.cta'), { o: ct, y: (1 - ct) * 20 });
+  if (t > 28.6) {
+    const pin = P(t, 28.8, .45, bounce), w = P(t, 29.6, .25) * (1 - P(t, 30.5, .3));
+    const wave = Math.sin((t - 29.6) * Math.PI * 4.4) * 16;
+    figs += figure({ ...JUSTIN, x: 440, y: 1640 + (1 - pin) * 60 + breathe(t), s: .62, op: clamp(pin * 2), look: 6, armR: [lerp(16, 150, w), lerp(8, 172, w) + wave * w], blink: blinkAt(t, [30.8]) });
+    figs += figure({ ...DANIEL, x: 640, y: 1640 + (1 - pin) * 60 + breathe(t, .4), s: .62, op: clamp(pin * 2), look: -6, armL: [lerp(-16, -150, w), lerp(-8, -172, w) - wave * w], blink: blinkAt(t, [30.2]) });
+  }
+
+  $('figs').innerHTML = figs;
+}
+window.render = render;
+window.DURATION = DURATION;
+render(parseFloat(new URLSearchParams(location.search).get('t') || '0'));
+</script>
+</body>
+</html>
