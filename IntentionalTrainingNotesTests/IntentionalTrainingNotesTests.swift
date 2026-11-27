@@ -8,6 +8,7 @@ import AuthenticationServices
 final class IntentionalTrainingNotesTests: XCTestCase {
     @MainActor
     func testWidgetSetupGuidePortsTheThreeStepVisualDesignToIOS() {
+        XCTAssertEqual(WidgetPromptSheet.setupTitle, "Track your training")
         XCTAssertEqual(WidgetPromptSheet.setupSteps, [
             .init(title: "Press and hold", detail: "An empty area on your Home Screen.", icon: "hand"),
             .init(title: "Open the widget gallery", detail: "Tap Edit, then Add Widget.", icon: "layout-dashboard"),

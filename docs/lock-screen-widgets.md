@@ -14,7 +14,8 @@ does not place a widget on an installed phone automatically.
 4. For the inline version, tap the date area above the clock and select Mat Monkey.
 5. Tap **Done** to save.
 
-The onboarding widget instructions now include the Lock Screen route.
+The onboarding widget guide focuses on the Home Screen route; this document retains
+the separate Lock Screen setup and verification steps.
 
 ## Behavior
 
@@ -56,7 +57,7 @@ session selection and deep links shared with these new layouts.
 - Run VoiceOver across each size. Check counts and time labels are spoken
   clearly and the stale caption is included.
 - Confirm the existing Home Screen layouts and Log training action still work.
-- Open onboarding → Show me how. Confirm the Lock Screen instructions and
+- Open onboarding → Show me how. Confirm the three Home Screen cards and
   Got it are reachable by scrolling, including at larger text sizes.
 
 ## Android
