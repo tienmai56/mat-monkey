@@ -150,7 +150,6 @@
     <span class="l display q accent" id="h1">“We should roll sometime”</span>
   </div>
 
-  <div class="tape" id="tape2" style="left:90px; top:330px;"><span>Monday, after class</span></div>
   <div class="bubble" id="b1" style="left:50px; top:640px; width:540px; --tail:210px;">We should totally do open mat together!</div>
   <div class="bubble" id="b2" style="left:610px; top:560px; white-space:nowrap; --tail:120px;">Yes! Let’s do it.</div>
 
@@ -235,7 +234,6 @@
   <div class="tape" id="tapeA" style="left:150px; top:280px;"><span>Mia’s phone</span></div>
   <div class="tape" id="tapeB" style="left:150px; top:280px;"><span>Natalie’s phone</span></div>
 
-  <div class="tape" id="tape7" style="left:110px; top:780px;"><span>Saturday</span></div>
   <div class="caption" id="cap7" style="top:300px;"><span class="line" id="l71">Send the invite.</span><span class="line" id="l72">Pick a day.</span><span class="line accent" id="l73">Show up.</span></div>
 
   <div id="end">
@@ -375,7 +373,6 @@ function render(raw) {
 
   let figs = '';
   // 2 · Monday after class 3.2–7.0
-  set($('tape2'), { o: win(t, 3.35, 6.95), r: -3, s: lerp(.85, 1, P(t, 3.35, .4, bounce)) });
   if (t > 3.2 && t < 7.1) {
     const vis = 1 - P(t, 6.85, .2);
     const pm = P(t, 3.35, .45, bounce), ps = P(t, 3.5, .45, bounce);
@@ -461,7 +458,6 @@ function render(raw) {
   set($('done'), { o: P(t, 17.8, .2), s: lerp(.7, 1, P(t, 17.8, .4, bounce)) });
 
   // 7 · Saturday 19.0–22.0
-  set($('tape7'), { o: win(t, 19.2, 21.95), r: -3, s: lerp(.8, 1, P(t, 19.2, .4, bounce)) });
   ['l71', 'l72', 'l73'].forEach((id, i) => {
     const p = P(t, 19.35 + i * .35, .4);
     set($(id), { o: p * (1 - P(t, 21.75, .25)), y: (1 - p) * 40 });
