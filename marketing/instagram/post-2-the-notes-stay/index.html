@@ -16,7 +16,6 @@
          background-image: repeating-linear-gradient(90deg, transparent 0 268px, var(--border-subtle) 268px 274px); }
   #figs { left: 0; top: 0; }
 
-  #hook { left: 70px; top: 780px; width: 940px; text-align: center; font-size: 124px; line-height: .95; color: var(--text-accent); }
 
   .caption { left: 60px; width: 960px; text-align: center; font-family: var(--font-display); font-weight: 800;
     letter-spacing: -0.03em; font-size: 88px; line-height: 1; color: var(--text-primary); }
@@ -118,11 +117,9 @@
   <div id="mat"></div>
   <svg id="figs" width="1080" height="1920" viewBox="0 0 1080 1920"></svg>
 
-  <div class="display" id="hook">“Wait… what did we work on last week?”</div>
-
   <!-- 2 · the invite -->
-  <div class="bubble" id="bJ1" style="left:50px; top:610px; width:560px; --tail:240px;">Open mat Saturday? Let’s work knee cuts.</div>
-  <div class="bubble" id="bD1" style="left:640px; top:700px; white-space:nowrap; --tail:96px;">I’m in.</div>
+  <div class="bubble" id="bJ1" style="left:50px; top:560px; width:580px; --tail:240px;">Daniel, want to train together this Saturday?</div>
+  <div class="bubble" id="bD1" style="left:670px; top:800px; white-space:nowrap; --tail:96px;">I’m in.</div>
   <div id="notif"><div class="av">D</div><div><div class="t">Daniel joined Saturday open mat</div><div class="s">Mat Monkey · now</div></div></div>
 
   <!-- 3 · the roll -->
@@ -325,29 +322,29 @@ function fieldHTML(n, focus, t) {
   return `${a}${m ? `<span class="mention">${m}</span>` : ''}${caret}`;
 }
 
-const DURATION = 31.4;
+// The video opens straight on Justin and Daniel: the timeline below starts at OPEN_AT.
+const OPEN_AT = 2.7;
+const DURATION = 31.4 - OPEN_AT;
 const MONTHS = ['Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 function render(t) {
+  t += OPEN_AT;
   let figs = '';
 
-  // 1 · hook 0–2.7
-  { const p = P(t, .15, .45), out = P(t, 2.45, .25); set($('hook'), { o: p * (1 - out), y: (1 - p) * 50 - out * 40 }); }
-
-  const matV = Math.max(win(t, 2.6, 15.1, .35), win(t, 23.0, 28.3, .35));
+  const matV = Math.max(win(t, -1, 15.1, .35), win(t, 23.0, 28.3, .35));
   set($('mat'), { o: matV > 0 ? 1 : 0, y: (1 - matV) * 420 });
 
   // 2 · the invite 2.7–6.3
-  if (t > 2.7 && t < 6.6) {
-    const pj = P(t, 2.8, .45, bounce), pd = P(t, 2.95, .45, bounce);
+  if (t >= 2.7 && t < 6.6) {
+    const pj = 1, pd = 1; // already standing on the mat in the first frame
     const go = P(t, 6.2, .3, easeInOut); // run into the roll
     const thumbs = P(t, 4.3, .25, bounce) * (1 - P(t, 5.6, .3));
     figs += figure({ ...JUSTIN, x: lerp(320, 500, go), y: 1520 + (1 - pj) * 70 + breathe(t), op: clamp(pj * 2), look: 9,
-      mouth: talk(t, 3.25, 4.25), lean: go * 10, blink: blinkAt(t, [4.8, 5.9]) });
+      mouth: talk(t, 3.0, 4.2), lean: go * 10, blink: blinkAt(t, [4.8, 5.9]) });
     figs += figure({ ...DANIEL, x: lerp(760, 580, go), y: 1520 + (1 - pd) * 70 + breathe(t, .4), op: clamp(pd * 2), look: -9,
       mouth: talk(t, 4.35, 4.75), lean: -go * 10, armR: [lerp(16, 40, thumbs), lerp(8, 172, thumbs)], fistR: thumbs > .1, blink: blinkAt(t, [3.6, 5.3]) });
   }
-  set($('bJ1'), { o: win(t, 3.2, 6.15, .25), s: lerp(.7, 1, P(t, 3.2, .35, bounce)) }); $('bJ1').style.transformOrigin = '240px 100%';
+  set($('bJ1'), { o: win(t, 2.95, 6.15, .25), s: lerp(.7, 1, P(t, 2.95, .35, bounce)) }); $('bJ1').style.transformOrigin = '240px 100%';
   set($('bD1'), { o: win(t, 4.3, 6.15, .25), s: lerp(.7, 1, P(t, 4.3, .35, bounce)) }); $('bD1').style.transformOrigin = '96px 100%';
   set($('notif'), { o: win(t, 4.9, 6.15, .3, .2), y: lerp(-80, 0, P(t, 4.9, .4, bounce)) });
 
