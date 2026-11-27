@@ -109,6 +109,24 @@
     font-family: var(--font-body); font-weight: 700; font-size: 26px; margin-bottom: 22px; }
 
   #pgBbody { position: absolute; left: 0; right: 0; top: 0; bottom: 0; padding: 204px 36px 0; }
+  .stack { display: flex; flex: none; }
+  .stack .av { width: 68px; height: 68px; font-size: 30px; border: 5px solid var(--surface-card); position: relative; }
+  .stack .av + .av { margin-left: -20px; }
+  #going .nm, #going .sub { white-space: nowrap; }
+  .av.mint { background: var(--mint-100); color: var(--mint-700); }
+  .av.sky { background: var(--sky-100); color: var(--sky-700); }
+  .av.coral { background: var(--coral-100); color: var(--coral-700); }
+  .av.more { background: var(--surface-sunken); color: var(--text-secondary); font-size: 30px; }
+  #going .chev { width: 40px; height: 40px; stroke: var(--text-tertiary); flex: none; }
+  #scrim { position: absolute; inset: 0; background: var(--surface-overlay); z-index: 3; }
+  #sheet { position: absolute; left: 0; right: 0; bottom: 0; height: 700px; background: var(--surface-card); border-radius: 56px 56px 0 0;
+    box-shadow: 0 -20px 60px rgba(29,27,24,.18); padding: 26px 40px 0; box-sizing: border-box; z-index: 4; }
+  #sheet .grab { width: 90px; height: 10px; border-radius: 5px; background: var(--ink-200); margin: 0 auto 34px; }
+  #sheet h3 { margin: 0; font-family: var(--font-display); font-weight: 800; font-size: 48px; letter-spacing: -0.03em; color: var(--text-primary); }
+  #sheet .s { font-family: var(--font-body); font-size: 26px; color: var(--text-tertiary); margin: 6px 0 22px; }
+  .prow { display: flex; align-items: center; gap: 22px; height: 112px; }
+  .prow .nm { font-family: var(--font-display); font-weight: 800; font-size: 36px; letter-spacing: -0.02em; color: var(--text-primary); }
+  .prow .sub { font-family: var(--font-body); font-size: 25px; color: var(--text-tertiary); margin-top: 2px; }
   #done { position: absolute; left: 0; right: 0; top: 330px; text-align: center; }
   #done .ok { width: 230px; height: 230px; border-radius: 50%; background: var(--mint-100); display: grid; place-items: center; margin: 0 auto 44px; }
   #done .ok svg { width: 140px; height: 140px; stroke: var(--mint-700); stroke-width: 2.25; }
@@ -186,8 +204,13 @@
               <div class="row"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-icon="map-pin"></svg>Your gym</div>
             </div>
           </div>
-          <div class="label">Host</div>
-          <div class="who"><div class="av">M</div><div><div class="nm">Mia</div><div class="sub">Going</div></div></div>
+          <div class="label">Who’s going</div>
+          <div class="who" id="going">
+            <div class="stack"><div class="av" id="g1">M</div><div class="av mint" id="g2">J</div><div class="av more" id="g3">+2</div></div>
+            <div style="flex:1"><div class="nm">Mia, Jess +2</div><div class="sub">See who’s going</div></div>
+            <svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" data-icon="chevron-right"></svg>
+          </div>
+          <div class="tap" id="tapG"></div>
           <div class="btn" id="btnB">Join</div>
           <div class="tap" id="tapB" style="left:284px; top:1019px;"></div>
         </div>
@@ -196,6 +219,16 @@
           <div class="display a">You’re in.</div>
           <div class="b">See you on the mat.</div>
         </div>
+      </div>
+      <div id="scrim"></div>
+      <div id="sheet">
+        <div class="grab"></div>
+        <h3>Who’s going</h3>
+        <div class="s">Saturday open mat · Sat 12 Dec</div>
+        <div class="prow" id="r1"><div class="av">M</div><div><div class="nm">Mia</div><div class="sub">Host</div></div></div>
+        <div class="prow" id="r2"><div class="av mint">J</div><div><div class="nm">Jess</div><div class="sub">Training partner</div></div></div>
+        <div class="prow" id="r3"><div class="av sky">P</div><div><div class="nm">Priya</div><div class="sub">Training partner</div></div></div>
+        <div class="prow" id="r4"><div class="av coral">D</div><div><div class="nm">Dani</div><div class="sub">Going</div></div></div>
       </div>
     </div>
   </div>
@@ -318,9 +351,17 @@ const talk = (t, a, b) => (t > a && t < b && Math.floor((t - a) * 7) % 2 === 0) 
 const breathe = (t, ph = 0) => Math.sin((t + ph) * Math.PI * 1.6) * 3;
 
 // ---------- timeline (seconds) ----------
-const DURATION = 25;
+// The "who's going" beat plays on its own clock: the main timeline holds at
+// GOING_AT for GOING_FOR seconds while the guest list opens and closes.
+const GOING_AT = 17.0, GOING_FOR = 3.2;
+const DURATION = 25 + GOING_FOR;
+const tapG = document.getElementById('tapG'), goingCard = document.getElementById('going');
+tapG.style.left = '284px';
+tapG.style.top = (goingCard.offsetTop + goingCard.offsetHeight / 2) + 'px';
 
-function render(t) {
+function render(raw) {
+  const t = raw <= GOING_AT ? raw : raw < GOING_AT + GOING_FOR ? GOING_AT : raw - GOING_FOR;
+  renderGoing(raw);
   // 1 · hook 0–3.2
   const hookOut = P(t, 2.95, .3);
   ['h1'].forEach((id, i) => {
@@ -462,6 +503,23 @@ function render(t) {
   }
 
   $('figs').innerHTML = figs;
+}
+function renderGoing(raw) {
+  ['g1', 'g2', 'g3'].forEach((id, i) => {
+    const p = P(raw, 16.8 + i * .1, .35, bounce);
+    set($(id), { o: clamp(p * 2), s: lerp(.3, 1, p) });
+  });
+  const press = raw > 17.6 && raw < 17.76;
+  set($('tapG'), { o: win(raw, 17.4, 17.85, .15, .12) * .18, s: lerp(.5, 1, P(raw, 17.4, .25, bounce)) * (press ? .85 : 1) });
+  goingCard.style.transform = press ? 'scale(.98)' : 'none';
+  const open = P(raw, 17.78, .4, easeOut), close = P(raw, 19.55, .3, easeInOut);
+  const sheetV = open * (1 - close);
+  set($('scrim'), { o: sheetV });
+  set($('sheet'), { o: raw > 17.78 && raw < 19.9 ? 1 : 0, y: 720 * (1 - open) + 720 * close });
+  ['r1', 'r2', 'r3', 'r4'].forEach((id, i) => {
+    const p = P(raw, 17.98 + i * .09, .3);
+    set($(id), { o: p, y: (1 - p) * 24 });
+  });
 }
 window.render = render;
 window.DURATION = DURATION;

@@ -5,7 +5,7 @@ const path = require('path');
 const root = path.resolve(__dirname, '../../..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8').replace(/<metadata>[\s\S]*?<\/metadata>/g, '');
 const icons = {};
-for (const name of ['calendar-plus', 'check', 'circle-check', 'map-pin', 'clock', 'history']) {
+for (const name of ['calendar-plus', 'check', 'circle-check', 'map-pin', 'clock', 'history', 'chevron-right']) {
   icons[name] = read(`assets/icons/${name}.svg`).replace(/^[\s\S]*?<svg[^>]*>|<\/svg>\s*$/g, '').trim();
 }
 const brand = {
