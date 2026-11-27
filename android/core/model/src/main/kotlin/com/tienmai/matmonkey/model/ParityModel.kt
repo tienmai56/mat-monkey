@@ -82,6 +82,35 @@ object AnnouncementPolicy {
 @Serializable data class GoalNote(val id: String = UUID.randomUUID().toString(), val text: String = "", val links: List<String> = emptyList(), val photos: List<String> = emptyList(), val videos: List<String> = emptyList())
 @Serializable data class GoalPart(val id: String = UUID.randomUUID().toString(), val title: String = "", val noteItems: List<GoalNote> = emptyList())
 @Serializable data class LocalGoal(val id: String = newLocalGoalID(), val title: String = "", val parts: List<GoalPart> = emptyList(), val sharedID: String? = null)
+@Serializable data class LocalGoalStore(val goals: List<LocalGoal> = emptyList(), val sessionGoals: Map<String, String> = emptyMap())
+
+fun GoalNote.hasContent() = text.isNotBlank() || links.any(String::isNotBlank) || photos.isNotEmpty() || videos.isNotEmpty()
+fun LocalGoal.mediaPaths(): Set<String> = parts.flatMap { it.noteItems }.flatMap { it.photos + it.videos }.toSet()
+fun normalizeGoalLink(raw: String): String? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return null
+    val candidate = if ("://" in trimmed) trimmed else "https://$trimmed"
+    val uri = runCatching { java.net.URI(candidate) }.getOrNull() ?: return null
+    return candidate.takeIf { uri.scheme in setOf("http", "https") && !uri.host.isNullOrBlank() }
+}
+fun LocalGoal.normalizedForSave(): LocalGoal? {
+    val cleanTitle = title.trim()
+    if (cleanTitle.isEmpty()) return null
+    val cleanParts = parts.mapNotNull { part ->
+        val notes = part.noteItems.mapNotNull { note ->
+            val normalizedLinks = note.links.mapNotNull(::normalizeGoalLink).distinct()
+            note.copy(text = note.text.trim(), links = normalizedLinks).takeIf(GoalNote::hasContent)
+        }
+        part.copy(title = part.title.trim(), noteItems = notes).takeIf { it.title.isNotEmpty() || it.noteItems.isNotEmpty() }
+    }
+    return copy(title = cleanTitle, parts = cleanParts)
+}
+fun upsertGoal(goals: List<LocalGoal>, goal: LocalGoal): List<LocalGoal> {
+    val index = goals.indexOfFirst { it.id == goal.id }
+    return if (index < 0) listOf(goal) + goals else goals.toMutableList().apply { set(index, goal) }
+}
+fun SocialSnapshot.nextSessionForGoal(owner: String, goalID: String, sessionGoals: Map<String, String>, now: Instant = Instant.now()): JsonObject? =
+    upcoming(owner, now).firstOrNull { sessionGoals[it.id] == goalID }
 @Serializable data class QuickTechnique(val id: String = UUID.randomUUID().toString(), val name: String)
 @Serializable data class TechniqueHit(val id: String, val name: String, val count: Int)
 @Serializable data class PrivateTechniques(

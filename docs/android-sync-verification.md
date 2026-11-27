@@ -1,5 +1,32 @@
 # Android sync verification
 
+## Current run — iOS/main baseline `097be1078087fea5e835c9968f31e35ee590b632`
+
+Android's **Plan a training** and **Add a goal / Goal detail** journeys now match the production SwiftUI interaction model rather than only sharing its data contract. Planning starts with no upcoming day selected, uses the iOS 10:00 AM / 6:00 PM defaults, preserves upcoming multi-selection while temporarily logging a past session, prevents future times when logging today, and uses the compact calendar, repeat sheet, ranked invite rail, place suggestions, join-mode tabs, destructive-focus confirmation, and sticky context-aware action. Repeat edits are staged until **Done**.
+
+Goals now open from full-card targets, add in the large rounded sheet, edit on a dedicated detail route, protect unsaved changes, normalize reference links, confirm destructive note/part removal, keep imported media private and durable, and expose planning/sharing/deletion from the goal menu. Planning from a goal records a local private session-to-goal association so cards and detail can show the next relevant session. The local goal store remains backward compatible with the previous list-only JSON.
+
+This is an Android client-only change. It reuses the existing session, sharing, media, and snapshot contracts. **No Supabase migration, RPC/command change, Edge Function deployment, storage-policy change, or backend deployment is required.** A new Android build is required.
+
+| Check | Result |
+| --- | --- |
+| Generated tokens / whitespace | Passed |
+| Model / network / data JVM | 93 / 25 / 17 passed; **135 total**, zero failures/errors/skips |
+| App JVM | `NO-SOURCE`; excluded from executed counts |
+| Staging Kotlin + debug fixture compilation | Passed |
+| Lint | Zero errors; 25 warnings (`UseKtx` 16, `HardcodedText` 3, and one each of `GradleDependency`, `IconLauncherShape`, `ModifierParameter`, `ObsoleteSdkInt`, `UnusedAttribute`) |
+| Staging APK | Assembled |
+| APK signature / 16 KB ZIP alignment | Passed; APK Signature Scheme v2 |
+| Runtime execution | Not run: the managed Linux host could not create ADB's user directory and no usable Android runtime was available |
+
+APK: `android/app/build/outputs/apk/staging/debug/app-staging-debug.apk`, 57,347,652 bytes.
+
+- APK SHA-256: `41f76ca25aa526966f8acad85f09319e8634ae728986c2fa220beb8326a49914`
+- Signing SHA-1: `8E:1D:4C:B1:C5:4F:92:9D:FF:22:E4:3C:C7:27:47:8E:41:E8:30:8B`
+- Signing SHA-256: `25:67:74:53:2C:2C:74:59:22:0B:4D:63:08:41:2E:F3:FE:FA:14:D1:88:E0:E0:BE:86:97:84:E1:E2:14:5D:C3`
+
+Final device acceptance should cover past-today time clamping, upcoming multi-date restoration, repeat-sheet cancellation, invite search/ranking, goal media save/discard, unsaved-goal back handling, and planning from a goal at the target display and font scales.
+
 ## Current run — iOS main `8e7223287c5b553671d4b877754749bcb08efb96`
 
 Android's Activity open mats, Friends/Search/Add Friends, Plan a Training focus composer and Add/Edit Goal flow now follow the production SwiftUI structure and shared design system. The obsolete combined partner screen and visible training **Break it down…** field are no longer wired. No backend or deployment change was required.

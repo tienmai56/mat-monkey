@@ -1,6 +1,7 @@
 package com.tienmai.matmonkey
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -33,14 +34,17 @@ import kotlinx.coroutines.delay
     val range = DateTimeFormatter.ofPattern("MMM d")
     val title = if (window.expanded) window.anchor.format(DateTimeFormatter.ofPattern(if (window.anchor.year == today.year) "MMMM" else "MMMM yyyy"))
         else "${maxOf(days.first(), window.first).format(range)}–${minOf(days.last(), window.last).format(range)}"
+    val visible = days.toSet()
+    val elsewhere = selected.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.filterNot(visible::contains)
+        .groupingBy { it.month }.eachCount().entries.sortedBy { it.key.value }
     MMCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ window = window.page(-1) }, enabled = window.page(-1) != window) { MMIcon("chevron-left", "Earlier dates") }
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            IconButton({ window = window.page(-1) }, enabled = window.page(-1) != window) { MMIcon("chevron-left", "Earlier dates") }
             IconButton({ window = window.page(1) }, enabled = window.page(1) != window) { MMIcon("chevron-right", "Later dates") }
         }
         Row(Modifier.fillMaxWidth()) {
-            listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach {
+            listOf("M", "T", "W", "T", "F", "S", "S").forEach {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Text(it, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = MMColor.textSecondary) }
             }
         }
@@ -48,19 +52,32 @@ import kotlinx.coroutines.delay
             Row(Modifier.fillMaxWidth()) { week.forEach { day ->
                 val chosen = day.toString() in selected
                 val pickable = enabled && window.contains(day)
-                Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(CircleShape)
-                    .background(if (chosen) MMColor.accent else MMColor.white)
-                    .semantics { contentDescription = day.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy")); this.selected = chosen }
-                    .clickable(enabled = pickable) {
+                Box(Modifier.weight(1f).height(48.dp), contentAlignment = Alignment.BottomCenter) {
+                    if (!window.expanded && day.dayOfMonth == 1) Text(day.month.name.take(3), Modifier.align(Alignment.TopCenter), style = MaterialTheme.typography.labelSmall, color = MMColor.coral700)
+                    Box(Modifier.size(40.dp).clip(CircleShape)
+                        .background(if (chosen) MMColor.ink900 else MMColor.white)
+                        .then(if (day == today && !chosen) Modifier.border(1.5.dp, MMColor.accent, CircleShape) else Modifier)
+                        .semantics { contentDescription = day.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy")); this.selected = chosen }
+                        .clickable(enabled = pickable) {
                         val key = day.toString()
                         onSelect(if (single || editingDate != null || past) setOf(key) else if (chosen) selected - key else selected + key)
-                    }, contentAlignment = Alignment.Center) {
-                    Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.titleSmall,
-                        color = if (chosen) MMColor.white else if (pickable) MMColor.textPrimary else MMColor.textDisabled)
+                        }, contentAlignment = Alignment.Center) {
+                        Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.titleSmall,
+                            color = if (chosen) MMColor.paper else if (pickable) MMColor.textPrimary else MMColor.textDisabled)
+                    }
                 }
             } }
         }
-        TextButton({ window = window.expand() }) { Text(if (window.expanded) "Show two weeks" else "Show full month") }
-        Text(if (editingDate != null) "Choose one day for this session." else if (past) "Choose a day up to today and a time that has already passed." else if (single) "Choose one day." else "Choose any days up to a year ahead.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+        Box(
+            Modifier.fillMaxWidth().height(MMSpacing.tapTarget).clickable { window = window.expand() }
+                .semantics { contentDescription = if (window.expanded) "Show two weeks" else "Show whole month" },
+            contentAlignment = Alignment.Center,
+        ) { Box(Modifier.width(36.dp).height(4.dp).clip(CircleShape).background(MMColor.ink200)) }
+        if (elsewhere.isNotEmpty()) Text(
+            elsewhere.joinToString(prefix = "Also ") { (month, count) -> "$count in ${month.name.take(3).lowercase().replaceFirstChar(Char::uppercase)}" },
+            style = MaterialTheme.typography.bodySmall,
+            color = MMColor.textSecondary,
+        )
+        if (editingDate != null || single) Text("Choose one day.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
     }
 }

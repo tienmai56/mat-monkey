@@ -7,42 +7,76 @@ import java.util.UUID
 @Serializable data class ExtraSessionTime(val id: String = UUID.randomUUID().toString(), val date: String, val time: String)
 @Serializable data class PlanDraft(
     val intent: String = UUID.randomUUID().toString(), val title: String = "Jiu-Jitsu training", val gym: String = "", val note: String = "",
-    val date: String = LocalDate.now().plusDays(1).toString(), val time: String = "18:00", val privacy: String = "friends",
+    val date: String = LocalDate.now().plusDays(1).toString(), val time: String = "10:00", val privacy: String = "friends",
     val invited: Set<String> = emptySet(), val focus: List<TrainingFocus> = emptyList(),
     val dates: Set<String> = emptySet(), val past: Boolean = false, val locked: Boolean = false, val created: Map<String, String> = emptyMap(),
     val additional: List<ExtraSessionTime> = emptyList(), val originalSaved: Boolean = false,
     val intervalWeeks: Int = 0, val endsOn: String? = null, val oneOffDates: Set<String> = emptySet(),
+    val upcomingDates: Set<String> = emptySet(),
     val frozenStarts: Map<String, String> = emptyMap(), val frozenZone: String? = null, val editPayload: kotlinx.serialization.json.JsonObject? = null,
 ) {
     val submittedTitle get() = title.trim().ifBlank { "Jiu-Jitsu training" }
     /**
      * Rebase an unfinished creation draft when the civil day changed while it was
      * saved or open. Editing/locked retries keep their original dates; a new plan
-     * drops only out-of-range picks and falls back to tomorrow (or yesterday).
+     * drops only out-of-range picks. Upcoming plans intentionally keep an empty
+     * selection until the member chooses a day; past logs fall back to yesterday.
      */
     fun refreshed(today: LocalDate = LocalDate.now()): PlanDraft {
         if (locked) return this
-        val window = CalendarWindow(today, past)
-        fun valid(values: Set<String>): Set<String> = values.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
+        fun valid(values: Set<String>, forPast: Boolean = past): Set<String> {
+            val window = CalendarWindow(today, forPast)
+            return values.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
             .filter(window::contains).mapTo(linkedSetOf()) { it.toString() }
+        }
         val fallback = if (past) today.minusDays(1) else today.plusDays(1)
-        val kept = valid(dates.ifEmpty { setOf(date) }).ifEmpty { setOf(fallback.toString()) }
-        val normalized = if (intervalWeeks > 0) setOf(kept.min()) else kept
+        val kept = valid(dates)
+        val normalized = when {
+            kept.isEmpty() && past -> setOf(fallback.toString())
+            intervalWeeks > 0 && kept.isNotEmpty() -> setOf(kept.min())
+            else -> kept
+        }
         val restoredOneOff = valid(oneOffDates)
-        val start = normalized.min()
+        val restoredUpcoming = valid(upcomingDates, forPast = false)
+        val start = normalized.minOrNull() ?: fallback.toString()
         return copy(
             date = start,
             dates = normalized,
             oneOffDates = restoredOneOff,
+            upcomingDates = restoredUpcoming,
             endsOn = endsOn?.takeIf { runCatching { LocalDate.parse(it) >= LocalDate.parse(start) }.getOrDefault(false) },
         )
+    }
+    /** Keep upcoming picks while the past calendar temporarily owns `dates`. */
+    fun switched(toPast: Boolean, today: LocalDate = LocalDate.now()): PlanDraft {
+        if (past == toPast) return refreshed(today)
+        return if (toPast) {
+            val remembered = if (intervalWeeks > 0) oneOffDates.ifEmpty { dates } else dates
+            copy(
+                past = true,
+                date = today.minusDays(1).toString(),
+                dates = setOf(today.minusDays(1).toString()),
+                upcomingDates = remembered,
+                intervalWeeks = 0,
+                endsOn = null,
+                oneOffDates = emptySet(),
+            ).refreshed(today)
+        } else {
+            val restored = upcomingDates
+            copy(
+                past = false,
+                date = restored.minOrNull() ?: today.plusDays(1).toString(),
+                dates = restored,
+                upcomingDates = emptySet(),
+            ).refreshed(today)
+        }
     }
     fun repeating(weeks: Int): PlanDraft {
         require(weeks in setOf(0, 1, 2))
         require(!past || weeks == 0) { "Past training cannot repeat." }
-        val selected = dates.ifEmpty { setOf(date) }
+        val selected = dates
         return if (weeks == 0) copy(intervalWeeks = 0, endsOn = null, dates = oneOffDates.ifEmpty { selected }, oneOffDates = emptySet())
-        else copy(intervalWeeks = weeks, dates = setOf(selected.min()), oneOffDates = if (intervalWeeks == 0) selected else oneOffDates)
+        else copy(intervalWeeks = weeks, dates = selected.minOrNull()?.let(::setOf).orEmpty(), oneOffDates = if (intervalWeeks == 0) selected else oneOffDates)
     }
     fun schedules(zone: ZoneId): Map<String, String> {
         if (frozenStarts.isNotEmpty()) return frozenStarts
@@ -58,4 +92,14 @@ import java.util.UUID
         return starts.toMap()
     }
     fun frozen(zone: ZoneId) = copy(locked = true, frozenStarts = schedules(zone), frozenZone = zone.id)
+}
+
+object PlanTime {
+    private val presets = listOf(LocalTime.of(6, 30), LocalTime.of(12, 15), LocalTime.of(18, 0), LocalTime.of(19, 30))
+    fun allowed(value: String, latest: LocalTime?): Boolean = latest == null || runCatching { LocalTime.parse(value) <= latest }.getOrDefault(false)
+    fun fit(value: String, latest: LocalTime): String {
+        if (allowed(value, latest)) return value
+        return presets.lastOrNull { it <= latest }?.toString()
+            ?: latest.withMinute(latest.minute / 15 * 15).withSecond(0).withNano(0).toString()
+    }
 }

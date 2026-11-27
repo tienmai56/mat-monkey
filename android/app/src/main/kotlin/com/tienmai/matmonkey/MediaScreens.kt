@@ -26,7 +26,7 @@ import kotlinx.serialization.json.*
 import java.io.File
 import java.util.UUID
 
-@Composable fun MediaPicker(model: MatMonkeyViewModel, owner: String, paths: List<String>, onChange: (List<String>) -> Unit, singlePhoto: Boolean = false, maxItems: Int = SessionMedia.maxItems, onMediaError: ((String?) -> Unit)? = null, prepareGoalVideo: Boolean = false, compactAction: Boolean = false) {
+@Composable fun MediaPicker(model: MatMonkeyViewModel, owner: String, paths: List<String>, onChange: (List<String>) -> Unit, singlePhoto: Boolean = false, maxItems: Int = SessionMedia.maxItems, onMediaError: ((String?) -> Unit)? = null, prepareGoalVideo: Boolean = false, compactAction: Boolean = false, onImported: (List<String>) -> Unit = {}) {
     val context = LocalContext.current
     var importJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     DisposableEffect(owner) { onDispose { importJob?.cancel() } }
@@ -34,6 +34,7 @@ import java.util.UUID
     var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
     val currentPaths by rememberUpdatedState(paths)
     val currentChange by rememberUpdatedState(onChange)
+    val currentImported by rememberUpdatedState(onImported)
     val errorHandler by rememberUpdatedState(onMediaError)
     fun report(error: Exception) {
         if (error is kotlinx.coroutines.CancellationException) throw error
@@ -48,7 +49,8 @@ import java.util.UUID
                 try {
                     errorHandler?.invoke(null)
                     val imported = PhotoPipeline.import(context, Uri.fromFile(File(path)), owner).absolutePath
-                    if (model.owner.value == owner) currentChange(if (singlePhoto) listOf(imported) else currentPaths + imported)
+                    if (model.owner.value == owner) { currentImported(listOf(imported)); currentChange(if (singlePhoto) listOf(imported) else currentPaths + imported) }
+                    else File(imported).delete()
                 } catch (e: Exception) { report(e) }
                 finally { withContext(Dispatchers.IO) { File(path).delete() } }
             } else File(path).delete()
@@ -59,7 +61,8 @@ import java.util.UUID
             try {
                 errorHandler?.invoke(null)
                 val path = PhotoPipeline.import(context, uri, owner).absolutePath
-                if (model.owner.value == owner) currentChange(listOf(path))
+                if (model.owner.value == owner) { currentImported(listOf(path)); currentChange(listOf(path)) }
+                else File(path).delete()
             } catch (e: Exception) { report(e) }
         }
     }
@@ -85,7 +88,7 @@ import java.util.UUID
                 catch (e: Exception) { errors += if (e is IllegalArgumentException) e.message ?: "That media couldn't be read." else "That photo or video couldn't be read." }
             }
             preparing = null
-            if (model.owner.value == owner) currentChange(currentPaths + imported)
+            if (model.owner.value == owner) { currentImported(imported); currentChange(currentPaths + imported) }
             else imported.forEach { File(it).delete() }
             if (errors.isNotEmpty()) {
                 if (errorHandler != null) errorHandler?.invoke(errors.sorted().joinToString("\n"))

@@ -30,12 +30,63 @@ class RecentParityTests {
     @Test fun staleCreationDraftRebasesBeforeTheCalendarCanRejectSubmission() {
         val today = LocalDate.of(2026, 11, 23)
         val upcoming = PlanDraft(date = "2026-11-19", dates = setOf("2026-11-19")).refreshed(today)
-        assertEquals(setOf("2026-11-24"), upcoming.dates)
+        assertTrue(upcoming.dates.isEmpty())
+        assertEquals("2026-11-24", upcoming.date)
         assertTrue(upcoming.dates.all { CalendarWindow(today, false).contains(LocalDate.parse(it)) })
         val past = PlanDraft(date = "2026-11-25", dates = setOf("2026-11-25"), past = true).refreshed(today)
         assertEquals(setOf("2026-11-22"), past.dates)
         val retry = PlanDraft(date = "2026-11-19", dates = setOf("2026-11-19"), locked = true)
         assertEquals(retry, retry.refreshed(today))
+    }
+    @Test fun newPlansRequireAnExplicitUpcomingDayAndUseIosTimeDefaults() {
+        val today = LocalDate.of(2026, 11, 23)
+        val upcoming = PlanDraft().refreshed(today)
+        assertTrue(upcoming.dates.isEmpty())
+        assertEquals("10:00", upcoming.time)
+        val past = PlanDraft(past = true, time = "18:00").refreshed(today)
+        assertEquals(setOf("2026-11-22"), past.dates)
+        assertEquals("18:00", past.time)
+    }
+    @Test fun switchingToPastAndBackKeepsUpcomingMultiSelect() {
+        val today = LocalDate.of(2026, 11, 23)
+        val dates = setOf("2026-11-25", "2026-12-02")
+        val past = PlanDraft(dates = dates).switched(true, today)
+        assertEquals(setOf("2026-11-22"), past.dates)
+        assertEquals(dates, past.upcomingDates)
+        assertEquals(dates, past.switched(false, today).dates)
+    }
+    @Test fun pastTodayTimeFitsToLatestPresetOrQuarterHour() {
+        assertFalse(PlanTime.allowed("18:00", LocalTime.of(17, 45)))
+        assertEquals("12:15", PlanTime.fit("18:00", LocalTime.of(17, 45)))
+        assertEquals("06:15", PlanTime.fit("10:00", LocalTime.of(6, 20)))
+    }
+    @Test fun goalSaveNormalizesLinksDropsBlankDraftsAndPreservesOrdering() {
+        val old = LocalGoal(id = "old", title = "Old")
+        val edited = old.copy(title = "Edited")
+        val normalized = LocalGoal(
+            id = "new",
+            title = "  Half guard  ",
+            parts = listOf(
+                GoalPart(title = "", noteItems = listOf(GoalNote())),
+                GoalPart(title = "", noteItems = listOf(GoalNote(text = "  Underhook  ", links = listOf("youtube.com/watch?v=1")))),
+            ),
+        ).normalizedForSave()!!
+        assertEquals("Half guard", normalized.title)
+        assertEquals("Unnamed part", normalized.parts.single().title.ifBlank { "Unnamed part" })
+        assertEquals("Underhook", normalized.parts.single().noteItems.single().text)
+        assertEquals(listOf("https://youtube.com/watch?v=1"), normalized.parts.single().noteItems.single().links)
+        assertEquals(listOf("new", "old"), upsertGoal(listOf(old), normalized).map { it.id })
+        assertEquals(listOf("old"), upsertGoal(listOf(old), edited).map { it.id })
+    }
+    @Test fun goalStoreRoundTripsSessionLinksAndFindsTheNextPlannedSession() {
+        val goal = LocalGoal(id = "guard", title = "Guard retention")
+        val store = LocalGoalStore(listOf(goal), mapOf("later" to goal.id))
+        assertEquals(store, wireJson.decodeFromString<LocalGoalStore>(wireJson.encodeToString(LocalGoalStore.serializer(), store)))
+        val snapshot = SocialSnapshot(sessions = listOf(
+            jsonObject("id" to "soon", "organizer" to "me", "status" to "planned", "starts_at" to "2026-12-01T10:00:00Z"),
+            jsonObject("id" to "later", "organizer" to "me", "status" to "planned", "starts_at" to "2026-12-02T10:00:00Z"),
+        ))
+        assertEquals("later", snapshot.nextSessionForGoal("me", goal.id, store.sessionGoals, Instant.parse("2026-11-27T00:00:00Z"))?.id)
     }
     @Test fun recurringInvitationsRenderOnceAndKeepTheEarliestOccurrence() {
         val sessions = listOf(

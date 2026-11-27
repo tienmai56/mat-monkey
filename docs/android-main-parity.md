@@ -1,5 +1,13 @@
 # Android synchronization with main
 
+## November 27 Plan a training and Add a goal parity
+
+The production SwiftUI planning and goal workflows were audited against pinned main `097be1078087fea5e835c9968f31e35ee590b632`. Android now requires an explicit upcoming day, uses the iOS 10:00 AM / 6:00 PM defaults, preserves upcoming multi-selection when switching through the past-log mode, clamps today's past time, and matches the compact calendar, repeat sheet, ranked invite rail/search, location suggestions, join-mode tabs, focus-removal confirmation, and sticky contextual action. Repeat changes are staged until **Done**.
+
+Goals now add in the large rounded sheet, open from full-card targets into a dedicated detail route, protect unsaved changes, normalize reference links, confirm destructive note/part removal, and keep imported media private and durable. Planning from a goal stores a backward-compatible private local session-to-goal association so goal cards and detail can show the next relevant training. Sharing and deletion remain on the goal menu.
+
+This is an Android-only client change. Existing session, sharing, snapshot, and media contracts are reused; no schema, migration, RPC/command, Storage policy, Auth setting, or Edge Function deployment is required. Generated-token and whitespace checks pass. The full Gradle baseline passes with **135 JVM tests** (93 model, 25 network, 17 data), zero failures/errors/skips; app JVM remains `NO-SOURCE`. Staging lint has zero errors and 25 warnings. The staging APK assembles, verifies with APK Signature Scheme v2 and 16 KB ZIP alignment, and has SHA-256 `41f76ca25aa526966f8acad85f09319e8634ae728986c2fa220beb8326a49914`. Runtime acceptance remains incomplete because this managed host could not provide a usable ADB/device environment.
+
 ## November 23 quick-log offline and retry correction
 
 The Activity quick-log failure boundary was compared with production SwiftUI at Android base `d8f4e3021ce286dadeeae8c542851941d145dfdd`. iOS keeps the optimistic day entry while its idempotent save runs, does not force a full snapshot reload after each create/delete, and reports an actual save failure with the compact **Couldn't save training. Try again.** feedback. Android had been forcing a snapshot refresh after the command and promoting any transient refresh failure to the blocking **Couldn't finish that** dialog, even though cached Activity remained usable.

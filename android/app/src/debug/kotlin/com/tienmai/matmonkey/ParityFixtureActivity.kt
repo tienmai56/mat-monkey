@@ -101,7 +101,14 @@ class ParityFixtureActivity : ComponentActivity() {
                             "repeat" -> {
                                 var weeks by remember { mutableIntStateOf(0) }
                                 var end by remember { mutableStateOf<String?>(null) }
-                                RepeatRow(weeks, end, "2026-12-01", true, { weeks = it }, { end = it })
+                                RepeatRow(
+                                    weeks = weeks,
+                                    endsOn = end,
+                                    first = "2026-12-01",
+                                    time = "18:00",
+                                    enabled = true,
+                                    apply = { value, valueEnd -> weeks = value; end = valueEnd },
+                                )
                                 Text("Interval: $weeks")
                             }
                             "quick-log" -> {

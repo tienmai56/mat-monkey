@@ -331,6 +331,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         }
     }
     val goals = MutableStateFlow<List<LocalGoal>>(emptyList())
+    val sessionGoals = MutableStateFlow<Map<String, String>>(emptyMap())
     val monthReviewTopics = MutableStateFlow<Map<String, String>>(emptyMap())
     private val monthReviewTopicRequests = mutableSetOf<String>()
     val showOnboardingContacts = MutableStateFlow(false)
@@ -480,22 +481,70 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     suspend fun loadGoals() {
         val local = repository.draft("private-techniques")?.let { runCatching { wireJson.decodeFromString<PrivateTechniques>(it) }.getOrNull() } ?: PrivateTechniques()
         techniques.value = snapshot.value?.serverTechniques() ?: local
-        goals.value = repository.draft("local-goals")?.let { runCatching { wireJson.decodeFromString<List<LocalGoal>>(it) }.getOrNull() }.orEmpty()
+        val saved = repository.draft("local-goals")
+        val store = saved?.let { raw ->
+            runCatching { wireJson.decodeFromString<LocalGoalStore>(raw) }.getOrNull()
+                ?: runCatching { LocalGoalStore(wireJson.decodeFromString<List<LocalGoal>>(raw)) }.getOrNull()
+        } ?: LocalGoalStore()
+        goals.value = store.goals
+        sessionGoals.value = store.sessionGoals.filterValues { goalID -> store.goals.any { it.id == goalID } }
     }
     suspend fun saveGoals(value: List<LocalGoal>) {
         val uid = owner.value ?: return
+        val transient = value.flatMapTo(linkedSetOf()) { it.mediaPaths() }
         val durable = withContext(Dispatchers.IO) {
-            val root = java.io.File(app.noBackupFilesDir, "goals/$uid").apply { mkdirs() }
+            val root = java.io.File(app.noBackupFilesDir, "goals/$uid").apply { mkdirs() }.canonicalFile
             fun keep(path: String): String {
-                val file = java.io.File(path)
-                if (file.parentFile == root) return path
-                return java.io.File(root, file.name).also { target -> if (!target.exists()) file.copyTo(target) }.absolutePath
+                val file = java.io.File(path).canonicalFile
+                if (file.parentFile == root) return file.absolutePath
+                require(file.isFile) { "One of this goal's attachments is no longer available." }
+                val extension = file.extension.lowercase().ifBlank { if (SessionMedia.isVideo(path)) "mp4" else "jpg" }
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                file.inputStream().buffered().use { input ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        digest.update(buffer, 0, count)
+                    }
+                }
+                val hash = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                val target = java.io.File(root, "$hash.$extension")
+                if (!target.exists()) file.copyTo(target)
+                return target.absolutePath
             }
             value.map { goal -> goal.copy(parts = goal.parts.map { part -> part.copy(noteItems = part.noteItems.map { note -> note.copy(photos = note.photos.map(::keep), videos = note.videos.map(::keep)) }) }) }
         }
         require(owner.value == uid) { "Sign-in changed. Try again." }
-        repository.saveDraft("local-goals", wireJson.encodeToString(kotlinx.serialization.builtins.ListSerializer(LocalGoal.serializer()), durable))
+        val ids = durable.mapTo(hashSetOf()) { it.id }
+        val mapping = sessionGoals.value.filterValues(ids::contains)
+        persistGoalStore(durable, mapping)
         goals.value = durable
+        sessionGoals.value = mapping
+        withContext(Dispatchers.IO) {
+            val root = java.io.File(app.noBackupFilesDir, "goals/$uid").canonicalFile
+            val kept = durable.flatMapTo(hashSetOf()) { it.mediaPaths() }.mapTo(hashSetOf()) { java.io.File(it).canonicalPath }
+            root.listFiles().orEmpty().filter { it.canonicalPath !in kept }.forEach { it.delete() }
+            val imports = java.io.File(app.noBackupFilesDir, "photos/$uid").canonicalFile
+            transient.map { java.io.File(it) }.mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
+                .filter { it.parentFile == imports && it.canonicalPath !in kept }.forEach { it.delete() }
+        }
+    }
+    private suspend fun persistGoalStore(value: List<LocalGoal>, mapping: Map<String, String>) {
+        repository.saveDraft("local-goals", wireJson.encodeToString(LocalGoalStore.serializer(), LocalGoalStore(value, mapping)))
+    }
+    suspend fun attachGoalToSessions(goalID: String, sessionIDs: Collection<String>) {
+        if (sessionIDs.isEmpty() || goals.value.none { it.id == goalID }) return
+        val next = sessionGoals.value + sessionIDs.associateWith { goalID }
+        persistGoalStore(goals.value, next)
+        sessionGoals.value = next
+    }
+    fun discardGoalDraftMedia(uid: String, paths: Collection<String>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val root = java.io.File(app.noBackupFilesDir, "photos/$uid").canonicalFile
+            paths.map { java.io.File(it) }.mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
+                .filter { it.parentFile == root }.forEach { it.delete() }
+        }
     }
     fun monthReview(period: MonthReviewPeriod, value: SocialSnapshot, uid: String): MonthReview {
         val answer = when {
@@ -681,7 +730,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         return result
     }
     fun signOut() = run {
-        backgroundJobs.toList().forEach { it.cancel() }; goals.value = emptyList(); techniques.value = PrivateTechniques(); techniqueLog.value = null; undoLog.value = null; undoTraining.value = null; announcement.value = null
+        backgroundJobs.toList().forEach { it.cancel() }; goals.value = emptyList(); sessionGoals.value = emptyMap(); techniques.value = PrivateTechniques(); techniqueLog.value = null; undoLog.value = null; undoTraining.value = null; announcement.value = null
         val previous = owner.value
         if (previous != null) WorkManager.getInstance(app).cancelAllWorkByTag("account:$previous")
         repository.clearSession { PushCoordinator.unregister(app) }
@@ -690,7 +739,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         runCatching { CredentialManager.create(app).clearCredentialState(ClearCredentialStateRequest()) }
     }
     fun deleteAccount() = run {
-        backgroundJobs.toList().forEach { it.cancel() }; goals.value = emptyList(); techniques.value = PrivateTechniques(); techniqueLog.value = null; undoLog.value = null; undoTraining.value = null; announcement.value = null
+        backgroundJobs.toList().forEach { it.cancel() }; goals.value = emptyList(); sessionGoals.value = emptyMap(); techniques.value = PrivateTechniques(); techniqueLog.value = null; undoLog.value = null; undoTraining.value = null; announcement.value = null
         val previous = owner.value
         repository.clearSession(delete = true) { PushCoordinator.unregister(app) }
         if (previous != null) {

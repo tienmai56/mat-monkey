@@ -1,72 +1,187 @@
 package com.tienmai.matmonkey
 
 import android.app.TimePickerDialog
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tienmai.matmonkey.design.*
 import com.tienmai.matmonkey.model.*
 import java.time.LocalTime
+import java.time.Instant
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable fun SessionTimeChoices(time: String, enabled: Boolean, select: (String) -> Unit) {
+@Composable fun SessionTimeChoices(time: String, enabled: Boolean, latest: LocalTime? = null, select: (String) -> Unit) {
     val context = LocalContext.current
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         (listOf("06:30", "12:15", "18:00", "19:30") + time).distinct().forEach { value ->
-            MMChoiceChip(time == value, { select(value) }, LocalTime.parse(value).format(DateTimeFormatter.ofPattern("h:mm a")), enabled = enabled)
+            MMChoiceChip(time == value, { select(value) }, LocalTime.parse(value).format(DateTimeFormatter.ofPattern("h:mm a")), enabled = enabled && PlanTime.allowed(value, latest))
         }
         MMChoiceChip(false, {
             val value = LocalTime.parse(time)
-            TimePickerDialog(context, { _, h, m -> select(LocalTime.of(h, m).toString()) }, value.hour, value.minute, false).show()
+            TimePickerDialog(context, { _, h, m ->
+                val picked = LocalTime.of(h, m)
+                select(if (latest != null && picked > latest) PlanTime.fit(picked.toString(), latest) else picked.toString())
+            }, value.hour, value.minute, false).show()
         }, "Other", enabled = enabled)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun SessionInvitePicker(snapshot: SocialSnapshot, people: List<String>, invited: Set<String>, enabled: Boolean, select: (Set<String>) -> Unit) {
+@Composable fun SessionInvitePicker(snapshot: SocialSnapshot, owner: String, people: List<String>, invited: Set<String>, enabled: Boolean, select: (Set<String>) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
+    var focusSearch by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     if (people.isEmpty()) {
         Text("Follow friends to invite them here.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
         return
     }
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        people.take(8).forEach { id -> MMChoiceChip(id in invited, { select(if (id in invited) invited - id else invited + id) }, snapshot.name(id), enabled = enabled) }
+    val streaks = remember(snapshot.friendships, snapshot.credits, people, owner) { people.associateWith { inviteStreak(snapshot, owner, it) } }
+    val ranked = remember(people, invited, streaks, snapshot.sessions, snapshot.participants) {
+        people.distinct().sortedWith(
+            compareByDescending<String> { it in invited }
+                .thenByDescending { streaks[it] ?: 0 }
+                .thenByDescending { lastTrainingWith(snapshot, owner, it) }
+                .thenBy { snapshot.name(it).lowercase() },
+        )
     }
-    TextButton({ expanded = true }, enabled = enabled) { Text("Search / See all") }
-    if (expanded) ModalBottomSheet(onDismissRequest = { expanded = false }, containerColor = MMColor.bgApp) {
-        Column(Modifier.padding(16.dp)) {
-            MMInput(query, { query = it }, "Search training partners")
-            androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f, fill = false)) {
-                items(people.filter { snapshot.name(it).contains(query, true) || snapshot.person(it)?.text("username")?.contains(query, true) == true }.size) { index ->
-                    val id = people.filter { snapshot.name(it).contains(query, true) || snapshot.person(it)?.text("username")?.contains(query, true) == true }[index]
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Text(snapshot.name(id), Modifier.weight(1f))
-                        Checkbox(id in invited, { checked -> select(if (checked) invited + id else invited - id) }, enabled = enabled)
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(MMSpacing.space4)) {
+        if (people.size > 8) InviteUtilityTile("search", "Search") { focusSearch = true; expanded = true }
+        ranked.take(8).forEach { id ->
+            val picked = id in invited
+            Column(
+                Modifier.width(64.dp).clip(RoundedCornerShape(MMRadius.radiusMd)).clickable(enabled = enabled) { select(if (picked) invited - id else invited + id) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(MMSpacing.space2),
+            ) {
+                Box {
+                    MMAvatar(snapshot.name(id), Modifier.size(52.dp).then(if (picked) Modifier.border(2.dp, MMColor.accent, CircleShape) else Modifier))
+                    if (picked) Box(Modifier.align(Alignment.BottomEnd).size(20.dp).background(MMColor.accent, CircleShape), contentAlignment = Alignment.Center) {
+                        MMIcon("check", "${snapshot.name(id)} selected", Modifier.size(13.dp), MMColor.white)
+                    } else if ((streaks[id] ?: 0) > 0) Row(
+                        Modifier.align(Alignment.BottomEnd).background(MMColor.flame100, CircleShape).padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MMIcon("flame", null, Modifier.size(11.dp), MMColor.flame500)
+                        Text(streaks.getValue(id).toString(), style = MaterialTheme.typography.labelSmall, color = MMColor.flame500)
+                    }
+                }
+                Text(snapshot.name(id).substringBefore(' '), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (people.size > 8) InviteUtilityTile("plus", "+${people.size - 8}\nSee all") { focusSearch = false; expanded = true }
+    }
+    if (expanded) ModalBottomSheet(
+        onDismissRequest = { expanded = false; query = "" },
+        containerColor = MMColor.surfaceCard,
+        shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl),
+    ) {
+        val requester = remember { FocusRequester() }
+        LaunchedEffect(Unit) { if (focusSearch) requester.requestFocus() }
+        val matches = ranked.filter { id ->
+            val needle = query.trim().removePrefix("@").lowercase()
+            needle.isEmpty() || snapshot.name(id).lowercase().split(Regex("\\s+")).any { it.startsWith(needle) } ||
+                snapshot.person(id)?.text("username")?.lowercase()?.removePrefix("@")?.startsWith(needle) == true
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = MMSpacing.space7).padding(bottom = MMSpacing.space7), verticalArrangement = Arrangement.spacedBy(MMSpacing.space5)) {
+            Text("Invite friends", style = MaterialTheme.typography.headlineMedium)
+            MMInput(query, { query = it }, "Search training partners", Modifier.focusRequester(requester))
+            if (invited.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(MMSpacing.space3)) {
+                invited.sortedBy(snapshot::name).forEach { id ->
+                    Surface(onClick = { select(invited - id) }, shape = CircleShape, color = MMColor.ink900) {
+                        Row(Modifier.padding(horizontal = MMSpacing.space5, vertical = MMSpacing.space4), verticalAlignment = Alignment.CenterVertically) {
+                            Text(snapshot.name(id).substringBefore(' '), color = MMColor.white, style = MaterialTheme.typography.bodySmall)
+                            Spacer(Modifier.width(MMSpacing.space2)); MMIcon("x", "Remove ${snapshot.name(id)}", Modifier.size(13.dp), MMColor.white)
+                        }
                     }
                 }
             }
-            MMButton("Done", { expanded = false }, Modifier.fillMaxWidth(), primary = false)
+            Text(if (query.isBlank()) "${people.size} friends" else "${matches.size} matches", style = MaterialTheme.typography.titleSmall)
+            if (matches.isEmpty()) Column(Modifier.fillMaxWidth().padding(vertical = MMSpacing.space8), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("No friends by that name", style = MaterialTheme.typography.titleMedium)
+                Text("Only people who follow you show up here. Have them scan your code first.", color = MMColor.textSecondary, style = MaterialTheme.typography.bodySmall)
+            } else LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                items(matches, key = { it }) { id ->
+                    val picked = id in invited
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(enabled = enabled) { select(if (picked) invited - id else invited + id) },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(MMSpacing.space5),
+                    ) {
+                        MMAvatar(snapshot.name(id), Modifier.size(MMSpacing.tapTarget))
+                        Column(Modifier.weight(1f)) {
+                            Text(snapshot.name(id), style = MaterialTheme.typography.titleSmall)
+                            Text(if ((streaks[id] ?: 0) > 0) "${streaks[id]}-week streak" else snapshot.person(id)?.text("username")?.takeIf(String::isNotBlank)?.let { "@$it" } ?: "Training partner", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+                        }
+                        Checkbox(picked, { checked -> select(if (checked) invited + id else invited - id) }, colors = CheckboxDefaults.colors(checkedColor = MMColor.accent))
+                    }
+                }
+            }
+            val title = when (invited.size) { 0 -> "Done"; 1 -> "Add ${snapshot.name(invited.first()).substringBefore(' ')}"; else -> "Add ${invited.size} friends" }
+            MMButton(title, { expanded = false; query = "" }, Modifier.fillMaxWidth())
         }
     }
 }
 
-@Composable fun RepeatRow(weeks: Int, endsOn: String?, first: String, enabled: Boolean, change: (Int) -> Unit, end: (String?) -> Unit) {
-    var menu by remember { mutableStateOf(false) }
+@Composable private fun InviteUtilityTile(icon: String, label: String, action: () -> Unit) {
+    Surface(onClick = action, modifier = Modifier.width(64.dp).height(82.dp), shape = RoundedCornerShape(MMRadius.radiusMd), color = MMColor.paper2) {
+        Column(Modifier.padding(MMSpacing.space3), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            MMIcon(icon, null, Modifier.size(22.dp), MMColor.textSecondary)
+            Text(label, style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary, maxLines = 2)
+        }
+    }
+}
+
+private fun inviteStreak(snapshot: SocialSnapshot, owner: String, id: String): Int {
+    val friendship = snapshot.friendships.firstOrNull { setOf(it.text("a"), it.text("b")) == setOf(owner, id) } ?: return 0
+    val weeks = snapshot.credits.filter { it.text("friendship_id") == friendship.id }.map { it.text("week_start") }
+    val zone = runCatching { ZoneId.of(friendship.text("timezone")) }.getOrDefault(ZoneId.systemDefault())
+    val now = snapshot.server_time?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: Instant.now()
+    return StreakCalculator.calculate(weeks, zone.id, now).current
+}
+
+private fun lastTrainingWith(snapshot: SocialSnapshot, owner: String, id: String): Instant? {
+    val sessions = snapshot.sessions.associateBy { it.id }
+    val shared = snapshot.participants.groupBy { it.text("session_id") }.filterValues { rows ->
+        rows.any { it.text("user_id") == owner && it.text("rsvp") == "going" } && rows.any { it.text("user_id") == id && it.text("rsvp") == "going" }
+    }.keys
+    return shared.mapNotNull { sessions[it]?.instant("starts_at") }.filter { it <= Instant.now() }.maxOrNull()
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable fun RepeatRow(weeks: Int, endsOn: String?, first: String, time: String, enabled: Boolean, apply: (Int, String?) -> Unit) {
+    var sheet by remember { mutableStateOf(false) }
+    var pendingWeeks by remember { mutableIntStateOf(weeks) }
+    var pendingEnd by remember { mutableStateOf(endsOn) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    Box {
+    Column {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = MMSpacing.tapTarget).clickable(enabled = enabled) { menu = true },
+            Modifier.fillMaxWidth().heightIn(min = MMSpacing.tapTarget).clickable(enabled = enabled) {
+                pendingWeeks = weeks
+                pendingEnd = endsOn
+                sheet = true
+            },
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(MMSpacing.space5),
         ) {
             MMIcon("repeat-2", null, Modifier.size(22.dp))
             Text("Repeat", style = MaterialTheme.typography.titleSmall)
@@ -74,20 +189,58 @@ import java.time.format.DateTimeFormatter
             Text(when (weeks) { 1 -> "Every week"; 2 -> "Every 2 weeks"; else -> "Doesn't repeat" }, color = MMColor.textSecondary)
             MMIcon("chevron-right", null, Modifier.size(18.dp), MMColor.textSecondary)
         }
-        DropdownMenu(menu, { menu = false }) {
-            listOf(0 to "Doesn't repeat", 1 to "Every week", 2 to "Every 2 weeks").forEach { (value, label) ->
-                DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; change(value) })
-            }
+        if (weeks > 0) {
+            val start = runCatching { java.time.LocalDate.parse(first) }.getOrNull()
+            val weekday = start?.format(DateTimeFormatter.ofPattern("EEEE")) ?: "Selected day"
+            val clock = runCatching { LocalTime.parse(time).format(DateTimeFormatter.ofPattern("h:mm a")) }.getOrDefault(time)
+            Text("${weekday}s at $clock · ${endsOn?.let { "Until $it" } ?: "No end date"}", Modifier.padding(start = 34.dp), style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
         }
     }
-    if (weeks > 0) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        TextButton({
-            val initial = java.time.LocalDate.parse(endsOn ?: first)
-            android.app.DatePickerDialog(context, { _, y, m, d -> end(java.time.LocalDate.of(y, m + 1, d).toString()) }, initial.year, initial.monthValue - 1, initial.dayOfMonth).apply {
-                datePicker.minDate = java.time.LocalDate.parse(first).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-            }.show()
-        }, enabled = enabled) { Text(endsOn?.let { "Ends $it" } ?: "Add an end date (optional)") }
-        if (endsOn != null) TextButton({ end(null) }, enabled = enabled) { Text("Clear") }
+    if (sheet) ModalBottomSheet(
+        onDismissRequest = { sheet = false },
+        containerColor = MMColor.surfaceCard,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = MMSpacing.space7, vertical = MMSpacing.space6), verticalArrangement = Arrangement.spacedBy(MMSpacing.space5)) {
+            Text("Repeat training", style = MaterialTheme.typography.headlineMedium)
+            listOf(0 to "Doesn't repeat", 1 to "Every week", 2 to "Every 2 weeks").forEach { (value, label) ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = MMSpacing.tapTarget).clickable { pendingWeeks = value },
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    RadioButton(pendingWeeks == value, { pendingWeeks = value }, colors = RadioButtonDefaults.colors(selectedColor = MMColor.accent))
+                    Text(label, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+            if (pendingWeeks > 0) {
+                HorizontalDivider(color = MMColor.controlBorder)
+                Row(Modifier.fillMaxWidth().heightIn(min = MMSpacing.tapTarget), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("End on a date", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Switch(
+                        checked = pendingEnd != null,
+                        onCheckedChange = { checked -> pendingEnd = if (checked) java.time.LocalDate.parse(first).plusMonths(3).toString() else null },
+                        colors = SwitchDefaults.colors(checkedThumbColor = MMColor.white, checkedTrackColor = MMColor.accent),
+                    )
+                }
+                if (pendingEnd != null) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    TextButton({
+                        val initial = java.time.LocalDate.parse(pendingEnd ?: first)
+                        android.app.DatePickerDialog(context, { _, y, m, d -> pendingEnd = java.time.LocalDate.of(y, m + 1, d).toString() }, initial.year, initial.monthValue - 1, initial.dayOfMonth).apply {
+                            datePicker.minDate = java.time.LocalDate.parse(first).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                        }.show()
+                    }) { Text("Last training: $pendingEnd") }
+                }
+                Text(
+                    "One invitation covers the series. Accepting joins every future training. You can decline or delete one date, or stop all future repeats from Training.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MMColor.textSecondary,
+                )
+            }
+            MMButton("Done", {
+                apply(pendingWeeks, pendingEnd.takeIf { pendingWeeks > 0 })
+                sheet = false
+            }, Modifier.fillMaxWidth())
+        }
     }
 }
 
