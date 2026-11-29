@@ -1888,13 +1888,21 @@ final class AppModel {
     }
 
     /// Host only: calls one planned session off. Other repeats remain scheduled.
-    func deleteSession(_ id: String) {
-        guard findSession(id)?.organizer == "me" else { return }
+    func deleteSession(_ id: String, completion: @escaping (Bool) -> Void = { _ in }) {
+        guard let session = findSession(id), session.organizer == "me", !isCompleted(session) else {
+            completion(false)
+            return
+        }
         if isLive {
-            send("cancel_session", ["session_id": id], success: {
-                self.forgetGoal(forSession: id)
-                self.showToast("Session deleted")
-            })
+            guard let runtime else { completion(false); return }
+            Task {
+                let deleted = await runtime.perform("cancel_session", ["session_id": id])
+                if deleted {
+                    self.forgetGoal(forSession: id)
+                    self.showToast("Session deleted")
+                }
+                completion(deleted)
+            }
             return
         }
         upcoming.removeAll { $0.id == id }
@@ -1902,6 +1910,7 @@ final class AppModel {
         if toComplete?.id == id { toComplete = nil }
         forgetGoal(forSession: id)
         showToast("Session deleted")
+        completion(true)
     }
 
     /// Where an edit starts: the exact start when known, else the ticket's day and time this year.

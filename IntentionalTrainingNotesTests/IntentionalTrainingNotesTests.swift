@@ -1454,6 +1454,69 @@ final class MatMindLiveUITests: XCTestCase {
         XCTAssertFalse(ui.sharedSessionIDs.contains(host.id))
     }
 
+    func testDeletingPastPlanRemovesOnlyThatDateAndRequiresHost() throws {
+        let ui = AppModel(live: false)
+        var past = try XCTUnwrap(ui.findSession("s1"))
+        past.startsAt = Date().addingTimeInterval(-86400)
+        past.seriesID = "weekly-training"
+        let next = Session(id: "next-repeat", title: past.title, day: past.day,
+                           date: past.date, month: past.month, time: past.time, gym: past.gym,
+                           organizer: "me", people: past.people,
+                           startsAt: Date().addingTimeInterval(86400), seriesID: past.seriesID)
+        let guest = try XCTUnwrap(ui.findSession("s2"))
+        ui.upcoming = [past, next, guest]
+        ui.drafts = [past]
+        ui.toComplete = past
+        XCTAssertTrue(ui.trainingSessions(past: true).contains { $0.id == past.id })
+
+        var result: Bool?
+        ui.deleteSession(guest.id) { result = $0 }
+        XCTAssertEqual(result, false)
+        XCTAssertNotNil(ui.findSession(guest.id))
+        ui.deleteSession(past.id) { result = $0 }
+        XCTAssertEqual(result, true)
+        XCTAssertNil(ui.findSession(past.id))
+        XCTAssertFalse(ui.trainingSessions(past: true).contains { $0.id == past.id })
+        XCTAssertNil(ui.toComplete)
+        XCTAssertNotNil(ui.findSession(next.id), "Deleting one date must preserve its repeat schedule")
+        XCTAssertNil(ui.goal(forSession: past.id))
+
+        ui.completedSessions = [next]
+        ui.deleteSession(next.id) { result = $0 }
+        XCTAssertEqual(result, false, "Completed training must use its separate deletion flow")
+        XCTAssertNotNil(ui.findSession(next.id))
+    }
+
+    func testPastPlanDeletionReportsServerFailureAndAllowsRetry() async throws {
+        let ui = AppModel(live: true)
+        let samples = AppModel(live: false)
+        var past = try XCTUnwrap(samples.findSession("s1"))
+        past.startsAt = Date().addingTimeInterval(-86400)
+        ui.upcoming = [past]
+        let runtime = TrainingRuntimeStub()
+        ui.runtime = runtime
+        let failed = expectation(description: "Failed deletion reported")
+        runtime.command = { operation, payload in
+            XCTAssertEqual(operation, "cancel_session")
+            XCTAssertEqual(payload["session_id"] as? String, past.id)
+            return false
+        }
+        ui.deleteSession(past.id) { deleted in
+            XCTAssertFalse(deleted)
+            failed.fulfill()
+        }
+        await fulfillment(of: [failed], timeout: 2)
+        XCTAssertNotNil(ui.findSession(past.id), "A failed request keeps the plan available to retry")
+
+        let succeeded = expectation(description: "Successful deletion reported")
+        runtime.command = { _, _ in true }
+        ui.deleteSession(past.id) { deleted in
+            XCTAssertTrue(deleted)
+            succeeded.fulfill()
+        }
+        await fulfillment(of: [succeeded], timeout: 2)
+    }
+
     func testDidntTrainClearsTheSharePrompt() {
         let ui = AppModel(live: false)
         XCTAssertEqual(ui.readyToShare.map(\.id), ["c1"])

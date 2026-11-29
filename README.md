@@ -1,5 +1,7 @@
 # Mat Monkey iOS
 
+In **Training → Past**, organizers can open a planned session and tap the trash icon to **Delete session**. Confirmation removes only that session from everyone's schedule; other recurring dates stay saved. Details close only after a successful save, and failures can be retried. Completed sessions keep their existing deletion flow. This client change requires a new iOS build.
+
 **Delete completed training:** hosts can tap the trash icon in completed session details and confirm permanent deletion for everyone. The session, shared memory, all participant media records, comments, likes, invitations and streak credits are removed; stored files are queued for retryable cleanup. Requires the new migration, updated notification worker and a new iOS build. See [completed-session deletion](docs/completed-session-deletion.md).
 
 **Faster session sharing:** Training and session details prepare invitation links in the background, show immediate **Preparing share…** feedback, and reuse active links without a full app refresh. The backend migration is deployed to production; a new iOS build is required. See [sharing latency and validation](docs/session-sharing-latency.md).

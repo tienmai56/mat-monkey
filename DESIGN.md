@@ -28,6 +28,9 @@ Scanning a code and tapping Follow create the same mutual training-partner conne
 
 An invitation shows the host, the session title and the venue, with View details. Accept and Decline appear only on the full session page. View details opens the date and time, description, focus outline and guest list before answering. Viewing leaves the RSVP pending. Saved session photos and comments stay with the host and accepted guests until the memory is published; participant contributions then follow its shared post audience. Upcoming sessions appear only for the host and accepted guests; following alone does not grant invitation details. The one exception is a plan the host opens to their crew (link-visible): the host's training partners see it under **Open from your crew** in Activity and can open its details to join.
 
+### Delete past planned training
+In past planned-session details, the organizer sees a 44pt trash icon beside Edit and Share. It opens **Delete planned session?**, with destructive **Delete session** and **Keep session**. Explain that the plan comes off the relevant participants' schedules and other repeat dates stay saved. Disable repeat taps while saving. Close details only after success; a failed request leaves the plan available to retry. Guests cannot delete the plan.
+
 ### Delete completed training
 The host sees a 44pt trash icon beside Share in completed session details. It opens **Delete completed session?**, with destructive **Delete session** and **Keep session**. Explain that the session, everyone's photos, videos, comments and shared memory are permanently deleted, including its training-history and streak credit. Disable repeat taps while saving. Return to the previous screen only after success and show **Session deleted**; a failed request leaves the session available to retry. Other participants cannot delete the session. Independent quick logs and other recurring dates remain.
 
