@@ -574,9 +574,11 @@ struct SessionDetailScreen: View {
             }, trailing: {
                 if isOrganizer {
                     HStack(spacing: MMSpace.s2) {
-                        if mm.isCompleted(s) {
-                            MMIconButton("trash-2", label: "Delete completed session") { showDeleteSession = true }
-                                .disabled(deletingSession)
+                        if mm.isCompleted(s) || mm.trainingSessions(past: true).contains(where: { $0.id == s.id }) {
+                            MMIconButton("trash-2", label: mm.isCompleted(s) ? "Delete completed session" : "Delete planned session") {
+                                showDeleteSession = true
+                            }
+                            .disabled(deletingSession)
                         }
                         if !mm.isCompleted(s) {
                             MMButton("Edit session", variant: .ghost, size: .sm, iconLeft: "pencil") {
@@ -755,18 +757,32 @@ struct SessionDetailScreen: View {
             TrainingInvitationShareSheet(share: share)
                 .onAppear { preparingShare = false }
         }
-        .confirmationDialog("Delete completed session?", isPresented: $showDeleteSession, titleVisibility: .visible) {
+        .confirmationDialog(mm.isCompleted(s) ? "Delete completed session?" : "Delete planned session?",
+                            isPresented: $showDeleteSession, titleVisibility: .visible) {
             Button("Delete session", role: .destructive) {
                 deletingSession = true
-                Task {
-                    let deleted = await mm.deleteCompletedSession(s.id)
-                    deletingSession = false
-                    if deleted { mm.back() }
+                if mm.isCompleted(s) {
+                    Task {
+                        let deleted = await mm.deleteCompletedSession(s.id)
+                        deletingSession = false
+                        if deleted { mm.back() }
+                    }
+                } else {
+                    mm.deleteSession(s.id) { deleted in
+                        deletingSession = false
+                        if deleted { mm.back() }
+                    }
                 }
             }
             Button("Keep session", role: .cancel) {}
         } message: {
-            Text("This permanently deletes the session and everyone's photos, videos, comments and shared memory. It also removes this session from training history and streaks. This can't be undone.")
+            if mm.isCompleted(s) {
+                Text("This permanently deletes the session and everyone's photos, videos, comments and shared memory. It also removes this session from training history and streaks. This can't be undone.")
+            } else {
+                Text(s.people.count > 1
+                     ? "This planned session comes off everyone's schedule. Other sessions in a repeat schedule stay saved."
+                     : "This planned session comes off your schedule. Other sessions in a repeat schedule stay saved.")
+            }
         }
         .confirmationDialog("Remove your photo?", isPresented: Binding(get: { removingPhoto != nil }, set: { if !$0 { removingPhoto = nil } }),
                             titleVisibility: .visible, presenting: removingPhoto) { photo in
