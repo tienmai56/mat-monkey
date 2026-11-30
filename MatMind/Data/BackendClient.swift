@@ -83,6 +83,8 @@ struct SocialSnapshot: Codable, Equatable {
     var participant_photo_comments_available: Bool? = nil
     var session_photo_comments_available: Bool? = nil
     var photo_comments: [SocialRow]? = nil
+    /// Notes left when declining, scoped by the server: organizers get their guests', guests their own.
+    var decline_notes: [SocialRow]? = nil
     var quick_logs: [SocialRow]? = nil
     /// Optional rollout fields. A present `available` flag with nil techniques means
     /// this account has not migrated its device cache to the server yet.

@@ -93,7 +93,9 @@ Deno.serve(async (request: Request) => {
         const previous = devices.length ? await api(`notification_deliveries?notification_id=eq.${query(note.id)}&select=token`) : [];
         const done = new Set(previous.map((row: { token: string }) => row.token));
         const [actor] = note.actor ? await api(`profiles?id=eq.${query(note.actor)}&select=name`) : [];
-        const body = actor?.name ? `${actor.name} ${note.message}` : note.message;
+        const line = actor?.name ? `${actor.name} ${note.message}` : note.message;
+        // A decline note (or any other quote) follows the line, as it does in the app.
+        const body = note.quote ? `${line} · “${note.quote}”` : line;
         const failures: string[] = [];
         for (const device of devices) {
           if (done.has(device.token)) continue;
@@ -103,7 +105,7 @@ Deno.serve(async (request: Request) => {
             const data = { kind: note.kind, entity_id: note.entity_id || '', actor: note.actor || '', recipient: note.recipient, notification_id: note.id };
             if (provider === 'fcm') {
               const auth = await fcmAuthorization();
-              const invites = ['invite', 'joined', 'friend', 'goal_share'].includes(note.kind);
+              const invites = ['invite', 'joined', 'declined', 'friend', 'goal_share'].includes(note.kind);
               result = await fetch(`https://fcm.googleapis.com/v1/projects/${auth.project}/messages:send`, { method: 'POST', headers: { authorization: `Bearer ${auth.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ message: { token: device.token, notification: { title: note.title || 'Mat Monkey', body }, data, android: { priority: quiet ? 'NORMAL' : 'HIGH', collapse_key: job.id, notification: { channel_id: quiet ? 'session_reminders' : invites ? 'invites' : 'social', tag: job.id, click_action: 'OPEN_NOTIFICATION' } } } }) });
             } else if (provider === 'apns') {
               apns ??= apnsJWT();

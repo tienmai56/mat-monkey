@@ -207,6 +207,7 @@ class RecentParityTests {
     }
     @Test fun recurringCancellationNotificationsRouteToTraining() {
         assertTrue("session_cancelled" in NotificationPolicy.trainingKinds)
+        assertTrue("A decline opens the session", "declined" in NotificationPolicy.trainingKinds)
         assertFalse("open_mat_cancelled" in NotificationPolicy.trainingKinds)
         assertFalse("goal_update" in NotificationPolicy.trainingKinds)
     }

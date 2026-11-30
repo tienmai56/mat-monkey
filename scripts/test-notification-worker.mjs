@@ -24,9 +24,12 @@ for (const note of [
   { kind: 'comment', entity_id: 'post-id', message: 'commented on a memory you commented on' },
   { kind: 'mention', entity_id: 'post-id', message: 'mentioned you in a comment' },
   { kind: 'goal_update', entity_id: 'goal-id', message: 'updated Single leg finish' },
+  // A decline carries the guest's optional note as its quote, after the line.
+  { kind: 'declined', entity_id: 'session-id', message: "can't make Open mat", quote: 'Nursing an injury.' },
+  { kind: 'declined', entity_id: 'session-id', message: "can't make Open mat", quote: null },
 ]) {
  for (const enabled of [true, false]) {
-  test(`${note.kind} push ${enabled ? 'delivers with the entity to open' : 'respects disabled notifications'}`, async t => {
+  test(`${note.kind}${note.quote ? ' with a quote' : ''} push ${enabled ? 'delivers with the entity to open' : 'respects disabled notifications'}`, async t => {
     let pushes = 0;
     let deviceReads = 0;
     let delivered = false;
@@ -40,7 +43,7 @@ for (const note of [
         assert.equal(payload.kind, note.kind);
         assert.equal(payload.entity_id, note.entity_id);
         assert.equal(payload.aps['thread-id'], note.kind);
-        assert.equal(payload.aps.alert.body, `Sarah ${note.message}`);
+        assert.equal(payload.aps.alert.body, note.quote ? `Sarah ${note.message} · “${note.quote}”` : `Sarah ${note.message}`);
         return new Response(null, { status: 200 });
       }
       switch (pathname) {

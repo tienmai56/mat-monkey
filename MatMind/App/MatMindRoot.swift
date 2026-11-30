@@ -450,6 +450,11 @@ final class LiveMatMindRuntime: AppRuntime {
         }
         var seenSessions = Set<String>()
         mediaSessionRows = [:]
+        // Keyed "session|user" with cloud ids; only rows the server lets this account read arrive.
+        var declineNotes: [String: String] = [:]
+        for row in model.snapshot.decline_notes ?? [] where !row.text("note").isEmpty {
+            declineNotes[row.text("session_id") + "|" + row.text("user_id")] = row.text("note")
+        }
         func sessionValue(_ row: SocialRow) -> Session {
             mediaSessionRows[row.id] = row
             let date = row.date("starts_at") ?? Date()
@@ -458,7 +463,11 @@ final class LiveMatMindRuntime: AppRuntime {
             return Session(id: row.id, title: row.text("title"), day: dateText(date, "EEE"), date: Int(dateText(date, "d")) ?? 1,
                            month: dateText(date, "MMM"), time: dateText(date, "h:mm a"), gym: row.text("venue"), organizer: localID(row.text("organizer")),
                            privacy: Privacy(rawValue: row.text("join_mode")) ?? .friends,
-                           people: model.attendees(row.id).map { Attendee(id: localID($0.text("user_id")), status: RSVP(rawValue: $0.text("rsvp")) ?? .invited, attended: $0.flag("attended")) },
+                           people: model.attendees(row.id).map { guest in
+                               let note = declineNotes[row.id + "|" + guest.text("user_id")]
+                               return Attendee(id: localID(guest.text("user_id")), status: RSVP(rawValue: guest.text("rsvp")) ?? .invited, attended: guest.flag("attended"),
+                                               declineNote: guest.text("rsvp") == "declined" ? note : nil)
+                           },
                            note: content.note.isEmpty ? nil : content.note, focusItems: content.focus, startsAt: date,
                            photos: media.sources,
                            photoContributions: media.contributions, mediaLoading: media.loading, usesMediaGallery: media.usesGallery,
@@ -596,10 +605,12 @@ final class LiveMatMindRuntime: AppRuntime {
         ui.notifications = model.snapshot.notifications.filter { $0.text("kind") != "session_today" }.map { row in
             let kind = AppNotification.Kind(rawValue: row.text("kind")) ?? .published
             // Open mat reviews carry a headline (title) and the admin's note (message).
+            // Other rows (a decline note) carry their quote separately.
+            let quote = kind.isOpenMat ? row.text("message") : row.text("quote")
             return AppNotification(id: row.id, kind: kind,
                             who: localID(row.text("actor")), session: row.text("entity_id"),
                             text: kind.isOpenMat ? row.text("title") : row.text("message"),
-                            quote: kind.isOpenMat && !row.text("message").isEmpty ? row.text("message") : nil,
+                            quote: quote.isEmpty ? nil : quote,
                             time: RelativeDateTimeFormatter().localizedString(for: row.date("created_at") ?? Date(), relativeTo: Date()), unread: row.text("read_at").isEmpty)
         }
     }

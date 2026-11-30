@@ -414,7 +414,7 @@ final class IntentionalTrainingNotesTests: XCTestCase {
     func testNotificationDestinationsUseTheirOwnEntityIDs() {
         let cases: [(AppNotification.Kind, Route)] = [
             (.invite, .session(id: "target")), (.joined, .session(id: "target")),
-            (.sessionPhoto, .session(id: "target")),
+            (.declined, .session(id: "target")), (.sessionPhoto, .session(id: "target")),
             (.comment, .post(id: "target")), (.published, .post(id: "target")),
             (.like, .post(id: "target")), (.mention, .post(id: "target")),
             (.friend, .friend(id: "actor")), (.goalShare, .sharedGoal(id: "target")),
@@ -618,6 +618,61 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         XCTAssertEqual(ui.findSession(invitation.id)?.status(of: "me"), .going)
         ui.rsvp(invitation.id, .declined)
         XCTAssertFalse(ui.plannedSessions.contains { $0.id == invitation.id })
+    }
+
+    @MainActor
+    func testDecliningWithANoteKeepsItForTheOrganizer() throws {
+        let ui = AppModel(live: false)
+        func mine() -> Attendee? { ui.findSession("s2")?.people.first { $0.id == "me" } }
+        ui.rsvp("s2", .declined, note: "  Nursing an injury.  ")
+        XCTAssertEqual(mine()?.status, .declined)
+        XCTAssertEqual(mine()?.declineNote, "Nursing an injury.", "The note is trimmed")
+        XCTAssertEqual(ui.toast?.message, "Declined. Jamie got your note.")
+
+        ui.rsvp("s2", .going)
+        XCTAssertNil(mine()?.declineNote, "Accepting retires the note")
+
+        ui.rsvp("s2", .declined, note: "   ")
+        XCTAssertNil(mine()?.declineNote, "A blank note isn't kept")
+        XCTAssertEqual(ui.toast?.message, "Declined. No hard feelings.")
+
+        ui.rsvp("s2", .declined, note: String(repeating: "x", count: AppModel.declineNoteLimit + 20))
+        XCTAssertEqual(mine()?.declineNote?.count, AppModel.declineNoteLimit, "Notes stop at the server's limit")
+    }
+
+    @MainActor
+    func testLiveSyncShowsDeclineNotesToTheOrganizer() throws {
+        let json = #"""
+        {"profiles":[{"id":"me-id","name":"Jamie Cole","belt":"brown","stripes":1,"gym":"North Shore Grappling","username":"jamie"},
+                     {"id":"lena-id","name":"Lena Park","belt":"white","stripes":1,"gym":"Tidewater BJJ","username":"lena"},
+                     {"id":"marco-id","name":"Marco Silva","belt":"black","stripes":2,"gym":"Harbor Jiu-Jitsu","username":"marco"}],
+         "friendships":[],
+         "sessions":[{"id":"s-cloud","organizer":"me-id","title":"Leg-lock study group","starts_at":"2099-01-06T19:30:00Z","timezone":"UTC",
+                      "venue":"North Shore Grappling","status":"planned","join_mode":"friends","note":"","version":1}],
+         "participants":[{"session_id":"s-cloud","user_id":"me-id","rsvp":"going","attended":false},
+                         {"session_id":"s-cloud","user_id":"lena-id","rsvp":"declined","attended":false},
+                         {"session_id":"s-cloud","user_id":"marco-id","rsvp":"going","attended":false}],
+         "posts":[],"tags":[],"likes":[],"comments":[],"credits":[],"media":[],
+         "notifications":[{"id":"decline-note","recipient":"me-id","actor":"lena-id","kind":"declined","entity_id":"s-cloud",
+                           "message":"can't make Leg-lock study group","quote":"Nursing an injury.","created_at":"2026-11-04T10:00:00Z"}],
+         "decline_notes":[{"session_id":"s-cloud","user_id":"lena-id","note":"Nursing an injury."},
+                          {"session_id":"s-cloud","user_id":"marco-id","note":"Stale note from an earlier decline"}]}
+        """#
+        let model = SocialAppModel(backend: BackendClient(configuration: nil, loadCredential: { nil }, saveCredential: { _ in }))
+        model.userID = "me-id"
+        model.snapshot = try JSONDecoder().decode(SocialSnapshot.self, from: Data(json.utf8))
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
+        runtime.sync()
+
+        let session = try XCTUnwrap(ui.findSession("s-cloud"))
+        XCTAssertEqual(session.people.first { $0.id == "lena-id" }?.declineNote, "Nursing an injury.")
+        XCTAssertNil(session.people.first { $0.id == "marco-id" }?.declineNote, "Only a declined guest shows a note")
+        let note = try XCTUnwrap(ui.notifications.first)
+        XCTAssertEqual(note.kind, .declined)
+        XCTAssertEqual(note.text, "can't make Leg-lock study group")
+        XCTAssertEqual(note.quote, "Nursing an injury.")
+        XCTAssertEqual(note.destination, .session(id: "s-cloud"))
     }
 
     @MainActor

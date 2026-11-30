@@ -1028,6 +1028,7 @@ private struct NotificationRow: View {
         switch note.kind {
         case .invite, .sessionToday: ("calendar", MMColor.accent)
         case .joined: ("user-check", MMColor.mint500)
+        case .declined: ("user-minus", MMColor.ink500)
         case .comment, .mention: ("message-circle", MMColor.sky500)
         case .published, .sessionPhoto: ("images", MMColor.plum500)
         case .like: ("heart", MMColor.coral500)
@@ -1084,6 +1085,12 @@ private struct NotificationRow: View {
                         let going = s.status(of: "me") == .going
                         MMBadge(going ? "You're going" : "Declined", variant: going ? .success : .neutral, dot: true)
                             .padding(.top, 8)
+                    }
+                } else if note.kind == .declined, let s = session {
+                    // "Lena can't make Saturday open mat" and the note she left, if any.
+                    message(from: p, runs: [.body("can't make ", 15), .body(s.title, 15, .bold)])
+                    if let quote = note.quote {
+                        Text("“\(quote)”").mmFont(.body, 14).foregroundStyle(MMColor.textSecondary).padding(.top, 4)
                     }
                 } else {
                     message(from: p, runs: [.body(note.kind == .invite ? "invited you to train" : note.text, 15)])

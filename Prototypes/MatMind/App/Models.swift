@@ -129,6 +129,8 @@ struct Attendee: Hashable {
     var id: String
     var status: RSVP
     var attended: Bool = false
+    /// The optional note left when declining. Only the organizer (and its author) has it.
+    var declineNote: String? = nil
 }
 
 enum TrainingCompletionStatus: String {
@@ -183,11 +185,14 @@ struct Session: Identifiable, Hashable {
 
     func status(of id: String) -> RSVP? { people.first { $0.id == id }?.status }
 
-    mutating func set(_ id: String, _ status: RSVP) {
+    /// A decline can carry a note for the organizer; any other answer clears it.
+    mutating func set(_ id: String, _ status: RSVP, declineNote: String? = nil) {
+        let note = status == .declined ? declineNote : nil
         if let i = people.firstIndex(where: { $0.id == id }) {
             people[i].status = status
+            people[i].declineNote = note
         } else {
-            people.append(Attendee(id: id, status: status))
+            people.append(Attendee(id: id, status: status, declineNote: note))
         }
     }
 
@@ -209,6 +214,8 @@ struct TrainingInvitation: Identifiable, Hashable {
 struct AppNotification: Identifiable, Hashable {
     enum Kind: String {
         case invite, joined, comment, published, like, friend, mention
+        /// A guest can't make your session; `session` holds its id and `quote` their optional note.
+        case declined
         /// A participant posted a photo; `session` holds the session's id.
         case sessionPhoto = "session_photo"
         /// Someone shared a goal with you; `session` holds the shared goal's id.
@@ -252,7 +259,7 @@ struct AppNotification: Identifiable, Hashable {
     static func destination(kind: Kind, entityID: String?) -> Route? {
         guard let id = entityID, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         switch kind {
-        case .invite, .joined, .sessionPhoto, .sessionToday, .sessionCancelled: return .session(id: id)
+        case .invite, .joined, .declined, .sessionPhoto, .sessionToday, .sessionCancelled: return .session(id: id)
         case .comment, .published, .like, .mention: return .post(id: id)
         case .friend: return .friend(id: id)
         case .goalShare, .goalUpdate: return .sharedGoal(id: id)
