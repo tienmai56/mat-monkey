@@ -5,6 +5,7 @@ import UIKit
 private struct LegacyTrainingInvitationCard: View {
     @Environment(AppModel.self) private var mm
     let invitation: TrainingInvitation
+    @State private var showDecline = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -16,13 +17,81 @@ private struct LegacyTrainingInvitationCard: View {
             Text("Details aren't available yet. Try again later.")
                 .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
             HStack(spacing: 8) {
-                MMButton("Decline", variant: .secondary, size: .sm, fullWidth: true) { mm.rsvp(invitation.id, .declined) }
+                MMButton("Decline", variant: .secondary, size: .sm, fullWidth: true) { showDecline = true }
                 MMButton("Accept", size: .sm, iconLeft: "check", fullWidth: true) { mm.rsvp(invitation.id, .going) }
             }
             .disabled(mm.busy)
         }
         .padding(16)
         .mmCardSurface(radius: 22)
+        .declineInvitationSheet(isPresented: $showDecline, sessionID: invitation.id,
+                                hostName: mm.person(invitation.organizer).firstName)
+    }
+}
+
+/// Declining an invitation (or saying Can't make it) asks for an optional note the
+/// organizer alone sees: "Note for Jamie", starter chips, then Decline.
+private struct DeclineInvitationSheet: ViewModifier {
+    @Environment(AppModel.self) private var mm
+    @Binding var isPresented: Bool
+    let sessionID: String
+    let hostName: String
+    var onDeclined: () -> Void
+
+    @State private var note = ""
+    @State private var declined = false
+
+    private static let starters = ["Can't make the time", "Nursing an injury", "Next one for sure"]
+
+    private var hasNote: Bool { !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    func body(content: Content) -> some View {
+        content
+            .mmSheet(isPresented: $isPresented, title: "Note for \(hostName)") {
+                VStack(alignment: .leading, spacing: MMSpace.s5) {
+                    MMTextField(placeholder: "Anything \(hostName) should know?", text: $note,
+                                hint: "Optional. Only \(hostName) sees it.", multiline: true, rows: 3)
+                    MMFlowLayout(spacing: MMSpace.s4, lineSpacing: MMSpace.s4) {
+                        ForEach(Self.starters, id: \.self) { starter in
+                            MMTag(starter, selected: note.contains(starter), size: .sm) { add(starter) }
+                                .accessibilityHint("Adds it to your note")
+                        }
+                    }
+                }
+            } actions: {
+                MMButton(hasNote ? "Decline & send note" : "Decline", fullWidth: true) {
+                    declined = true
+                    mm.rsvp(sessionID, .declined, note: note)
+                    isPresented = false
+                }
+                .disabled(mm.busy)
+            }
+            .onChange(of: note) { _, value in
+                if value.count > AppModel.declineNoteLimit { note = String(value.prefix(AppModel.declineNoteLimit)) }
+            }
+            .onChange(of: isPresented) { _, open in
+                if open {
+                    note = ""
+                    declined = false
+                } else if declined {
+                    declined = false
+                    onDeclined()
+                }
+            }
+    }
+
+    /// A starter phrase lands at the end of the note, once.
+    private func add(_ starter: String) {
+        guard !note.contains(starter) else { return }
+        let base = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        note = (base.isEmpty ? "" : base + " ") + starter + ". "
+    }
+}
+
+extension View {
+    fileprivate func declineInvitationSheet(isPresented: Binding<Bool>, sessionID: String, hostName: String,
+                                            onDeclined: @escaping () -> Void = {}) -> some View {
+        modifier(DeclineInvitationSheet(isPresented: isPresented, sessionID: sessionID, hostName: hostName, onDeclined: onDeclined))
     }
 }
 
@@ -492,6 +561,7 @@ struct SessionDetailScreen: View {
     @State private var removingPhoto: SessionPhoto?
     @State private var removing = false
     @State private var invitationChecked = false
+    @State private var showDecline = false
     private var pickableGoals: [MatGoal] {
         mm.goals.filter { !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
@@ -656,13 +726,25 @@ struct SessionDetailScreen: View {
                     .padding(.bottom, 10)
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
-                        AttendeeRow(session: s, attendee: row, canRemove: isOrganizer && row.id != "me", divider: i < rows.count - 1)
+                        AttendeeRow(session: s, attendee: row, canRemove: isOrganizer && row.id != "me",
+                                    showsDeclineNote: isOrganizer, divider: i < rows.count - 1)
                     }
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 4)
                 .mmCardSurface(radius: 22)
                 .animation(MMMotion.bounce(), value: rows.map(\.id))
+                let notes = isOrganizer ? rows.filter { $0.status == .declined && $0.declineNote != nil } : []
+                if !notes.isEmpty {
+                    HStack(spacing: 6) {
+                        MMIcon("lock", size: 14, color: MMColor.textTertiary)
+                        Text(notes.count == 1 ? "Only you can see \(mm.person(notes[0].id).firstName)'s note." : "Only you can see these notes.")
+                            .mmFont(.body, 13, lineHeight: 1.3)
+                            .foregroundStyle(MMColor.textTertiary)
+                    }
+                    .padding(.horizontal, 4)
+                    .padding(.top, 10)
+                }
                 Color.clear.frame(height: 16)
             }
             .padding(.horizontal, 16)
@@ -718,10 +800,7 @@ struct SessionDetailScreen: View {
             } else if mine == .invited || mine == .declined {
                 HStack(spacing: 8) {
                     if mine == .invited {
-                        MMButton("Decline", variant: .secondary, fullWidth: true) {
-                            mm.rsvp(s.id, .declined)
-                            mm.back()
-                        }
+                        MMButton("Decline", variant: .secondary, fullWidth: true) { showDecline = true }
                     } else {
                         MMBadge("Declined", variant: .neutral)
                     }
@@ -731,10 +810,7 @@ struct SessionDetailScreen: View {
             } else if mine == .going {
                 HStack(spacing: 8) {
                     MMBadge("You're going", variant: .success, dot: true, height: 34, fontSize: 14, paddingX: 14)
-                    MMButton("Can't make it", variant: .ghost, size: .sm) {
-                        mm.rsvp(s.id, .declined)
-                        mm.back()
-                    }
+                    MMButton("Can't make it", variant: .ghost, size: .sm) { showDecline = true }
                 }
                 .frame(maxWidth: .infinity)
             } else if s.privacy == .link && mm.startDate(of: s) > Date() {
@@ -744,6 +820,8 @@ struct SessionDetailScreen: View {
         .sheet(item: $editingSession) { session in
             MatSessionEditorSheet(session: session, startsAt: mm.startDate(of: session))
         }
+        .declineInvitationSheet(isPresented: $showDecline, sessionID: s.id,
+                                hostName: mm.person(s.organizer).firstName) { mm.back() }
         .sheet(item: $photoDraft) { draft in
             ParticipantPhotoComposer(draft: draft)
                 .presentationDetents([.large])
@@ -1011,6 +1089,8 @@ private struct AttendeeRow: View {
     let session: Session
     let attendee: Attendee
     let canRemove: Bool
+    /// The organizer sees the note a guest left when declining.
+    var showsDeclineNote = false
     let divider: Bool
 
     @State private var joined = false
@@ -1019,23 +1099,43 @@ private struct AttendeeRow: View {
         let p = mm.person(attendee.id)
         let badge = attendee.status.badge
         let isFresh = mm.fresh == session.id + attendee.id
-        HStack(spacing: 12) {
-            PersonProfileButton(person: p) {
-                HStack(spacing: 12) {
-                    MMAvatar(name: p.name, photo: p.photo, size: 40, belt: p.belt, ring: .white)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(attendee.id == "me" ? "You" : p.name).mmFont(.body, 15, .bold).foregroundStyle(MMColor.textPrimary)
-                            .mmMonkey(p.monkey, size: 18)
-                        Text(attendee.id == session.organizer ? "Organizer" : p.gym).mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
+        VStack(alignment: .leading, spacing: MMSpace.s4) {
+            HStack(spacing: 12) {
+                PersonProfileButton(person: p) {
+                    HStack(spacing: 12) {
+                        MMAvatar(name: p.name, photo: p.photo, size: 40, belt: p.belt, ring: .white)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(attendee.id == "me" ? "You" : p.name).mmFont(.body, 15, .bold).foregroundStyle(MMColor.textPrimary)
+                                .mmMonkey(p.monkey, size: 18)
+                            Text(attendee.id == session.organizer ? "Organizer" : p.gym).mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                MMBadge(badge.label, variant: badge.variant)
+                    .contentTransition(.opacity)
+                if canRemove {
+                    MMIconButton("x", size: 32, label: "Remove \(p.name)") { mm.removeParticipant(session.id, attendee.id) }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            MMBadge(badge.label, variant: badge.variant)
-                .contentTransition(.opacity)
-            if canRemove {
-                MMIconButton("x", size: 32, label: "Remove \(p.name)") { mm.removeParticipant(session.id, attendee.id) }
+            if showsDeclineNote, attendee.status == .declined, let note = attendee.declineNote {
+                HStack(alignment: .top, spacing: MMSpace.s4) {
+                    MMIcon("message-circle", size: 16, color: MMColor.textTertiary)
+                        .padding(.top, 2)
+                    Text("“\(note)”")
+                        .mmFont(.body, 14, lineHeight: 1.4)
+                        .foregroundStyle(MMColor.ink700)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: MMRadius.md, style: .continuous).fill(MMColor.surfaceSunken))
+                // Aligned under the name: 40pt avatar + 12pt gap.
+                .padding(.leading, 52)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(p.firstName)'s note: \(note)")
             }
         }
         .padding(.vertical, 10)

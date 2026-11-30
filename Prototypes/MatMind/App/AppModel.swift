@@ -1333,13 +1333,24 @@ final class AppModel {
         showToast("You're off that post. It's gone from your profile.")
     }
 
-    func rsvp(_ sessionID: String, _ status: RSVP) {
+    /// Longest note a guest can leave the organizer when declining (the server enforces it too).
+    static let declineNoteLimit = 200
+
+    /// `note` is only sent when declining; blank notes are dropped.
+    func rsvp(_ sessionID: String, _ status: RSVP, note: String? = nil) {
+        let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let declineNote = status == .declined && !trimmed.isEmpty ? String(trimmed.prefix(Self.declineNoteLimit)) : nil
+        let host = (findSession(sessionID)?.organizer ?? trainingInvitations.first { $0.id == sessionID }?.organizer).map { person($0).firstName }
+        let declinedToast = declineNote != nil ? host.map { "Declined. \($0) got your note." } ?? "Declined. Your note is on its way." : "Declined. No hard feelings."
         if isLive, let runtime {
             Task {
-                let saved = await runtime.perform("set_rsvp", ["session_id": sessionID, "rsvp": status.rawValue])
+                var payload: [String: Any] = ["session_id": sessionID, "rsvp": status.rawValue]
+                if let declineNote { payload["note"] = declineNote }
+                let saved = await runtime.perform("set_rsvp", payload)
                 // The organizer can delete the invitation after this screen was checked.
                 // Refresh a rejected RSVP so stale controls immediately become unavailable.
                 if !saved { await runtime.refreshTrainingInvitation(sessionID) }
+                else if status == .declined { showToast(declinedToast) }
             }
             return
         }
@@ -1352,7 +1363,7 @@ final class AppModel {
         // Joining a friend's open session from Activity makes it one of your plans.
         let opened = discoverableSessions.firstIndex { $0.id == sessionID }.map { discoverableSessions.remove(at: $0) }
         if let opened, status == .going { upcoming.append(opened) }
-        updateSession(sessionID) { $0.set("me", status) }
+        updateSession(sessionID) { $0.set("me", status, declineNote: declineNote) }
         if let acceptedSeries {
             for i in upcoming.indices where upcoming[i].seriesID == acceptedSeries {
                 upcoming[i].set("me", .going)
@@ -1367,7 +1378,7 @@ final class AppModel {
                 showToast("You're in. See you on the mat.", .success)
             }
         } else {
-            showToast("Declined. No hard feelings.")
+            showToast(declinedToast)
         }
     }
 

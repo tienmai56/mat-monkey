@@ -6,6 +6,8 @@ In **Training → Past**, organizers can open a planned session and tap the tras
 
 **Faster session sharing:** Training and session details prepare invitation links in the background, show immediate **Preparing share…** feedback, and reuse active links without a full app refresh. The backend migration is deployed to production; a new iOS build is required. See [sharing latency and validation](docs/session-sharing-latency.md).
 
+**Decline with a note:** declining a training invitation (or tapping **Can't make it**) opens a **Note for {host}** sheet with an optional note and three starter tags. The organizer gets a "can't make {title}" notification with the note quoted, and sees it beside the guest in Who's coming; other guests see only Declined. Apply `20261130120000_decline_notes.sql` and redeploy the `notification-worker` function before shipping the client (neither is deployed by this change). This client change requires a new iOS build. See DESIGN.md › Declining with a note.
+
 **Training stamp counts:** Stats → Activity and Home’s quick training log both count quick logs plus confirmed attendance. Home’s current-week badge now includes confirmed sessions too. Sharing a post never adds another session, and backdated logs stamp the selected day. This client fix requires a new iOS build.
 
 **Product insights:** a private onboarding, weekly engagement and feature-adoption dashboard is available at [Mat Monkey Insights](https://mat-monkey-insights.maiphuongthuytien98.chatgpt.site/). The telemetry migrations and 180-day cleanup are deployed; opt-in client collection requires the updated iOS build. See [collection, metrics and rollout](docs/product-telemetry.md).

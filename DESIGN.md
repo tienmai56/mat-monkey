@@ -248,7 +248,7 @@ Voice: **your favorite training partner.** Warm, a little cheeky, mat-literate, 
 - **Light humor in empty and prompt states:** "Sweaty, smiling, slightly crooked. That's the one." / "Rolls are better with friends."
 - **Jargon:** real BJJ words, unexplained: open mat, rolls, rounds, no-gi, stripes, knee cut, leg drag.
 - **Emoji:** none in UI chrome (Lucide icons instead). Users may type them.
-- **Confirmations:** short and human. "You're in. See you on the mat." / "Declined. No hard feelings."
+- **Confirmations:** short and human. "You're in. See you on the mat." / "Declined. No hard feelings." / "Declined. Jamie got your note."
 
 ## 5. Visual foundations
 - **Mood:** an academy on a Saturday morning. A warm cotton canvas, a coral pop, and a different friendly hue for every friendship. Playful and soft, not a dashboard.
@@ -435,6 +435,16 @@ Notifications has two full-width tabs under the header, **All** and **Invites**,
 - **Activity › Open mats in town:** an **Open mats in town** eyebrow with the Lucide `map-pin` icon sits above Coming up in every Activity state. **With open mats near you**, the soonest three approved ones (soonest first) sit in one white card (radius 22, card shadow) as compact rows split by subtle hairlines: a 52×60 accent-tint date tile (radius 14; 11pt coral-700 weekday caps over the 24pt date), then the 16pt title, a 13pt "11:00 AM · Rogue Jiu-Jitsu · Gi and no-gi" line, and a 12pt tertiary `repeat-2` "Every Sunday" or `calendar` "One-off" line (plus " · You host" on your own). A success **Going** badge trails a row once you're in. Rows carry no button: tapping a row opens the open mat's details, where you join. There's no Live badge and no shared schedule line above the list. The eyebrow’s trailing **See all {count}** opens Open mats in town only when more than three public open mats are available; otherwise it is hidden. About 8pt under the card, a 13pt line reads "Your gym runs one?" with a bold link-colored **Add an open mat**. Your own submission's review status (**In review**, **Needs a tweak**) is never shown on Activity. **With none yet**, one white map card (radius 22, 8pt inset) shows instead: the 116pt paper-2 map with white streets, dropping ink-900 `map-pin`s, placeholder monkey bubbles and the Silverback tilting behind a white "Add the first one near you" sign (decorative animation only; tapping it does nothing), with the row under it: "Your gym runs one?" · "Add it. We'll check it and put it on the map." with a small coral **Add**. Reduce Motion shows the map without movement. See Open mats in town below.
 
 Native: `Features/Profile/ProfileScreen.swift` (`NotificationsScreen`, `InviteMonkeyTile`), `Features/Activity/ActivityScreen.swift` (`ActivityInvitesCard`). Backend: `supabase/migrations/20261106230000_invitation_card_previews.sql` (`invitation_previews` in the snapshot).
+
+### Declining with a note
+
+**Decline** on a training invitation, and **Can't make it** on a session you're going to, open a content-sized white sheet (`mmSheet`) titled **Note for {host}**, with no description. It holds a multiline text field (3 rows, no label; placeholder "Anything {host} should know?", hint "Optional. Only {host} sees it.", 200 characters), then a row of small tags that drop a starter phrase at the end of the note: **Can't make the time**, **Nursing an injury**, **Next one for sure** (a tag reads selected while its phrase is in the note). The one primary button reads **Decline**, or **Decline & send note** once there's text. Declining closes the sheet and the session, with the toast "Declined. {host} got your note.", or "Declined. No hard feelings." without one.
+
+- **Organizer notification:** a `declined` row: the guest's avatar with an ink-500 `user-minus` badge, "**Lena** can't make **{title}**", the note in quotes underneath (the comment-quote style), and the time. Tapping opens the session. The push reads "Lena Park can't make {title} · “note”".
+- **Who's coming:** the organizer sees the note in a paper-2 bubble (radius 14, `message-circle`) under the declined guest's name, and "Only you can see Lena's note." (lock icon) under the card. Other guests see only the Declined badge.
+- **Privacy and lifetime:** notes live in `session_decline_notes`, readable only by the organizer and the note's author. Accepting again, or leaving the guest list, removes the note; declining again replaces it.
+
+Backend: `supabase/migrations/20261130120000_decline_notes.sql` (`private.record_decline`, `decline_notes` in the snapshot, `notifications.quote`). Native: `Features/Training/TrainingScreen.swift` (`DeclineInvitationSheet`, `AttendeeRow`).
 
 ### Session-day push
 

@@ -81,7 +81,7 @@ class QuickLogUndoWindow {
 }
 
 object NotificationPolicy {
-    val trainingKinds = setOf("invite", "joined", "session_today", "session_photo", "session_cancelled")
+    val trainingKinds = setOf("invite", "joined", "declined", "session_today", "session_photo", "session_cancelled")
     fun quiet(kind: String) = kind in setOf("session_today", "open_mat_nearby")
     fun channel(kind: String) = if (quiet(kind)) "session_reminders" else if (kind in setOf("invite", "joined", "friend", "goal_share")) "invites" else "social"
 }
