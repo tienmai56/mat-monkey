@@ -92,7 +92,11 @@ import java.util.UUID
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         MMLogo(Modifier.size(52.dp))
                         Column {
-                            Text("The Silverback", style = MaterialTheme.typography.labelMedium, color = MMColor.textTertiary)
+                            Text(
+                                "The Silverback",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (card == MonthReviewCard.Days) MMColor.ink200 else MMColor.textTertiary,
+                            )
                             Text(MonthReviewCopy.line(card, review), style = MaterialTheme.typography.titleMedium, color = if (card == MonthReviewCard.Days) MMColor.paper else MMColor.ink900)
                         }
                     }
@@ -103,7 +107,14 @@ import java.util.UUID
                 MMButton("Share my ${period.monthName}", { model.run { shareMonthReview(context, model, review, owner) } }, Modifier.fillMaxWidth())
             }
             Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                MMButton("Back", { if (index > 0) index-- }, Modifier.weight(1f), enabled = index > 0, primary = false)
+                MMButton(
+                    "Back",
+                    { if (index > 0) index-- },
+                    Modifier.weight(1f),
+                    enabled = index > 0,
+                    primary = false,
+                    foreground = style.text,
+                )
                 MMButton(if (index == cards.lastIndex) "Done" else "Next", { if (index < cards.lastIndex) index++ else nav.popBackStack() }, Modifier.weight(1f))
             }
         }

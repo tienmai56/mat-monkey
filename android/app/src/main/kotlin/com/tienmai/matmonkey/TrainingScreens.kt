@@ -39,8 +39,15 @@ import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 fun displayDate(value: String): String = runCatching { Instant.parse(value).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE, MMM d · h:mm a")) }.getOrDefault(value)
-@Composable fun SessionTicket(session: JsonObject, snapshot: SocialSnapshot, onClick: () -> Unit) {
+@Composable fun SessionTicket(session: JsonObject, snapshot: SocialSnapshot, reserveMenuSpace: Boolean = false, onClick: () -> Unit) {
     val date = session.instant("starts_at")?.atZone(ZoneId.systemDefault())
+    val organizerID = session.text("organizer")
+    val organizerName = (session["participants"] as? JsonArray).orEmpty()
+        .mapNotNull { it as? JsonObject }
+        .firstOrNull { it.text("user_id") == organizerID }
+        ?.text("name")
+        .orEmpty()
+        .ifBlank { snapshot.name(organizerID) }
     MMCard(Modifier.clickable(onClick = onClick)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.background(MMColor.mint100, RoundedCornerShape(10.dp)).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -51,14 +58,18 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
                 Text(session.text("title"), style = MaterialTheme.typography.titleMedium)
                 Text(session.text("venue"), style = MaterialTheme.typography.bodySmall)
                 Text(displayDate(session.text("starts_at")), style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { MMAvatar(snapshot.name(session.text("organizer")), Modifier.size(28.dp)); Text("With ${snapshot.name(session.text("organizer"))}", style = MaterialTheme.typography.bodySmall) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { MMAvatar(organizerName, Modifier.size(28.dp)); Text("With $organizerName", style = MaterialTheme.typography.bodySmall) }
             }
-            MMIcon("chevron-right", "Open training")
+            if (reserveMenuSpace) Spacer(Modifier.size(MMSpacing.tapTarget)) else MMIcon("chevron-right", "Open training")
         }
     }
 }
 @Composable fun TrainingScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, nav: NavHostController) {
     var past by rememberSaveable { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<JsonObject?>(null) }
+    var preparingShareID by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val prepareIDs = snapshot.sessions.filter {
         it.text("organizer") == owner && it.text("status") == "planned" && it.instant("starts_at")?.isAfter(Instant.now()) == true
     }.sortedBy { it.text("starts_at") }.take(4).map { it.id }
@@ -105,11 +116,43 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
             }
         }
         mine.forEach { session ->
+            val showsMenu = session.text("organizer") == owner && session.text("status") != "completed"
             Box(Modifier.padding(horizontal = MMSpacing.gutterScreen)) {
-                SessionTicket(session, snapshot) { nav.navigate(TrainingDetail(session.id)) }
+                SessionTicket(session, snapshot, reserveMenuSpace = showsMenu) { nav.navigate(TrainingDetail(session.id)) }
+                if (showsMenu) {
+                    var menu by remember(session.id) { mutableStateOf(false) }
+                    Box(Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp)) {
+                        IconButton({ menu = true }) { MMIcon("ellipsis", "Options for ${session.text("title")}", Modifier.size(20.dp), MMColor.ink700) }
+                        MMDropdownMenu(menu, { menu = false }) {
+                            if (!past) MMMenuItem("Share session", {
+                                menu = false
+                                if (preparingShareID == null) {
+                                    preparingShareID = session.id
+                                    scope.launch {
+                                        try { model.sessionInvitationURL(session.id, allowLegacy = true)?.let { share(context, it) } }
+                                        catch (error: Exception) { model.error.value = (error as? com.tienmai.matmonkey.network.CloudError)?.message ?: "Couldn't prepare that invitation. Try again." }
+                                        finally { preparingShareID = null }
+                                    }
+                                }
+                            }, icon = "share-2", enabled = preparingShareID == null)
+                            MMMenuItem("Edit session", { menu = false; nav.navigate(EditTraining(session.id)) }, icon = "pencil")
+                            MMMenuItem("Delete session", { menu = false; deleting = session }, icon = "trash-2", destructive = true)
+                        }
+                    }
+                }
+            }
+            if (preparingShareID == session.id) Row(Modifier.padding(horizontal = MMSpacing.gutterScreen), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Text("Preparing share…", style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
             }
         }
     }
+    deleting?.let { session -> AlertDialog(
+        onDismissRequest = { deleting = null },
+        title = { Text("Delete ${session.text("title").ifBlank { "this session" }}?") },
+        text = { Text("This planned session comes off everyone's schedule. Other sessions in a repeat schedule stay saved.") },
+        confirmButton = { TextButton({ deleting = null; model.run { model.command("cancel_session", jsonObject("session_id" to session.id)) } }) { Text("Delete session", color = MMColor.danger500) } },
+        dismissButton = { TextButton({ deleting = null }) { Text("Keep session") } },
+    ) }
 }
 @Composable fun CreateScreen(
     model: MatMonkeyViewModel,
@@ -367,19 +410,19 @@ internal fun FocusEditor(items: List<TrainingFocus>, allowsCompletion: Boolean, 
                     }
                     Box {
                         IconButton({ menu = true }, Modifier.size(MMSpacing.tapTarget)) { MMIcon("ellipsis", "Focus options", Modifier.size(18.dp), MMColor.textTertiary) }
-                        DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem({ Text("Add a detail") }, {
+                        MMDropdownMenu(menu, { menu = false }) {
+                            MMMenuItem("Add a detail", {
                                 menu = false
                                 onChange(items.map { if (it.id == item.id) it.copy(children = it.children + TrainingFocus()) else it })
-                            })
-                            DropdownMenuItem({ Text("Remove focus", color = MMColor.danger500) }, {
+                            }, icon = "plus")
+                            MMMenuItem("Remove focus", {
                                 menu = false
                                 if (item.children.any { it.title.isNotBlank() || it.children.isNotEmpty() }) removeID = item.id
                                 else {
                                     val remaining = items.filterNot { it.id == item.id }
                                     onChange(if (remaining.isEmpty()) listOf(TrainingFocus()) else remaining)
                                 }
-                            })
+                            }, icon = "trash-2", destructive = true)
                         }
                     }
                 }
@@ -439,110 +482,423 @@ private fun CompactFocusField(
         },
     )
 }
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable fun SessionScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, id: String, nav: NavHostController) {
     val session = snapshot.session(id)
-    var cancel by remember { mutableStateOf(false) }
+    val pending = snapshot.pendingInvitations(owner).firstOrNull { it.id == id }
+    val preview = snapshot.invitationPreview(id)
+    // pendingInvitations merges the private preview with its organizer metadata.
+    // Prefer that merged row so a guest sees the same ticket and actions as iOS.
+    val displayed = session ?: pending ?: preview
+    var delete by remember { mutableStateOf(false) }
+    var addPeople by remember { mutableStateOf(false) }
+    var showDecline by remember { mutableStateOf(false) }
+    var declineNote by rememberSaveable(id) { mutableStateOf("") }
+    var picked by remember { mutableStateOf(emptySet<String>()) }
     var preparingShare by rememberSaveable(id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val busy by model.busy.collectAsStateWithLifecycle()
-    ScreenContent("Training", { nav.popBackStack() }) {
-        if (snapshot.pendingInvitations(owner).any { it.id == id }) {
-            val invite = snapshot.pendingInvitations(owner).first { it.id == id }
-            val preview = snapshot.invitationPreview(id)
-            Text("${invite.text("organizer_name")} invited you to train", style = MaterialTheme.typography.titleLarge)
-            if (preview != null) {
-                Text(preview.text("title"), style = MaterialTheme.typography.headlineMedium)
-                Text(preview.text("venue")); Text(displayDate(preview.text("starts_at")))
-                if (preview.text("series_id").isNotBlank()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    MMIcon("repeat-2", null); Text("Recurring training", color = MMColor.textSecondary)
+    val organizer = displayed?.text("organizer")?.ifBlank { pending?.text("organizer") }.orEmpty()
+    val hostName = snapshot.name(organizer).substringBefore(' ').ifBlank { pending?.text("organizer_name")?.substringBefore(' ').orEmpty().ifBlank { "your host" } }
+    val previewParticipants = (displayed?.get("participants") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+    val participants = snapshot.participants.filter { it.text("session_id") == id }.ifEmpty { previewParticipants }
+    val mine = participants.firstOrNull { it.text("user_id") == owner }
+    val isOrganizer = organizer == owner
+    val completed = displayed?.text("status") == "completed" || mine?.flag("attended") == true
+    val past = displayed?.instant("starts_at")?.isAfter(Instant.now()) != true
+
+    fun shareInvitation() {
+        if (preparingShare) return
+        preparingShare = true
+        scope.launch {
+            try { model.sessionInvitationURL(id, allowLegacy = true)?.let { share(context, it) } }
+            catch (error: Exception) { model.error.value = (error as? com.tienmai.matmonkey.network.CloudError)?.message ?: "Couldn't prepare that invitation. Try again." }
+            finally { preparingShare = false }
+        }
+    }
+
+    ScreenContent(
+        title = if (pending != null && mine?.text("rsvp") != "going") "Training invitation" else "",
+        back = { nav.popBackStack() },
+        action = if (displayed != null && isOrganizer) ({
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (completed || past) IconButton({ delete = true }, enabled = !busy) {
+                    MMIcon("trash-2", if (completed) "Delete completed session" else "Delete planned session", Modifier.size(20.dp))
                 }
-                val note = SessionNoteCodec.decode(preview.text("note"))
-                if (note.note.isNotBlank()) Text(note.note)
-                FocusTree.rows(note.focus).forEach { (item, depth) -> Text(item.title, Modifier.padding(start = (depth * 16).dp)) }
-                Text("The crew", style = MaterialTheme.typography.titleMedium)
-                (preview["participants"] as? JsonArray).orEmpty().forEach { p -> Text("${p.jsonObject.text("name")} · ${p.jsonObject.text("rsvp")}") }
-            } else Text("The host hasn't shared a preview with this version yet.")
-            MMButton("Accept invitation", { model.run { model.command("set_rsvp", jsonObject("session_id" to id, "rsvp" to "going")) } }, enabled = !busy)
-            TextButton({ model.run { model.command("set_rsvp", jsonObject("session_id" to id, "rsvp" to "declined")); nav.popBackStack() } }, enabled = !busy) { Text("Decline") }
+                if (!completed) TextButton({ nav.navigate(EditTraining(id)) }, enabled = !busy) {
+                    MMIcon("pencil", null, Modifier.size(17.dp)); Spacer(Modifier.width(6.dp)); Text("Edit session")
+                }
+                IconButton(::shareInvitation, enabled = !preparingShare) { MMIcon("share-2", "Share session", Modifier.size(20.dp)) }
+            }
+        }) else null,
+        footer = if (displayed == null) null else ({
+            Surface(color = MMColor.bgApp, shadowElevation = 6.dp) {
+                SessionDetailActions(
+                    session = displayed,
+                    snapshot = snapshot,
+                    owner = owner,
+                    completed = completed,
+                    past = past,
+                    rsvp = mine?.text("rsvp")?.ifBlank { null } ?: if (pending != null) "invited" else null,
+                    preparingShare = preparingShare,
+                    busy = busy,
+                    onComplete = { nav.navigate(Complete(id)) },
+                    onAddPeople = { picked = emptySet(); addPeople = true },
+                    onCopyLink = { scope.launch { model.sessionInvitationURL(id, allowLegacy = true)?.let { url ->
+                        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Training invitation", url))
+                        model.message.value = "Invitation link copied"
+                    } } },
+                    onAccept = { model.run { model.command("set_rsvp", jsonObject("session_id" to id, "rsvp" to "going")) } },
+                    onDecline = { showDecline = true },
+                    onCorrectAttendance = { model.run { model.command("correct_attendance", jsonObject("session_id" to id, "user_id" to owner, "attended" to false)); nav.popBackStack() } },
+                )
+            }
+        }),
+    ) {
+        if (preparingShare) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Text("Preparing share…", style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
+        }
+        if (displayed == null) {
+            MMEmpty("Training unavailable", "Refresh your training or ask the host for a new invitation.", action = "Refresh", onAction = model::refresh)
             return@ScreenContent
         }
-        if (session == null) { MMEmpty("Training unavailable", "Refresh your training or ask the host for a new invitation.", action = "Refresh", onAction = model::refresh); return@ScreenContent }
-        LaunchedEffect(id, session.text("organizer"), session.text("status")) {
-            if (session.text("organizer") == owner && session.text("status") == "planned") model.prepareSessionInvitation(id)
+        LaunchedEffect(id, organizer, displayed.text("status")) {
+            if (isOrganizer && displayed.text("status") == "planned") model.prepareSessionInvitation(id)
         }
-        SessionTicket(session, snapshot) { }
-        if (session.text("series_id").isNotBlank()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            MMIcon("repeat-2", null); Text("Recurring training", color = MMColor.textSecondary)
-        }
-        val content = SessionNoteCodec.decode(session.text("note"))
-        if (content.note.isNotBlank()) Text(content.note)
-        FocusTree.rows(content.focus).forEach { (item, depth) -> Row(Modifier.padding(start = (depth * 16).dp), verticalAlignment = Alignment.CenterVertically) {
-            if (session.text("organizer") == owner) Checkbox(item.isCompleted, { checked ->
-                model.saveFocus(id, FocusTree.update(content.focus, item.id) { it.copy(isCompleted = checked) })
-            })
-            Text(item.title, style = (if (depth == 0) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium).copy(textDecoration = if (item.isCompleted) TextDecoration.LineThrough else TextDecoration.None))
-        } }
-        if (session.instant("starts_at")?.isAfter(Instant.now()) == false && session.text("status") != "cancelled") {
-            SessionPhotos(model, snapshot, session, owner)
-            val myAttendance = snapshot.participants.firstOrNull { it.text("session_id") == id && it.text("user_id") == owner }
-            if (myAttendance?.text("rsvp") == "going" && !myAttendance.flag("attended") && session.text("status") == "planned" && snapshot.quick_logs != null)
-                MMButton("Log this training", { model.markTrainingDone(id) }, enabled = !busy)
-        }
-        Text("The crew", style = MaterialTheme.typography.titleMedium)
-        val participants = snapshot.participants.filter { it.text("session_id") == id }
-        participants.forEach { p -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            MMAvatar(snapshot.name(p.text("user_id"))); Text(snapshot.name(p.text("user_id")), Modifier.weight(1f).padding(start = 12.dp)); Text(p.text("rsvp"), style = MaterialTheme.typography.bodySmall)
-        } }
-        val organizer = session.text("organizer") == owner
-        if (session.text("status") == "planned") {
-            if (organizer) {
-                MMButton("Edit training & guests", { nav.navigate(EditTraining(id)) }, Modifier.fillMaxWidth(), primary = false)
-                if (session.instant("starts_at")?.isAfter(Instant.now()) != true) MMButton("Complete & share", { nav.navigate(Complete(id)) }, Modifier.fillMaxWidth())
-                MMButton(if (preparingShare) "Preparing share…" else "Share invitation", {
-                    if (!preparingShare) {
-                        preparingShare = true
-                        scope.launch {
-                            try { model.sessionInvitationURL(id, allowLegacy = true)?.let { share(context, it) } }
-                            catch (error: Exception) { model.error.value = (error as? com.tienmai.matmonkey.network.CloudError)?.message ?: "Couldn't prepare that invitation. Try again." }
-                            finally { preparingShare = false }
-                        }
-                    }
-                }, Modifier.fillMaxWidth(), enabled = !preparingShare, primary = false)
-                if (session.text("series_id").isNotBlank()) StopRepeatsButton(model, session.text("series_id"))
-                TextButton({ cancel = true }) { Text("Cancel training", color = MMColor.danger500) }
-            } else {
-                val rsvp = participants.firstOrNull { it.text("user_id") == owner }?.text("rsvp")
-                MMButton(if (rsvp == "going") "You're going" else "Join training", { model.run { model.command("set_rsvp", jsonObject("session_id" to id, "rsvp" to "going")) } }, Modifier.fillMaxWidth(), enabled = !busy && rsvp != "going")
-                TextButton({ model.run { model.command("set_rsvp", jsonObject("session_id" to id, "rsvp" to "declined")); nav.popBackStack() } }, enabled = !busy) { Text("Decline") }
+        if (pending != null && session == null) Text("$hostName invited you to train", style = MaterialTheme.typography.titleLarge)
+        SessionTicket(displayed, snapshot) { }
+        SessionMetadataCard(displayed)
+        val content = SessionNoteCodec.decode(displayed.text("note"))
+        if (content.note.isNotBlank()) Text("“${content.note}”", color = MMColor.ink700, style = MaterialTheme.typography.bodyMedium)
+        if (content.focus.isNotEmpty() || isOrganizer) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("What we're working on", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                if (isOrganizer) IconButton({ nav.navigate(EditTraining(id)) }) { MMIcon("pencil", "Edit session focus", Modifier.size(18.dp), MMColor.textTertiary) }
             }
-        } else Text(if (session.text("status") == "cancelled") "This training was cancelled." else "Training completed. Good rolls, good company.")
+            if (content.focus.isNotEmpty()) SessionFocusChecklist(content.focus, isOrganizer && past && !completed) { itemID, checked ->
+                model.saveFocus(id, FocusTree.update(content.focus, itemID) { it.copy(isCompleted = checked) })
+            } else MMButton("Add a focus", { nav.navigate(EditTraining(id)) }, Modifier.fillMaxWidth(), primary = false)
+        }
+        if (past && displayed.text("status") != "cancelled") SessionPhotos(model, snapshot, displayed, owner)
+        Text("Who's coming", style = MaterialTheme.typography.titleMedium)
+        MMCard {
+            val ordered = participants.sortedBy { if (it.text("user_id") == organizer) 0 else 1 }
+            ordered.forEachIndexed { index, person ->
+                SessionAttendeeRow(model, snapshot, displayed, person, owner, isOrganizer)
+                if (index < ordered.lastIndex) HorizontalDivider(color = MMColor.ink900.copy(alpha = .08f))
+            }
+            if (ordered.isEmpty()) Text("No one has responded yet.", color = MMColor.textTertiary)
+        }
+        if (isOrganizer) {
+            val notes = participants.filter { person ->
+                person.text("rsvp") == "declined" && snapshot.decline_notes.any {
+                    it.text("session_id") == id && it.text("user_id") == person.text("user_id") && it.text("note").isNotBlank()
+                }
+            }
+            if (notes.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                MMIcon("lock", null, Modifier.size(14.dp), MMColor.textTertiary)
+                val first = notes.first().let { it.text("name").ifBlank { snapshot.name(it.text("user_id")) } }.substringBefore(' ')
+                Text(if (notes.size == 1) "Only you can see $first's note." else "Only you can see these notes.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+            }
+        }
+        if (displayed.text("series_id").isNotBlank() && isOrganizer && !completed) StopRepeatsButton(model, displayed.text("series_id"))
+        if (displayed.text("status") == "cancelled") Text("This training was cancelled.", color = MMColor.textSecondary)
     }
-    if (cancel) AlertDialog(onDismissRequest = { cancel = false }, title = { Text("Cancel this training?") }, text = { Text("Your partners will see that this training is cancelled.") }, confirmButton = { TextButton({ cancel = false; model.run { model.command("cancel_session", jsonObject("session_id" to id)); nav.popBackStack() } }) { Text("Cancel training") } }, dismissButton = { TextButton({ cancel = false }) { Text("Keep training") } })
+
+    if (addPeople && displayed != null) {
+        val addable = snapshot.inviteeIDs(owner).filter { id -> participants.none { it.text("user_id") == id } }
+        ModalBottomSheet(onDismissRequest = { addPeople = false }, containerColor = MMColor.bgApp, shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl)) {
+            Column(Modifier.fillMaxWidth().padding(MMSpacing.space7), verticalArrangement = Arrangement.spacedBy(MMSpacing.space5)) {
+                Text("Add people", style = MaterialTheme.typography.headlineMedium)
+                Text("They're added straight to the session.", color = MMColor.textSecondary)
+                if (addable.isEmpty()) Text("All your friends are already in.", color = MMColor.textTertiary)
+                addable.forEach { personID ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { picked = if (personID in picked) picked - personID else picked + personID }, verticalAlignment = Alignment.CenterVertically) {
+                        MMAvatar(snapshot.name(personID), Modifier.size(40.dp)); Text(snapshot.name(personID), Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleSmall)
+                        Checkbox(personID in picked, { checked -> picked = if (checked) picked + personID else picked - personID }, colors = CheckboxDefaults.colors(checkedColor = MMColor.accent))
+                    }
+                }
+                MMButton(if (picked.isEmpty()) "Add" else "Add ${picked.size}", {
+                    val selection = picked
+                    addPeople = false
+                    model.run { selection.forEach { personID -> model.command("manage_participant", jsonObject("session_id" to id, "user_id" to personID, "remove" to false), refresh = false) }; model.repository.refresh() }
+                }, Modifier.fillMaxWidth(), enabled = picked.isNotEmpty() && !busy)
+            }
+        }
+    }
+
+    if (showDecline) ModalBottomSheet(onDismissRequest = { showDecline = false }, containerColor = MMColor.bgApp, shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl)) {
+        Column(Modifier.fillMaxWidth().padding(MMSpacing.space7), verticalArrangement = Arrangement.spacedBy(MMSpacing.space5)) {
+            Text("Note for $hostName", style = MaterialTheme.typography.headlineMedium)
+            MMInput(declineNote, { declineNote = it.take(200) }, "Anything $hostName should know?", Modifier.heightIn(min = 112.dp), singleLine = false)
+            Text("Optional. Only $hostName sees it.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Can't make the time", "Nursing an injury", "Next one for sure").forEach { starter ->
+                    MMChoiceChip(declineNote.contains(starter), {
+                        if (!declineNote.contains(starter)) declineNote = ((declineNote.trim().takeIf(String::isNotEmpty)?.plus(" ") ?: "") + "$starter. ").take(200)
+                    }, starter)
+                }
+            }
+            MMButton(if (declineNote.isBlank()) "Decline" else "Decline & send note", {
+                val note = declineNote.trim()
+                showDecline = false
+                model.run {
+                    val payload = if (note.isBlank()) jsonObject("session_id" to id, "rsvp" to "declined")
+                    else jsonObject("session_id" to id, "rsvp" to "declined", "note" to note)
+                    model.command("set_rsvp", payload)
+                    model.message.value = if (note.isBlank()) "Declined. No hard feelings." else "Declined. $hostName got your note."
+                    nav.popBackStack()
+                }
+            }, Modifier.fillMaxWidth(), enabled = !busy)
+        }
+    }
+
+    if (delete && displayed != null) AlertDialog(
+        onDismissRequest = { delete = false },
+        title = { Text(if (completed) "Delete completed session?" else "Delete planned session?") },
+        text = { Text(if (completed) "This permanently deletes the session and everyone's photos, videos, comments and shared memory. It also removes this session from training history and streaks. This can't be undone." else "This planned session comes off everyone's schedule. Other sessions in a repeat schedule stay saved.") },
+        confirmButton = { TextButton({ delete = false; model.run { model.command(if (completed) "delete_completed_session" else "cancel_session", jsonObject("session_id" to id)); nav.popBackStack() } }) { Text("Delete session", color = MMColor.danger500) } },
+        dismissButton = { TextButton({ delete = false }) { Text("Keep session") } },
+    )
+}
+
+@Composable private fun SessionMetadataCard(session: JsonObject) {
+    val rows = buildList {
+        add(Triple("map-pin", session.text("venue"), true))
+        add(Triple("clock", displayDate(session.text("starts_at")), true))
+        if (session.text("series_id").isNotBlank()) add(Triple("repeat-2", "Recurring training", true))
+        add(Triple(if (session.text("join_mode") == "link") "globe" else "lock", if (session.text("join_mode") == "link") "Anyone with the link (Mat Monkey account required)" else "Friends only", false))
+    }
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = MMColor.surfaceCard, shadowElevation = 2.dp) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            rows.forEach { (icon, text, divider) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    MMIcon(icon, null, Modifier.size(18.dp), MMColor.textTertiary)
+                    Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MMColor.textPrimary)
+                }
+                if (divider) HorizontalDivider(color = MMColor.ink900.copy(alpha = .08f))
+            }
+        }
+    }
+}
+
+@Composable private fun SessionFocusChecklist(items: List<TrainingFocus>, canToggle: Boolean, toggle: (String, Boolean) -> Unit) {
+    MMCard {
+        items.forEach { root ->
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Checkbox(root.isCompleted, { checked -> toggle(root.id, checked) }, enabled = canToggle, modifier = Modifier.size(24.dp), colors = CheckboxDefaults.colors(checkedColor = MMColor.accent))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(root.title, style = MaterialTheme.typography.titleSmall.copy(textDecoration = if (root.isCompleted) TextDecoration.LineThrough else TextDecoration.None))
+                    FocusTree.rows(root.children).forEach { (detail, depth) -> Text(detail.title, Modifier.padding(start = (depth * 12).dp), style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary) }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun SessionAttendeeRow(model: MatMonkeyViewModel, snapshot: SocialSnapshot, session: JsonObject, person: JsonObject, owner: String, organizer: Boolean) {
+    val personID = person.text("user_id")
+    val rsvp = person.text("rsvp")
+    val note = snapshot.decline_notes.firstOrNull { it.text("session_id") == session.id && it.text("user_id") == personID }?.text("note")
+    val name = person.text("name").ifBlank { snapshot.name(personID) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            MMAvatar(name, Modifier.size(40.dp))
+            Column(Modifier.weight(1f)) {
+                Text(if (personID == owner) "You" else name, style = MaterialTheme.typography.titleSmall)
+                Text(if (personID == session.text("organizer")) "Organizer" else snapshot.person(personID)?.text("gym").orEmpty(), style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+            }
+            SessionStatusPill(rsvp)
+            if (organizer && personID != owner) IconButton({ model.run { model.command("manage_participant", jsonObject("session_id" to session.id, "user_id" to personID, "remove" to true)) } }, Modifier.size(32.dp)) {
+                MMIcon("x", "Remove $name", Modifier.size(16.dp), MMColor.textTertiary)
+            }
+        }
+        if (organizer && rsvp == "declined" && !note.isNullOrBlank()) Row(Modifier.padding(start = 52.dp).background(MMColor.surfaceSunken, RoundedCornerShape(MMRadius.radiusMd)).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+            MMIcon("message-circle", null, Modifier.size(16.dp), MMColor.textTertiary)
+            Text("“$note”", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MMColor.ink700)
+        }
+    }
+}
+
+@Composable private fun SessionStatusPill(status: String) {
+    val (label, colors) = when (status) {
+        "going" -> "Going" to (MMColor.mint100 to MMColor.mint700)
+        "completed" -> "Completed" to (MMColor.mint100 to MMColor.mint700)
+        "declined" -> "Declined" to (MMColor.paper2 to MMColor.textSecondary)
+        else -> "Invited" to (MMColor.sun100 to MMColor.ink700)
+    }
+    Surface(shape = RoundedCornerShape(MMRadius.radiusPill), color = colors.first) {
+        Text(label, Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = colors.second)
+    }
+}
+
+@Composable private fun SessionDetailActions(
+    session: JsonObject,
+    snapshot: SocialSnapshot,
+    owner: String,
+    completed: Boolean,
+    past: Boolean,
+    rsvp: String?,
+    preparingShare: Boolean,
+    busy: Boolean,
+    onComplete: () -> Unit,
+    onAddPeople: () -> Unit,
+    onCopyLink: () -> Unit,
+    onAccept: () -> Unit,
+    onDecline: () -> Unit,
+    onCorrectAttendance: () -> Unit,
+) {
+    val organizer = session.text("organizer") == owner
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = MMSpacing.gutterScreen, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (completed) {
+            SessionStatusPill("completed")
+            if (organizer && session.id !in snapshot.shared_session_ids.orEmpty()) MMButton("Share a memory", onComplete, Modifier.fillMaxWidth())
+            else if (!organizer) MMButton("I didn't attend", onCorrectAttendance, Modifier.fillMaxWidth(), primary = false)
+        } else if (organizer) {
+            MMButton("Take a photo", onComplete, Modifier.fillMaxWidth(), enabled = past, primary = false)
+            if (!past) Text("Available after your session", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MMButton("Add people", onAddPeople, Modifier.weight(1f), primary = false)
+                MMButton(if (preparingShare) "Preparing…" else "Copy link", onCopyLink, Modifier.weight(1f), enabled = !preparingShare, primary = false)
+            }
+        } else if (rsvp == "going") {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SessionStatusPill("going"); TextButton(onDecline, enabled = !busy) { Text("Can't make it") }
+            }
+        } else if (rsvp == "invited" || rsvp == "declined") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (rsvp == "invited") MMButton("Decline", onDecline, Modifier.weight(1f), enabled = !busy, primary = false) else Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { SessionStatusPill("declined") }
+                MMButton("Accept", onAccept, Modifier.weight(1f), enabled = !busy)
+            }
+        } else if (session.text("join_mode") == "link" && !past) MMButton("Join session", onAccept, Modifier.fillMaxWidth(), enabled = !busy)
+    }
 }
 @Serializable data class CompletionDraft(val job: String = UUID.randomUUID().toString(), val caption: String = "", val attendees: Set<String> = emptySet(), val photo: String? = null, val media: List<String> = emptyList())
+@OptIn(ExperimentalLayoutApi::class)
 @Composable fun CompleteScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, id: String, nav: NavHostController) {
-    val context = LocalContext.current
     var raw by rememberSaveable(id) { mutableStateOf(wireJson.encodeToString(CompletionDraft.serializer(), CompletionDraft(attendees = snapshot.participants.filter { it.text("session_id") == id && it.text("rsvp") == "going" }.map { it.text("user_id") }.toSet() + owner))) }
     val draft = remember(raw) { wireJson.decodeFromString<CompletionDraft>(raw) }
     fun update(value: CompletionDraft) { raw = wireJson.encodeToString(CompletionDraft.serializer(), value) }
     var loaded by remember { mutableStateOf(false) }
     val busy by model.busy.collectAsStateWithLifecycle()
-    val terms = remember(owner) { context.getSharedPreferences("terms", Context.MODE_PRIVATE) }
-    var accepted by rememberSaveable(owner) { mutableStateOf(terms.getBoolean("$owner:v1", false)) }
     LaunchedEffect(id) { model.repository.draft("complete:$id")?.let { if (runCatching { wireJson.decodeFromString<CompletionDraft>(it) }.isSuccess) raw = it }; loaded = true }
     LaunchedEffect(raw, loaded) { if (loaded) { delay(350); model.repository.saveDraft("complete:$id", raw) } }
-    ScreenContent("Complete & share", { nav.popBackStack() }) {
-        Text("Who made it to the mat?", style = MaterialTheme.typography.headlineMedium)
-        snapshot.participants.filter { it.text("session_id") == id && it.text("rsvp") == "going" }.forEach { p -> val uid = p.text("user_id")
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text(snapshot.name(uid), Modifier.weight(1f)); Checkbox(uid in draft.attendees, { checked -> if (uid != owner) update(draft.copy(attendees = if (checked) draft.attendees+uid else draft.attendees-uid)) }, enabled = uid != owner) }
+    val session = snapshot.session(id)
+    val media = draft.media.ifEmpty { listOfNotNull(draft.photo) }
+    val savedMedia = session?.let { snapshot.gallery(it).isNotEmpty() } == true
+    val canPublish = ShareRule.canPublish(media.isNotEmpty() || savedMedia, draft.caption)
+    val attendees = snapshot.participants.filter { it.text("session_id") == id && it.text("rsvp") == "going" }.map { it.text("user_id") }.distinct().let { if (owner in it) it else listOf(owner) + it }
+    val hint = when {
+        !canPublish -> Triple("info", "Add a photo, video or a few words to share", MMColor.textSecondary)
+        (media.isNotEmpty() || savedMedia) && ShareRule.hasWords(draft.caption) -> Triple("circle-check", "Media and words. Ready to share.", MMColor.mint700)
+        media.isNotEmpty() || savedMedia -> Triple("circle-check", "Media is in. Words are a bonus.", MMColor.mint700)
+        else -> Triple("circle-check", "Words are in. A photo's a bonus.", MMColor.mint700)
+    }
+    ScreenContent(
+        "Share the session",
+        { nav.popBackStack() },
+        footer = {
+            Surface(color = MMColor.bgApp, shadowElevation = 6.dp) {
+                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = MMSpacing.gutterScreen, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        MMIcon(hint.first, null, Modifier.size(16.dp), hint.third)
+                        Text(hint.second, style = MaterialTheme.typography.bodySmall, color = hint.third)
+                    }
+                    MMButton(if (session?.text("status") == "completed") "Share a memory" else "Complete & Share", {
+                        model.run {
+                            model.enqueuePublish(id, draft.caption, draft.attendees + owner, SessionMedia.store(media), draft.job)
+                            model.message.value = "Sharing with the crew…"
+                            nav.popBackStack()
+                        }
+                    }, Modifier.fillMaxWidth(), enabled = !busy && loaded && canPublish)
+                }
+            }
+        },
+    ) {
+        if (session == null) {
+            MMEmpty("Training unavailable", "Refresh your training and try again.", action = "Refresh", onAction = model::refresh)
+            return@ScreenContent
         }
-        snapshot.session(id)?.let { PostAudience(model, snapshot, it, owner) }
-        MediaPicker(model, owner, draft.media.ifEmpty { listOfNotNull(draft.photo) }, { update(draft.copy(media = it, photo = null)) })
-        MMInput(draft.caption, { update(draft.copy(caption = it)) }, "How were the rolls?", Modifier.heightIn(min = 180.dp), singleLine = false)
-        if (!accepted) TermsAcceptance { accepted = true; terms.edit().putBoolean("$owner:v1", true).apply() }
-        Text("Your memory is shared with your training circle. Only confirmed attendees count toward friendship streaks.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
-        MMButton("Share with the crew", { model.run { model.enqueuePublish(id, draft.caption, draft.attendees+owner, SessionMedia.store(draft.media.ifEmpty { listOfNotNull(draft.photo) }), draft.job); nav.popBackStack() } }, Modifier.fillMaxWidth(), enabled = !busy && loaded && accepted && (draft.photo != null || draft.media.isNotEmpty() || draft.caption.isNotBlank() || snapshot.session(id)?.let { snapshot.gallery(it).isNotEmpty() } == true))
+        CompleteSessionSummary(snapshot, owner, session)
+        val focus = SessionNoteCodec.decode(session.text("note")).focus
+        if (focus.isNotEmpty()) {
+            Text("What we worked on", style = MaterialTheme.typography.titleMedium)
+            SessionFocusChecklist(focus, true) { itemID, checked ->
+                model.saveFocus(id, FocusTree.update(focus, itemID) { it.copy(isCompleted = checked) })
+            }
+        }
+        if (media.isEmpty() && !savedMedia) MMCard(color = MMColor.paper2) {
+            Column(Modifier.fillMaxWidth().heightIn(min = 220.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Text("Save the post-training moments", style = MaterialTheme.typography.titleLarge, color = MMColor.textPrimary)
+                Text("Add up to 5 photos and videos from the mat.", style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
+                Spacer(Modifier.height(16.dp))
+                MediaPicker(model, owner, media, { update(draft.copy(media = it, photo = null)) })
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Photos & videos", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text("${media.size.coerceAtLeast(if (savedMedia) 1 else 0)}/${SessionMedia.maxItems}", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+            }
+            if (savedMedia && media.isEmpty()) Text("Your saved session media will be shared.", style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
+            MediaPicker(model, owner, media, { update(draft.copy(media = it, photo = null)) })
+        }
+        MMInput(draft.caption, { update(draft.copy(caption = it.take(4000))) }, "Caption · What happened on the mat? @tag a partner", Modifier.heightIn(min = 112.dp), singleLine = false)
+        MentionSuggestions(draft.caption, snapshot) { username -> update(draft.copy(caption = MentionParser.insert(draft.caption, username))) }
+        PostAudience(model, snapshot, session, owner)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Who trained", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text("${draft.attendees.size} ${if (draft.attendees.size == 1) "person" else "people"}", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            attendees.forEach { personID ->
+                val included = personID in draft.attendees || personID == owner
+                Surface(
+                    onClick = { if (personID != owner) update(draft.copy(attendees = if (included) draft.attendees - personID else draft.attendees + personID)) },
+                    enabled = personID != owner,
+                    shape = RoundedCornerShape(MMRadius.radiusPill),
+                    color = if (included) MMColor.white else MMColor.bgApp,
+                    border = if (included) null else androidx.compose.foundation.BorderStroke(1.5.dp, MMColor.ink200),
+                    shadowElevation = if (included) 2.dp else 0.dp,
+                ) {
+                    Row(Modifier.padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MMAvatar(snapshot.name(personID), Modifier.size(34.dp))
+                        Text(if (personID == owner) "You" else snapshot.name(personID).substringBefore(' '), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), textDecoration = if (included) TextDecoration.None else TextDecoration.LineThrough)
+                        if (personID != owner) MMIcon(if (included) "x" else "plus", if (included) "Remove ${snapshot.name(personID)}" else "Add back ${snapshot.name(personID)}", Modifier.size(14.dp), MMColor.textTertiary)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable private fun CompleteSessionSummary(snapshot: SocialSnapshot, owner: String, session: JsonObject) {
+    val content = SessionNoteCodec.decode(session.text("note"))
+    MMCard {
+        Text("How was ${session.text("title")}?", style = MaterialTheme.typography.titleLarge)
+        CompleteSummaryRow("map-pin", session.text("venue"))
+        CompleteSummaryRow("user", if (session.text("organizer") == owner) "Hosted by you" else "Hosted by ${snapshot.name(session.text("organizer"))}")
+        CompleteSummaryRow(if (session.text("join_mode") == "link") "globe" else "lock", if (session.text("join_mode") == "link") "Session access: anyone with the link (Mat Monkey account required)" else "Session access: friends only")
+        if (content.note.isNotBlank()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Session note", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = MMColor.textTertiary)
+            Text(content.note, style = MaterialTheme.typography.bodyMedium, color = MMColor.textSecondary)
+        }
+    }
+}
+
+@Composable private fun CompleteSummaryRow(icon: String, text: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+        MMIcon(icon, null, Modifier.size(16.dp), MMColor.textTertiary)
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MMColor.textSecondary)
+    }
+}
+
+@Composable private fun MentionSuggestions(caption: String, snapshot: SocialSnapshot, select: (String) -> Unit) {
+    val query = MentionParser.query(caption) ?: return
+    snapshot.profiles.filter { it.text("username").isNotBlank() && it.text("username").startsWith(query, ignoreCase = true) }.take(5).forEach { person ->
+        TextButton({ select(person.text("username")) }) { Text("@${person.text("username")} · ${person.text("name")}") }
     }
 }
 @Composable fun TermsAcceptance(accept: () -> Unit) {

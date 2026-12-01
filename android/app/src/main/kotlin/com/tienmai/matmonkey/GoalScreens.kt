@@ -185,13 +185,13 @@ fun GoalEditorRouteScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, o
         action = if (isNew) null else ({
             Box {
                 IconButton({ options = true }) { MMIcon("ellipsis", "Goal options") }
-                DropdownMenu(options, { options = false }) {
-                    if (onPlan != null) DropdownMenuItem({ Text("Plan a training for this") }, { options = false; onPlan() }, leadingIcon = { MMIcon("calendar-plus", null) })
-                    DropdownMenuItem({ Text("Share goal") }, {
+                MMDropdownMenu(options, { options = false }) {
+                    if (onPlan != null) MMMenuItem("Plan a training for this", { options = false; onPlan() }, icon = "calendar-plus")
+                    MMMenuItem("Share goal", {
                         options = false
                         if (dirty) model.message.value = "Save your changes first, then share" else sharing = true
-                    }, leadingIcon = { MMIcon("share-2", null) })
-                    DropdownMenuItem({ Text("Delete goal", color = MMColor.danger500) }, { options = false; delete = true }, leadingIcon = { MMIcon("trash-2", null, tint = MMColor.danger500) })
+                    }, icon = "share-2")
+                    MMMenuItem("Delete goal", { options = false; delete = true }, icon = "trash-2", destructive = true)
                 }
             }
         }),
@@ -262,16 +262,16 @@ fun GoalEditorRouteScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, o
                         }
                         Box {
                             IconButton({ menu = true }) { MMIcon("ellipsis", "Options for ${part.title.ifBlank { "part" }}", Modifier.size(18.dp), MMColor.textTertiary) }
-                            DropdownMenu(menu, { menu = false }) {
-                                DropdownMenuItem({ Text("Edit note") }, {
+                            MMDropdownMenu(menu, { menu = false }) {
+                                MMMenuItem("Edit note", {
                                     menu = false
                                     editingParts = editingParts + part.id
                                     collapsedParts = collapsedParts - part.id
-                                })
-                                DropdownMenuItem({ Text("Delete note", color = MMColor.danger500) }, {
+                                }, icon = "pencil")
+                                MMMenuItem("Delete note", {
                                     menu = false
                                     removePart = part.id
-                                })
+                                }, icon = "trash-2", destructive = true)
                             }
                         }
                     }

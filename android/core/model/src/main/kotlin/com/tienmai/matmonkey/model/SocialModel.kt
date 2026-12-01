@@ -49,6 +49,7 @@ data class SocialSnapshot(
     val activity_sessions: List<JsonObject>? = null,
     val training_invitations: List<JsonObject>? = null,
     val participants: List<JsonObject> = emptyList(),
+    val decline_notes: List<JsonObject> = emptyList(),
     val posts: List<JsonObject> = emptyList(),
     val tags: List<JsonObject> = emptyList(),
     val likes: List<JsonObject> = emptyList(),
@@ -70,6 +71,15 @@ data class SocialSnapshot(
         else follows.orEmpty().filter { it.text("follower") == owner }.map { it.text("followee") }.distinct()
     fun connectionIDs(owner: String): List<String> = (friendIDs(owner) + inviteeIDs(owner)).distinct()
     fun friendIDs(owner: String): List<String> = friendships.filter { it.flag("active") }.map { if (it.text("a") == owner) it.text("b") else it.text("a") }
+}
+
+/** A shared memory needs media or actual words; an @mention by itself is not a caption. */
+object ShareRule {
+    fun hasWords(caption: String): Boolean = caption.split(Regex("\\s+")).any { word ->
+        word.isNotBlank() && !word.startsWith('@')
+    }
+
+    fun canPublish(hasMedia: Boolean, caption: String): Boolean = hasMedia || hasWords(caption)
 }
 
 fun JsonObject.techniqueHits(): List<TechniqueHit> = (get("hits") as? JsonArray).orEmpty().mapNotNull { value ->

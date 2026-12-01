@@ -64,9 +64,89 @@ val MonoFont = FontFamily(Font(R.font.jetbrains_mono))
         }
     }
 }
-@Composable fun MMButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, primary: Boolean = true) {
-    if (primary) Button(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(MMRadius.radiusPill), colors = ButtonDefaults.buttonColors(containerColor = MMColor.accent)) { Text(text) }
-    else OutlinedButton(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(MMRadius.radiusPill)) { Text(text, color = if (enabled) MMColor.ink900 else MMColor.textDisabled) }
+@Composable fun MMButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    primary: Boolean = true,
+    foreground: Color? = null,
+) {
+    val content = foreground ?: if (primary) MMColor.textOnAccent else MMColor.ink900
+    if (primary) Button(
+        onClick,
+        modifier.heightIn(min = 48.dp),
+        enabled = enabled,
+        shape = RoundedCornerShape(MMRadius.radiusPill),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MMColor.accent,
+            contentColor = content,
+            disabledContentColor = content.copy(alpha = .48f),
+        ),
+    ) { Text(text) }
+    else OutlinedButton(
+        onClick,
+        modifier.heightIn(min = 48.dp),
+        enabled = enabled,
+        shape = RoundedCornerShape(MMRadius.radiusPill),
+        border = BorderStroke(1.5.dp, content.copy(alpha = if (enabled) .72f else .32f)),
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = content,
+            disabledContentColor = content.copy(alpha = .42f),
+        ),
+    ) { Text(text) }
+}
+
+/**
+ * Compact iOS-style menu shared by every overflow and picker menu. Raw Material
+ * menus use a tonal lavender surface and platform typography, which breaks the
+ * paper/ink hierarchy used by the SwiftUI app.
+ */
+@Composable
+fun MMDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        modifier = modifier.widthIn(min = 196.dp),
+        shape = RoundedCornerShape(18.dp),
+        containerColor = MMColor.white,
+        tonalElevation = 0.dp,
+        shadowElevation = 10.dp,
+        border = BorderStroke(1.dp, MMColor.ink900.copy(alpha = .08f)),
+        content = content,
+    )
+}
+
+@Composable
+fun MMMenuItem(
+    text: String,
+    onClick: () -> Unit,
+    icon: String? = null,
+    destructive: Boolean = false,
+    enabled: Boolean = true,
+) {
+    val foreground = if (destructive) MMColor.danger500 else MMColor.textPrimary
+    DropdownMenuItem(
+        text = {
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = foreground,
+            )
+        },
+        onClick = onClick,
+        modifier = Modifier.heightIn(min = 48.dp),
+        enabled = enabled,
+        leadingIcon = icon?.let { name ->
+            { MMIcon(name, null, Modifier.size(18.dp), foreground) }
+        },
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+    )
 }
 @Composable fun MMChoiceChip(
     selected: Boolean,

@@ -6,6 +6,12 @@ import kotlinx.serialization.json.*
 import java.time.*
 
 class MainParityTests {
+    @Test fun sharingRequiresMediaOrWordsBeyondMentions() {
+        assertFalse(ShareRule.canPublish(false, ""))
+        assertFalse(ShareRule.canPublish(false, "  @tien   @sarah "))
+        assertTrue(ShareRule.canPublish(false, "@tien great rounds"))
+        assertTrue(ShareRule.canPublish(true, "@tien"))
+    }
     private val me = jsonObject("id" to "me", "name" to "Mina", "monkey" to "happy.ink-900.clean")
     @Test fun extrasIntroductionUsesRecoveryKeyWithoutReadingThePrematureLegacyAnswer() {
         assertEquals("me:extras:v2", AnnouncementPolicy.preferenceKey("me", "extras"))
@@ -89,9 +95,10 @@ class MainParityTests {
         assertFalse(wireJson.decodeFromString<TrainingFocus>("{\"id\":\"legacy\",\"title\":\"Pass\",\"children\":[]}").isCompleted)
     }
     @Test fun newSnapshotsDecodeCapabilitiesAndInvitationDetailsWithoutAccepting() {
-        val s = wireJson.decodeFromString<SocialSnapshot>("""{"quick_logs":[],"session_media_available":true,"participant_photos_available":true,"invitation_previews":[{"id":"pending","note":"hello","participants":[]}],"sessions":[]} """)
+        val s = wireJson.decodeFromString<SocialSnapshot>("""{"quick_logs":[],"session_media_available":true,"participant_photos_available":true,"invitation_previews":[{"id":"pending","note":"hello","participants":[]}],"decline_notes":[{"session_id":"pending","user_id":"guest","note":"Next one for sure."}],"sessions":[]} """)
         assertNotNull(s.quick_logs); assertTrue(s.session_media_available == true)
         assertTrue(s.sessions.isEmpty()); assertEquals("pending", s.invitation_previews!!.single().id)
+        assertEquals("Next one for sure.", s.decline_notes.single().text("note"))
     }
     @Test fun mediaLimitCombinesPhotosAndMoviesAndRetainsLegacyJobs() {
         val paths = listOf("a.jpg", "b.mp4", "c.mov", "d.m4v", "e.jpg")

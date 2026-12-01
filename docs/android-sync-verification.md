@@ -1,5 +1,30 @@
 # Android sync verification
 
+## Current run — iOS/main baseline `7b2013011e140799d5214b82c45a1d6232c39a6d`
+
+Android's dark month review, menu system, created-session detail, invitation response and **Share the session** workflow now follow the production SwiftUI hierarchy and behavior. All production popup menus route through one paper/ink component; session detail includes current metadata, focus, attendees, organizer controls, RSVP/decline-note behavior and completion actions; the memory composer retains session context and enforces the same media-or-real-words publication rule as iOS.
+
+This is an Android client-only correction. It reuses the existing session, media, invitation and decline-note contracts. **No Supabase migration, RPC/command change, Edge Function deployment, storage-policy change or backend deployment is required.** A new Android build is required.
+
+| Check | Result |
+| --- | --- |
+| Generated tokens / whitespace | Passed |
+| Model / network / data JVM | 94 / 25 / 17 passed; **136 total**, zero failures/errors/skips |
+| App JVM | `NO-SOURCE`; excluded from executed counts |
+| Staging Kotlin + Android test fixture compilation | Passed; three existing legacy-runner deprecation warnings |
+| Lint | Zero errors; 23 warnings (`UseKtx` 15, `HardcodedText` 3, and one each of `GradleDependency`, `IconLauncherShape`, `ModifierParameter`, `ObsoleteSdkInt`, `UnusedAttribute`) |
+| Staging app + isolated UI-test APK | Assembled |
+| APK signature / 16 KB ZIP alignment | Passed; APK Signature Scheme v2 |
+| Runtime execution | Not run: no Android device is attached to this workspace |
+
+APK: `android/app/build/outputs/apk/staging/debug/app-staging-debug.apk`, 57,511,492 bytes.
+
+- APK SHA-256: `92973e2498501c2f02cc589b6caa42f5a7e4dbc86fb583bef735ef4a18e4e557`
+- Signing SHA-1: `D7:32:C6:24:D7:0C:81:1F:BC:43:8D:7E:9E:EA:B3:B3:D1:67:0D:C4`
+- Signing SHA-256: `BA:4E:3D:63:B3:B7:8B:84:41:03:18:47:9A:CA:F3:68:04:59:E8:F0:41:C2:58:7E:04:5F:DE:E1:66:2B:A5:67`
+
+Final device acceptance should compare the dark month-review Back action, each migrated popup menu, a newly created upcoming and elapsed session, pending-invitation accept/decline states, organizer-only decline notes, and media/words-only complete-and-share states at the target display and font scales.
+
 ## Current run — iOS/main baseline `097be1078087fea5e835c9968f31e35ee590b632`
 
 Android's **Plan a training** and **Add a goal / Goal detail** journeys now match the production SwiftUI interaction model rather than only sharing its data contract. Planning starts with no upcoming day selected, uses the iOS 10:00 AM / 6:00 PM defaults, preserves upcoming multi-selection while temporarily logging a past session, prevents future times when logging today, and uses the compact calendar, repeat sheet, ranked invite rail, place suggestions, join-mode tabs, destructive-focus confirmation, and sticky context-aware action. Repeat edits are staged until **Done**.

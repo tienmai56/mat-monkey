@@ -185,6 +185,10 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         assertNull(find("Break it down…"))
         assertNull(find("+ Add detail"))
         screenshot("training-focus-ios-parity")
+        tap("Focus options")
+        waitFor("Add a detail")
+        waitFor("Remove focus")
+        screenshot("training-focus-menu-ios-parity")
     }
     fun testRepeatRowSwitchesWeeklyFortnightlyAndOff() {
         launch("repeat")

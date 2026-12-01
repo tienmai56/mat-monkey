@@ -276,7 +276,14 @@ private fun openMatStyle(mat: JsonObject): String = when (mat.text("style")) { "
             var days by remember { mutableStateOf(false) }
             Box {
                 TextButton({ days = true }) { Text(DayOfWeek.of(draft.weekday).name.lowercase().replaceFirstChar { it.uppercase() }) }
-                DropdownMenu(days, { days = false }) { (1..7).forEach { value -> DropdownMenuItem(text = { Text(DayOfWeek.of(value).name.lowercase().replaceFirstChar { it.uppercase() }) }, onClick = { days = false; change(draft.copy(weekday = value)) }) } }
+                MMDropdownMenu(days, { days = false }) {
+                    (1..7).forEach { value ->
+                        MMMenuItem(
+                            DayOfWeek.of(value).name.lowercase().replaceFirstChar { it.uppercase() },
+                            { days = false; change(draft.copy(weekday = value)) },
+                        )
+                    }
+                }
             }
         } else SessionCalendar(setOf(draft.date), false, single = true) { change(draft.copy(date = it.single())) }
         SessionTimeChoices(draft.time, !busy) { change(draft.copy(time = it)) }

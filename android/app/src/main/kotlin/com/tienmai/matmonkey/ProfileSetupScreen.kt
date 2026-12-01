@@ -352,10 +352,10 @@ private fun PhoneSetupField(
                     Text(countryCode, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 16.sp))
                     MMIcon("chevron-down", null, Modifier.size(16.dp), MMColor.textTertiary)
                 }
-                DropdownMenu(expanded = countryMenu, onDismissRequest = { countryMenu = false }) {
+                MMDropdownMenu(expanded = countryMenu, onDismissRequest = { countryMenu = false }) {
                     ProfileSetupPolicy.countryCodes.forEach { country ->
-                        DropdownMenuItem(
-                            text = { Text("${country.name} ${country.code}") },
+                        MMMenuItem(
+                            text = "${country.name} ${country.code}",
                             onClick = { countryMenu = false; onCountryCode(country.code) },
                         )
                     }

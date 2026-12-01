@@ -1,5 +1,19 @@
 # Android synchronization with main
 
+## December 1 training workflow and dark-surface parity
+
+The production SwiftUI month review, training planner, session detail, invitation RSVP and **Share the session** composer were audited against pinned main `7b2013011e140799d5214b82c45a1d6232c39a6d`. This is an Android client correction; it consumes the decline-note snapshot contract already present on main and requires no schema, migration, RPC, Storage policy, Auth setting or Edge Function change.
+
+| Current iOS behavior | Android implementation |
+| --- | --- |
+| Dark month-review pages keep secondary labels and outlined actions readable | The Silverback label and secondary Back action now take their foreground/border from the active story palette instead of a light-surface default. |
+| Overflow and picker menus use the paper/ink hierarchy, compact rows and semantic destructive color | A shared white, non-tonal rounded menu now owns typography, spacing, icons, border and destructive treatment. Every production Android `DropdownMenu` call site—training focus, training cards, goals, profile country and open-mat day—uses it. |
+| A created plan opens the full ticket, metadata, focus, media and attendee detail with contextual sticky actions | Android now mirrors the iOS detail hierarchy, organizer edit/share/delete actions, add-people and copy-link controls, RSVP states, completed state, destructive confirmation and private decline-note presentation. Pending private previews retain embedded organizer and attendee data without accepting the invitation. |
+| Completing a session preserves the plan while composing a memory | Android now uses **Share the session**, session/focus context, the photo/video empty state and gallery, caption mentions, audience control, removable attendee chips, eligibility hint and sticky **Complete & Share** / **Share a memory** action. Media or real caption words are required; mention-only captions do not qualify. |
+| Declining may include an organizer-only note | Android includes the 200-character optional note sheet and starter chips, omits the field when blank, decodes organizer-visible notes and labels their privacy. |
+
+Generated-token and whitespace checks pass. The full Gradle baseline passes with **136 JVM tests** (94 model, 25 network, 17 data), zero failures/errors/skips; app JVM remains `NO-SOURCE`. Staging lint has zero errors and 23 warnings. Both the staging app and isolated UI-test APK assemble, the app APK verifies with APK Signature Scheme v2 and 16 KB ZIP alignment, and its SHA-256 is `92973e2498501c2f02cc589b6caa42f5a7e4dbc86fb583bef735ef4a18e4e557`. No Android device is attached to this Cloud workspace, so the final signed-in visual comparison remains a device acceptance check.
+
 ## November 27 Plan a training and Add a goal parity
 
 The production SwiftUI planning and goal workflows were audited against pinned main `097be1078087fea5e835c9968f31e35ee590b632`. Android now requires an explicit upcoming day, uses the iOS 10:00 AM / 6:00 PM defaults, preserves upcoming multi-selection when switching through the past-log mode, clamps today's past time, and matches the compact calendar, repeat sheet, ranked invite rail/search, location suggestions, join-mode tabs, focus-removal confirmation, and sticky contextual action. Repeat changes are staged until **Done**.
