@@ -1,0 +1,787 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mat Monkey · Roomier notes</title>
+<link rel="stylesheet" href="../../styles.css">
+<style>
+/* Three phones side by side: today's goal notes, then two directions. Light theme only, like the app. */
+:root{--canvas:var(--paper-2);--phone-w:390px;color-scheme:light}
+*{box-sizing:border-box}
+html,body{background:var(--canvas);color:var(--text-primary)}
+body{margin:0;padding-block:28px 56px;padding-inline:16px}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:transparent;border:0;padding:0;-webkit-tap-highlight-color:transparent}
+button:disabled{cursor:default}
+button:focus-visible,textarea:focus-visible,.chip:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+.icon{display:inline-block;width:20px;height:20px;flex-shrink:0;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat;background:currentColor}
+
+/* ---------- page chrome ---------- */
+.intro{max-width:880px;margin:0 auto 26px;display:grid;gap:12px}
+.eyebrow{font:700 12px/1 var(--font-body);letter-spacing:.08em;text-transform:uppercase;color:var(--text-tertiary)}
+.intro h1{font:800 clamp(30px,5vw,44px)/1.02 var(--font-display);letter-spacing:-.035em;margin:0;text-wrap:balance}
+.intro p{font-size:16px;line-height:1.5;color:var(--text-secondary);margin:0;max-width:64ch}
+.controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:6px}
+.seg{display:flex;padding:4px;border-radius:var(--radius-pill);background:var(--surface-card);box-shadow:var(--shadow-card)}
+.seg button{min-height:40px;padding:0 16px;border-radius:var(--radius-pill);font:700 14px/1 var(--font-display);letter-spacing:-.01em;color:var(--text-tertiary)}
+.seg button[aria-pressed=true]{background:var(--surface-inverse);color:var(--text-inverse)}
+.ghost-btn{min-height:44px;padding:0 16px;border-radius:var(--radius-pill);font:700 14px/1 var(--font-display);display:inline-flex;align-items:center;gap:6px}
+.ghost-btn:hover{background:var(--surface-hover)}
+
+.directions{max-width:1260px;margin:0 auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px 28px;align-items:start}
+@media(max-width:1280px){.directions{grid-template-columns:repeat(2,minmax(0,1fr));max-width:880px}}
+@media(max-width:860px){.directions{grid-template-columns:minmax(0,1fr);max-width:var(--phone-w)}}
+.direction{display:grid;gap:16px;min-width:0}
+.dir-head{display:grid;gap:6px;align-content:start}
+@media(min-width:1281px){.dir-head{min-height:186px}}
+.dir-head .tag{width:max-content;padding:5px 10px;border-radius:var(--radius-pill);background:var(--surface-inverse);color:var(--text-inverse);font:800 12px/1 var(--font-display);letter-spacing:.02em}
+.dir-head .tag.today{background:var(--surface-card);color:var(--text-secondary);box-shadow:var(--shadow-hairline)}
+.dir-head h2{font:800 28px/1.05 var(--font-display);letter-spacing:-.03em;margin:0}
+.dir-head p{margin:0;font-size:15px;line-height:1.45;color:var(--text-secondary)}
+.notes{background:var(--surface-card);border-radius:var(--radius-lg);box-shadow:var(--shadow-card);padding:18px;display:grid;gap:14px}
+.notes h3{font:800 16px/1.2 var(--font-display);margin:0;letter-spacing:-.01em}
+.notes ul,.notes ol{margin:0;padding:0 0 0 18px;display:grid;gap:8px;font-size:14px;line-height:1.45;color:var(--text-secondary)}
+.notes li::marker{color:var(--accent);font-weight:700}
+.measure{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.measure div{background:var(--surface-sunken);border-radius:var(--radius-md);padding:10px 12px;font-size:12px;line-height:1.3;color:var(--text-tertiary)}
+.measure b{display:block;font:800 18px/1.1 var(--font-display);color:var(--text-primary);margin-bottom:2px;letter-spacing:-.02em}
+.tradeoff{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tradeoff div{background:var(--surface-sunken);border-radius:var(--radius-md);padding:12px;font-size:13px;line-height:1.4;color:var(--text-secondary)}
+.tradeoff b{display:block;font:800 13px/1.2 var(--font-display);color:var(--text-primary);margin-bottom:4px}
+.foot{max-width:880px;margin:44px auto 0;display:grid;gap:12px}
+.foot h2{font:800 22px/1.1 var(--font-display);letter-spacing:-.02em;margin:10px 0 0}
+.foot ul{margin:0;padding-left:18px;display:grid;gap:8px;font-size:15px;line-height:1.5;color:var(--text-secondary);max-width:72ch}
+.foot li::marker{color:var(--accent)}
+
+/* ---------- phone ---------- */
+.phone{position:relative;width:100%;max-width:var(--phone-w);height:800px;margin:0 auto;border-radius:44px;background:var(--bg-app);box-shadow:var(--shadow-float);overflow:hidden;display:flex;flex-direction:column;isolation:isolate}
+.statusbar{height:46px;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:6px 30px 0;font:700 15px/1 var(--font-body)}
+.statusbar .island{width:110px;height:30px;border-radius:20px;background:var(--ink-900)}
+.statusbar .sig{display:flex;gap:3px;align-items:flex-end;height:12px}
+.statusbar .sig i{display:block;width:4px;border-radius:2px;background:var(--ink-900)}
+.screen{flex:1;min-height:0;overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain}
+.screen::-webkit-scrollbar{display:none}
+.header{height:54px;flex-shrink:0;display:flex;align-items:center;gap:2px;padding:0 8px}
+.header h1{flex:1;margin:0;text-align:center;font:800 18px/1.2 var(--font-display);letter-spacing:-.015em}
+.hbtn{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:var(--text-primary);flex-shrink:0}
+.hbtn .icon{width:22px;height:22px}
+.hbtn:active{scale:.86;transition:scale var(--dur-fast) var(--ease-bounce)}
+.spacer{flex:1}
+.primary{min-height:56px;width:100%;border-radius:var(--radius-pill);display:flex;align-items:center;justify-content:center;gap:8px;padding:0 20px;font:700 17px/1 var(--font-display);letter-spacing:-.01em;background:var(--accent);color:var(--text-on-accent);box-shadow:0 3px 0 var(--accent-shade)}
+.primary:active{translate:0 2px;box-shadow:0 1px 0 var(--accent-shade)}
+.primary:disabled{background:var(--ink-100);color:var(--text-disabled);box-shadow:none}
+.primary.sm{min-height:36px;width:auto;padding:0 16px;font-size:15px}
+.footer{flex-shrink:0;padding:14px 16px 30px;background:linear-gradient(to top,var(--bg-app) 72%,rgba(250,246,239,0))}
+.goal-title{font:800 28px/1.05 var(--font-display);letter-spacing:-.03em;margin:0;outline:none;caret-color:var(--accent)}
+.goal-meta{display:flex;align-items:center;gap:6px;font:500 13px/1.3 var(--font-body);color:var(--text-tertiary);margin-top:6px}
+.goal-meta .icon{width:14px;height:14px}
+
+/* ---------- today ---------- */
+.t-body{padding:2px 16px 24px}
+.t-body .goal-title,.t-body .goal-meta{padding:0 4px}
+.t-parts-h{display:flex;justify-content:flex-end;margin:20px 0 10px;font-size:13px;color:var(--text-tertiary)}
+.t-card{background:var(--surface-card);border-radius:var(--radius-lg);box-shadow:var(--shadow-card);padding:16px;margin-bottom:10px}
+.t-card-h{display:flex;align-items:center}
+.t-card-h strong{flex:1;font:800 17px/1.2 var(--font-display);letter-spacing:-.01em}
+.t-card-h .hbtn{width:36px;height:36px;color:var(--text-tertiary)}
+.t-card-h .hbtn .icon{width:18px;height:18px}
+.t-row{display:flex;gap:8px;padding-bottom:12px}
+.t-num{width:20px;height:20px;border-radius:50%;background:var(--ink-900);color:var(--white);display:grid;place-items:center;font:700 11px/1 var(--font-body);margin-top:16px;flex-shrink:0}
+.t-row p{margin:14px 0 0;font-size:15px;line-height:1.45}
+.t-thumbs{display:flex;gap:8px;margin-top:10px}
+.t-thumbs img{width:56px;height:56px;object-fit:cover;border-radius:var(--radius-sm)}
+.t-link{display:flex;align-items:center;gap:6px;min-height:44px;font:400 12px var(--font-mono);color:var(--text-tertiary)}
+.t-link .icon{width:14px;height:14px}
+.t-collapsed{display:flex;align-items:center;gap:10px}
+.t-collapsed div{flex:1;display:grid;gap:4px}
+.t-collapsed strong{font:800 16px/1.25 var(--font-display)}
+.t-collapsed span{font-size:13px;color:var(--text-tertiary)}
+.t-add{width:100%;height:48px;border-radius:var(--radius-pill);background:var(--paper-2);display:flex;align-items:center;justify-content:center;gap:8px;font:800 15px/1 var(--font-display)}
+.pin{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--accent);color:var(--white);font:800 11px/1 var(--font-display);box-shadow:0 0 0 3px var(--accent-tint);flex-shrink:0;vertical-align:-4px}
+.pinned{position:relative}
+.pinned>.pin{position:absolute;z-index:3}
+
+/* ---------- A · open page ---------- */
+.a-doc{padding:4px 20px 140px}
+.saved{display:flex;align-items:center;gap:4px;padding:0 8px;font:600 13px/1 var(--font-body);color:var(--text-tertiary);transition:opacity var(--dur-base) var(--ease-out)}
+.saved .icon{width:15px;height:15px;color:var(--mint-700)}
+.blk{outline:none;caret-color:var(--accent)}
+.b-h{font:800 22px/1.15 var(--font-display);letter-spacing:-.015em;margin:28px 0 8px}
+.b-p{font:400 17px/1.45 var(--font-body);margin:0 0 14px;white-space:pre-wrap;min-height:25px}
+.b-ul{font:400 17px/1.45 var(--font-body);margin:0 0 14px;padding-left:22px}
+.b-ul li{padding-left:2px;margin-bottom:4px}
+.b-ul li::marker{color:var(--text-tertiary)}
+.blk:empty:focus::before{content:attr(data-ph);color:var(--text-disabled);pointer-events:none}
+.b-link{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 14px;margin:0 0 16px;background:var(--surface-card);border-radius:var(--radius-md);box-shadow:var(--shadow-card);text-decoration:none;color:inherit}
+.b-link>.icon{width:18px;height:18px;color:var(--text-tertiary)}
+.b-link div{flex:1;min-width:0;display:grid;gap:2px}
+.b-link strong{font:600 15px/1.3 var(--font-body)}
+.b-link div span{font:400 12px/1.3 var(--font-mono);color:var(--text-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.b-photos{display:grid;gap:6px;margin:4px 0 18px;border-radius:22px;overflow:hidden}
+.b-photos.n1{grid-template-columns:1fr}
+.b-photos.n1 .ph{aspect-ratio:4/3}
+.b-photos.n2{grid-template-columns:1fr 1fr}
+.b-photos.n2 .ph{aspect-ratio:3/4}
+.b-photos.n3{grid-template-columns:3fr 2fr;grid-template-rows:1fr 1fr;aspect-ratio:5/4}
+.b-photos.n3 .ph:first-child{grid-row:1/3}
+.b-photos.n4{grid-template-columns:1fr 1fr}
+.b-photos.n4 .ph{aspect-ratio:1}
+.ph{position:relative;display:block;width:100%;height:100%;min-height:0;overflow:hidden;background:var(--paper-3)}
+.ph img{display:block;width:100%;height:100%;object-fit:cover;transition:scale var(--dur-base) var(--ease-out)}
+.ph:active img{scale:.985}
+.ph .more{position:absolute;inset:0;display:grid;place-items:center;background:var(--surface-overlay);color:var(--paper);font:800 22px/1 var(--font-display)}
+.ph-x{position:absolute;top:8px;right:8px;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.88);color:var(--ink-900);z-index:2}
+.ph-x::after{content:"";position:absolute;inset:-6px}
+.ph-x .icon{width:16px;height:16px}
+.phone:not(.writing) .ph-x{display:none}
+.arrive{animation:arrive var(--dur-slow) var(--ease-bounce)}
+@keyframes arrive{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}
+
+/* keyboard (simulated) + accessory bar */
+.kb-wrap{flex-shrink:0;display:none;flex-direction:column}
+.phone.writing .kb-wrap{display:flex;animation:kbup var(--dur-base) var(--ease-out)}
+@keyframes kbup{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
+.acc{display:flex;align-items:center;gap:4px;padding:4px 8px;background:var(--surface-card);box-shadow:0 -1px 0 var(--border-subtle)}
+.acc button{min-height:44px;padding:0 10px;border-radius:var(--radius-pill);display:flex;align-items:center;gap:6px;font:600 13px/1 var(--font-body);color:var(--text-secondary)}
+.acc button:hover{background:var(--surface-hover)}
+.acc button:active{background:var(--surface-press)}
+.acc .icon{width:18px;height:18px;color:var(--text-primary)}
+.acc .aa{font:800 16px/1 var(--font-display);letter-spacing:-.03em;color:var(--text-primary)}
+.acc .done{margin-left:auto;width:44px;padding:0;justify-content:center}
+.kb{background:var(--ink-100);padding:8px 3px 30px;display:grid;gap:10px}
+.kb .row{display:flex;justify-content:center;gap:5px}
+.kb .k{height:40px;flex:0 0 33px;border-radius:6px;background:var(--white);box-shadow:0 1px 0 var(--ink-300);display:grid;place-items:center;font:400 17px/1 var(--font-body);color:var(--ink-900)}
+.kb .k.wide{flex-basis:44px;background:var(--ink-200)}
+.kb .k.space{flex:1 1 auto;max-width:190px;font-size:14px}
+.kb .k.ret{flex-basis:88px;background:var(--ink-200);font-size:14px}
+.kb .sim{font:600 10px/1 var(--font-body);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-400);text-align:center;margin-top:-2px}
+
+/* ---------- B · roomy cards + focus writer ---------- */
+.b-head{padding:2px 20px 0}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:18px 16px 2px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex-shrink:0;min-height:32px;padding:0 14px;border-radius:var(--radius-pill);background:var(--surface-card);box-shadow:var(--shadow-hairline);font:600 13px/1 var(--font-body);color:var(--text-secondary);white-space:nowrap;position:relative}
+.chip::after{content:"";position:absolute;inset:-6px -2px}
+.chip[aria-pressed=true]{background:var(--ink-900);color:var(--paper);box-shadow:none}
+.sec-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:22px 20px 10px}
+.sec-h h2{margin:0;font:800 18px/1.2 var(--font-display);letter-spacing:-.015em}
+.sec-h span{font-size:13px;color:var(--text-tertiary);white-space:nowrap}
+.entry{margin:0 16px 12px;background:var(--surface-card);border-radius:28px;box-shadow:var(--shadow-card);overflow:hidden}
+.entry.fresh{animation:arrive var(--dur-slow) var(--ease-bounce)}
+.gal-wrap{position:relative}
+.gal{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.gal::-webkit-scrollbar{display:none}
+.gal button{flex:0 0 100%;aspect-ratio:4/3;scroll-snap-align:start;display:block;overflow:hidden}
+.gal img{display:block;width:100%;height:100%;object-fit:cover}
+.counter{position:absolute;top:12px;right:12px;padding:5px 9px;border-radius:var(--radius-pill);background:var(--surface-overlay);color:var(--paper);font:700 12px/1 var(--font-body);font-variant-numeric:tabular-nums;pointer-events:none}
+.dots{position:absolute;left:0;right:0;bottom:10px;display:flex;justify-content:center;gap:6px;pointer-events:none}
+.dots i{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.55);transition:background var(--dur-fast) var(--ease-out),scale var(--dur-fast) var(--ease-out)}
+.dots i.on{background:var(--white);scale:1.25}
+.entry-body{display:block;width:100%;text-align:left;padding:16px 18px 4px}
+.entry-body p{margin:0;font:400 17px/1.45 var(--font-body);white-space:pre-wrap}
+.entry-link{display:flex;align-items:center;gap:8px;min-height:44px;margin:0 18px;padding:0 12px;border-radius:var(--radius-md);background:var(--surface-sunken);font:400 12px/1.2 var(--font-mono);color:var(--text-secondary);text-decoration:none}
+.entry-link .icon{width:15px;height:15px}
+.entry-link .url{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.entry-meta{display:flex;align-items:center;justify-content:space-between;padding:6px 8px 6px 18px;font:500 12px/1.3 var(--font-body);color:var(--text-tertiary)}
+.entry-meta .hbtn{color:var(--text-tertiary)}
+.entry-meta .hbtn .icon{width:18px;height:18px}
+.add-to{display:flex;align-items:center;gap:6px;min-height:44px;margin:0 20px;font:600 14px/1 var(--font-body);color:var(--text-link)}
+.add-to .icon{width:16px;height:16px}
+.b-pad{height:110px}
+.b-footer{position:absolute;left:0;right:0;bottom:0;z-index:4}
+
+.scrim{position:absolute;inset:0;z-index:10;background:var(--surface-overlay);animation:fade var(--dur-base) var(--ease-out)}
+@keyframes fade{from{opacity:0}}
+.sheet{position:absolute;left:0;right:0;top:54px;bottom:0;z-index:11;background:var(--surface-card);border-radius:28px 28px 0 0;box-shadow:var(--shadow-sheet);display:flex;flex-direction:column;animation:sheetup var(--dur-base) var(--ease-out)}
+@keyframes sheetup{from{transform:translateY(60px);opacity:.3}}
+.grab{width:36px;height:5px;border-radius:3px;background:var(--ink-200);margin:8px auto 0;flex-shrink:0}
+.sheet-top{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:6px;padding:4px 12px 6px;flex-shrink:0}
+.text-btn{min-height:44px;padding:0 8px;font:600 15px/1 var(--font-body);color:var(--text-secondary)}
+.part-pick{justify-self:center;max-width:100%;min-height:36px;padding:0 10px 0 14px;border-radius:var(--radius-pill);background:var(--surface-sunken);display:flex;align-items:center;gap:4px;font:700 14px/1 var(--font-display);letter-spacing:-.01em;position:relative}
+.part-pick::after{content:"";position:absolute;inset:-4px 0}
+.part-pick .lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.part-pick .icon{width:16px;height:16px;color:var(--text-tertiary)}
+.part-menu{position:absolute;top:56px;left:50%;translate:-50% 0;z-index:3;min-width:240px;background:var(--surface-card);border-radius:var(--radius-md);box-shadow:var(--shadow-float);padding:6px;animation:fade var(--dur-fast) var(--ease-out)}
+.part-menu button{width:100%;min-height:44px;padding:0 12px;border-radius:10px;display:flex;align-items:center;gap:10px;text-align:left;font:500 15px/1.2 var(--font-body)}
+.part-menu button:hover{background:var(--surface-hover)}
+.part-menu .icon{width:16px;height:16px;color:var(--accent)}
+.part-menu .blank{width:16px}
+.c-body{flex:1;min-height:0;overflow-y:auto;padding:6px 20px 12px;scrollbar-width:none}
+.c-body::-webkit-scrollbar{display:none}
+.att{display:flex;gap:8px;overflow-x:auto;margin:0 -20px 14px;padding:0 20px;scrollbar-width:none}
+.att::-webkit-scrollbar{display:none}
+.att .ph{flex:0 0 auto;width:138px;height:184px;border-radius:22px}
+.att.single .ph{width:100%;height:auto;aspect-ratio:4/3}
+.att .ph-x{display:grid!important}
+.c-text{display:block;width:100%;min-height:140px;border:0;resize:none;background:transparent;outline:none;padding:0;font:400 17px/1.45 var(--font-body);color:var(--text-primary);caret-color:var(--accent)}
+.c-text:focus-visible{outline:none}
+.c-text::placeholder{color:var(--text-disabled)}
+.c-link{display:flex;align-items:center;gap:8px;min-height:44px;margin-top:6px;padding:0 6px 0 12px;border-radius:var(--radius-md);background:var(--surface-sunken);font:400 12px var(--font-mono);color:var(--text-secondary)}
+.c-link .url{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.c-link .icon{width:15px;height:15px}
+.c-link .hbtn{width:36px;height:36px}
+.tray{flex-shrink:0;padding:8px 0 10px;box-shadow:0 -1px 0 var(--border-subtle);background:var(--surface-card)}
+.tray-h{display:flex;align-items:center;justify-content:space-between;padding:0 12px 6px 16px;font:600 12px/1.3 var(--font-body);color:var(--text-tertiary)}
+.tray-h button{min-height:36px;display:flex;align-items:center;gap:6px;padding:0 8px;font:600 13px/1 var(--font-body);color:var(--text-secondary)}
+.tray-h button .icon{width:16px;height:16px}
+.tray-row{display:flex;gap:6px;overflow-x:auto;padding:0 12px;scrollbar-width:none}
+.tray-row::-webkit-scrollbar{display:none}
+.tt{position:relative;flex:0 0 68px;height:68px;border-radius:var(--radius-md);overflow:hidden;background:var(--paper-3)}
+.tt img{display:block;width:100%;height:100%;object-fit:cover}
+.tt.cam{display:grid;place-items:center;align-content:center;gap:4px;background:var(--surface-sunken);font:600 11px/1 var(--font-body);color:var(--text-secondary)}
+.tt.cam .icon{width:22px;height:22px;color:var(--text-primary)}
+.tt.on::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 3px var(--accent)}
+.tt .n{position:absolute;top:5px;right:5px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:var(--white);font:800 12px/1 var(--font-display);z-index:1;animation:pop var(--dur-base) var(--ease-bounce)}
+@keyframes pop{from{scale:.4}}
+.sheet .kb{padding-bottom:28px}
+
+/* ---------- photo viewer (shared) ---------- */
+.viewer{position:absolute;inset:0;z-index:20;background:var(--ink-900);color:var(--paper);display:flex;flex-direction:column;animation:fade var(--dur-base) var(--ease-out)}
+.v-top{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;gap:8px;padding:50px 12px 8px}
+.v-top .x{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:rgba(250,246,239,.12);color:var(--paper)}
+.v-top .x .icon{width:20px;height:20px}
+.v-top div{text-align:center;display:grid;gap:3px;min-width:0}
+.v-top strong{font:800 15px/1.2 var(--font-display);letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v-top .v-count{font:500 12px/1 var(--font-body);color:var(--ink-300);font-variant-numeric:tabular-nums}
+.v-strip{flex:1;min-height:0;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.v-strip::-webkit-scrollbar{display:none}
+.v-strip figure{flex:0 0 100%;margin:0;scroll-snap-align:center;display:grid;place-items:center;padding:8px 0}
+.v-strip img{max-width:100%;max-height:100%;object-fit:contain}
+.v-thumbs{display:flex;justify-content:center;gap:6px;padding:14px 16px 34px}
+.v-thumbs button{width:44px;height:44px;border-radius:10px;overflow:hidden;box-shadow:0 0 0 2px transparent;opacity:.6;transition:opacity var(--dur-fast) var(--ease-out)}
+.v-thumbs button.on{box-shadow:0 0 0 2px var(--paper);opacity:1}
+.v-thumbs img{width:100%;height:100%;object-fit:cover;display:block}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="intro">
+  <span class="eyebrow">Goals · Notes · design exploration</span>
+  <h1>Room to write, room to look.</h1>
+  <p>Beta testers keep their technique notes in their phone's notes app, even though Mat Monkey has notes. Our guess is that writing a note here feels cramped. The text box is narrow, photos show up as tiny thumbnails, and you have to tap Edit before you can type. Both directions keep notes simple. Each one makes writing feel like a full page and makes photos large enough to read the grip. The first phone shows the goal page as it is today.</p>
+  <div class="controls">
+    <div class="seg" role="group" aria-label="State">
+      <button type="button" id="st-read" aria-pressed="true">Reading</button>
+      <button type="button" id="st-write" aria-pressed="false">Writing</button>
+    </div>
+    <button type="button" class="ghost-btn" id="reset">Reset both</button>
+  </div>
+</header>
+
+<main class="directions">
+  <section class="direction" aria-labelledby="t-title">
+    <div class="dir-head">
+      <span class="tag today">Today</span>
+      <h2 id="t-title">Parts and numbered entries</h2>
+      <p>The goal page as it ships today. Each part is a card, and each entry is a numbered row inside that card. You open … › Edit note before you can type, and Save goal keeps what you wrote.</p>
+    </div>
+    <div class="phone" id="phone-t"></div>
+    <div class="notes">
+      <h3>Where it feels small</h3>
+      <ol>
+        <li><b>Typing takes two taps.</b> Reading and editing are separate modes, so you open … › Edit note first. A notes app lets you type anywhere, right away.</li>
+        <li><b>A narrow text column.</b> The text sits in a card, inside a numbered row, on the page. That leaves about 298pt of 15pt text, and a long entry wraps every few words.</li>
+        <li><b>Photos are 56pt thumbnails.</b> You can't read a grip until you open the viewer.</li>
+        <li><b>Nothing sticks until Save goal.</b> If you leave without saving, you're asked whether to discard your edits.</li>
+      </ol>
+      <div class="measure">
+        <div><b>298pt</b>text width</div>
+        <div><b>15pt</b>body text</div>
+        <div><b>56pt</b>photos</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="direction" aria-labelledby="a-title">
+    <div class="dir-head">
+      <span class="tag">Direction A</span>
+      <h2 id="a-title">Open page</h2>
+      <p>The goal becomes one continuous page on the paper canvas, with no cards and no edit mode. Parts are headings, you type wherever you tap, and photos sit in the text at full width. It's the closest match to how people already use their notes app.</p>
+    </div>
+    <div class="phone" id="phone-a"></div>
+    <div class="notes">
+      <h3>How it behaves</h3>
+      <ul>
+        <li>Tap anywhere and type. The keyboard brings a bar with <b>Aa Part</b> (a new heading), <b>Photo</b>, <b>Camera</b> and <b>Link</b>, and each one inserts at the cursor.</li>
+        <li>Photos run the full width of the text. Two sit side by side, three form a mosaic, and four or more show a +N tile. Tap one to open the viewer. While you're writing, each photo shows × so you can remove it.</li>
+        <li>Starting a line with “- ” turns it into a bullet. Return after a heading moves you to body text.</li>
+        <li>Notes save as you type, with “Saved” in the header, so there's no Save goal button.</li>
+      </ul>
+      <div class="measure">
+        <div><b>350pt</b>text width</div>
+        <div><b>17pt</b>body text</div>
+        <div><b>350pt</b>photos</div>
+      </div>
+      <div class="tradeoff">
+        <div><b>Strong at</b>Feels instantly familiar, with zero steps before typing. Photos and text read in order, like a page from a training notebook.</div>
+        <div><b>Watch for</b>Less structure: parts are only headings, so a long goal turns into a long scroll. Rich text in SwiftUI means building on UITextView with attachments.</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="direction" aria-labelledby="b-title">
+    <div class="dir-head">
+      <span class="tag">Direction B</span>
+      <h2 id="b-title">Photo cards and a full-screen writer</h2>
+      <p>Each note is a roomy card, like a memory post. Photos lead at the full card width with a swipeable gallery, and the text sits below at 17pt. Writing happens in a full-screen sheet, with your recent photos one tap away above the keyboard.</p>
+    </div>
+    <div class="phone" id="phone-b"></div>
+    <div class="notes">
+      <h3>How it behaves</h3>
+      <ul>
+        <li><b>Add a note</b> (the screen's only coral button) opens the writer with the keyboard already up. Tap a card's text to reopen that note.</li>
+        <li>Recent photos sit in a row above the keyboard. Tap to add, and the number shows the order. Attached photos show large at the top of the note, 184pt tall, or full width for a single photo.</li>
+        <li>The chip at the top picks which part the note goes in. The chips on the goal page jump to a part.</li>
+        <li>Galleries swipe with a 1/3 counter and page dots, the same pattern as memory posts. Tap a photo to open the viewer.</li>
+      </ul>
+      <div class="measure">
+        <div><b>322pt</b>text width</div>
+        <div><b>17pt</b>body text</div>
+        <div><b>358pt</b>photos</div>
+      </div>
+      <div class="tradeoff">
+        <div><b>Strong at</b>Photos are the hero, and parts stay easy to scan. It builds on the post and gallery patterns people already know, and the writer is plain text, so it's easy to build.</div>
+        <div><b>Watch for</b>It's still a separate screen, so jotting one line takes a tap more than A. Text and photos can't be mixed inside a single note.</div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<section class="foot">
+  <h2>What both directions share</h2>
+  <ul>
+    <li>Autosave replaces Save goal. Leaving never asks you to discard, and the header says “Saved” or “Saving…”.</li>
+    <li>Text moves from 15pt Archivo to body-l (17pt, 1.45), and photos get 20–28pt corners from the photo radius rules. Everything still sits on the paper canvas with white or tinted surfaces and Lucide icons.</li>
+    <li>The full-screen viewer stays the same as today's: ink background, swipe, and a thumbnail strip with the part name as its title.</li>
+    <li>Everything stays private to the goal until you share it. No new feed, comments or counts.</li>
+  </ul>
+  <h2>What to test with beta testers</h2>
+  <ul>
+    <li>Give them “After class, write down what Marco showed you, with two photos” in their phone's notes app, A and B, and time how long it takes before the first character is typed.</li>
+    <li>A day later, ask them to find the photo of the grip, to see whether reading works better as one page (A) or as cards (B).</li>
+    <li>Ask which one they'd open on the mat, between rounds.</li>
+  </ul>
+</section>
+
+<script>
+const ICON_ROOT = '../../assets/icons/';
+const PHOTO_ROOT = '../../assets/photos/';
+const icon = (n, cls='') => `<span class="icon ${cls}" style="--i:url('${ICON_ROOT}${n}.svg')" aria-hidden="true"></span>`;
+const photo = n => `${PHOTO_ROOT}${n}.jpg`;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let uid = 0; const nid = () => 'n' + (++uid);
+
+const GOAL = 'Single leg from standing';
+const NEXT = 'Next: Sat with Sarah';
+const PARTS = ['Grip on the near leg', 'Finishing when they sprawl'];
+const ALT = {
+  'floor-drill':'Drilling the single leg on the mat', 'coach-help':'Coach showing the grip behind the knee',
+  'grapple-match':'Finishing the single against a sprawl', 'roll-gi':'Rolling in the gi', 'bw-sweep':'A sweep from the bottom',
+  'gym-throw':'A takedown in the gym', 'team-lineup':'The team lined up after class', 'group-class':'Group class drilling',
+  'portrait-gi':'Training partner in a gi', 'roll-gi-2':'Two people rolling'
+};
+const POOL = ['gym-throw','roll-gi-2','team-lineup','group-class','portrait-gi'];
+const statusbar = `<div class="statusbar" aria-hidden="true"><span>9:41</span><span class="island"></span><span class="sig"><i style="height:5px"></i><i style="height:8px"></i><i style="height:11px"></i></span></div>`;
+const keyboard = `<div class="kb" aria-hidden="true">
+  <div class="row">${'qwertyuiop'.split('').map(k=>`<span class="k">${k}</span>`).join('')}</div>
+  <div class="row">${'asdfghjkl'.split('').map(k=>`<span class="k">${k}</span>`).join('')}</div>
+  <div class="row"><span class="k wide"></span>${'zxcvbnm'.split('').map(k=>`<span class="k">${k}</span>`).join('')}<span class="k wide"></span></div>
+  <div class="row"><span class="k wide">123</span><span class="k space">space</span><span class="k ret">return</span></div>
+  <div class="sim">Keyboard (simulated)</div>
+</div>`;
+
+/* ================= Photo viewer ================= */
+function openViewer(phoneEl, srcs, start, title){
+  phoneEl.querySelector('.viewer')?.remove();
+  const v = document.createElement('div');
+  v.className = 'viewer'; v.setAttribute('role','dialog'); v.setAttribute('aria-label', 'Photos for ' + title);
+  v.innerHTML = `<div class="v-top"><button class="x" aria-label="Close">${icon('x')}</button>
+      <div><strong>${esc(title)}</strong><span class="v-count"></span></div><span></span></div>
+    <div class="v-strip">${srcs.map((s,i)=>`<figure><img src="${photo(s)}" alt="${esc(ALT[s]||'Photo')}"></figure>`).join('')}</div>
+    <div class="v-thumbs">${srcs.length>1 ? srcs.map((s,i)=>`<button aria-label="Photo ${i+1}" data-i="${i}"><img src="${photo(s)}" alt=""></button>`).join('') : ''}</div>`;
+  phoneEl.appendChild(v);
+  const strip = v.querySelector('.v-strip');
+  const sync = () => {
+    const i = Math.round(strip.scrollLeft / strip.clientWidth);
+    v.querySelector('.v-count').textContent = `${i+1} of ${srcs.length}`;
+    v.querySelectorAll('.v-thumbs button').forEach((b,j)=>b.classList.toggle('on', j===i));
+  };
+  requestAnimationFrame(()=>{ strip.scrollLeft = start * strip.clientWidth; sync(); });
+  strip.addEventListener('scroll', sync, {passive:true});
+  v.querySelector('.x').onclick = () => v.remove();
+  v.querySelectorAll('.v-thumbs button').forEach(b => b.onclick = () => strip.scrollTo({left:+b.dataset.i*strip.clientWidth, behavior:'smooth'}));
+  v.querySelector('.x').focus();
+}
+
+/* ================= Today (static) ================= */
+function renderToday(){
+  const el = document.getElementById('phone-t');
+  el.innerHTML = `${statusbar}
+  <div class="header"><button class="hbtn" aria-label="Back">${icon('chevron-left')}</button><h1>Goal</h1>
+    <button class="hbtn" aria-label="Share goal">${icon('share-2')}</button><button class="hbtn" aria-label="Goal options">${icon('ellipsis')}</button></div>
+  <div class="screen"><div class="t-body">
+    <h2 class="goal-title">${GOAL}</h2>
+    <div class="goal-meta">${NEXT}</div>
+    <div class="t-parts-h">2 parts</div>
+    <div class="t-card pinned">
+      <span class="pin" style="right:-6px;top:6px" title="Typing takes two taps">1</span>
+      <div class="t-card-h"><strong>${PARTS[0]}</strong><span class="hbtn" style="rotate:180deg">${icon('chevron-down')}</span><span class="hbtn">${icon('ellipsis')}</span></div>
+      <div class="t-row pinned"><span class="pin" style="right:-12px;top:40px" title="Narrow text column">2</span><span class="t-num">1</span><div>
+        <p>Cup behind the knee, not the ankle. Marco: “If your hand is on the calf, you're already late.”</p>
+        <div class="t-thumbs pinned"><span class="pin" style="left:126px;top:18px" title="Small photos">3</span><img src="${photo('floor-drill')}" alt="${ALT['floor-drill']}"><img src="${photo('coach-help')}" alt="${ALT['coach-help']}"></div>
+      </div></div>
+      <div class="t-row"><span class="t-num">2</span><div>
+        <p>Head on the inside of the hip. Drive off the back foot, don't reach.</p>
+        <div class="t-link">${icon('link')}youtube.com · Single leg finishes${icon('chevron-right')}</div>
+      </div></div>
+    </div>
+    <div class="t-card"><div class="t-collapsed"><div><strong>${PARTS[1]}</strong><span>1 note · 3 photos</span></div>${icon('chevron-down')}<span class="hbtn" style="color:var(--text-tertiary)">${icon('ellipsis')}</span></div></div>
+    <button class="t-add" tabindex="-1">${icon('plus')}Add another part</button>
+  </div></div>
+  <div class="footer pinned"><span class="pin" style="right:22px;top:4px" title="Manual save">4</span><button class="primary" disabled>Save goal</button></div>`;
+}
+
+/* ================= Direction A · Open page ================= */
+function seedA(){
+  return {
+    pool:0,
+    blocks:[
+      {id:nid(), t:'h', text:PARTS[0]},
+      {id:nid(), t:'p', text:'Cup behind the knee, not the ankle. Marco: “If your hand is on the calf, you\'re already late.”'},
+      {id:nid(), t:'photos', srcs:['floor-drill','coach-help']},
+      {id:nid(), t:'ul', items:['Head on the inside of the hip','Drive off the back foot, don\'t reach']},
+      {id:nid(), t:'link', title:'Single leg finishes', url:'youtube.com/watch?v=single-leg-finishes'},
+      {id:nid(), t:'h', text:PARTS[1]},
+      {id:nid(), t:'p', text:'Run the pipe: turn the corner, ear to their hip, then sit the leg down. Clicked twice with Sarah on Tuesday.'},
+      {id:nid(), t:'photos', srcs:['grapple-match','roll-gi','bw-sweep']},
+      {id:nid(), t:'p', text:''}
+    ]
+  };
+}
+let A = seedA();
+let aFocus = null;      // id of the block the cursor is in
+let aFresh = null;      // id to animate in
+let aSaveTimer = null;
+
+function sectionTitleBefore(blocks, idx){
+  for (let i = idx; i >= 0; i--) if (blocks[i].t === 'h') return blocks[i].text || 'Untitled part';
+  return GOAL;
+}
+function photoGrid(b){
+  const n = b.srcs.length, shown = b.srcs.slice(0, 4);
+  const cls = n >= 4 ? 'n4' : 'n' + n;
+  return `<div class="b-photos ${cls} ${aFresh===b.id?'arrive':''}" contenteditable="false" data-b="${b.id}">${shown.map((s,i)=>`
+    <div class="ph"><button class="ph-open" data-src-i="${i}" aria-label="Open photo ${i+1} of ${n}" style="display:block;width:100%;height:100%"><img src="${photo(s)}" alt="${esc(ALT[s]||'Photo')}"></button>
+      ${i===3 && n>4 ? `<span class="more">+${n-4}</span>` : ''}
+      <button class="ph-x" data-rm="${i}" aria-label="Remove photo ${i+1}">${icon('x')}</button></div>`).join('')}</div>`;
+}
+function renderA(){
+  const el = document.getElementById('phone-a');
+  const writing = el.classList.contains('writing');
+  const blocks = A.blocks.map(b => {
+    const f = aFresh === b.id ? ' arrive' : '';
+    if (b.t === 'h') return `<h3 class="blk b-h${f}" contenteditable="true" data-b="${b.id}" data-ph="Name this part" aria-label="Part heading">${esc(b.text)}</h3>`;
+    if (b.t === 'p') return `<p class="blk b-p${f}" contenteditable="true" data-b="${b.id}" data-ph="Keep writing…" aria-label="Note text">${esc(b.text)}</p>`;
+    if (b.t === 'ul') return `<ul class="blk b-ul${f}" contenteditable="true" data-b="${b.id}" aria-label="Bullet list">${b.items.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>`;
+    if (b.t === 'link') return `<a class="b-link${f}" contenteditable="false" data-b="${b.id}" href="#" onclick="return false">${icon('link')}<div><strong>${esc(b.title)}</strong><span>${esc(b.url)}</span></div>${icon('chevron-right')}</a>`;
+    if (b.t === 'photos') return photoGrid(b);
+  }).join('');
+  el.innerHTML = `${statusbar}
+  <div class="header"><button class="hbtn" aria-label="Back">${icon('chevron-left')}</button><span class="spacer"></span>
+    <span class="saved" aria-live="polite">${icon('check')}<span>Saved</span></span>
+    <button class="hbtn" aria-label="Share goal">${icon('share-2')}</button><button class="hbtn" aria-label="Goal options">${icon('ellipsis')}</button></div>
+  <div class="screen"><div class="a-doc">
+    <h2 class="goal-title" contenteditable="true" data-title aria-label="Goal name">${esc(GOAL)}</h2>
+    <div class="goal-meta">${icon('calendar')}${NEXT}</div>
+    ${blocks}
+  </div></div>
+  <div class="kb-wrap">
+    <div class="acc" role="toolbar" aria-label="Insert">
+      <button data-act="part" aria-label="Add a part heading"><span class="aa">Aa</span>Part</button>
+      <button data-act="photo">${icon('image-plus')}Photo</button>
+      <button data-act="camera">${icon('camera')}Camera</button>
+      <button data-act="link">${icon('link')}Link</button>
+      <button data-act="done" class="done" aria-label="Done writing">${icon('chevron-down')}</button>
+    </div>
+    ${keyboard}
+  </div>`;
+  aFresh = null;
+  if (writing) el.classList.add('writing');
+  wireA(el);
+}
+function markSaving(el){
+  const s = el.querySelector('.saved span'); const i = el.querySelector('.saved .icon');
+  if (!s) return;
+  s.textContent = 'Saving…'; i.style.visibility = 'hidden';
+  clearTimeout(aSaveTimer);
+  aSaveTimer = setTimeout(() => { s.textContent = 'Saved'; i.style.visibility = ''; }, 700);
+}
+function placeCaretEnd(node){
+  node.focus();
+  const r = document.createRange(); r.selectNodeContents(node); r.collapse(false);
+  const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+}
+function focusBlockA(id, li){
+  const el = document.getElementById('phone-a');
+  const node = el.querySelector(`[data-b="${id}"]`);
+  if (!node) return;
+  const target = li ? node.querySelector('li:last-child') || node : node;
+  placeCaretEnd(target);
+  node.scrollIntoView({block:'center', behavior:'smooth'});
+}
+function insertAfterFocus(newBlocks){
+  let idx = A.blocks.findIndex(b => b.id === aFocus);
+  if (idx < 0) idx = A.blocks.length - 1;
+  A.blocks.splice(idx + 1, 0, ...newBlocks);
+}
+function wireA(el){
+  const doc = el.querySelector('.a-doc');
+  doc.addEventListener('focusin', e => {
+    const b = e.target.closest('[data-b]'); if (b) aFocus = b.dataset.b;
+    el.classList.add('writing'); setState();
+  });
+  doc.addEventListener('input', e => {
+    const node = e.target.closest('[data-b]');
+    markSaving(el);
+    if (!node) return;
+    const b = A.blocks.find(x => x.id === node.dataset.b); if (!b) return;
+    if (b.t === 'ul') { b.items = [...node.querySelectorAll('li')].map(li => li.textContent); return; }
+    b.text = node.innerText.replace(/\n$/, '');
+    if (b.t === 'p' && /^[-–]\s/.test(b.text)) {   // "- " starts a bullet
+      b.t = 'ul'; b.items = [b.text.replace(/^[-–]\s/, '')]; delete b.text;
+      renderA(); focusBlockA(b.id, true);
+    }
+  });
+  doc.addEventListener('keydown', e => {
+    const node = e.target.closest('[data-b]'); if (!node || e.key !== 'Enter') return;
+    const b = A.blocks.find(x => x.id === node.dataset.b);
+    if (b?.t === 'h') {           // Return after a heading drops into body text
+      e.preventDefault();
+      aFocus = b.id; const p = {id:nid(), t:'p', text:''};
+      insertAfterFocus([p]); renderA(); focusBlockA(p.id);
+    }
+  });
+  doc.addEventListener('click', e => {
+    const open = e.target.closest('.ph-open'), rm = e.target.closest('.ph-x');
+    const grid = e.target.closest('.b-photos');
+    if (rm && grid) {
+      const b = A.blocks.find(x => x.id === grid.dataset.b);
+      b.srcs.splice(+rm.dataset.rm, 1);
+      if (!b.srcs.length) A.blocks = A.blocks.filter(x => x !== b);
+      renderA(); markSaving(el); return;
+    }
+    if (open && grid) {
+      const idx = A.blocks.findIndex(x => x.id === grid.dataset.b);
+      openViewer(el, A.blocks[idx].srcs, +open.dataset.srcI, sectionTitleBefore(A.blocks, idx));
+      return;
+    }
+    // Tapping empty space below the text continues the last paragraph.
+    if (e.target === doc) {
+      const last = A.blocks[A.blocks.length - 1];
+      if (last.t === 'p') focusBlockA(last.id);
+      else { const p = {id:nid(), t:'p', text:''}; A.blocks.push(p); renderA(); focusBlockA(p.id); }
+    }
+  });
+  const acc = el.querySelector('.acc');
+  acc.addEventListener('mousedown', e => e.preventDefault());   // keep the cursor where it is
+  acc.addEventListener('click', e => {
+    const btn = e.target.closest('button'); if (!btn) return;
+    const act = btn.dataset.act;
+    if (act === 'done') { document.activeElement?.blur(); el.classList.remove('writing'); setState(); return; }
+    if (act === 'part') {
+      const h = {id:nid(), t:'h', text:''}; aFresh = h.id;
+      insertAfterFocus([h]); renderA(); el.classList.add('writing'); focusBlockA(h.id); markSaving(el); return;
+    }
+    if (act === 'photo' || act === 'camera') {
+      const src = POOL[A.pool++ % POOL.length];
+      // Add to the photos right next to the cursor, or start a new set there.
+      const cur = A.blocks.findIndex(b => b.id === aFocus);
+      const here = A.blocks[cur], before = A.blocks[cur - 1], after = A.blocks[cur + 1];
+      const emptyHere = here?.t === 'p' && !here.text;
+      let target = here?.t === 'photos' ? here : (emptyHere && before?.t === 'photos') ? before : after?.t === 'photos' ? after : null;
+      let follow = null;
+      if (target) target.srcs.push(src);
+      else {
+        target = {id:nid(), t:'photos', srcs:[src]}; aFresh = target.id;
+        follow = {id:nid(), t:'p', text:''};
+        insertAfterFocus([target, follow]);
+      }
+      renderA(); el.classList.add('writing');
+      if (follow) focusBlockA(follow.id); else focusBlockA(aFocus);
+      el.querySelector(`[data-b="${target.id}"]`)?.scrollIntoView({block:'center', behavior:'smooth'});
+      markSaving(el); return;
+    }
+    if (act === 'link') {
+      const l = {id:nid(), t:'link', title:'Leg pummel to single', url:'youtube.com/watch?v=leg-pummel'}; aFresh = l.id;
+      const p = {id:nid(), t:'p', text:''};
+      insertAfterFocus([l, p]); renderA(); el.classList.add('writing'); focusBlockA(p.id); markSaving(el);
+    }
+  });
+  el.querySelector('.a-doc .goal-title').addEventListener('input', () => markSaving(el));
+}
+
+/* ================= Direction B · Photo cards + writer ================= */
+function seedB(){
+  return {
+    filter:'all',
+    entries:[
+      {id:nid(), part:0, text:'Cup behind the knee, not the ankle. Marco: “If your hand is on the calf, you\'re already late.”', photos:['floor-drill','coach-help'], when:'Tue · Open mat with Sarah'},
+      {id:nid(), part:0, text:'Head on the inside of the hip. Drive off the back foot, don\'t reach.', photos:[], link:'youtube.com/watch?v=single-leg-finishes', when:'Tue'},
+      {id:nid(), part:1, text:'Run the pipe: turn the corner, ear to their hip, then sit the leg down. Clicked twice with Sarah.', photos:['grapple-match','roll-gi','bw-sweep'], when:'Last week'}
+    ],
+    composer:null,   // {id|null, part, text, photos:[], link, menu}
+    fresh:null
+  };
+}
+let B = seedB();
+const TRAY = ['gym-throw','roll-gi-2','team-lineup','group-class','portrait-gi','floor-drill','coach-help'];
+
+function entryCard(e){
+  const n = e.photos.length;
+  const gal = n ? `<div class="gal-wrap"><div class="gal" data-gal="${e.id}">${e.photos.map((s,i)=>`<button data-open="${e.id}" data-i="${i}" aria-label="Open photo ${i+1} of ${n}"><img src="${photo(s)}" alt="${esc(ALT[s]||'Photo')}"></button>`).join('')}</div>
+     ${n>1?`<span class="counter">1/${n}</span><div class="dots">${e.photos.map((_,i)=>`<i class="${i?'':'on'}"></i>`).join('')}</div>`:''}</div>` : '';
+  return `<article class="entry ${B.fresh===e.id?'fresh':''}" data-entry="${e.id}">${gal}
+    <button class="entry-body" data-edit="${e.id}" aria-label="Edit note: ${esc(e.text.slice(0,40))}"><p>${esc(e.text)}</p></button>
+    ${e.link?`<a class="entry-link" href="#" onclick="return false">${icon('link')}<span class="url">${esc(e.link)}</span>${icon('chevron-right')}</a>`:''}
+    <div class="entry-meta"><span>${esc(e.when)}</span><button class="hbtn" data-edit="${e.id}" aria-label="Edit note">${icon('pencil')}</button></div>
+  </article>`;
+}
+function renderB(){
+  const el = document.getElementById('phone-b');
+  const scroll = el.querySelector('.screen')?.scrollTop || 0;
+  const parts = PARTS.map((name, i) => ({name, i, entries:B.entries.filter(e => e.part === i)}))
+    .filter(p => B.filter === 'all' || B.filter === p.i);
+  el.innerHTML = `${statusbar}
+  <div class="header"><button class="hbtn" aria-label="Back">${icon('chevron-left')}</button><span class="spacer"></span>
+    <span class="saved">${icon('check')}<span>Saved</span></span>
+    <button class="hbtn" aria-label="Share goal">${icon('share-2')}</button><button class="hbtn" aria-label="Goal options">${icon('ellipsis')}</button></div>
+  <div class="screen">
+    <div class="b-head"><h2 class="goal-title">${GOAL}</h2><div class="goal-meta">${icon('calendar')}${NEXT}</div></div>
+    <div class="chips" role="group" aria-label="Jump to a part">
+      <button class="chip" data-filter="all" aria-pressed="${B.filter==='all'}">All notes</button>
+      ${PARTS.map((p,i)=>`<button class="chip" data-filter="${i}" aria-pressed="${B.filter===i}">${esc(p)}</button>`).join('')}
+    </div>
+    ${parts.map(p => `<div class="sec-h"><h2>${esc(p.name)}</h2><span>${p.entries.length===1?'1 note':p.entries.length+' notes'}</span></div>
+      ${p.entries.map(entryCard).join('')}
+      <button class="add-to" data-add="${p.i}">${icon('plus')}Add to this part</button>`).join('')}
+    <div class="b-pad"></div>
+  </div>
+  <div class="footer b-footer"><button class="primary" data-add="${B.filter==='all'?0:B.filter}">${icon('notebook-pen')}Add a note</button></div>
+  ${B.composer ? composerHTML() : ''}`;
+  el.querySelector('.screen').scrollTop = scroll;
+  wireB(el);
+  if (B.fresh) {
+    el.querySelector(`[data-entry="${B.fresh}"]`)?.scrollIntoView({block:'center', behavior:'smooth'});
+    B.fresh = null;
+  }
+}
+function composerHTML(){
+  const c = B.composer; const n = c.photos.length;
+  return `<div class="scrim" data-close></div>
+  <div class="sheet" role="dialog" aria-label="${c.id?'Edit note':'New note'}">
+    <div class="grab"></div>
+    <div class="sheet-top">
+      <button class="text-btn" data-close>Cancel</button>
+      <button class="part-pick" data-pick aria-haspopup="menu" aria-expanded="${!!c.menu}"><span class="lbl">${esc(PARTS[c.part])}</span>${icon('chevron-down')}</button>
+      <div style="display:flex;align-items:center;gap:2px">${c.id?`<button class="hbtn" data-del aria-label="Delete note" style="color:var(--text-tertiary)">${icon('trash-2')}</button>`:''}<button class="primary sm" data-done>Done</button></div>
+    </div>
+    ${c.menu?`<div class="part-menu" role="menu">${PARTS.map((p,i)=>`<button role="menuitemradio" aria-checked="${i===c.part}" data-part="${i}">${i===c.part?icon('check'):'<span class="blank"></span>'}${esc(p)}</button>`).join('')}</div>`:''}
+    <div class="c-body">
+      ${n?`<div class="att ${n===1?'single':''}">${c.photos.map((s,i)=>`<div class="ph"><button class="c-open" data-i="${i}" aria-label="Open photo ${i+1}" style="display:block;width:100%;height:100%"><img src="${photo(s)}" alt="${esc(ALT[s]||'Photo')}"></button><button class="ph-x" data-unpick="${s}" aria-label="Remove photo ${i+1}">${icon('x')}</button></div>`).join('')}</div>`:''}
+      <textarea class="c-text" aria-label="Note" placeholder="What clicked? What do you want to remember next time?">${esc(c.text)}</textarea>
+      ${c.link?`<div class="c-link">${icon('link')}<span class="url">${esc(c.link)}</span><button class="hbtn" data-unlink aria-label="Remove link">${icon('x')}</button></div>`:''}
+    </div>
+    <div class="tray">
+      <div class="tray-h"><span>Recent photos</span><button data-link>${icon('link')}Link</button></div>
+      <div class="tray-row">
+        <button class="tt cam" data-cam aria-label="Take a photo">${icon('camera')}Camera</button>
+        ${TRAY.map(s=>{const k=c.photos.indexOf(s);return `<button class="tt ${k>=0?'on':''}" data-pickph="${s}" aria-pressed="${k>=0}" aria-label="${esc(ALT[s])}">${k>=0?`<span class="n">${k+1}</span>`:''}<img src="${photo(s)}" alt=""></button>`}).join('')}
+      </div>
+    </div>
+    ${keyboard}
+  </div>`;
+}
+function openComposer(id, part){
+  const e = id ? B.entries.find(x => x.id === id) : null;
+  B.composer = e ? {id:e.id, part:e.part, text:e.text, photos:[...e.photos], link:e.link||null} : {id:null, part, text:'', photos:[], link:null};
+  renderB();
+  const ta = document.querySelector('#phone-b .c-text');
+  if (ta) { ta.focus({preventScroll:true}); ta.setSelectionRange(ta.value.length, ta.value.length); }
+  setState();
+}
+function closeComposer(save){
+  const c = B.composer; if (!c) return;
+  if (save) {
+    const text = c.text.trim();
+    if (text || c.photos.length || c.link) {
+      if (c.id) Object.assign(B.entries.find(x => x.id === c.id), {part:c.part, text, photos:c.photos, link:c.link});
+      else { const e = {id:nid(), part:c.part, text, photos:c.photos, link:c.link, when:'Just now'}; B.entries.push(e); B.fresh = e.id; if (B.filter !== 'all') B.filter = c.part; }
+    }
+  }
+  B.composer = null; renderB(); setState();
+}
+function wireB(el){
+  el.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => { B.filter = b.dataset.filter === 'all' ? 'all' : +b.dataset.filter; renderB(); });
+  el.querySelectorAll('[data-add]').forEach(b => b.onclick = () => openComposer(null, +b.dataset.add));
+  el.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openComposer(b.dataset.edit));
+  el.querySelectorAll('[data-open]').forEach(b => b.onclick = () => {
+    const e = B.entries.find(x => x.id === b.dataset.open);
+    openViewer(el, e.photos, +b.dataset.i, PARTS[e.part]);
+  });
+  el.querySelectorAll('.gal').forEach(g => g.addEventListener('scroll', () => {
+    const i = Math.round(g.scrollLeft / g.clientWidth), wrap = g.parentElement;
+    const c = wrap.querySelector('.counter'); if (c) c.textContent = `${i+1}/${g.children.length}`;
+    wrap.querySelectorAll('.dots i').forEach((d,j)=>d.classList.toggle('on', i===j));
+  }, {passive:true}));
+  const c = B.composer; if (!c) return;
+  const ta = el.querySelector('.c-text');
+  ta.addEventListener('input', () => { c.text = ta.value; });
+  el.querySelectorAll('[data-close]').forEach(b => b.onclick = () => closeComposer(false));
+  el.querySelector('[data-done]').onclick = () => closeComposer(true);
+  el.querySelector('[data-del]')?.addEventListener('click', () => { B.entries = B.entries.filter(x => x.id !== c.id); B.composer = null; renderB(); setState(); });
+  el.querySelector('[data-pick]').onclick = () => { c.menu = !c.menu; renderB(); };
+  el.querySelectorAll('[data-part]').forEach(b => b.onclick = () => { c.part = +b.dataset.part; c.menu = false; renderB(); refocus(); });
+  const refocus = () => { const t = el.querySelector('.c-text'); t?.focus({preventScroll:true}); t?.setSelectionRange(t.value.length, t.value.length); };
+  const toggle = s => { const k = c.photos.indexOf(s); if (k >= 0) c.photos.splice(k,1); else c.photos.push(s); renderB(); refocus(); };
+  el.querySelectorAll('[data-pickph]').forEach(b => { b.onmousedown = e => e.preventDefault(); b.onclick = () => toggle(b.dataset.pickph); });
+  el.querySelectorAll('[data-unpick]').forEach(b => b.onclick = () => toggle(b.dataset.unpick));
+  el.querySelector('[data-cam]').onclick = () => { const s = TRAY.find(x => !c.photos.includes(x)); if (s) toggle(s); };
+  el.querySelector('[data-link]').onclick = () => { c.link = c.link || 'youtube.com/watch?v=leg-pummel'; renderB(); refocus(); };
+  el.querySelector('[data-unlink]')?.addEventListener('click', () => { c.link = null; renderB(); refocus(); });
+  el.querySelectorAll('.c-open').forEach(b => b.onclick = () => openViewer(el, c.photos, +b.dataset.i, PARTS[c.part]));
+}
+
+/* ================= page controls ================= */
+function isWriting(){ return document.getElementById('phone-a').classList.contains('writing') || !!B.composer; }
+function setState(){
+  const w = isWriting();
+  document.getElementById('st-read').setAttribute('aria-pressed', String(!w));
+  document.getElementById('st-write').setAttribute('aria-pressed', String(w));
+}
+document.getElementById('st-write').onclick = () => {
+  const a = document.getElementById('phone-a');
+  a.classList.add('writing');
+  const p = A.blocks.findLast(b => b.t === 'p');
+  if (p) focusBlockA(p.id);
+  if (!B.composer) openComposer(null, 0);
+  setState();
+};
+document.getElementById('st-read').onclick = () => {
+  document.activeElement?.blur();
+  document.getElementById('phone-a').classList.remove('writing');
+  if (B.composer) closeComposer(false);
+  setState();
+};
+document.getElementById('reset').onclick = () => {
+  A = seedA(); B = seedB();
+  document.getElementById('phone-a').classList.remove('writing');
+  document.querySelectorAll('.viewer').forEach(v => v.remove());
+  renderA(); renderB(); setState();
+};
+renderToday(); renderA(); renderB();
+</script>
+</body>
+</html>

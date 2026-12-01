@@ -115,6 +115,16 @@ A browser comparison of three directions where tapping a day on Activity's week 
 
 In all three, "Training logged · Undo" replaces the week card's subtitle for five seconds, next to the tap, instead of a toast at the bottom of the screen. Planned days log the same way as any other day: no chooser, only quick logs, and the calendar badge stays. Hits attach to the tapped day's quick log, so Stats' technique charts are unchanged. Sample data only; nothing is saved. (Round 1's speech bubble and tucked-under tray are in git history.)
 
+## Roomier notes directions (exploration)
+
+Beta testers tend to write technique notes in their phone's notes app instead of in a goal. This browser comparison puts today's goal page next to two directions that keep notes simple but give writing and photos far more room. Run `python3 Prototypes/NotesPreview/serve.py` from the repository root and open loopback port 4178. **Reading** and **Writing** switch both phones at once, and **Reset both** restores the sample goal.
+
+- **Today:** parts are cards and entries are numbered rows. You type only after … › Edit note, in about 298pt of 15pt text, photos are 56pt thumbnails, and Save goal keeps your changes. Coral pins mark these four pain points.
+- **A · Open page:** the goal is one continuous page on paper with no edit mode. Parts are 22pt headings, body text is 17pt, and photos sit inline at the full 350pt text width (two side by side, three as a mosaic, four or more with a +N tile). The keyboard bar offers **Aa Part**, **Photo**, **Camera** and **Link**. Starting a line with “- ” makes a bullet, and the page saves as you type.
+- **B · Photo cards and a full-screen writer:** each note is a 28pt-radius white card that leads with a full-width swipeable gallery (1/3 counter and dots, like memory posts), with 17pt text below. **Add a note**, the only coral button, opens a full-screen writer with a part picker, large attached photos and a recent-photos tray above the keyboard. Part chips jump through a long goal.
+
+Both directions autosave in place of Save goal and keep today's ink photo viewer. They add no feed, comments or counts. Sample data only; nothing is saved.
+
 ## Empty states
 
 The first-session state uses the same paper canvas, photo-memory frame, ticket stub, typography, and pill actions as the design system. Activity shows all future hosted/accepted plans under Coming up and completed memories under Activity: an empty schedule alone never clears existing posts.
