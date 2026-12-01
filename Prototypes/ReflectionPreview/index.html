@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>After-Training Reflections</title>
+<link rel="stylesheet" href="../../styles.css">
+<style>
+/* VOICE everyday, your favorite training partner: warm, mat-literate, never a scoreboard
+   IDEA a training notebook you flip back through: the same mistake keeps showing up until it doesn't
+   PICTURE three live phones per direction: write after class, see the pattern, open one pattern
+   COLOUR Mat Monkey paper + white cards + ink; coral only for the one CTA; warning/success tints for "stuck" vs "clicked"
+   TYPE Bricolage Grotesque 800 for titles and buttons, Archivo for body (design-system rule)
+   LAYOUT three phones in a row on a laptop, two at 720px, one column on a phone; notes and trade-offs under each row */
+:root{--canvas:var(--paper-2);--phone-w:390px;--stuck:var(--warning-500);--stuck-tint:var(--warning-tint);--click:var(--success-500);--click-tint:var(--success-tint);--quiet:var(--ink-200);color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+html,body{background:var(--canvas);color:var(--text-primary)}
+body{margin:0;padding:28px 16px 56px;overflow-x:clip}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:transparent;border:0;padding:0;-webkit-tap-highlight-color:transparent}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.icon{display:inline-block;width:20px;height:20px;flex-shrink:0;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat;background:currentColor}
+
+/* ---------- page chrome ---------- */
+.intro{max-width:1240px;margin:0 auto 28px;display:grid;gap:12px}
+.intro h1{font:800 clamp(32px,5vw,46px)/1.04 var(--font-display);letter-spacing:-.035em;margin:0;text-wrap:balance;max-width:20ch}
+.intro p{font-size:16px;line-height:1.5;color:var(--text-secondary);margin:0;max-width:68ch}
+.intro .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.ghost-btn{min-height:44px;padding:0 16px;border-radius:var(--radius-pill);font:700 14px/1 var(--font-display);display:inline-flex;align-items:center;gap:6px;background:var(--surface-card);box-shadow:var(--shadow-card)}
+.ghost-btn .icon{width:16px;height:16px}
+.small{font-size:13px;color:var(--text-tertiary)}
+.direction{max-width:1240px;margin:0 auto 64px;display:grid;gap:20px}
+.dir-head{display:grid;gap:8px;max-width:76ch}
+.tag{display:inline-flex;width:max-content;padding:6px 11px;border-radius:var(--radius-pill);background:var(--surface-inverse);color:var(--text-inverse);font:800 12px/1 var(--font-display)}
+.dir-head h2{font:800 32px/1.05 var(--font-display);letter-spacing:-.03em;margin:0}
+.dir-head p{margin:0;font-size:16px;line-height:1.5;color:var(--text-secondary)}
+.phones{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}
+.cap{display:grid;gap:12px}
+.cap h3{margin:0;font:800 16px/1.2 var(--font-display);display:flex;gap:8px;align-items:center}
+.cap h3 span{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--surface-card);box-shadow:var(--shadow-card);font-size:12px}
+.notes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.note{background:var(--surface-card);border-radius:var(--radius-lg);box-shadow:var(--shadow-card);padding:18px;display:grid;gap:10px;align-content:start}
+.note h4{margin:0;font:800 16px/1.2 var(--font-display)}
+.note ul{margin:0;padding-left:18px;display:grid;gap:7px;font-size:14px;line-height:1.45;color:var(--text-secondary)}
+.note li::marker{color:var(--accent)}
+.note p{margin:0;font-size:14px;line-height:1.45;color:var(--text-secondary)}
+.foot{max-width:1240px;margin:0 auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.foot h2{grid-column:1/-1;font:800 26px/1.1 var(--font-display);letter-spacing:-.02em;margin:0}
+@media(max-width:1280px){.phones,.notes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:860px){.phones,.notes,.foot{grid-template-columns:minmax(0,1fr)}.phones{max-width:var(--phone-w);margin:0 auto;width:100%}}
+
+/* ---------- phone shell ---------- */
+.phone{position:relative;width:100%;max-width:var(--phone-w);height:800px;margin:0 auto;border-radius:44px;background:var(--bg-app);box-shadow:var(--shadow-float);overflow:hidden;display:flex;flex-direction:column;isolation:isolate}
+.statusbar{height:46px;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:6px 30px 0;font:700 15px/1 var(--font-body)}
+.statusbar i{width:110px;height:30px;border-radius:20px;background:var(--ink-900)}
+.screen{flex:1;min-height:0;overflow-y:auto;scrollbar-width:none;padding-bottom:100px}
+.screen::-webkit-scrollbar{display:none}
+.appbar{display:flex;align-items:center;gap:6px;padding:8px 16px 12px}
+.appbar img{width:32px;height:36px}
+.appbar h1{flex:1;margin:0 0 0 6px;font:800 32px/1 var(--font-display);letter-spacing:-.035em}
+.hbtn{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:var(--text-primary)}
+.hbtn .icon{width:20px;height:20px}
+.pushbar{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;padding:4px 10px 6px}
+.pushbar b{text-align:center;font:800 18px/1 var(--font-display);letter-spacing:-.015em}
+.tabbar{position:absolute;left:0;right:0;bottom:0;height:86px;background:rgba(255,255,255,.9);backdrop-filter:blur(20px);border-top:1px solid var(--border-subtle);display:grid;grid-template-columns:repeat(5,1fr);padding-top:10px;z-index:3}
+.tabbar span{display:grid;justify-items:center;align-content:start;gap:4px;font:600 10px/1 var(--font-body);color:var(--text-tertiary)}
+.tabbar span.on{color:var(--text-primary)}
+.tabbar .icon{width:22px;height:22px}
+.tabbar .plan{align-content:center;width:56px;height:46px;border-radius:var(--radius-pill);background:var(--accent);color:var(--white);display:grid;place-items:center;margin:-4px auto 0;box-shadow:var(--shadow-press)}
+.toast{position:absolute;left:16px;right:16px;top:54px;z-index:12;display:flex;align-items:center;gap:10px;padding:12px 16px;border-radius:var(--radius-pill);background:var(--surface-inverse);color:var(--text-inverse);box-shadow:var(--shadow-float);font:600 14px/1.3 var(--font-body);animation:drop var(--dur-base) var(--ease-bounce)}
+.toast .icon{width:18px;height:18px;color:var(--mint-500)}
+
+/* ---------- shared pieces ---------- */
+.sec{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:0 18px;margin:22px 0 4px}
+.sec h2{margin:0;font:800 18px/1.2 var(--font-display);letter-spacing:-.015em}
+.sec-sub{padding:0 18px;margin:0 0 12px;font-size:13px;line-height:1.4;color:var(--text-tertiary);display:flex;gap:6px;align-items:center}
+.sec-sub .icon{width:14px;height:14px}
+.card{margin:0 16px 12px;background:var(--surface-card);border-radius:var(--radius-lg);box-shadow:var(--shadow-card);padding:16px;display:grid;gap:10px;text-align:left;width:calc(100% - 32px);transition:transform var(--dur-fast) var(--ease-out)}
+button.card:active{transform:scale(.985)}
+.card.sel{box-shadow:var(--shadow-card),0 0 0 2px var(--ink-900)}
+.card-top{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}
+.card-top b{font:800 17px/1.2 var(--font-display);letter-spacing:-.015em}
+.badge{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 10px;border-radius:var(--radius-pill);font:600 12px/1 var(--font-body);white-space:nowrap;flex-shrink:0}
+.badge::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.b-warn{background:var(--stuck-tint);color:var(--ink-800)}.b-warn::before{background:var(--stuck)}
+.b-good{background:var(--click-tint);color:var(--mint-700)}.b-good::before{background:var(--click)}
+.b-quiet{background:var(--surface-sunken);color:var(--text-secondary)}.b-quiet::before{background:var(--ink-300)}
+.b-done{background:var(--surface-inverse);color:var(--text-inverse)}.b-done::before{background:var(--mint-500)}
+.meta{font-size:13px;line-height:1.35;color:var(--text-tertiary)}
+.quote{font:italic 400 14px/1.45 var(--font-body);color:var(--text-secondary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.goalcard b{font:800 17px/1.2 var(--font-display)}
+.goalcard p{margin:0;font-size:14px;line-height:1.45;color:var(--text-secondary)}
+.seg{display:flex;padding:4px;margin:4px 16px 14px;border-radius:var(--radius-pill);background:var(--surface-sunken)}
+.seg button{flex:1;min-height:40px;border-radius:var(--radius-pill);font:700 14px/1 var(--font-display);color:var(--text-tertiary)}
+.seg button[aria-pressed=true]{background:var(--surface-card);color:var(--text-primary);box-shadow:var(--shadow-card)}
+.empty{margin:0 16px;padding:22px;border-radius:var(--radius-lg);outline:1.5px dashed var(--border-default);outline-offset:-1.5px;text-align:center;font-size:14px;line-height:1.45;color:var(--text-tertiary)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 22px;border-radius:var(--radius-pill);font:700 16px/1 var(--font-display);letter-spacing:-.01em;transition:transform var(--dur-fast) var(--ease-out),box-shadow var(--dur-fast) var(--ease-out)}
+.btn .icon{width:18px;height:18px}
+.btn.lg{min-height:56px;width:100%;font-size:17px}
+.btn.primary{background:var(--accent);color:var(--text-on-accent);box-shadow:var(--shadow-press)}
+.btn.primary:active{transform:translateY(2px);box-shadow:0 1px 0 var(--accent-shade)}
+.btn.primary:disabled{background:var(--ink-200);color:var(--text-disabled);box-shadow:none;cursor:default}
+.btn.secondary{background:var(--surface-card);box-shadow:inset 0 0 0 1.5px var(--border-default)}
+.btn.ghost{color:var(--text-secondary)}
+.btn.sm{min-height:36px;padding:0 14px;font-size:14px}
+.footer{position:absolute;left:0;right:0;bottom:0;z-index:4;padding:14px 16px 28px;background:linear-gradient(to bottom,rgba(250,246,239,0),var(--bg-app) 22px);display:grid;gap:4px}
+
+/* entry: Activity behind a sheet */
+.prompt{margin:0 16px;padding:18px;border-radius:24px;background:var(--surface-inverse);color:var(--text-inverse);display:grid;gap:6px}
+.prompt b{font:800 20px/1.15 var(--font-display);letter-spacing:-.02em}
+.prompt span{font-size:13px;color:var(--ink-200)}
+.scrim{position:absolute;inset:0;z-index:6;background:var(--surface-overlay)}
+.sheet{position:absolute;left:0;right:0;bottom:0;top:150px;z-index:7;background:var(--surface-card);border-radius:28px 28px 0 0;box-shadow:var(--shadow-sheet);display:flex;flex-direction:column}
+.grab{width:40px;height:5px;border-radius:3px;background:var(--ink-200);margin:10px auto 4px;flex-shrink:0}
+.sheet-body{flex:1;overflow-y:auto;scrollbar-width:none;padding:8px 16px 140px}
+.sheet-body::-webkit-scrollbar{display:none}
+.sheet-h{display:flex;align-items:flex-start;gap:10px}
+.sheet-h h3{flex:1;margin:4px 0 0;font:800 22px/1.15 var(--font-display);letter-spacing:-.02em}
+.ctx{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:8px 0 18px;font-size:13px;color:var(--text-tertiary)}
+.ctx span{display:inline-flex;align-items:center;gap:5px}
+.ctx .icon{width:14px;height:14px}
+.sheet .footer{background:linear-gradient(to bottom,rgba(255,255,255,0),var(--surface-card) 22px)}
+.lbl{display:block;font:600 13px/1.3 var(--font-body);color:var(--text-secondary);margin:18px 0 8px}
+.field{width:100%;border-radius:var(--radius-md);border:1.5px solid var(--border-default);background:var(--surface-input);padding:12px 14px;font:400 16px/1.45 var(--font-body);resize:none}
+.field:focus{border-color:var(--border-focus);box-shadow:0 0 0 4px var(--accent-tint);outline:none}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:40px;display:inline-flex;align-items:center;gap:7px;padding:0 14px;border-radius:var(--radius-pill);background:var(--surface-card);box-shadow:inset 0 0 0 1.5px var(--border-default);font:600 14px/1.2 var(--font-body);text-align:left}
+.chip .dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.chip .icon{width:15px;height:15px}
+.chip[aria-pressed=true]{background:var(--surface-inverse);color:var(--text-inverse);box-shadow:none;animation:pop var(--dur-base) var(--ease-bounce)}
+.chip small{font-size:12px;font-weight:500;opacity:.7}
+.kind{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.kind .chip{justify-content:center;min-height:48px;font:700 15px/1 var(--font-display)}
+.hint{font-size:13px;line-height:1.4;color:var(--text-tertiary);margin-top:8px}
+.done{display:grid;justify-items:center;text-align:center;gap:10px;padding:40px 8px 0}
+.done .ok{width:64px;height:64px;border-radius:50%;background:var(--click-tint);color:var(--mint-700);display:grid;place-items:center;animation:pop var(--dur-slow) var(--ease-bounce)}
+.done .ok .icon{width:30px;height:30px}
+.done h3{margin:0;font:800 28px/1.05 var(--font-display);letter-spacing:-.03em}
+.done p{margin:0;font-size:15px;line-height:1.45;color:var(--text-secondary);max-width:30ch}
+.done ul{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:8px;width:100%}
+.done li{display:flex;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:var(--radius-md);background:var(--surface-sunken);font-size:14px;text-align:left}
+
+/* Direction A: week track of notes */
+.track{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
+.wk{height:26px;border-radius:8px;background:var(--surface-sunken);display:flex;align-items:center;justify-content:center;gap:3px}
+.wk.now{box-shadow:inset 0 0 0 1.5px var(--border-strong)}
+.wk i{width:8px;height:8px;border-radius:50%}
+.i-stuck{background:var(--stuck)}.i-click{background:var(--click)}
+.track-l{display:flex;justify-content:space-between;font-size:11px;color:var(--text-tertiary);margin-top:-4px}
+.big .wk{height:40px;border-radius:10px}
+.big .wk i{width:10px;height:10px}
+.tl{list-style:none;margin:0;padding:0 16px;display:grid}
+.tl li{display:grid;grid-template-columns:14px minmax(0,1fr);gap:12px;padding-bottom:16px;position:relative}
+.tl li::before{content:"";position:absolute;left:6px;top:16px;bottom:0;width:2px;background:var(--ink-100)}
+.tl li:last-child::before{display:none}
+.tl .dot{width:14px;height:14px;border-radius:50%;margin-top:3px;box-shadow:0 0 0 3px var(--bg-app)}
+.tl .when{font-size:13px;color:var(--text-tertiary)}
+.tl .when b{color:var(--text-primary);font-weight:600}
+.tl p{margin:4px 0 0;padding:12px 14px;border-radius:var(--radius-md);background:var(--surface-card);box-shadow:var(--shadow-card);font-size:15px;line-height:1.45}
+.tl li.new p{box-shadow:var(--shadow-card),0 0 0 2px var(--accent-tint)}
+.detail-h{padding:6px 18px 14px;display:grid;gap:10px}
+.detail-h h2{margin:0;font:800 28px/1.05 var(--font-display);letter-spacing:-.03em}
+
+/* Direction B: habit tape + 3-way answer */
+.tape{display:flex;gap:3px;height:22px}
+.tape i{flex:1;border-radius:5px;max-width:22px}
+.v-C{background:var(--stuck)}.v-H{background:var(--click)}.v-Q{background:var(--quiet)}
+.tape.big{flex-wrap:wrap;height:auto;gap:4px}
+.tape.big i{flex:0 0 22px;height:30px;border-radius:7px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;padding:0 18px 12px;font-size:12px;color:var(--text-tertiary)}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{width:10px;height:10px;border-radius:3px}
+.ask{padding:14px 0;border-bottom:1px solid var(--border-subtle);display:grid;gap:10px}
+.ask b{font:800 16px/1.2 var(--font-display);letter-spacing:-.01em}
+.opts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.opt{min-height:44px;border-radius:var(--radius-pill);background:var(--surface-sunken);font:600 13px/1.15 var(--font-body);display:flex;align-items:center;justify-content:center;gap:5px;padding:0 6px;text-align:center}
+.opt i{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.opt[aria-pressed=true]{background:var(--surface-inverse);color:var(--text-inverse);animation:pop var(--dur-base) var(--ease-bounce)}
+.check{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:6px;font-size:14px}
+.box{width:24px;height:24px;border-radius:8px;display:grid;place-items:center;box-shadow:inset 0 0 0 1.5px var(--control-border);flex-shrink:0}
+.box.on{background:var(--accent);box-shadow:none;color:var(--white)}
+.box .icon{width:15px;height:15px}
+.nudge{display:flex;align-items:center;gap:10px;margin-top:2px;padding:10px 10px 10px 14px;border-radius:var(--radius-md);background:var(--click-tint);font-size:13px;line-height:1.35;color:var(--mint-700)}
+.nudge span{flex:1}
+.hist{list-style:none;margin:0;padding:0 16px;display:grid;gap:6px}
+.hist li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;border-radius:var(--radius-md);background:var(--surface-card);box-shadow:var(--shadow-card);font-size:14px}
+.hist li.q{background:transparent;box-shadow:none;color:var(--text-tertiary);padding-block:4px}
+.hist .verdict{display:inline-flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap}
+.hist .verdict i{width:8px;height:8px;border-radius:50%}
+.sorted-row{display:flex;justify-content:space-between;gap:10px;align-items:center;margin:0 16px 8px;padding:12px 14px;border-radius:var(--radius-md);background:var(--surface-sunken);font-size:14px}
+.sorted-row b{font-weight:600}
+
+@keyframes pop{0%{transform:scale(.9)}100%{transform:scale(1)}}
+@keyframes drop{from{opacity:0;transform:translateY(-10px)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(max-width:420px){body{padding-inline:12px}.phone{border-radius:34px}}
+</style>
+</head>
+<body>
+<header class="intro">
+  <h1>What stuck from training, and is it still sticking?</h1>
+  <p>Two directions for a private note you write after a session. Both take one screen and under a minute. Over a few weeks, the same mistakes collect into patterns on the Goals tab, so you can see what keeps catching you and when it stops. Every phone is live: write a note, save it, then watch the pattern update next to it.</p>
+  <div class="row">
+    <button type="button" class="ghost-btn" id="reset"><span class="icon" style="--i:url('../../assets/icons/repeat-2.svg')"></span>Reset both</button>
+    <span class="small">Sample data: Dani's notes from Oct 12 to today, Tue Dec 1.</span>
+  </div>
+</header>
+
+<section class="direction" aria-labelledby="a-title">
+  <div class="dir-head">
+    <span class="tag">Direction A</span>
+    <h2 id="a-title">One note, patterns form as you go</h2>
+    <p>Write one line about what stuck. Tag it as <b>Got stuck</b> or <b>Clicked</b>. As you type, it suggests the pattern it sounds like, and one tap files it there. Patterns grow from your own words; nothing to set up first.</p>
+  </div>
+  <div class="phones">
+    <div class="cap"><h3><span>1</span>After training</h3><div class="phone" id="a1"></div></div>
+    <div class="cap"><h3><span>2</span>Goals · What keeps coming up</h3><div class="phone" id="a2"></div></div>
+    <div class="cap"><h3><span>3</span>One pattern</h3><div class="phone" id="a3"></div></div>
+  </div>
+  <div class="notes">
+    <div class="note"><h4>How it behaves</h4><ul>
+      <li>The ink prompt on Activity (“How was Gi fundamentals?”) opens one sheet: a two-way tag, one text field, and suggested patterns. Save. Done.</li>
+      <li>Suggestions match the words you type against your open patterns. One tap links the note; <b>New pattern</b> starts one, named from your first few words.</li>
+      <li>A <b>Clicked</b> note on a pattern is the proof you're fixing it. The pattern turns from “Still catching you” to “Turning around”.</li>
+    </ul></div>
+    <div class="note"><h4>Reading the pattern</h4><ul>
+      <li>Each card shows the last eight weeks as cells: amber dots where you got stuck, mint where it clicked. You can see a fix happen without a single number.</li>
+      <li>Three quiet weeks turn the status to “Quiet for 5 weeks”. You decide when it's <b>Sorted</b>; the app never declares it for you.</li>
+      <li><b>Plan a training for this</b> reuses the Goals action and drops the pattern into the next session's focus.</li>
+    </ul></div>
+    <div class="note"><h4>Trade-offs</h4>
+      <p><b>Strong at</b> capturing the real story in your own words, and it scales to anything: guard, passing, mindset, cardio.</p>
+      <p><b>Watch for</b> messy patterns if people skip the suggestion and start near-duplicates. It needs a merge action later, and good matching (simple keywords here; the topic model from Month in review could help).</p>
+    </div>
+  </div>
+</section>
+
+<section class="direction" aria-labelledby="b-title">
+  <div class="dir-head">
+    <span class="tag">Direction B</span>
+    <h2 id="b-title">Bad habits check-in</h2>
+    <p>Keep a short list of bad habits you're trying to break. After each session, answer each one with a single tap: <b>Did it again</b>, <b>Caught myself</b> or <b>Didn't come up</b>. Anything new goes in one field. Each habit becomes a strip of taps that shifts from amber to mint as you fix it.</p>
+  </div>
+  <div class="phones">
+    <div class="cap"><h3><span>1</span>After training</h3><div class="phone" id="b1"></div></div>
+    <div class="cap"><h3><span>2</span>Goals · Bad habits</h3><div class="phone" id="b2"></div></div>
+    <div class="cap"><h3><span>3</span>One habit</h3><div class="phone" id="b3"></div></div>
+  </div>
+  <div class="notes">
+    <div class="note"><h4>How it behaves</h4><ul>
+      <li>The same ink prompt opens the check-in. Each open habit gets three pills; unanswered habits are simply skipped. One optional field catches anything new, tracked from now on.</li>
+      <li>It takes about five seconds, so it survives the drive home. Keep the list to three or four; the sheet stays one screen.</li>
+    </ul></div>
+    <div class="note"><h4>Reading the pattern</h4><ul>
+      <li>One segment per check-in: amber when it happened, mint when you caught yourself, blank when it didn't come up. Blank never counts against you.</li>
+      <li>After three catches in a row, the card says “Looks broken” and offers <b>Mark as broken</b>. It moves to Broken with the date: a quiet win, no badge.</li>
+    </ul></div>
+    <div class="note"><h4>Trade-offs</h4>
+      <p><b>Strong at</b> clean, comparable data over time, and the clearest answer to “have I fixed it?”. Asking every session builds the habit of noticing.</p>
+      <p><b>Watch for</b> less room for the story behind the mistake, and you have to name a habit before it can be tracked. Quiet or skipped sessions make the strip harder to read.</p>
+    </div>
+  </div>
+</section>
+
+<section class="foot" aria-labelledby="same-title">
+  <h2 id="same-title">Same in both</h2>
+  <div class="note"><h4>Where it lives</h4><ul>
+    <li><b>Capture:</b> the ink prompt card on Activity after a session ends, the celebration screen after Complete &amp; share, and <b>Add a mat note</b> in past session details. Quick logs can offer it too.</li>
+    <li><b>Review:</b> the Goals tab, above your goals. Patterns are the things you're working on; goals are how you plan to fix them.</li>
+    <li>Nothing touches the shared post. The memory composer stays as it is.</li>
+  </ul></div>
+  <div class="note"><h4>Guardrails kept</h4><ul>
+    <li><b>Private to you.</b> Like personal notes, nothing is shared unless you share it.</li>
+    <li><b>No scores or percentages.</b> Status is said in words (“Still catching you”, “Turning around”), and you decide when something's fixed. No streaks, badges or comparisons, so this stays reflection, not performance analytics.</li>
+    <li>Amber/mint use the warning and success tints. Coral stays the one primary button; flame stays for streaks only.</li>
+  </ul></div>
+  <div class="note"><h4>My recommendation</h4><p>Start with <b>A</b>: it asks the least of a tired grappler and keeps their own words, which is what makes a pattern feel true. Then borrow B's best idea: once a pattern has three or more notes, the next sheet asks “Did <i>flattened in half guard</i> show up?” with B's one-tap pills above the text field. You get the story and a clean signal.</p></div>
+  <div class="note"><h4>Open questions</h4><ul>
+    <li>Should the prompt also appear for sessions you didn't host or log, for example a guest's accepted session?</li>
+    <li>Do we let people share one pattern with a coach or partner, the way goals can be shared?</li>
+    <li>Does Month in review get a card for “What you sorted this month”?</li>
+  </ul></div>
+</section>
+
+<script>
+{
+const ICONS = '../../assets/icons/';
+const LOGO = '../../assets/brand/logo-mark.svg';
+const icon = n => `<span class="icon" style="--i:url('${ICONS}${n}.svg')" aria-hidden="true"></span>`;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DAY = 864e5;
+const d = s => new Date(s + 'T12:00:00');
+const TODAY = '2026-12-01';
+const WEEK0 = d('2026-10-12');
+const fmt = s => d(s).toLocaleDateString('en-US', {weekday:'short', month:'short', day:'numeric'});
+const short = s => d(s).toLocaleDateString('en-US', {month:'short', day:'numeric'});
+const daysAgo = s => Math.round((d(TODAY) - d(s)) / DAY);
+const sessionOf = s => ({2:'Gi fundamentals', 4:'No-gi rounds', 6:'Open mat'})[d(s).getDay()] || 'Training';
+const TODAY_SESSION = {title:'Gi fundamentals', gym:'Tidewater BJJ', with:'Sarah'};
+// Every Tue/Thu/Sat from Oct 13 to Nov 28 (the sessions before today).
+const SESSIONS = [];
+for (let t = d('2026-10-13'); t < d(TODAY); t = new Date(+t + DAY)) if ([2,4,6].includes(t.getDay())) SESSIONS.push(t.toISOString().slice(0,10));
+
+const statusbar = '<div class="statusbar"><span>9:41</span><i></i><span>5G</span></div>';
+const tabbar = on => `<nav class="tabbar" aria-hidden="true">${[['house','Activity'],['calendar','Training'],['+',''],['notebook-pen','Goals'],['user','Stats']].map(([i,l]) =>
+  i === '+' ? `<span><span class="plan">${icon('plus')}</span></span>` : `<span class="${l === on ? 'on' : ''}">${icon(i)}${l}</span>`).join('')}</nav>`;
+const appbar = t => `<div class="appbar"><img src="${LOGO}" alt=""><h1>${t}</h1><span class="hbtn">${icon('search')}</span><span class="hbtn">${icon('bell')}</span><span class="hbtn">${icon('qr-code')}</span></div>`;
+const activityBehind = btn => `${appbar('Activity')}<div class="prompt"><b>How was ${TODAY_SESSION.title}?</b><span>${TODAY_SESSION.gym} · today with ${TODAY_SESSION.with}</span></div>`;
+const ctx = `<div class="ctx"><span>${icon('map-pin')}${TODAY_SESSION.title} · Today</span><span>${icon('lock')}Only you see this</span></div>`;
+const goalCard = `<div class="card goalcard"><b>Leg drag passing</b><p>Grip the pants, step outside the hip, pin before passing.</p><span class="meta">On Sat with Sarah</span></div>`;
+const toast = t => t ? `<div class="toast" role="status">${icon('circle-check')}<span>${esc(t)}</span></div>` : '';
+
+/* ============ Direction A ============ */
+const N = (date, kind, text) => ({date, kind, text, session:sessionOf(date)});
+function seedA(){ return {
+  threads:[
+    {id:'hg', title:'Flattened in half guard', keys:['half','flatten','underhook','crossface','cross-face','cross face'], sorted:null, notes:[
+      N('2026-10-15','stuck','Got flattened every time Kenji cross-faced. Never found the underhook.'),
+      N('2026-10-17','stuck','Same thing. I wait too long to frame.'),
+      N('2026-10-29','stuck','Flattened again, this time by Sarah. Hips too far away.'),
+      N('2026-11-07','clicked','Got the underhook first and came up on a single. Felt so good.'),
+      N('2026-11-19','stuck','Lost the underhook battle once I got tired.'),
+      N('2026-11-26','clicked','Knee shield, then underhook. Came up twice.')]},
+    {id:'kc', title:'Late against the knee cut', keys:['knee','shield','cut','frame'], sorted:null, notes:[
+      N('2026-11-21','stuck','Knee shield came too late. Jamie walked right through.'),
+      N('2026-11-28','stuck','Same again. Need to frame the shoulder earlier.')]},
+    {id:'cg', title:'Posting my hand in closed guard', keys:['post','posting','posted','closed','armbar','hand'], sorted:null, notes:[
+      N('2026-10-13','stuck','Posted on the mat and Priya armbarred me.'),
+      N('2026-10-20','stuck','Posted again. Arm-in guillotine this time.'),
+      N('2026-10-27','clicked','Kept my hands on the hips. No armbars.')]},
+    {id:'bk', title:'Crossing my feet on the back', keys:['feet','back','ankle'], sorted:'2026-11-12', notes:[
+      N('2026-10-22','stuck','Crossed my feet, got the ankle lock.'),
+      N('2026-11-03','clicked','Hooks in, feet uncrossed the whole round.')]}
+  ],
+  draft:{kind:'stuck', text:'Got flattened in half guard again when Sarah cross-faced me.', link:null, manual:false, name:''},
+  saved:null, tab:'open', sel:'hg', toast:null, fresh:null
+};}
+let A = seedA();
+
+function aStatus(t){
+  const last = t.notes.at(-1);
+  if (t.sorted) return {cls:'b-done', text:`Sorted ${short(t.sorted)}`};
+  const w = Math.floor(daysAgo(last.date) / 7);
+  if (w >= 3) return {cls:'b-quiet', text:`Quiet for ${w} weeks`};
+  if (last.kind === 'clicked') return {cls:'b-good', text:'Turning around'};
+  return {cls:'b-warn', text:'Still catching you'};
+}
+function track(t, big){
+  const cells = Array.from({length:8}, () => []);
+  for (const n of t.notes) { const i = Math.floor((d(n.date) - WEEK0) / (7*DAY)); if (i >= 0 && i < 8) cells[i].push(n.kind); }
+  return `<div class="${big ? 'big' : ''}"><div class="track" role="img" aria-label="Notes over the last eight weeks">${cells.map((c,i) =>
+    `<span class="wk ${i === 7 ? 'now' : ''}">${c.slice(0,3).map(k => `<i class="${k === 'stuck' ? 'i-stuck' : 'i-click'}"></i>`).join('')}</span>`).join('')}</div></div>
+    <div class="track-l"><span>Oct 12</span><span>This week</span></div>`;
+}
+function matches(text){
+  const q = text.toLowerCase();
+  return A.threads.filter(t => !t.sorted).map(t => ({t, score:t.keys.filter(k => q.includes(k)).length})).sort((a,b) => b.score - a.score);
+}
+function defaultName(text){
+  const w = text.replace(/[^\w\s'-]/g,'').trim().split(/\s+/).slice(0,4).join(' ');
+  return w ? w[0].toUpperCase() + w.slice(1) : '';
+}
+function chipsA(){
+  const dr = A.draft, m = matches(dr.text), top = m[0] && m[0].score ? m[0].t.id : null;
+  if (!dr.manual) dr.link = top || (dr.kind === 'stuck' && dr.text.trim() ? 'new' : null);
+  const hit = m.some(x => x.score);
+  return `<span class="lbl">${hit ? 'Sounds like one you\'ve written before' : 'Part of a pattern?'}</span>
+    <div class="chips">${m.map(({t,score}) => `<button type="button" class="chip" data-act="link" data-id="${t.id}" aria-pressed="${dr.link === t.id}">
+      <span class="dot ${t.notes.at(-1).kind === 'stuck' ? 'i-stuck' : 'i-click'}"></span>${esc(t.title)}${score ? ` <small>${t.notes.length} notes</small>` : ''}</button>`).join('')}
+      <button type="button" class="chip" data-act="link" data-id="new" aria-pressed="${dr.link === 'new'}">${icon('plus')}New pattern</button></div>
+    ${dr.link === 'new' ? `<span class="lbl">Call it</span><input class="field" id="a-name" data-act="name" value="${esc(dr.name || defaultName(dr.text))}" maxlength="40">` :
+      dr.link ? `<p class="hint">Filed under ${esc(A.threads.find(t => t.id === dr.link).title)}. Tap again to keep it as a one-off note.</p>` :
+      `<p class="hint">Saved as a one-off note. You can file it later.</p>`}`;
+}
+function renderA1(){
+  const el = document.getElementById('a1'), dr = A.draft;
+  let body;
+  if (A.saved) {
+    const t = A.threads.find(x => x.id === A.saved);
+    body = `<div class="done"><span class="ok">${icon('check')}</span><h3>Noted.</h3>
+      <p>${t ? `Filed under <b>${esc(t.title)}</b>. It's come up ${t.notes.length} times since ${short(t.notes[0].date)}. See it in Goals.` : 'Saved to your notes for today.'}</p>
+      <button type="button" class="btn ghost" data-act="again">Write another note</button></div>`;
+  } else {
+    body = `<div class="sheet-h"><h3>What stuck from ${TODAY_SESSION.title}?</h3><button type="button" class="hbtn" data-act="close" aria-label="Close">${icon('x')}</button></div>${ctx}
+      <div class="kind" role="group" aria-label="Kind of note">
+        <button type="button" class="chip" data-act="kind" data-k="stuck" aria-pressed="${dr.kind === 'stuck'}"><span class="dot i-stuck"></span>Got stuck</button>
+        <button type="button" class="chip" data-act="kind" data-k="clicked" aria-pressed="${dr.kind === 'clicked'}"><span class="dot i-click"></span>Clicked</button></div>
+      <label class="lbl" for="a-text">${dr.kind === 'stuck' ? 'Where did you get stuck?' : 'What worked?'}</label>
+      <textarea class="field" id="a-text" data-act="text" rows="3" placeholder="${dr.kind === 'stuck' ? 'Kept getting passed when…' : 'Finally hit the…'}">${esc(dr.text)}</textarea>
+      <div data-region="chips">${chipsA()}</div>`;
+  }
+  el.innerHTML = `${statusbar}<div class="screen">${activityBehind()}</div><div class="scrim"></div>
+    <div class="sheet"><span class="grab"></span><div class="sheet-body">${body}</div>
+    ${A.saved ? '' : `<div class="footer"><button type="button" class="btn primary lg" data-act="save" ${dr.text.trim() ? '' : 'disabled'}>Save note</button></div>`}</div>${toast(A.toast)}`;
+}
+function renderA2(){
+  const el = document.getElementById('a2'), list = A.threads.filter(t => A.tab === 'open' ? !t.sorted : t.sorted)
+    .sort((a,b) => d(b.notes.at(-1).date) - d(a.notes.at(-1).date));
+  el.innerHTML = `${statusbar}<div class="screen">${appbar('Goals')}
+    <div class="sec"><h2>What keeps coming up</h2></div>
+    <p class="sec-sub">${icon('lock')}From your mat notes. Only you see these.</p>
+    <div class="seg" role="group"><button type="button" data-act="tab" data-t="open" aria-pressed="${A.tab === 'open'}">Working on</button><button type="button" data-act="tab" data-t="sorted" aria-pressed="${A.tab === 'sorted'}">Sorted</button></div>
+    ${list.length ? list.map(t => { const s = aStatus(t), last = t.notes.at(-1); return `<button type="button" class="card ${A.sel === t.id ? 'sel' : ''}" data-act="open" data-id="${t.id}">
+      <span class="card-top"><b>${esc(t.title)}</b><span class="badge ${s.cls}">${s.text}</span></span>
+      ${track(t)}<span class="quote">“${esc(last.text)}”</span><span class="meta">${t.notes.length} notes · last ${fmt(last.date)}</span></button>`; }).join('')
+      : `<div class="empty">Nothing sorted yet. It'll get there.</div>`}
+    <div class="sec"><h2>Goals</h2></div>${goalCard}</div>${tabbar('Goals')}`;
+}
+function renderA3(){
+  const el = document.getElementById('a3'), t = A.threads.find(x => x.id === A.sel), s = aStatus(t);
+  el.innerHTML = `${statusbar}<div class="screen" style="padding-bottom:160px">
+    <div class="pushbar"><span class="hbtn">${icon('chevron-left')}</span><b>Pattern</b><span class="hbtn">${icon('ellipsis')}</span></div>
+    <div class="detail-h"><span class="badge ${s.cls}" style="width:max-content">${s.text}</span><h2>${esc(t.title)}</h2>${track(t, true)}</div>
+    <div class="sec" style="margin-top:8px"><h2>Your notes</h2><span class="meta">${t.notes.length}</span></div>
+    <ol class="tl">${t.notes.slice().reverse().map(n => `<li class="${A.fresh === n ? 'new' : ''}"><span class="dot ${n.kind === 'stuck' ? 'i-stuck' : 'i-click'}"></span>
+      <div><span class="when"><b>${n.kind === 'stuck' ? 'Got stuck' : 'Clicked'}</b> · ${fmt(n.date)} · ${n.session}</span><p>${esc(n.text)}</p></div></li>`).join('')}</ol></div>
+    <div class="footer">${t.sorted ? `<button type="button" class="btn secondary lg" data-act="sort">Reopen pattern</button>` :
+      `<button type="button" class="btn primary lg" data-act="plan">${icon('calendar-plus')}Plan a training for this</button><button type="button" class="btn ghost" data-act="sort">Mark as sorted</button>`}</div>${toast(A.toast3)}`;
+}
+const renderA = () => { renderA1(); renderA2(); renderA3(); };
+
+function onA(e){
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const act = b.dataset.act, dr = A.draft;
+  if (e.type === 'input') {
+    if (act === 'text') { dr.text = b.value; const r = document.querySelector('#a1 [data-region=chips]'); if (r) r.innerHTML = chipsA();
+      const s = document.querySelector('#a1 [data-act=save]'); if (s) s.disabled = !dr.text.trim(); }
+    if (act === 'name') dr.name = b.value;
+    return;
+  }
+  if (b.tagName === 'TEXTAREA' || b.tagName === 'INPUT') return;
+  if (act === 'kind') { dr.kind = b.dataset.k; dr.manual = false; renderA1(); }
+  if (act === 'link') { dr.manual = true; dr.link = dr.link === b.dataset.id ? null : b.dataset.id; renderA1(); }
+  if (act === 'save') {
+    const note = {date:TODAY, kind:dr.kind, text:dr.text.trim(), session:TODAY_SESSION.title};
+    let t = null;
+    if (dr.link === 'new') { const title = (dr.name || defaultName(dr.text)).trim() || 'New pattern';
+      t = {id:'n' + Date.now(), title, keys:title.toLowerCase().split(/\s+/).filter(w => w.length > 3), sorted:null, notes:[]}; A.threads.push(t); }
+    else if (dr.link) t = A.threads.find(x => x.id === dr.link);
+    if (t) { t.notes.push(note); A.sel = t.id; A.tab = 'open'; A.fresh = note; }
+    A.saved = t ? t.id : 'none'; flash('toast', 'Saved to your notes', renderA); renderA();
+  }
+  if (act === 'again') { A.saved = null; A.draft = {kind:'stuck', text:'', link:null, manual:false, name:''}; renderA1(); document.getElementById('a-text')?.focus(); }
+  if (act === 'close') { A.saved = null; A.draft = seedA().draft; renderA1(); }
+  if (act === 'tab') { A.tab = b.dataset.t; renderA2(); }
+  if (act === 'open') { A.sel = b.dataset.id; renderA2(); renderA3(); }
+  if (act === 'sort') { const t = A.threads.find(x => x.id === A.sel); t.sorted = t.sorted ? null : TODAY;
+    flash('toast3', t.sorted ? 'Sorted. On to the next one.' : 'Back on your list', renderA); renderA(); }
+  if (act === 'plan') { flash('toast3', 'Added to Saturday\'s focus', renderA); renderA3(); }
+}
+
+/* ============ Direction B ============ */
+const seq = (since, s) => SESSIONS.filter(x => x >= since).slice(0, s.length).map((date,i) => ({date, session:sessionOf(date), v:s[i]}));
+function seedB(){ return {
+  habits:[
+    {id:'hg', title:'Getting flattened in half guard', since:'2026-10-15', sorted:null, checks:seq('2026-10-15','CCQCCQCQQCHQCQHQCHQH')},
+    {id:'kc', title:'Late frames against the knee cut', since:'2026-11-21', sorted:null, checks:seq('2026-11-21','CQCC')},
+    {id:'cg', title:'Posting my hand in closed guard', since:'2026-10-13', sorted:null, checks:seq('2026-10-13','CCQCQCQQHQCQHQQHQQHQQH')},
+    {id:'bk', title:'Crossing my feet on the back', since:'2026-10-13', sorted:'2026-11-12', checks:seq('2026-10-13','CCQCHQCQHQHQHH')}
+  ],
+  answers:{hg:'H'}, fresh:'', track:true, saved:null, sel:'hg', toast:null, toast3:null
+};}
+let B = seedB();
+const V = {C:'Did it again', H:'Caught myself', Q:"Didn't come up"};
+function bStatus(h){
+  if (h.sorted) return {cls:'b-done', text:`Broken ${short(h.sorted)}`};
+  const real = h.checks.filter(c => c.v !== 'Q');
+  if (!real.length) return {cls:'b-quiet', text:'New'};
+  if (real.length >= 3 && real.slice(-3).every(c => c.v === 'H')) return {cls:'b-good', text:'Looks broken', ready:true};
+  if (real.at(-1).v === 'H') return {cls:'b-good', text:'Turning around'};
+  return {cls:'b-warn', text:'Still sneaking in'};
+}
+const tape = (h, n) => `<div class="tape ${n ? '' : 'big'}" role="img" aria-label="${h.checks.length} check-ins">${(n ? h.checks.slice(-n) : h.checks).map(c => `<i class="v-${c.v}" title="${fmt(c.date)}: ${V[c.v]}"></i>`).join('')}</div>`;
+const legend = `<div class="legend"><span><i class="v-C"></i>Did it again</span><span><i class="v-H"></i>Caught myself</span><span><i class="v-Q"></i>Didn't come up</span></div>`;
+
+function renderB1(){
+  const el = document.getElementById('b1'), open = B.habits.filter(h => !h.sorted);
+  let body;
+  if (B.saved) {
+    body = `<div class="done"><span class="ok">${icon('check')}</span><h3>Checked in.</h3><p>${B.saved.some(s => s.v === 'H') ? 'Nice catch. That\'s what fixing it looks like.' : 'Noticing is the first step. It\'s on your list.'}</p>
+      <ul>${B.saved.map(s => `<li><span>${esc(s.title)}</span><b>${V[s.v]}</b></li>`).join('')}</ul>
+      <button type="button" class="btn ghost" data-act="edit">Change answers</button></div>`;
+  } else {
+    body = `<div class="sheet-h"><h3>Did your bad habits show up?</h3><button type="button" class="hbtn" data-act="close" aria-label="Close">${icon('x')}</button></div>${ctx}
+      ${open.map(h => `<div class="ask"><b>${esc(h.title)}</b><div class="opts" role="group" aria-label="${esc(h.title)}">${['C','H','Q'].map(v =>
+        `<button type="button" class="opt" data-act="ans" data-id="${h.id}" data-v="${v}" aria-pressed="${B.answers[h.id] === v}">${v === 'Q' ? '' : `<i class="v-${v}"></i>`}${V[v]}</button>`).join('')}</div></div>`).join('')}
+      <label class="lbl" for="b-new">Anything new catching you?</label>
+      <input class="field" id="b-new" data-act="new" value="${esc(B.fresh)}" placeholder="Giving up my back in scrambles">
+      <div data-region="track">${trackRow()}</div>`;
+  }
+  el.innerHTML = `${statusbar}<div class="screen">${activityBehind()}</div><div class="scrim"></div>
+    <div class="sheet"><span class="grab"></span><div class="sheet-body">${body}</div>
+    ${B.saved ? '' : `<div class="footer"><button type="button" class="btn primary lg" data-act="save">Save check-in</button></div>`}</div>${toast(B.toast)}`;
+}
+const trackRow = () => B.fresh.trim() ? `<button type="button" class="check" data-act="trk"><span class="box ${B.track ? 'on' : ''}">${B.track ? icon('check') : ''}</span>Add it to my bad habits</button>` : '';
+function renderB2(){
+  const el = document.getElementById('b2'), open = B.habits.filter(h => !h.sorted), done = B.habits.filter(h => h.sorted);
+  el.innerHTML = `${statusbar}<div class="screen">${appbar('Goals')}
+    <div class="sec"><h2>Bad habits</h2></div>
+    <p class="sec-sub">${icon('lock')}Checked after every session. Only you see these.</p>${legend}
+    ${open.map(h => { const s = bStatus(h); return `<div class="card ${B.sel === h.id ? 'sel' : ''}">
+      <button type="button" data-act="open" data-id="${h.id}" style="display:grid;gap:10px;text-align:left">
+      <span class="card-top"><b>${esc(h.title)}</b><span class="badge ${s.cls}">${s.text}</span></span>${tape(h, 16)}
+      <span class="meta">${h.checks.length} check-ins since ${short(h.since)}</span></button>
+      ${s.ready ? `<div class="nudge"><span>You caught yourself the last 3 times it came up.</span><button type="button" class="btn secondary sm" data-act="retire" data-id="${h.id}">Mark as broken</button></div>` : ''}</div>`; }).join('')}
+    ${done.length ? `<div class="sec"><h2>Broken</h2></div>${done.map(h => `<div class="sorted-row"><b>${esc(h.title)}</b><span class="badge b-done">${short(h.sorted)}</span></div>`).join('')}` : ''}
+    <div class="sec"><h2>Goals</h2></div>${goalCard}</div>${tabbar('Goals')}`;
+}
+function renderB3(){
+  const el = document.getElementById('b3'), h = B.habits.find(x => x.id === B.sel), s = bStatus(h);
+  el.innerHTML = `${statusbar}<div class="screen" style="padding-bottom:160px">
+    <div class="pushbar"><span class="hbtn">${icon('chevron-left')}</span><b>Bad habit</b><span class="hbtn">${icon('ellipsis')}</span></div>
+    <div class="detail-h"><span class="badge ${s.cls}" style="width:max-content">${s.text}</span><h2>${esc(h.title)}</h2>
+      <span class="meta">Tracking since ${fmt(h.since)}</span>${tape(h)}</div>${legend}
+    <div class="sec" style="margin-top:8px"><h2>Every check-in</h2></div>
+    <ul class="hist">${h.checks.slice().reverse().map(c => `<li class="${c.v === 'Q' ? 'q' : ''}"><span>${fmt(c.date)} · ${c.session}</span>
+      <span class="verdict">${c.v === 'Q' ? '' : `<i class="v-${c.v}"></i>`}${V[c.v]}</span></li>`).join('')}</ul></div>
+    <div class="footer">${h.sorted ? `<button type="button" class="btn secondary lg" data-act="retire" data-id="${h.id}">Track it again</button>` :
+      `<button type="button" class="btn primary lg" data-act="plan">${icon('calendar-plus')}Plan a training for this</button>${s.ready ? `<button type="button" class="btn ghost" data-act="retire" data-id="${h.id}">Mark as broken</button>` : ''}`}</div>${toast(B.toast3)}`;
+}
+const renderB = () => { renderB1(); renderB2(); renderB3(); };
+
+function onB(e){
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const act = b.dataset.act;
+  if (e.type === 'input') { if (act === 'new') { B.fresh = b.value; document.querySelector('#b1 [data-region=track]').innerHTML = trackRow(); } return; }
+  if (b.tagName === 'INPUT') return;
+  if (act === 'ans') { const id = b.dataset.id; B.answers[id] = B.answers[id] === b.dataset.v ? undefined : b.dataset.v; renderB1(); }
+  if (act === 'trk') { B.track = !B.track; document.querySelector('#b1 [data-region=track]').innerHTML = trackRow(); }
+  if (act === 'save') {
+    const saved = [];
+    for (const h of B.habits) { const v = B.answers[h.id]; if (!h.sorted && v) { h.checks.push({date:TODAY, session:TODAY_SESSION.title, v}); saved.push({title:h.title, v}); } }
+    if (B.fresh.trim() && B.track) { const h = {id:'n' + Date.now(), title:B.fresh.trim(), since:TODAY, sorted:null, checks:[{date:TODAY, session:TODAY_SESSION.title, v:'C'}]};
+      B.habits.splice(B.habits.filter(x => !x.sorted).length, 0, h); saved.push({title:h.title, v:'C'}); B.sel = h.id; }
+    B.saved = saved; B.answers = {}; B.fresh = ''; flash('toast', 'Check-in saved', renderB); renderB();
+  }
+  if (act === 'edit') { B.saved = null; renderB1(); }
+  if (act === 'close') { B.saved = null; B.answers = {hg:'H'}; B.fresh = ''; renderB1(); }
+  if (act === 'open') { B.sel = b.dataset.id; renderB2(); renderB3(); }
+  if (act === 'retire') { const h = B.habits.find(x => x.id === b.dataset.id); h.sorted = h.sorted ? null : TODAY; B.sel = h.id;
+    flash('toast3', h.sorted ? 'Habit broken. On to the next one.' : 'Back on your list', renderB); renderB(); }
+  if (act === 'plan') { flash('toast3', 'Added to Saturday\'s focus', renderB); renderB3(); }
+}
+
+/* ============ wiring ============ */
+const timers = {};
+function flash(key, text, rerender){
+  const S = rerender === renderA ? A : B; S[key] = text; clearTimeout(timers[key + (S === A ? 'a' : 'b')]);
+  timers[key + (S === A ? 'a' : 'b')] = setTimeout(() => { S[key] = null; rerender(); }, 2600);
+}
+for (const id of ['a1','a2','a3']) { const el = document.getElementById(id); el.addEventListener('click', onA); el.addEventListener('input', onA); }
+for (const id of ['b1','b2','b3']) { const el = document.getElementById(id); el.addEventListener('click', onB); el.addEventListener('input', onB); }
+document.getElementById('reset').addEventListener('click', () => { A = seedA(); B = seedB(); renderA(); renderB(); });
+renderA(); renderB();
+}
+</script>
+</body>
+</html>

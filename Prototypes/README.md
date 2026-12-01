@@ -115,6 +115,15 @@ A browser comparison of three directions where tapping a day on Activity's week 
 
 In all three, "Training logged · Undo" replaces the week card's subtitle for five seconds, next to the tap, instead of a toast at the bottom of the screen. Planned days log the same way as any other day: no chooser, only quick logs, and the calendar badge stays. Hits attach to the tapped day's quick log, so Stats' technique charts are unchanged. Sample data only; nothing is saved. (Round 1's speech bubble and tucked-under tray are in git history.)
 
+## After-training reflections (exploration)
+
+A browser comparison of two directions for a private note written after training, so recurring mistakes show up as patterns over time and you can see when one is fixed. Run `python3 Prototypes/ReflectionPreview/serve.py` from the repository root and open loopback port 4178. Each direction shows three live phones: the sheet opened from Activity's ink prompt, the list on the Goals tab, and one pattern's detail. Saving the sheet updates the other two phones.
+
+- **A · One note, patterns form as you go:** tag the note **Got stuck** or **Clicked**, write one line, and tap the suggested pattern it sounds like (or **New pattern**). Each pattern shows eight weeks of amber and mint dots, and its status in words: Still catching you, Turning around, Quiet for N weeks, Sorted.
+- **B · Bad habits check-in:** a short list of habits, each answered with one tap: **Did it again**, **Caught myself** or **Didn't come up**, plus one field for anything new. Each habit is a strip of check-ins; three catches in a row offers **Mark as broken**.
+
+Both are private to you, have no scores or percentages, and reuse **Plan a training for this** from Goals. Sample data only; nothing is saved.
+
 ## Empty states
 
 The first-session state uses the same paper canvas, photo-memory frame, ticket stub, typography, and pill actions as the design system. Activity shows all future hosted/accepted plans under Coming up and completed memories under Activity: an empty schedule alone never clears existing posts.
