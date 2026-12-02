@@ -176,6 +176,33 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("Add")
         screenshot("open-mats-empty-ios-parity")
     }
+    fun testOpenMatFormMatchesIOSStructureAndControls() {
+        launch("open-mat-form")
+        waitFor("Close")
+        waitFor("Add an open mat")
+        waitFor("Location")
+        waitFor("Gym or venue")
+        waitFor("In San Francisco. Once it's live, members whose home gym is in San Francisco can see it and join.")
+        waitFor("When")
+        waitFor("Weekly")
+        waitFor("One-off")
+        waitFor("Every Saturday")
+        listOf("10:00 AM", "11:00 AM", "2:00 PM", "5:00 PM", "Other").forEach { waitFor(it) }
+        waitFor("Style")
+        listOf("Gi", "No-gi", "Both").forEach { waitFor(it) }
+        waitFor("What's available")
+        listOf("Showers", "Gi loan", "No-gi loan", "In-house sandals", "Nail clippers", "Towels", "Parking").forEach { waitFor(it) }
+        waitFor("Description")
+        waitFor("Open mat description")
+        waitFor("We check every open mat before it goes on the map.")
+        waitFor("Send for review")
+        assertNull(find("City"))
+        assertNull(find("Every week"))
+        assertNull(find("At the gym"))
+        tap("One-off")
+        waitFor("Choose one day.")
+        screenshot("open-mat-form-ios-parity")
+    }
     fun testTrainingFocusUsesOneCompactChecklistInsteadOfBreakItDownFields() {
         launch("training-focus")
         waitFor("What are we working on?")

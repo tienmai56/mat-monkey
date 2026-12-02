@@ -35,7 +35,15 @@ internal data class GymSuggestion(
 )
 
 /** Google Places autocomplete with a system-geocoder fallback; typed gym names always remain valid. */
-@Composable fun GymSearchField(value: String, change: (String) -> Unit, knownGyms: List<String>, label: String = "Your home gym") {
+@Composable internal fun GymSearchField(
+    value: String,
+    change: (String) -> Unit,
+    knownGyms: List<String>,
+    label: String = "Your home gym",
+    formStyle: Boolean = false,
+    enabled: Boolean = true,
+    onPick: (GymSuggestion) -> Unit = {},
+) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val placesClient = remember(context) { if (Places.isInitialized()) Places.createClient(context) else null }
@@ -45,12 +53,12 @@ internal data class GymSuggestion(
     var searching by remember { mutableStateOf(false) }
     var unavailable by remember { mutableStateOf(false) }
 
-    LaunchedEffect(value, active, placesClient, sessionToken) {
+    LaunchedEffect(value, active, enabled, placesClient, sessionToken) {
         remoteSuggestions = emptyList()
         searching = false
         unavailable = false
         val query = value.trim()
-        if (!active || query.length < 2) return@LaunchedEffect
+        if (!active || !enabled || query.length < 2) return@LaunchedEffect
         delay(350)
         searching = true
         try {
@@ -85,10 +93,12 @@ internal data class GymSuggestion(
         }
     }
 
-    MMInput(value, change, label, Modifier.onFocusChanged { focus ->
-        active = focus.isFocused
-        sessionToken = if (focus.isFocused) sessionToken ?: AutocompleteSessionToken.newInstance() else null
-    })
+    val fieldModifier = Modifier.onFocusChanged { focus ->
+        active = enabled && focus.isFocused
+        sessionToken = if (enabled && focus.isFocused) sessionToken ?: AutocompleteSessionToken.newInstance() else null
+    }
+    if (formStyle) MMFormInput(value, change, label, fieldModifier, enabled = enabled, accessibilityLabel = label)
+    else MMInput(value, change, label, fieldModifier)
     if (active && value.trim().length >= 2) {
         val suggestions = (knownGyms.filter { it.contains(value, true) }.map(::GymSuggestion) + remoteSuggestions)
             .distinctBy { it.title to it.subtitle }
@@ -107,6 +117,7 @@ internal data class GymSuggestion(
                         GymSuggestionRow(place) {
                             active = false
                             sessionToken = null
+                            onPick(place)
                             change(place.title)
                             focusManager.clearFocus()
                         }

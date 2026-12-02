@@ -57,6 +57,7 @@ class ParityFixtureActivity : ComponentActivity() {
                                 onAction = {},
                             )
                         }
+                        "open-mat-form" -> OpenMatFormParityFixture()
                         "stats-design" -> {
                             val snapshot = SocialSnapshot(
                                 profiles = listOf(
@@ -227,6 +228,50 @@ class ParityFixtureActivity : ComponentActivity() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun OpenMatFormParityFixture() {
+    var draft by remember {
+        mutableStateOf(
+            OpenMatDraft(
+                venue = "Ralph Gracie Jiu Jitsu",
+                city = "San Francisco",
+                date = nextOpenMatSaturday(),
+            ),
+        )
+    }
+    ScreenContent(
+        "Add an open mat",
+        {},
+        footer = {
+            OpenMatFormFooter(
+                problem = draft.problem(),
+                editing = false,
+                sentBack = false,
+                busy = false,
+                locked = false,
+                findingCity = false,
+                sent = false,
+                viewFeedback = {},
+                submit = {},
+            )
+        },
+        horizontalPadding = 0.dp,
+        navigationIcon = "x",
+        navigationLabel = "Close",
+        centerTitle = true,
+    ) {
+        OpenMatFormContent(
+            draft = draft,
+            enabled = true,
+            cityLine = "In San Francisco. Once it's live, members whose home gym is in San Francisco can see it and join.",
+            knownGyms = emptyList(),
+            change = { draft = it },
+            changeVenue = { draft = draft.copy(venue = it) },
+            pickedVenue = {},
+        )
     }
 }
 

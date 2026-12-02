@@ -144,8 +144,15 @@ class RecentParityTests {
     @Test fun openMatSubmissionValidatesCityAmenitiesAndUnicodeNotes() {
         val draft = OpenMatDraft(venue = " Academy ", city = " SF ", amenities = setOf("parking"), note = "😀".repeat(1000))
         assertNull(draft.problem()); assertEquals("Academy", draft.payload().text("title"))
-        assertNotNull(draft.copy(city = "").problem()); assertNotNull(draft.copy(amenities = setOf("sauna")).problem())
+        assertEquals("Add the gym.", OpenMatDraft().problem())
+        assertEquals("Pick your gym from the suggestions so we can put it on the map.", draft.copy(city = "").problem())
+        assertNotNull(draft.copy(amenities = setOf("sauna")).problem())
         assertNotNull(draft.copy(note = "😀".repeat(1001)).problem())
+    }
+    @Test fun newOpenMatStartsOnTheNextSaturdayLikeIOS() {
+        assertEquals("2026-11-14", nextOpenMatSaturday(LocalDate.of(2026, 11, 10)))
+        assertEquals("2026-11-14", nextOpenMatSaturday(LocalDate.of(2026, 11, 14)))
+        assertEquals(6, LocalDate.parse(nextOpenMatSaturday(LocalDate.of(2026, 11, 15))).dayOfWeek.value)
     }
     @Test fun editOpenMatPreservesIdentityTimezoneAndOneOffDate() {
         val row = jsonObject("id" to "m", "venue" to "Academy", "city" to "SF", "weekday" to 2, "starts_minute" to 660,

@@ -4,13 +4,16 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -71,6 +74,7 @@ val MonoFont = FontFamily(Font(R.font.jetbrains_mono))
     enabled: Boolean = true,
     primary: Boolean = true,
     foreground: Color? = null,
+    iconLeft: String? = null,
 ) {
     val content = foreground ?: if (primary) MMColor.textOnAccent else MMColor.ink900
     if (primary) Button(
@@ -83,7 +87,13 @@ val MonoFont = FontFamily(Font(R.font.jetbrains_mono))
             contentColor = content,
             disabledContentColor = content.copy(alpha = .48f),
         ),
-    ) { Text(text) }
+    ) {
+        if (iconLeft != null) {
+            MMIcon(iconLeft, null, Modifier.size(18.dp), content)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text)
+    }
     else OutlinedButton(
         onClick,
         modifier.heightIn(min = 48.dp),
@@ -94,7 +104,13 @@ val MonoFont = FontFamily(Font(R.font.jetbrains_mono))
             contentColor = content,
             disabledContentColor = content.copy(alpha = .42f),
         ),
-    ) { Text(text) }
+    ) {
+        if (iconLeft != null) {
+            MMIcon(iconLeft, null, Modifier.size(18.dp), content)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text)
+    }
 }
 
 /**
@@ -177,6 +193,50 @@ fun MMMenuItem(
 }
 @Composable fun MMInput(value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier, singleLine: Boolean = true) {
     OutlinedTextField(value, onChange, modifier.fillMaxWidth(), label = { Text(label) }, singleLine = singleLine, shape = RoundedCornerShape(MMRadius.radiusMd))
+}
+
+/** iOS MMTextField treatment used by creation flows: placeholder, white fill and a compact 50dp frame. */
+@Composable fun MMFormInput(
+    value: String,
+    onChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    singleLine: Boolean = true,
+    rows: Int = 3,
+    accessibilityLabel: String? = null,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(MMRadius.radiusMd)
+    val foreground = if (enabled) MMColor.textPrimary else MMColor.textDisabled
+    val border = if (focused) MMColor.borderFocus else MMColor.ink900.copy(alpha = .12f)
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        modifier = modifier.fillMaxWidth()
+            .defaultMinSize(minHeight = if (singleLine) 50.dp else (rows * 24 + 28).dp)
+            .background(MMColor.surfaceInput, shape)
+            .border(1.5.dp, border, shape)
+            .onFocusChanged { focused = it.isFocused }
+            .then(if (accessibilityLabel == null) Modifier else Modifier.semantics { contentDescription = accessibilityLabel }),
+        enabled = enabled,
+        singleLine = singleLine,
+        minLines = if (singleLine) 1 else rows,
+        maxLines = if (singleLine) 1 else rows,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = foreground),
+        cursorBrush = SolidColor(MMColor.accent),
+        decorationBox = { field ->
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (singleLine) 0.dp else 14.dp),
+                verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
+            ) {
+                Box(Modifier.weight(1f), contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart) {
+                    if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = MMColor.textTertiary)
+                    field()
+                }
+            }
+        },
+    )
 }
 @Composable fun MMEmpty(title: String, body: String, icon: String = "swords", action: String? = null, onAction: () -> Unit = {}) {
     Column(

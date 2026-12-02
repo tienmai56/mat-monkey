@@ -1,5 +1,30 @@
 # Android sync verification
 
+## Current run — iOS/main baseline `a3e5f000830f1711ebe5eb38871d9204388ba8c4`
+
+Android's **Add an open mat** and **Fix your open mat** flow now matches the production SwiftUI structure and behavior: a centered close header, home-gym/city prefill, venue-to-city resolution, the next Saturday default, weekly/one-off scheduling, iOS time presets, style tabs, the icon amenity grid, optional description, sticky review action, reviewer-feedback sheet, and sent confirmation. The shared form, tab, navigation and gym-search controls also expose the enabled state and accessibility labels required by the flow.
+
+This is an Android client-only correction. It reuses the existing open-mat review command and payload. **No Supabase migration, RPC/command change, Edge Function deployment, storage-policy change or backend deployment is required.** A new Android build is required.
+
+| Check | Result |
+| --- | --- |
+| Generated tokens / whitespace | Passed |
+| Model / network / data JVM | 97 / 26 / 17 passed; **140 total**, zero failures/errors/skips |
+| App JVM | `NO-SOURCE`; excluded from executed counts |
+| Staging Kotlin + Android test fixture compilation | Passed; three existing legacy-runner deprecation warnings |
+| Lint | Zero errors; 23 warnings (`UseKtx` 15, `HardcodedText` 3, and one each of `GradleDependency`, `IconLauncherShape`, `ModifierParameter`, `ObsoleteSdkInt`, `UnusedAttribute`) |
+| Staging app + isolated UI-test APK | Assembled |
+| APK signature / 16 KB ZIP alignment | Passed; APK Signature Scheme v2 |
+| Runtime execution | Not run: no Android device is attached to this workspace |
+
+APK: `android/app/build/outputs/apk/staging/debug/app-staging-debug.apk`, 61,294,882 bytes.
+
+- APK SHA-256: `c40168d17ba84239d205d46fbc87591ad46ab4afd95c0917e6ed46e7d0a78bb8`
+- Signing SHA-1: `CA:53:8A:8B:2B:3E:DD:F7:77:70:F1:AC:BE:F2:F0:C4:3B:1E:FC:C6`
+- Signing SHA-256: `9E:8A:B0:6E:A8:21:5F:90:28:37:EA:BE:EE:E8:D5:A7:F1:33:96:42:4F:89:5C:EF:6B:E5:2E:F5:77:49:A6:F4`
+
+Final device acceptance should exercise both add and sent-back edit states on a signed-in Pixel, including venue suggestions/geocoding, weekly and one-off dates, custom time entry, reviewer feedback, submission confirmation, keyboard handling and large text.
+
 ## Current run — iOS/main baseline `6bc76c8ddc199513b9550b03b80b6e0dab956b35`
 
 Android's Activity follow suggestions, session tickets, upcoming/past training creation and detail, completion handoff, and Add/Fix open-mat editor now follow the production SwiftUI structure and behavior. A created elapsed session goes directly to **Share the session**; future-only privacy controls stay out of that path. All session surfaces use the same perforated ticket and contextual action hierarchy, while follow suggestions remain a compact horizontal rail with the iOS dismiss/Undo and optimistic Follow behavior.

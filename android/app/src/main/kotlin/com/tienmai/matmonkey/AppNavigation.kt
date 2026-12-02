@@ -187,6 +187,8 @@ import java.time.ZoneId
     showMark: Boolean = back == null,
     navigationIcon: String = "chevron-left",
     navigationLabel: String = "Go back",
+    navigationEnabled: Boolean = true,
+    centerTitle: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
@@ -197,12 +199,13 @@ import java.time.ZoneId
                 Modifier.fillMaxWidth().heightIn(min = MMSpacing.headerHeight).padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(back) { MMIcon(navigationIcon, navigationLabel) }
+                IconButton(back, enabled = navigationEnabled) { MMIcon(navigationIcon, navigationLabel) }
                 Text(
                     title,
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
+                    textAlign = if (centerTitle) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start,
                 )
                 action?.invoke() ?: Spacer(Modifier.size(MMSpacing.tapTarget))
             }

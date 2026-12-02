@@ -46,6 +46,7 @@ fun MMTabs(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     counts: List<Int?> = List(labels.size) { null },
+    enabled: Boolean = true,
 ) {
     Row(
         modifier.fillMaxWidth().background(MMColor.paper2, RoundedCornerShape(MMRadius.radiusPill)).padding(4.dp),
@@ -65,7 +66,7 @@ fun MMTabs(
                         if (selected) Modifier.shadow(1.5.dp, CircleShape).background(MMColor.white, CircleShape)
                         else Modifier,
                     )
-                    .clickable(role = Role.Tab) { onSelect(index) }
+                    .clickable(enabled = enabled, role = Role.Tab) { onSelect(index) }
                     .semantics { this.selected = selected }
                     .padding(horizontal = 14.dp),
                 horizontalArrangement = Arrangement.Center,

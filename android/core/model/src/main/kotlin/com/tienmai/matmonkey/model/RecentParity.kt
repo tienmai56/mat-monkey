@@ -4,7 +4,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import java.time.*
 import java.time.format.DateTimeFormatter
-import java.time.temporal.TemporalAdjusters
 
 /** The server filters these rows to followed hosts; joining happens in details. */
 fun SocialSnapshot.openCrewSessions(owner: String, now: Instant): List<JsonObject> {
@@ -24,15 +23,19 @@ val openMatAmenities = linkedMapOf("showers" to ("Showers" to "shower-head"), "g
     "nogi_loan" to ("No-gi loan" to "shirt"), "sandals" to ("In-house sandals" to "footprints"),
     "nail_clippers" to ("Nail clippers" to "scissors"), "towels" to ("Towels" to "towel-rack"), "parking" to ("Parking" to "square-parking"))
 
+/** iOS starts a new listing on the next Saturday, including today when it is Saturday. */
+fun nextOpenMatSaturday(today: LocalDate = LocalDate.now()): String =
+    today.plusDays(((DayOfWeek.SATURDAY.value - today.dayOfWeek.value + 7) % 7).toLong()).toString()
+
 @Serializable data class OpenMatDraft(val id: String? = null, val venue: String = "", val city: String = "", val weekday: Int = 6,
-    val repeats: Boolean = true, val date: String = LocalDate.now().with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)).toString(), val time: String = "11:00", val style: String = "both",
+    val repeats: Boolean = true, val date: String = nextOpenMatSaturday(), val time: String = "11:00", val style: String = "both",
     val amenities: Set<String> = emptySet(), val note: String = "", val timezone: String = ZoneId.systemDefault().id,
     val intent: String = java.util.UUID.randomUUID().toString(), val submitted: Boolean = false) {
     fun problem(now: Instant = Instant.now()): String? {
         if (venue.isBlank()) return "Add the gym."
-        if (venue.trim().length > 160) return "Keep the gym under 160 characters."
+        if (venue.trim().length > 160) return "Keep the gym name under 160 characters."
         if (city.isBlank()) return "Pick your gym from the suggestions so we can put it on the map."
-        if (city.trim().length > 120) return "Check the gym's city."
+        if (city.trim().length > 120) return "Keep the city under 120 characters."
         val start = runCatching { LocalTime.parse(time) }.getOrNull() ?: return "Pick a start time."
         val zone = runCatching { ZoneId.of(timezone) }.getOrNull() ?: return "Pick a valid timezone."
         if (!repeats && runCatching { LocalDate.parse(date).atTime(start).atZone(zone).toInstant() > now }.getOrDefault(false).not()) return "Pick a date and time that hasn't happened yet."
