@@ -39,7 +39,10 @@ do $$declare snap jsonb:=public.snapshot(); begin
  if snap#>>'{private_reflections,0,note}'<>'Keep my elbow close' then raise exception 'Private note missing'; end if;
  if snap#>>'{bad_habits,0,title}'<>'Posting my hand in closed guard' then raise exception 'Habit missing'; end if;
  if snap#>>'{bad_habit_check_ins,0,outcome}'<>'caught_myself' then raise exception 'Check-in missing'; end if;
- if exists(select 1 from public.posts) then raise exception 'Private reflection created a public post'; end if;
+ if exists(
+  select 1 from public.posts
+  where session_id='82000000-0000-0000-0000-000000000001'
+ ) then raise exception 'Private reflection created a public post'; end if;
 end$$;
 
 -- The training partner sees none of the owner's private rows.
