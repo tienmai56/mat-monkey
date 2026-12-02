@@ -906,7 +906,8 @@ internal fun SessionDetailFocus(
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = MMSpacing.space7),
                 verticalArrangement = Arrangement.spacedBy(MMSpacing.space5)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("What are we working on?", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+                    Text("What are we working on?", Modifier.weight(1f),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 22.sp, lineHeight = 26.sp))
                     IconButton({ draft = null }, enabled = !saving) { MMIcon("x", "Close focus editor") }
                 }
                 FocusEditor(editing.items, allowsCompletion, goals) { updated ->

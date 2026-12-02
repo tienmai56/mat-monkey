@@ -240,11 +240,9 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("Add a focus")
         assertNull(find("Guard retention"))
         tap("Add a focus")
-        val title = waitFor("Focus title")
-        val value = android.os.Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Half guard escapes")
-        }
-        assertTrue(title.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value))
+        waitFor("Focus title")
+        tap("Add focus")
+        instrumentation.sendStringSync("Half guard escapes")
         waitFor("Half guard escapes")
         tap("Save focus plan")
         waitFor("Couldn't save the focus plan. Try again.")
