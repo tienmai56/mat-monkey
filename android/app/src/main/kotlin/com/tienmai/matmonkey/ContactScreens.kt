@@ -15,6 +15,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -170,12 +172,13 @@ internal suspend fun readRollCallContacts(context: Context): List<RollCallContac
     LaunchedEffect(owner) { model.loadContactDiscovery(force = true); state = model.contactDiscovery.value; unavailable = model.contactDiscovery.value == null }
     LaunchedEffect(sharedState) { if (sharedState != null) { state = sharedState; unavailable = false } }
     LaunchedEffect(state, prompt) { if (prompt && state?.flag("phone_confirmed") == false) editing = true }
-    MMCard {
+    var privacy by rememberSaveable(owner) { mutableStateOf(false) }
+    val busy by model.busy.collectAsStateWithLifecycle()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f)) {
-                Text("Find me by number", style = MaterialTheme.typography.titleMedium)
-                Text(if (state?.flag("phone_confirmed") == true) "Number ending ${state?.text("phone_hint")}" else "Confirm your number so your training partners can find you.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
-            }
+            Text("Find me by number", Modifier.align(androidx.compose.ui.Alignment.CenterVertically), style = MaterialTheme.typography.titleSmall)
+            IconButton({ privacy = true }) { MMIcon("info", "About number discovery", Modifier.size(16.dp)) }
+            Spacer(Modifier.weight(1f))
             Switch(state?.flag("discoverable") == true, { enabled ->
                 if (enabled && state?.flag("phone_confirmed") != true) editing = true
                 else model.run {
@@ -183,10 +186,20 @@ internal suspend fun readRollCallContacts(context: Context): List<RollCallContac
                     state = model.repository.backend.rpc("set_contact_discovery", jsonObject("enabled" to enabled), uid).jsonObject
                     if (model.owner.value == uid) model.contactDiscovery.value = state
                 }
-            }, enabled = !unavailable && state != null)
+            }, enabled = !busy && !unavailable && state != null, modifier = Modifier.semantics { contentDescription = "Find me by number" })
         }
+        AccountHint("Teammates with your number can see you in suggestions. Your number stays private.")
+        if (state?.flag("phone_confirmed") == true && !editing) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            MMIcon("circle-check", null, Modifier.size(16.dp), MMColor.mint700)
+            Text("Number ending ${state?.text("phone_hint")}", Modifier.weight(1f).padding(start = 6.dp))
+            TextButton({ editing = true }, enabled = !busy) { Text("Change") }
+        }
+        if (privacy) AlertDialog(onDismissRequest = { privacy = false }, title = { Text("Find me by number") },
+            text = { Text("Teammates with your number can see your name, gym and belt. Matching uses a scrambled copy of your confirmed number. Mat Monkey never texts your contacts. Switch this off to stop future matches.") },
+            confirmButton = { TextButton({ privacy = false }) { Text("Done") } })
         if (unavailable) Text("Contact matching isn't available on this backend yet.", style = MaterialTheme.typography.bodySmall)
         if (editing) {
+            TextButton({ editing = false; phone = ""; code = ""; sent = false }, enabled = !busy) { Text("Cancel") }
             MMInput(phone, { phone = it }, "Phone number, including country code")
             MMButton(if (sent) "Resend code" else "Send code", { model.run {
                 require(Regex("\\+[1-9][0-9]{6,14}").matches(phone)) { "Use a full international number, such as +14155552671." }

@@ -17,6 +17,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,10 +59,14 @@ fun StatsScreen(
     section: Int,
     onSection: (Int) -> Unit,
 ) {
+    var accountOpen by rememberSaveable(owner) { mutableStateOf(false) }
+    if (accountOpen) AccountSheet(model, snapshot, owner, dismiss = { accountOpen = false },
+        editMonkey = { nav.navigate(EditMonkey) }, review = { nav.navigate(OpenMatReview) },
+        blocked = { nav.navigate(BlockedPeople) })
     ScreenContent(
         title = "Stats",
         action = {
-            HeaderIconButton("settings", "Settings", filled = true) { nav.navigate(Settings) }
+            HeaderIconButton("settings", "Settings", filled = true) { accountOpen = true }
         },
         horizontalPadding = 0.dp,
         showMark = false,
