@@ -206,8 +206,13 @@ struct PrivateReflectionScreen: View {
         }
         let mustWrite = mm.reflection(forSession: id) != nil || hasReflection || !pendingHabits.isEmpty
         saving = true
-        let saved = !mustWrite || await mm.savePrivateReflection(sessionID: id, note: note,
-                                                                  outcomes: outcomes, newHabits: pendingHabits)
+        let saved: Bool
+        if mustWrite {
+            saved = await mm.savePrivateReflection(sessionID: id, note: note,
+                                                    outcomes: outcomes, newHabits: pendingHabits)
+        } else {
+            saved = true
+        }
         saving = false
         guard saved else {
             mm.showToast("Couldn't save reflection. Try again.", .danger)

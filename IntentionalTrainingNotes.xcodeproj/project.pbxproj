@@ -31,6 +31,7 @@
 		28D4A732A7E2A64E59B44438 /* Prototypes/MatMind/DesignSystem/Components/Feedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6FF680700DD860D2958E0FD /* Prototypes/MatMind/DesignSystem/Components/Feedback.swift */; };
 		2A7AAF37A22E06B2F714D488 /* Prototypes/MatMind/Features/Complete/CompleteScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 348BD8E8056701917AE42710 /* Prototypes/MatMind/Features/Complete/CompleteScreen.swift */; };
 		A12B34C56D78E90F12345679 /* Prototypes/MatMind/Features/Reflect/PrivateReflectionScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A12B34C56D78E90F12345678 /* Prototypes/MatMind/Features/Reflect/PrivateReflectionScreen.swift */; };
+		A12B34C56D78E90F1234567A /* Prototypes/MatMind/Features/Reflect/PrivateReflectionScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A12B34C56D78E90F12345678 /* Prototypes/MatMind/Features/Reflect/PrivateReflectionScreen.swift */; };
 		2A814716A96EBC36789392DF /* ReflectFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 928B4B84ADF392A8E89DA8C8 /* ReflectFlow.swift */; };
 		2DE74EBEAE24F1090F57A7E5 /* Enums.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28B943379002E1CB5D0E1689 /* Enums.swift */; };
 		2E0746DF9E42E34E2815D37D /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2854940A7D05871D8767A0B /* RootView.swift */; };
@@ -1069,6 +1070,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A12B34C56D78E90F1234567A /* Prototypes/MatMind/Features/Reflect/PrivateReflectionScreen.swift in Sources */,
 				574944474554000000000016 /* MatMonkeyWidgets/Shared/WidgetSnapshot.swift in Sources */,
 				574944474554000000000017 /* MatMonkeyWidgets/Shared/WidgetLinks.swift in Sources */,
 			);
