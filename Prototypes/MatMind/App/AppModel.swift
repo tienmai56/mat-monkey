@@ -264,6 +264,7 @@ final class AppModel {
         participantPhotosAvailable = false
         photoCommentsAvailable = false
         participantPhotoCommentsAvailable = false
+        privateReflectionsAvailable = false
         fullyLoadedPhotoComments = []
         resetTrainingActions()
         accountCreatedAt = nil
@@ -285,6 +286,7 @@ final class AppModel {
         openMatsWaitlisted = false; savingOpenMatsWaitlist = false; openMatsConfirmationVisible = false
         openMatBoard = OpenMatBoard(); openMatCity = nil; openMatCityGym = nil; savingOpenMat = false; openMatPreviewSeeded = false
         goals = []; sessionGoals = [:]; goalAccount = nil
+        badHabits = []; privateReflections = []
         sharedGoals = []; sharedGoalIDs = [:]; goalRecipients = [:]; goalPublishes = [:]
         widgetQuickLogRequest = nil; widgetProfileSectionRequest = nil
         monthReviewOpen = nil; monthReviewTopics = [:]; monthReviewTopicRequests = []
@@ -551,6 +553,10 @@ final class AppModel {
     var cameraRoll: [String] = []
     /// What you're working on. Personal and local to this device.
     var goals: [MatGoal] = []
+    /// Private reflection data. Live accounts receive only their own rows through RLS.
+    var privateReflectionsAvailable = false
+    var badHabits: [BadHabit] = []
+    var privateReflections: [PrivateReflection] = []
     /// Session id → goal id for sessions you've attached a goal to.
     var sessionGoals: [String: String] = [:]
     /// A goal waiting to be attached to the session being planned from its page.
@@ -614,6 +620,55 @@ final class AppModel {
         if let s = toComplete, s.id == id { return s }
         if let s = discoverableSessions.first(where: { $0.id == id }) { return s }
         return drafts.first(where: { $0.id == id }) ?? completedSessions.first(where: { $0.id == id })
+    }
+
+    func reflection(forSession id: String) -> PrivateReflection? {
+        privateReflections.first { $0.sessionID == id }
+    }
+
+    func checkIns(forHabit id: String) -> [BadHabitCheckIn] {
+        privateReflections.flatMap(\.checkIns).filter { $0.habitID == id }.sorted {
+            let first = findSession($0.sessionID).map { startDate(of: $0) } ?? $0.createdAt
+            let second = findSession($1.sessionID).map { startDate(of: $0) } ?? $1.createdAt
+            return first == second ? $0.id > $1.id : first > second
+        }
+    }
+
+    func canReflect(on session: Session) -> Bool {
+        privateReflectionsAvailable && session.status(of: "me") == .going
+            && trainingCompletionStatus(session) != nil
+    }
+
+    /// Saves the private note and the selected outcome for each habit. New habits
+    /// are created in the same command so the reflection never references a half-save.
+    @discardableResult
+    func savePrivateReflection(sessionID: String, note: String,
+                               outcomes: [String: BadHabitOutcome], newHabits: [BadHabit]) async -> Bool {
+        guard !busy, let session = findSession(sessionID), canReflect(on: session),
+              note.count <= 4_000, newHabits.count <= 20 else { return false }
+        let cleanNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let payload: [String: Any] = [
+            "session_id": sessionID,
+            "note": cleanNote,
+            "new_habits": newHabits.map { ["id": $0.id, "title": $0.title] },
+            "check_ins": outcomes.map { ["habit_id": $0.key, "outcome": $0.value.rawValue] }
+        ]
+        if let runtime {
+            return await runtime.perform("save_private_reflection", payload)
+        }
+        guard !isLive else { return false }
+        let existingIDs = Set(badHabits.map(\.id))
+        badHabits.append(contentsOf: newHabits.filter { !existingIDs.contains($0.id) })
+        privateReflections.removeAll { $0.sessionID == sessionID }
+        guard !cleanNote.isEmpty || !outcomes.isEmpty else { return true }
+        let now = Date()
+        let checks = outcomes.map { habitID, outcome in
+            BadHabitCheckIn(id: "\(sessionID):\(habitID)", habitID: habitID,
+                            sessionID: sessionID, outcome: outcome, createdAt: now)
+        }
+        privateReflections.append(PrivateReflection(id: sessionID, sessionID: sessionID,
+                                                     note: cleanNote, updatedAt: now, checkIns: checks))
+        return true
     }
 
     func friendship(_ id: String) -> Friendship? { friends.first { $0.id == id } }
@@ -2337,6 +2392,9 @@ final class AppModel {
         cameraRoll = SeedData.cameraRoll
         goals = SeedData.goals
         sessionGoals = SeedData.sessionGoals
+        privateReflectionsAvailable = true
+        badHabits = []
+        privateReflections = []
         sharedGoals = SeedData.sharedGoals
         sharedGoalIDs = [:]
         goalRecipients = [:]

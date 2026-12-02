@@ -3,8 +3,8 @@ import PhotosUI
 import UniformTypeIdentifiers
 import UIKit
 
-/// What a shared session needs before it can be published: a photo, a note, or both.
-/// The session focus is copied from the plan and never counts on its own, and a note
+/// What a shared session needs before it can be published: a photo, a public caption, or both.
+/// The session focus is copied from the plan and never counts on its own, and a caption
 /// made only of whitespace or @tags counts as empty. See DESIGN.md, "Share the session".
 enum ShareRule {
     static func hasWords(_ caption: String) -> Bool {
@@ -17,7 +17,7 @@ enum ShareRule {
 }
 
 /// The composer: posts only come from completed sessions.
-/// Saved session details → photo and/or note → who trained → publish.
+/// Saved session details → photo and/or public caption → who trained → publish.
 struct CompleteScreen: View {
     @Environment(AppModel.self) private var mm
     let id: String
@@ -86,7 +86,7 @@ struct CompleteScreen: View {
                     MMButton("Retry saving media", variant: .secondary, size: .sm, iconLeft: "repeat-2") { saveMedia() }
                         .padding(.top, MMSpace.s4)
                 }
-                MMTextField(label: "Caption", placeholder: media.isEmpty ? "What happened on the mat? @tag a partner" : "Add a few words? @tag a partner",
+                MMTextField(label: "Public caption", placeholder: media.isEmpty ? "Share a moment with your crew" : "Add a few public words",
                             text: $caption, multiline: true, rows: 2, focusRequest: noteFocus)
                     .padding(.top, 16)
                 if mm.photoCommentsAvailable || !mm.isLive {

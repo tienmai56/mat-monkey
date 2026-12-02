@@ -280,17 +280,59 @@ enum GoalsSection: String {
     case mine, shared
 }
 
+/// A private post-training pattern the member wants to notice. Habits and their
+/// check-ins never become part of a public session post.
+struct BadHabit: Identifiable, Hashable {
+    var id: String
+    var title: String
+    var createdAt: Date
+}
+
+enum BadHabitOutcome: String, CaseIterable, Codable, Hashable {
+    case didAgain = "did_again"
+    case caughtMyself = "caught_myself"
+    case didntComeUp = "didnt_come_up"
+
+    var title: String {
+        switch self {
+        case .didAgain: "Did it again"
+        case .caughtMyself: "Caught myself"
+        case .didntComeUp: "Didn't come up"
+        }
+    }
+}
+
+struct BadHabitCheckIn: Identifiable, Hashable {
+    var id: String
+    var habitID: String
+    var sessionID: String
+    var outcome: BadHabitOutcome
+    var createdAt: Date
+}
+
+struct PrivateReflection: Identifiable, Hashable {
+    var id: String
+    var sessionID: String
+    var note: String
+    var updatedAt: Date
+    var checkIns: [BadHabitCheckIn]
+}
+
 /// Pushed screens. The tab bar only shows on the tab roots.
 enum Route: Hashable {
     case post(id: String, menu: Bool = false, focus: Bool = false)
     case session(id: String)
     case create(past: Bool = false, friend: String? = nil, focus: [TrainingFocus] = [])
     case complete(id: String)
+    /// Private notes and optional bad-habit check-ins. `shareAfter` keeps the
+    /// completion flow moving into the separate public composer.
+    case reflection(id: String, shareAfter: Bool)
     /// A training partner's profile (the same screen as `.person`; kept for links and notifications).
     case friend(id: String)
     /// Friends now open from Profile instead of a tab.
     case friends
     case goal(id: String)
+    case badHabit(id: String)
     /// A goal someone shared with you (an invitation, or one you accepted).
     case sharedGoal(id: String)
     case qr(scan: Bool = false)
