@@ -15,9 +15,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -466,16 +472,7 @@ private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, or
             Text(if (FocusTree.optional(draft.focus).isEmpty()) "Optional" else "${FocusTree.optional(draft.focus).count { it.isCompleted }}/${FocusTree.optional(draft.focus).size}", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
         }
         val localGoals by model.goals.collectAsStateWithLifecycle()
-        if (localGoals.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            localGoals.forEach { goal ->
-                val picked = draft.focus.any { it.goalID == goal.id }
-                MMChoiceChip(picked, {
-                    update(draft.copy(focus = if (picked) draft.focus.filterNot { it.goalID == goal.id }
-                    else FocusTree.optional(draft.focus) + TrainingFocus(title = goal.title, goalID = goal.id)))
-                }, goal.title)
-            }
-        }
-        FocusEditor(draft.focus, allowsCompletion = draft.past, onChange = { update(draft.copy(focus = it)) })
+        FocusEditor(draft.focus, allowsCompletion = draft.past, goals = localGoals, onChange = { update(draft.copy(focus = it)) })
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(if (draft.past) "Who was there" else "Invite friends", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             Text("${draft.invited.size} picked", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
@@ -513,15 +510,33 @@ private fun SessionTitleField(value: String, onValue: (String) -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun FocusEditor(items: List<TrainingFocus>, allowsCompletion: Boolean, onChange: (List<TrainingFocus>) -> Unit) {
+internal fun FocusEditor(items: List<TrainingFocus>, allowsCompletion: Boolean, goals: List<LocalGoal> = emptyList(), onChange: (List<TrainingFocus>) -> Unit) {
     var removeID by remember { mutableStateOf<String?>(null) }
+    var focusTitle by remember { mutableStateOf<String?>(null) }
+    fun remove(node: TrainingFocus) {
+        if (node.children.isEmpty()) onChange(FocusTree.remove(items, node.id)) else removeID = node.id
+    }
     LaunchedEffect(items.isEmpty()) { if (items.isEmpty()) onChange(listOf(TrainingFocus())) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (goals.any { it.title.isNotBlank() }) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            goals.filter { it.title.isNotBlank() }.forEach { goal ->
+                val uniqueName = goals.count { it.title.trim().equals(goal.title.trim(), true) } == 1
+                val picked = items.firstOrNull { it.goalID == goal.id || (it.goalID == null && uniqueName && it.title.trim().equals(goal.title.trim(), true)) }
+                MMChoiceChip(picked != null, {
+                    if (picked != null) remove(picked)
+                    else onChange(FocusTree.optional(items) + TrainingFocus(title = goal.title, goalID = goal.id))
+                }, goal.title)
+            }
+        }
         MMCard {
             items.forEach { item -> key(item.id) {
                 var menu by remember(item.id) { mutableStateOf(false) }
+                val requester = remember { FocusRequester() }
+                LaunchedEffect(focusTitle) {
+                    if (focusTitle == item.id) { requester.requestFocus(); focusTitle = null }
+                }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Checkbox(
                         checked = item.isCompleted,
@@ -536,6 +551,8 @@ internal fun FocusEditor(items: List<TrainingFocus>, allowsCompletion: Boolean, 
                             onValue = { title -> onChange(items.map { if (it.id == item.id) it.copy(title = title) else it }) },
                             placeholder = "Focus title",
                             strong = true,
+                            modifier = Modifier.focusRequester(requester),
+                            completed = item.isCompleted,
                         )
                         val description = item.children.firstOrNull()
                         CompactFocusField(
@@ -543,26 +560,26 @@ internal fun FocusEditor(items: List<TrainingFocus>, allowsCompletion: Boolean, 
                             onValue = { value ->
                                 val children = if (description == null) {
                                     if (value.isBlank()) item.children else listOf(TrainingFocus(title = value)) + item.children
-                                } else item.children.map { if (it.id == description.id) it.copy(title = value) else it }
+                                } else if (value.isBlank() && item.children.size == 1 && description.children.isEmpty()) emptyList()
+                                else item.children.map { if (it.id == description.id) it.copy(title = value) else it }
                                 onChange(items.map { if (it.id == item.id) it.copy(children = children) else it })
                             },
                             placeholder = "Add a description",
                         )
-                        item.children.drop(1).forEach { detail -> key(detail.id) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (description != null && (description.children.isNotEmpty() || item.children.size > 1)) {
+                            IconButton({ remove(description) }) { MMIcon("x", "Remove description") }
+                        }
+                        FocusTree.rows(item.children).drop(1).forEach { (detail, depth) -> key(detail.id) {
+                            Row(Modifier.padding(start = (12 * minOf(depth, 3)).dp), verticalAlignment = Alignment.CenterVertically) {
                                 CompactFocusField(
                                     value = detail.title,
                                     onValue = { value ->
-                                        onChange(items.map { root ->
-                                            if (root.id == item.id) root.copy(children = root.children.map { if (it.id == detail.id) it.copy(title = value) else it }) else root
-                                        })
+                                        onChange(FocusTree.update(items, detail.id) { it.copy(title = value) })
                                     },
                                     placeholder = "Detail",
                                     modifier = Modifier.weight(1f),
                                 )
-                                IconButton({
-                                    onChange(items.map { if (it.id == item.id) it.copy(children = it.children.filterNot { child -> child.id == detail.id }) else it })
-                                }, Modifier.size(MMSpacing.tapTarget)) { MMIcon("x", "Remove detail", Modifier.size(18.dp), MMColor.textTertiary) }
+                                IconButton({ remove(detail) }, Modifier.size(MMSpacing.tapTarget)) { MMIcon("x", "Remove detail", Modifier.size(18.dp), MMColor.textTertiary) }
                             }
                         } }
                     }
@@ -575,11 +592,7 @@ internal fun FocusEditor(items: List<TrainingFocus>, allowsCompletion: Boolean, 
                             }, icon = "plus")
                             MMMenuItem("Remove focus", {
                                 menu = false
-                                if (item.children.any { it.title.isNotBlank() || it.children.isNotEmpty() }) removeID = item.id
-                                else {
-                                    val remaining = items.filterNot { it.id == item.id }
-                                    onChange(if (remaining.isEmpty()) listOf(TrainingFocus()) else remaining)
-                                }
+                                remove(item)
                             }, icon = "trash-2", destructive = true)
                         }
                     }
@@ -587,8 +600,9 @@ internal fun FocusEditor(items: List<TrainingFocus>, allowsCompletion: Boolean, 
             } }
         }
         TextButton({
-            val blank = items.any { it.title.isBlank() && it.children.all { child -> child.title.isBlank() } }
-            if (!blank) onChange(FocusTree.optional(items) + TrainingFocus())
+            val blank = items.firstOrNull { it.title.isBlank() && it.children.isEmpty() }
+            val row = blank ?: TrainingFocus().also { onChange(items + it) }
+            focusTitle = row.id
         }, Modifier.heightIn(min = MMSpacing.tapTarget)) {
             MMIcon("plus", null, Modifier.size(14.dp), MMColor.textLink)
             Spacer(Modifier.width(6.dp))
@@ -599,15 +613,14 @@ internal fun FocusEditor(items: List<TrainingFocus>, allowsCompletion: Boolean, 
         }
     }
     removeID?.let { target ->
-        val focus = items.firstOrNull { it.id == target }
+        val focus = FocusTree.find(items, target)
         MMConfirmationSheet(
             title = "Remove ${focus?.title?.ifBlank { "this focus" } ?: "this focus"}?",
             message = "Its description and details go with it.",
             confirmTitle = "Remove focus",
             dismissTitle = "Keep focus",
             onConfirm = {
-                val remaining = items.filterNot { it.id == target }
-                onChange(if (remaining.isEmpty()) listOf(TrainingFocus()) else remaining)
+                onChange(FocusTree.remove(items, target))
                 removeID = null
             },
             onDismissRequest = { removeID = null },
@@ -622,13 +635,14 @@ private fun CompactFocusField(
     placeholder: String,
     modifier: Modifier = Modifier,
     strong: Boolean = false,
+    completed: Boolean = false,
 ) {
     val style = if (strong) MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.bodySmall
     BasicTextField(
         value = value,
         onValueChange = onValue,
-        modifier = modifier.fillMaxWidth().heightIn(min = 28.dp),
-        textStyle = style.copy(color = MMColor.textPrimary),
+        modifier = modifier.fillMaxWidth().heightIn(min = 28.dp).semantics { contentDescription = placeholder },
+        textStyle = style.copy(color = MMColor.textPrimary, textDecoration = if (completed) TextDecoration.LineThrough else TextDecoration.None),
         cursorBrush = SolidColor(MMColor.accent),
         decorationBox = { field ->
             Box(contentAlignment = Alignment.CenterStart) {
@@ -728,14 +742,11 @@ private fun CompactFocusField(
         SessionMetadataCard(displayed)
         val content = SessionNoteCodec.decode(displayed.text("note"))
         if (content.note.isNotBlank()) Text("“${content.note}”", color = MMColor.ink700, style = MaterialTheme.typography.bodyMedium)
-        if (content.focus.isNotEmpty() || isOrganizer) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("What we're working on", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                if (isOrganizer) IconButton({ nav.navigate(EditTraining(id)) }) { MMIcon("pencil", "Edit session focus", Modifier.size(18.dp), MMColor.textTertiary) }
-            }
-            if (content.focus.isNotEmpty()) SessionFocusChecklist(content.focus, isOrganizer && past && !completed) { itemID, checked ->
-                model.saveFocus(id, FocusTree.update(content.focus, itemID) { it.copy(isCompleted = checked) })
-            } else MMButton("Add a focus", { nav.navigate(EditTraining(id)) }, Modifier.fillMaxWidth(), primary = false)
+        key(owner, id) {
+            val goals by model.goals.collectAsStateWithLifecycle()
+            SessionDetailFocus(displayed, isOrganizer, completed || past, goals,
+                onToggle = { itemID, checked -> model.saveFocus(id, FocusTree.update(content.focus, itemID) { it.copy(isCompleted = checked) }) },
+                onSave = { plan -> model.saveDetailFocus(owner, id, plan) })
         }
         if (past && displayed.text("status") != "cancelled") SessionPhotos(model, snapshot, displayed, owner)
         Text("Who's coming", style = MaterialTheme.typography.titleMedium)
@@ -851,6 +862,95 @@ private fun CompactFocusField(
                     Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MMColor.textPrimary)
                 }
                 if (divider) HorizontalDivider(color = MMColor.ink900.copy(alpha = .08f))
+            }
+        }
+    }
+}
+
+private val focusDraftSaver = Saver<SessionFocusDraft?, String>(
+    save = { it?.let { draft -> wireJson.encodeToString(SessionFocusDraft.serializer(), draft) } },
+    restore = { wireJson.decodeFromString(SessionFocusDraft.serializer(), it) },
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SessionDetailFocus(
+    session: JsonObject,
+    organizer: Boolean,
+    allowsCompletion: Boolean,
+    goals: List<LocalGoal>,
+    onToggle: (String, Boolean) -> Unit,
+    onSave: suspend (SessionFocusDraft) -> Unit,
+) {
+    val items = remember(session.text("note")) { SessionNoteCodec.decode(session.text("note")).focus }
+    if (items.isEmpty() && !organizer) return
+    var draft by rememberSaveable(stateSaver = focusDraftSaver) { mutableStateOf(null) }
+    var failure by rememberSaveable { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun openEditor() {
+        draft = SessionFocusDraft.from(session)
+        failure = null
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("What we're working on", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        if (organizer) IconButton(::openEditor) { MMIcon("pencil", "Edit session focus", Modifier.size(18.dp), MMColor.textTertiary) }
+    }
+    if (items.isEmpty()) {
+        MMButton("Add a focus", ::openEditor, Modifier.fillMaxWidth(), primary = false, iconLeft = "plus")
+    } else {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (organizer && allowsCompletion) Text("Mark what you worked on.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+            Spacer(Modifier.weight(1f))
+            val completed = items.count { it.isCompleted }
+            Text("$completed/${items.size}", Modifier.semantics { contentDescription = "$completed of ${items.size} focuses completed" },
+                style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+        }
+        SessionFocusChecklist(items, organizer && allowsCompletion, onToggle)
+    }
+    val editing = draft ?: return
+    if (!organizer) return
+    MMSheet(
+        onDismissRequest = { draft = null },
+        dismissEnabled = !saving,
+        skipPartiallyExpanded = true,
+        containerColor = MMColor.bgApp,
+    ) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.94f).imePadding()) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = MMSpacing.space7),
+                verticalArrangement = Arrangement.spacedBy(MMSpacing.space5)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("What are we working on?", Modifier.weight(1f),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 22.sp, lineHeight = 26.sp))
+                    IconButton({ draft = null }, enabled = !saving) { MMIcon("x", "Close focus editor") }
+                }
+                FocusEditor(editing.items, allowsCompletion, goals) { updated ->
+                    if (!saving) {
+                        draft = editing.copy(items = updated)
+                        failure = null
+                    }
+                }
+            }
+            Column(Modifier.fillMaxWidth().padding(MMSpacing.space6), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                failure?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MMColor.danger500) }
+                MMButton(if (saving) "Saving…" else "Save focus plan", {
+                    if (!saving) {
+                        saving = true
+                        failure = null
+                        scope.launch {
+                            try {
+                                onSave(editing)
+                                draft = null
+                            } catch (error: kotlinx.coroutines.CancellationException) {
+                                throw error
+                            } catch (error: Exception) {
+                                failure = (error as? com.tienmai.matmonkey.network.CloudError)?.message ?: "Couldn't save the focus plan. Try again."
+                            } finally {
+                                saving = false
+                            }
+                        }
+                    }
+                }, Modifier.fillMaxWidth(), enabled = !saving && FocusTree.valid(FocusTree.optional(editing.items)))
             }
         }
     }

@@ -120,6 +120,27 @@ object FocusTree {
     fun update(items: List<TrainingFocus>, id: String, change: (TrainingFocus) -> TrainingFocus): List<TrainingFocus> = items.map { if (it.id == id) change(it) else it.copy(children = update(it.children, id, change)) }
     fun remove(items: List<TrainingFocus>, id: String): List<TrainingFocus> = items.filterNot { it.id == id }.map { it.copy(children = remove(it.children, id)) }
 }
+@Serializable
+data class SessionFocusDraft(
+    val version: Int,
+    val note: String,
+    val items: List<TrainingFocus>,
+    val intent: String = UUID.randomUUID().toString(),
+) {
+    companion object {
+        fun from(session: JsonObject): SessionFocusDraft {
+            val content = SessionNoteCodec.decode(session.text("note"))
+            return SessionFocusDraft(session.number("version"), content.note, content.focus)
+        }
+    }
+
+    fun payload(sessionID: String): JsonObject {
+        val plan = FocusTree.optional(items)
+        require(FocusTree.valid(plan)) { "Name each focus, or remove the blank one." }
+        return jsonObject("session_id" to sessionID, "version" to version, "note" to SessionNoteCodec.encode(note, plan))
+    }
+}
+
 object SessionNoteCodec {
     private const val prefix = "matmind-focus-v1:"
     @Serializable data class Content(val note: String, val focus: List<TrainingFocus>)

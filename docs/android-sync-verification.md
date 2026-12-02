@@ -1,5 +1,18 @@
 # Android sync verification
 
+## December 2 — Upcoming session focus editor
+
+Production iOS source `8c573b411fc80878c96a678d7173638e9b91ccf3` and Android source `e19dfe7a7066bd8614c87be5e8d767d7e19e0774`, including the shared sheet from main `8833918f`. The production Xcode target compiles `TrainingScreen.swift` and `TrainingFocusEditor.swift`. The Android organizer now opens the focus composer from the corresponding session-detail controls.
+
+- The model regression checks the versioned command payload, stable focus IDs, goal links, nested details, trimming, removing the last focus, invalid rows, and preservation of the underlying session note.
+- On API 29, the production Coming up ticket opened the session detail. Both focus actions opened the sheet, and the separate Edit session action opened the full editor. The save fixture exercised goal selection and cancellation, keyboard entry, an injected save failure, retry, and reopening the saved checklist. The integrated APK passed these tests at 320 × 640 after an emulator restart. An earlier build passed at 390 × 844. Live authenticated writes were outside the fixture. [Saved focus sheet](images/android-training-focus/upcoming-session-focus-sheet.png)
+- Generated tokens and whitespace passed. The integrated Gradle build produced both staging APKs. All 142 JVM tests passed (99 model, 26 network, 17 data). The app JVM target has no test source. Lint reported zero errors and 23 warnings. Both packaged 64-bit native libraries passed the 16 KB ELF alignment check.
+- The initial hosted Android job stopped at SDK setup. The integrated build, tests, lint and APK verification used the local Android SDK. [Hosted job](https://github.com/tienmai56/mat-monkey/actions/runs/46942511132/job/143680825054)
+- Staging APK SHA-256 `125f2ae4c02520c88574ae74e09555212e31e30213e02c8d52aaff331cdd7e2f`, 61,465,514 bytes. Signature scheme v2 and 16 KB ZIP alignment passed. Signing certificate SHA-1 `ca538a8b2b3eddf77770f1acbef2f0c43b1efcc6` and SHA-256 `9e8ab06ea8215f902837eabeeee8d5a7f13396424f895cef6be52ef57749a6f4`.
+- The app reuses the deployed `edit_session_focus` contract. This run did not deploy backend changes or write to a live member's session.
+
+The subsequent integration with main `9bfcd424` preserved the tested focus composables, detail entry points and save path. Source `1a3a6018f7da479b922d4697132676ff3f0fe7f4` built both staging APKs and passed 144 JVM tests (101 model, 26 network, 17 data). Its staging APK is 61,484,429 bytes, SHA-256 `756df7eec1470ce8658cedde48d67cf598d99ef2d34afe55fe1b2990c99041dd`. The v2 signature, signing certificate and 16 KB ZIP and native alignment were reverified. All three focus instrumentation tests passed on the preceding integrated build, including the shared checklist options regression.
+
 ## December 2 — training time, editing and stamps
 
 Source iOS/main cutoff `436601df57c7085eb7db54a1395c6d0478a406cf`. Android uses the iOS wheel-sheet interaction for custom time, removes additional-session creation from editing per the user's explicit instruction, and supplies personal stamp history from confirmed sessions and private quick logs.

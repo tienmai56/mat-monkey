@@ -1,5 +1,11 @@
 # Android synchronization with main
 
+## December 2 — Coming up → Add a focus
+
+Production iOS at `8c573b411fc80878c96a678d7173638e9b91ccf3` opens a focus-only sheet from the session detail. Android previously sent both **Add a focus** and the pencil next to **What we're working on** to the full training editor.
+
+Both controls now open a draft over the current session. Organizers can enter a focus, add descriptions or details, or select a local goal. **Save focus plan** submits the existing versioned focus command and returns to the checklist. Dismissing discards the draft. A failed save leaves the entries available for retry. The top **Edit session** action still opens the scheduling form.
+
 ## December 2 — training time, single-session editing and private stamps
 
 Source cutoff: `436601df57c7085eb7db54a1395c6d0478a406cf`. The production Xcode target includes `Features/Create/CreateScreen.swift`, `Features/Training/TrainingScreen.swift` and `Features/Profile/ProfileScreen.swift` under `Prototypes/MatMind`.

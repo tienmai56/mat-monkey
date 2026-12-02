@@ -6,6 +6,23 @@ import java.time.*
 import kotlinx.serialization.json.*
 
 class RecentParityTests {
+    @Test fun editingSessionFocusPreservesVersionNoteAndExistingGoalLinksAcrossRetry() {
+        val linked = TrainingFocus(title = "Guard", goalID = "local-goal", children = listOf(TrainingFocus(title = "Frames")), isCompleted = true)
+        val row = jsonObject("id" to "s", "version" to 4, "note" to SessionNoteCodec.encode("Bring a gi", listOf(linked)))
+        val original = SessionFocusDraft.from(row)
+        val draft = original.copy(items = original.items + TrainingFocus(title = "  Footwork ") + TrainingFocus())
+        val restored = wireJson.decodeFromString<SessionFocusDraft>(wireJson.encodeToString(SessionFocusDraft.serializer(), draft))
+        val payload = restored.payload("s")
+        assertEquals(draft.intent, restored.intent)
+        assertEquals(setOf("session_id", "version", "note"), payload.keys)
+        assertEquals(4, payload.number("version"))
+        val content = SessionNoteCodec.decode(payload.text("note"))
+        assertEquals("Bring a gi", content.note)
+        assertEquals(listOf(linked, draft.items[1].copy(title = "Footwork")), content.focus)
+        assertEquals("Bring a gi", draft.copy(items = emptyList()).payload("s").text("note"))
+        assertTrue(runCatching { draft.copy(items = listOf(TrainingFocus(children = listOf(linked)))).payload("s") }.isFailure)
+    }
+
     @Test fun calendarExportsOnlyMyFutureUnattendedPlans() {
         val now = Instant.parse("2026-12-02T12:00:00Z")
         fun session(id: String, host: String, delta: Long) = jsonObject("id" to id, "organizer" to host,
