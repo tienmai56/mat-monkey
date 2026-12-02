@@ -11,6 +11,8 @@ Production iOS source `8c573b411fc80878c96a678d7173638e9b91ccf3` and Android sou
 - Staging APK SHA-256 `125f2ae4c02520c88574ae74e09555212e31e30213e02c8d52aaff331cdd7e2f`, 61,465,514 bytes. Signature scheme v2 and 16 KB ZIP alignment passed. Signing certificate SHA-1 `ca538a8b2b3eddf77770f1acbef2f0c43b1efcc6` and SHA-256 `9e8ab06ea8215f902837eabeeee8d5a7f13396424f895cef6be52ef57749a6f4`.
 - The app reuses the deployed `edit_session_focus` contract. This run did not deploy backend changes or write to a live member's session.
 
+The subsequent integration with main `9bfcd424` preserved the tested focus composables, detail entry points and save path. Source `1a3a6018f7da479b922d4697132676ff3f0fe7f4` built both staging APKs and passed 144 JVM tests (101 model, 26 network, 17 data). Its staging APK is 61,484,429 bytes, SHA-256 `756df7eec1470ce8658cedde48d67cf598d99ef2d34afe55fe1b2990c99041dd`. The v2 signature, signing certificate and 16 KB ZIP and native alignment were reverified. All three focus instrumentation tests passed on the preceding integrated build, including the shared checklist options regression.
+
 ## December 2 — training time, editing and stamps
 
 Source iOS/main cutoff `436601df57c7085eb7db54a1395c6d0478a406cf`. Android uses the iOS wheel-sheet interaction for custom time, removes additional-session creation from editing per the user's explicit instruction, and supplies personal stamp history from confirmed sessions and private quick logs.
