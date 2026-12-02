@@ -17,6 +17,32 @@ Android source `f04b1e9c696f066a4adaf159a4d9f5b8511abaab`, including the follow-
 - Artifact `android/app/build/outputs/apk/staging/debug/app-staging-debug.apk`, SHA-256 `fab8a6762493150be5cb79dd106e2399388c43622516f26405ad6914c26b5e02`. Signature scheme v2 and 16 KB ZIP alignment passed. Certificate SHA-1 `CA:53:8A:8B:2B:3E:DD:F7:77:70:F1:AC:BE:F2:F0:C4:3B:1E:FC:C6`, SHA-256 `9E:8A:B0:6E:A8:21:5F:90:28:37:EA:BE:EE:E8:D5:A7:F1:33:96:42:4F:89:5C:EF:6B:E5:2E:F5:77:49:A6:F4`.
 - The hosted Android job failed during SDK setup, before Gradle. The checks above ran with the local SDK. Signed-in profile writes, third-party calendar delivery, phone verification, push and account deletion require staging device acceptance. Backend deployments were unnecessary.
 
+## Current run — pop-up audit at main `e56b755099ab1376995451f9523a41513c9d08ce`
+
+Android's session-deletion dialog and every production pop-up call site were compared with the production SwiftUI confirmation, sheet and modal patterns. The default Material alert responsible for the reported lavender center card has been removed. Destructive confirmations now share one iOS-aligned bottom sheet; content sheets share one white 28 dp wrapper; compact informational modals share one white, shadowed 340 dp card. Network-backed destructive sheets remain present and non-dismissible while saving, close only after success and remain retryable after failure. After rebasing over Android main `8c573b411fc80878c96a678d7173638e9b91ccf3`, its new Account and number-privacy pop-ups were also moved onto the shared sheet.
+
+This is an Android client-only UI and interaction correction. It changes no schema, migration, RPC/command, Storage policy, Auth setting or Edge Function.
+
+| Check | Result |
+| --- | --- |
+| Generated tokens / whitespace | Passed |
+| Production raw `AlertDialog` inventory | Zero remaining call sites |
+| Model / network / data JVM | 98 / 26 / 17 passed; **141 total**, zero failures/errors/skips |
+| App JVM | `NO-SOURCE`; excluded from executed counts |
+| Staging Kotlin + Android runtime-test compilation | Passed; four existing legacy-runner deprecation warnings |
+| Lint | Zero errors; 23 warnings (`UseKtx` 15, `HardcodedText` 3, and one each of `GradleDependency`, `IconLauncherShape`, `ModifierParameter`, `ObsoleteSdkInt`, `UnusedAttribute`) |
+| Staging app + isolated UI-test APK | Assembled |
+| APK signature / 16 KB ZIP alignment | Passed; APK Signature Scheme v2 |
+| Runtime execution | Not run: `/dev/kvm` is unavailable and ADB cannot create `/home/agent/.android` on this managed read-only filesystem |
+
+APK: `android/app/build/outputs/apk/staging/debug/app-staging-debug.apk`, 61,569,782 bytes.
+
+- APK SHA-256: `193814d9afb299502c21b3c90284f82eecf3beff51318662f02c863536c3055a`
+- Signing SHA-1: `1C:68:56:C9:31:C6:67:11:F4:DF:1F:EC:3C:E0:3A:D4:11:62:A5:5E`
+- Signing SHA-256: `A5:F3:23:F8:66:FF:53:FA:4D:8A:3D:74:0E:E2:1F:B2:AF:33:02:E9:1F:CF:F3:45:B6:6C:70:99:06:65:A5:87`
+
+Final device acceptance should compare the Training-list and session-detail delete sheets at normal and large text, retry after a forced command failure, series deletion's second destructive option, the centered open-mat review modal, and keyboard behavior in caption/report/account sheets.
+
 ## Current run — follow-suggestion regression at main `216abd25023c19910a444d44851e896f077819a5`
 
 The production **Train with people you know** card is now independently renderable by the Android parity fixture, so the fixture and Activity use the same composable rather than parallel markup. The regression rejects the retired vertical-profile copy, verifies the current gym-based explanation and belt treatment, caps the overall card height, and locks compact suggestions to the iOS 148 dp rail width. The stale screenshot copy (`A familiar face makes a good training partner.` / `Trains at …`) is absent from both the active source and this clean APK.

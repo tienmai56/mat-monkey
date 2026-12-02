@@ -183,7 +183,6 @@ private fun openMatStyle(mat: JsonObject): String = when (mat.text("style")) { "
     val busy by model.busy.collectAsStateWithLifecycle()
     val mat = board?.mat(id)
     var unpublish by rememberSaveable(id) { mutableStateOf(false) }
-    var confirmed by rememberSaveable(id) { mutableStateOf(false) }
     var attendees by rememberSaveable(id) { mutableStateOf(false) }
     LaunchedEffect(id, owner) { model.loadOpenMats() }
     ScreenContent("Open mat", { nav.popBackStack() }) {
@@ -208,7 +207,7 @@ private fun openMatStyle(mat: JsonObject): String = when (mat.text("style")) { "
             }
             MMButton(if (mat.flag("me_going")) "You're going" else "I'm going", { model.run {
                 model.command("set_open_mat_attendance", jsonObject("id" to id, "going" to !mat.flag("me_going")), refresh = false)
-                model.loadOpenMats(); confirmed = !mat.flag("me_going")
+                model.loadOpenMats()
             } }, Modifier.fillMaxWidth(), enabled = !busy, primary = !mat.flag("me_going"))
             if (mat.text("created_by") == owner) TextButton({ unpublish = true }) { Text("Unpublish open mat", color = MMColor.danger500) }
         } else {
@@ -218,19 +217,44 @@ private fun openMatStyle(mat: JsonObject): String = when (mat.text("style")) { "
                 MMButton("Edit and resend", { nav.navigate(OpenMatForm(id)) }, enabled = !busy)
         }
     }
-    if (attendees && mat != null) AlertDialog(onDismissRequest = { attendees = false }, title = { Text("Who's going") },
-        text = { Column(Modifier.heightIn(max = 400.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    if (attendees && mat != null) MMSheet(onDismissRequest = { attendees = false }) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 34.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            MMDialogHeader("Who's coming", "${mat.number("going_count")} ${if (mat.number("going_count") == 1) "person" else "people"} going", { attendees = false })
+            Column(Modifier.heightIn(max = 400.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             (mat["going_people"] as? JsonArray).orEmpty().forEach { row -> val person = row.jsonObject
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OpenMatAvatar(model, person, owner); Text(person.text("name"))
                 }
             }
-            if (mat.number("going_count") == 0) Text("Be the first to go.")
-        } }, confirmButton = { TextButton({ attendees = false }) { Text("Done") } })
-    if (confirmed) AlertDialog(onDismissRequest = { confirmed = false }, title = { Text("You're going") }, text = { Text("See you on the mat.") }, confirmButton = { TextButton({ confirmed = false }) { Text("Got it") } })
-    if (unpublish) AlertDialog(onDismissRequest = { unpublish = false }, title = { Text("Unpublish this open mat?") }, text = { Text("It leaves the map. Everyone going will be notified.") },
-        confirmButton = { TextButton({ model.run { model.command("unpublish_open_mat", jsonObject("id" to id), refresh = false); model.loadOpenMats(); unpublish = false; nav.popBackStack() } }, enabled = !busy) { Text("Unpublish") } },
-        dismissButton = { TextButton({ unpublish = false }) { Text("Keep open mat") } })
+                if (mat.number("going_count") == 0) Text("Be the first to join.", color = MMColor.textSecondary)
+            }
+        }
+    }
+    if (unpublish && mat != null) {
+        val others = mat.number("going_count") - if (mat.flag("me_going")) 1 else 0
+        MMConfirmationSheet(
+            title = "Unpublish ${mat.text("title").ifBlank { "this open mat" }}?",
+            message = when {
+                others < 1 -> "It comes off the map for everyone."
+                others == 1 -> "It comes off the map, and the 1 person going gets a notification."
+                else -> "It comes off the map, and the $others people going get a notification."
+            },
+            confirmTitle = "Unpublish",
+            dismissTitle = "Keep it",
+            onConfirm = {
+                model.run(onSuccess = {
+                    unpublish = false
+                    model.message.value = "Unpublished. It's off the map."
+                    nav.popBackStack()
+                }) {
+                    model.command("unpublish_open_mat", jsonObject("id" to id), refresh = false)
+                    model.loadOpenMats()
+                }
+            },
+            onDismissRequest = { if (!busy) unpublish = false },
+            confirmEnabled = !busy,
+        )
+    }
 }
 
 
@@ -351,12 +375,13 @@ private fun openMatStyle(mat: JsonObject): String = when (mat.text("style")) { "
         )
     }
     fun finishConfirmation() { sent = false; nav.popBackStack() }
-    if (sent) AlertDialog(
+    if (sent) MMModalDialog(
+        title = if (id == null) "Sent for review" else "Sent again for review",
+        description = "It usually takes less than 2 hours to approve. You'll get a notification once it's published.",
         onDismissRequest = ::finishConfirmation,
-        title = { Text(if (id == null) "Sent for review" else "Sent again for review") },
-        text = { Text("It usually takes less than 2 hours to approve. You'll get a notification once it's published.") },
-        confirmButton = { TextButton(::finishConfirmation) { Text("Done") } },
-    )
+    ) {
+        MMDialogAction("Done", ::finishConfirmation, Modifier.weight(1f), MMDialogActionStyle.Primary)
+    }
     if (showingFeedback && mat != null) OpenMatFeedbackSheet(mat.text("review_note")) { showingFeedback = false }
 }
 
@@ -576,11 +601,7 @@ internal fun OpenMatFormFooter(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OpenMatFeedbackSheet(note: String, dismiss: () -> Unit) {
-    ModalBottomSheet(
-        onDismissRequest = dismiss,
-        containerColor = MMColor.bgApp,
-        shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl),
-    ) {
+    MMSheet(onDismissRequest = dismiss) {
         Column(Modifier.fillMaxWidth().padding(bottom = MMSpacing.space8)) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = MMSpacing.headerHeight).padding(horizontal = 10.dp),
@@ -622,7 +643,26 @@ private fun OpenMatFeedbackSheet(note: String, dismiss: () -> Unit) {
             TextButton({ selected = mat.id; note = "" }) { Text("Review") }
         } }
     }
-    selected?.let { id -> AlertDialog(onDismissRequest = { selected = null }, title = { Text("Review open mat") }, text = { MMInput(note, { note = it }, "Feedback (required to send back)", singleLine = false) },
-        confirmButton = { TextButton({ model.run { model.command("review_open_mat", jsonObject("id" to id, "decision" to "approve", "note" to note), refresh = false); model.loadOpenMats(); selected = null } }, enabled = !busy && note.length <= 1000) { Text("Approve") } },
-        dismissButton = { TextButton({ model.run { model.command("review_open_mat", jsonObject("id" to id, "decision" to "send_back", "note" to note), refresh = false); model.loadOpenMats(); selected = null } }, enabled = !busy && note.isNotBlank() && note.length <= 1000) { Text("Send back") } }) }
+    selected?.let { id ->
+        MMSheet(onDismissRequest = { if (!busy) selected = null }) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 34.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                MMDialogHeader("Review open mat", onClose = { if (!busy) selected = null })
+                MMInput(note, { note = it }, "Feedback (required to send back)", singleLine = false)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MMDialogAction("Send back", {
+                        model.run(onSuccess = { selected = null }) {
+                            model.command("review_open_mat", jsonObject("id" to id, "decision" to "send_back", "note" to note), refresh = false)
+                            model.loadOpenMats()
+                        }
+                    }, Modifier.weight(1f), enabled = !busy && note.isNotBlank() && note.length <= 1000)
+                    MMDialogAction("Approve", {
+                        model.run(onSuccess = { selected = null }) {
+                            model.command("review_open_mat", jsonObject("id" to id, "decision" to "approve", "note" to note), refresh = false)
+                            model.loadOpenMats()
+                        }
+                    }, Modifier.weight(1f), MMDialogActionStyle.Primary, !busy && note.length <= 1000)
+                }
+            }
+        }
+    }
 }

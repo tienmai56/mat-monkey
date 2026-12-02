@@ -85,7 +85,15 @@ import java.time.ZoneId
             }
         }
     }
-    error?.let { text -> AlertDialog(onDismissRequest = { model.error.value = null }, title = { Text("Couldn't finish that") }, text = { Text(text) }, confirmButton = { TextButton({ model.error.value = null }) { Text("Got it") } }) }
+    error?.let { text ->
+        MMModalDialog(
+            title = "Couldn't finish that",
+            description = text,
+            onDismissRequest = { model.error.value = null },
+        ) {
+            MMDialogAction("Got it", { model.error.value = null }, Modifier.weight(1f), MMDialogActionStyle.Primary)
+        }
+    }
 }
 @Composable private fun SignedInNavigation(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String) {
     val nav = rememberNavController()
