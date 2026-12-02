@@ -13,6 +13,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.tienmai.matmonkey.design.*
 import com.tienmai.matmonkey.model.*
 import java.time.*
@@ -58,11 +63,29 @@ class ParityFixtureActivity : ComponentActivity() {
                             )
                         }
                         "open-mat-form" -> OpenMatFormParityFixture()
+                        "coming-up-focus" -> {
+                            val model = viewModel<MatMonkeyViewModel> { MatMonkeyViewModel(application as MatMonkeyApplication) }
+                            val nav = rememberNavController()
+                            val session = remember { jsonObject("id" to "fixture-session", "organizer" to "fixture-host", "status" to "planned",
+                                "title" to "Practice rounds", "venue" to "Test academy", "starts_at" to Instant.now().plusSeconds(86400).toString(), "version" to 4) }
+                            val snapshot = SocialSnapshot(sessions = listOf(session))
+                            NavHost(nav, startDestination = Home) {
+                                composable<Home> {
+                                    UpcomingTickets(listOf(session), snapshot, "fixture-host") { nav.navigate(TrainingDetail(it)) }
+                                }
+                                composable<TrainingDetail> {
+                                    SessionScreen(model, snapshot, "fixture-host", it.toRoute<TrainingDetail>().id, nav)
+                                }
+                                composable<EditTraining> {
+                                    CreateScreen(model, snapshot, "fixture-host", { nav.popBackStack() }, { _, _ -> nav.popBackStack() }, editing = session)
+                                }
+                            }
+                        }
                         "session-detail-focus" -> {
                             var session by remember { mutableStateOf(jsonObject("id" to "session", "version" to 4, "note" to "Bring a gi")) }
                             var failFirstSave by remember { mutableStateOf(true) }
                             ScreenContent("Session details", back = {}) {
-                                SessionDetailFocus(session, true, false, listOf(LocalGoal("guard", "Guard retention")), onToggle = {}) { draft ->
+                                SessionDetailFocus(session, true, false, listOf(LocalGoal("guard", "Guard retention")), onToggle = { _, _ -> }) { draft ->
                                     if (failFirstSave) {
                                         failFirstSave = false
                                         throw java.io.IOException()

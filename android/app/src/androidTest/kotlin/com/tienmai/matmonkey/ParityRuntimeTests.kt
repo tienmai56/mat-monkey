@@ -216,6 +216,21 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("Settings")
         assertNull(find("Close account"))
     }
+    fun testComingUpTicketOpensFocusSheetAndSeparateSessionEditor() {
+        launch("coming-up-focus")
+        waitFor("Coming up")
+        tap("Practice rounds")
+        tap("Add a focus")
+        waitForVisible("Save focus plan")
+        tap("Close focus editor")
+        tap("Edit session focus")
+        waitFor("What are we working on?")
+        tap("Close focus editor")
+        tap("Edit session")
+        waitFor("Edit training")
+        waitFor("Save training")
+    }
+
     fun testUpcomingSessionFocusCanCancelRetrySaveAndReopenInPlace() {
         launch("session-detail-focus")
         tap("Add a focus")
