@@ -204,6 +204,7 @@ fun MMSheet(
     modifier: Modifier = Modifier,
     dismissEnabled: Boolean = true,
     skipPartiallyExpanded: Boolean = false,
+    containerColor: Color = MMColor.white,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(
@@ -215,7 +216,7 @@ fun MMSheet(
         modifier = modifier,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl),
-        containerColor = MMColor.white,
+        containerColor = containerColor,
         contentColor = MMColor.textPrimary,
         tonalElevation = 0.dp,
         scrimColor = MMColor.ink900.copy(alpha = .48f),

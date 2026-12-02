@@ -930,12 +930,11 @@ internal fun SessionDetailFocus(
     }
     val editing = draft ?: return
     if (!organizer) return
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden || !saving })
-    ModalBottomSheet(
-        onDismissRequest = { if (!saving) draft = null },
-        sheetState = sheetState,
+    MMSheet(
+        onDismissRequest = { draft = null },
+        dismissEnabled = !saving,
+        skipPartiallyExpanded = true,
         containerColor = MMColor.bgApp,
-        shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl),
     ) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.94f).imePadding()) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = MMSpacing.space7),
