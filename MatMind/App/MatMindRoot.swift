@@ -106,6 +106,7 @@ struct MatMindRoot: View {
             }
             .onChange(of: model.userID) { _, _ in runtime?.sync() }
             .onChange(of: model.accountEmail) { _, _ in runtime?.sync() }
+            .onChange(of: model.accountCreatedAt) { _, _ in runtime?.sync(); openNotification() }
             .onReceive(NotificationCenter.default.publisher(for: WidgetLaunchRequest.notification)) { _ in
                 if let destination = WidgetLaunchRequest.take() { openWidget(destination) }
             }
@@ -204,8 +205,8 @@ struct MatMindRoot: View {
         guard model.userID != nil, let info = SocialPushCoordinator.pending else { return }
         // "Your October, rolled up." carries no entity: it opens the review itself.
         if info["kind"] as? String == "month_review" {
-            // Wait for this account's profile, or the review has nobody to address.
-            guard !ui.me.name.isEmpty else { return }
+            // Wait for this account's profile and join date before deciding eligibility.
+            guard !ui.me.name.isEmpty, ui.accountCreatedAt != nil else { return }
             SocialPushCoordinator.pending = nil
             ui.openMonthReview()
             return
@@ -393,6 +394,7 @@ final class LiveMatMindRuntime: AppRuntime {
             Task { await MMImageLoader.shared.removeAll() }
         }
         guard let userID = model.userID else { mediaSessionRows = [:]; ui.clearLiveData(); ui.isSignedIn = false; return }
+        ui.accountCreatedAt = model.accountCreatedAt
         let hasProfile = model.me != nil
         // A brand-new authenticated account receives the feature flags before profile setup.
         // Do not let that empty snapshot start the automatic technique migration: every training

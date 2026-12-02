@@ -91,6 +91,7 @@ import java.time.ZoneId
 @Composable private fun SignedInNavigation(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String) {
     val nav = rememberNavController()
     val tap by model.notificationTap.collectAsStateWithLifecycle()
+    val accountCreatedAt by model.accountCreatedAt.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val widget by model.widgetRequest.collectAsStateWithLifecycle()
     LaunchedEffect(owner) { PushCoordinator.register(context); model.loadGoals() }
@@ -104,10 +105,13 @@ import java.time.ZoneId
             else if (id != null) nav.navigate(TrainingDetail(id))
         }
     }
-    LaunchedEffect(tap) { tap?.let { (kind,id) ->
+    LaunchedEffect(tap, accountCreatedAt) { tap?.let { (kind,id) ->
         when (kind) {
-            "month_review" -> MonthReviewPeriod.current()?.let { nav.navigate(MonthReviewStory(it.key)) }
+            "month_review" -> {
+                val joinedAt = accountCreatedAt ?: return@let
+                MonthReviewPeriod.current()?.takeIf { it.isAvailableTo(joinedAt) }?.let { nav.navigate(MonthReviewStory(it.key)) }
                 ?: run { nav.navigate(Home) { popUpTo<Home>() }; model.message.value = "That review has rolled off. The next one lands on the 1st." }
+            }
             in NotificationPolicy.trainingKinds -> nav.navigate(TrainingDetail(id))
             "open_mat_review" -> nav.navigate(OpenMatReview)
             "open_mat_live", "open_mat_sent_back", "open_mat_nearby", "open_mat_cancelled" -> nav.navigate(OpenMatDetail(id))

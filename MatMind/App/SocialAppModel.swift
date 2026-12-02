@@ -14,6 +14,7 @@ import SwiftData
     /// doesn't read as "no profile yet".
     private(set) var snapshotOwner: String?
     var accountEmail: String?
+    var accountCreatedAt: Date?
     var error: String?
     var message: String?
     var busy = false
@@ -53,6 +54,7 @@ import SwiftData
         userID = await backend.identity()
         await ProductTelemetry.shared.identify(userID)
         accountEmail = await backend.accountEmail()
+        accountCreatedAt = await backend.accountCreatedAt()
         if let userID { restoreCache(userID) }
     }
     func refresh(force: Bool = false) async {
@@ -72,8 +74,10 @@ import SwiftData
         do {
             var latest = try await request.task.value
             let email = await backend.accountEmail()
+            let createdAt = await backend.accountCreatedAt()
             guard generation == epoch, refreshRequest?.id == request.id else { return }
             accountEmail = email
+            accountCreatedAt = createdAt
             reconcileLikes(in: &latest, readRevision: request.likeRevision)
             fullyLoadedPhotoComments = []
             snapshot = latest; snapshotOwner = userID; moreFeed = latest.posts.count == 30; persistCache()
@@ -198,6 +202,7 @@ import SwiftData
             await ProductTelemetry.shared.record("auth_succeeded", screen: "welcome", properties: ["auth_attempt_id": authAttempt.uuidString.lowercased(), "auth_provider": provider, "auth_mode": "interactive"])
             Task { await backend.flushTelemetry() }
             accountEmail = await backend.accountEmail()
+            accountCreatedAt = await backend.accountCreatedAt()
             resetLikes()
             refreshRequest?.task.cancel(); refreshRequest = nil
             snapshot = SocialSnapshot(); snapshotOwner = nil
@@ -332,7 +337,7 @@ import SwiftData
     func logout() async {
         await beforeSignOut?()
         error = nil; message = nil
-        epoch = UUID(); let old = userID; userID = nil; accountEmail = nil; SocialPushCoordinator.pending = nil; snapshot = SocialSnapshot(); snapshotOwner = nil; pendingLink = nil
+        epoch = UUID(); let old = userID; userID = nil; accountEmail = nil; accountCreatedAt = nil; SocialPushCoordinator.pending = nil; snapshot = SocialSnapshot(); snapshotOwner = nil; pendingLink = nil
         resetLikes()
         refreshRequest?.task.cancel(); refreshRequest = nil
         if let cache, let old {

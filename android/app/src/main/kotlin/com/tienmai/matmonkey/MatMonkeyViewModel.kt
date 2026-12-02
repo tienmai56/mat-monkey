@@ -36,6 +36,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     val repository = app.sessions
     val snapshot = repository.snapshot
     val owner = repository.owner
+    val accountCreatedAt = repository.accountCreatedAt
     val offline = repository.offline
     val busy = MutableStateFlow(false)
     val message = MutableStateFlow<String?>(null)

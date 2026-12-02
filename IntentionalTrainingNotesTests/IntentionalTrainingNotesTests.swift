@@ -3296,17 +3296,19 @@ final class BackendSessionTests: XCTestCase {
         let fixture = BackendHTTPFixture(failureStatus: 503, failureBody: Data())
         // Even a token needing renewal restores the local route without waiting for the server.
         let saved = CloudCredential(access_token: "old-token", refresh_token: "refresh",
-                                    user: CloudUser(id: UUID().uuidString, email: "owner@example.com"))
+                                    user: CloudUser(id: UUID().uuidString, email: "owner@example.com", created_at: "2026-10-12T08:30:00Z"))
         let (client, _) = try makeClient(credential: saved, fixture: fixture)
         let model = SocialAppModel(backend: client)
         await model.start()
         XCTAssertEqual(model.userID, saved.user.id)
         XCTAssertEqual(model.accountEmail, "owner@example.com")
+        XCTAssertEqual(model.accountCreatedAt, saved.user.createdAt)
         let requests = await fixture.requests
         XCTAssertTrue(requests.isEmpty, "Restoring the session must not wait for refresh or token renewal")
         let ui = AppModel(live: true)
         LiveMatMindRuntime(model: model, ui: ui).sync()
         XCTAssertTrue(ui.isSignedIn, "The root must sync this route before revealing the app shell")
+        XCTAssertEqual(ui.accountCreatedAt, model.accountCreatedAt)
     }
 
     @MainActor

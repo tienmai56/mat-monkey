@@ -82,20 +82,24 @@ class SessionRepository(val backend: BackendClient, private val dao: LocalDao, p
     }
     private val ownerState = MutableStateFlow(backend.identity)
     val owner = ownerState.asStateFlow()
+    private val accountCreatedAtState = MutableStateFlow(backend.accountCreatedAt)
+    val accountCreatedAt = accountCreatedAtState.asStateFlow()
     private val offlineState = MutableStateFlow(false)
     val offline = offlineState.asStateFlow()
     suspend fun restore() {
         val epoch = generation.get(); val owner = backend.identity ?: return
+        accountCreatedAtState.value = backend.accountCreatedAt
         val cached = dao.snapshot(owner)?.let { runCatching { wireJson.decodeFromString<SocialSnapshot>(it.json) }.getOrNull() }
         if (epoch == generation.get() && backend.identity == owner) { state.value = cached; snapshotOwner.value = if (cached == null) null else owner }
         refresh()
     }
-    suspend fun signedIn() { generation.incrementAndGet(); state.value = null; snapshotOwner.value = null; refreshRevision.value = 0L; ownerState.value = backend.identity; refresh() }
+    suspend fun signedIn() { generation.incrementAndGet(); state.value = null; snapshotOwner.value = null; refreshRevision.value = 0L; ownerState.value = backend.identity; accountCreatedAtState.value = backend.accountCreatedAt; refresh() }
     suspend fun refresh() = refreshLock.withLock {
         val epoch = generation.get(); val owner = backend.identity ?: return@withLock
         try {
             val latest = backend.snapshot()
             if (epoch != generation.get() || backend.identity != owner) return@withLock
+            accountCreatedAtState.value = backend.accountCreatedAt
             dao.cache(SnapshotCache(owner, wireJson.encodeToString(SocialSnapshot.serializer(), latest), System.currentTimeMillis()))
             if (epoch == generation.get()) {
                 refreshRevision.value = refreshRevision.value + 1L
@@ -192,9 +196,9 @@ class SessionRepository(val backend: BackendClient, private val dao: LocalDao, p
     }
     suspend fun clearSession(delete: Boolean = false, beforeSignOut: suspend () -> Unit = {}) {
         val previous = backend.identity
-        generation.incrementAndGet(); state.value = null; snapshotOwner.value = null; refreshRevision.value = 0L; synchronized(likeOverrides) { likeOverrides.clear() }; synchronized(focusOverrides) { focusOverrides.clear() }; synchronized(localLogs) { localLogs.clear(); deletedLogs.clear() }; synchronized(localComments) { localComments.clear() }; ownerState.value = null; offlineState.value = false
+        generation.incrementAndGet(); state.value = null; snapshotOwner.value = null; refreshRevision.value = 0L; synchronized(likeOverrides) { likeOverrides.clear() }; synchronized(focusOverrides) { focusOverrides.clear() }; synchronized(localLogs) { localLogs.clear(); deletedLogs.clear() }; synchronized(localComments) { localComments.clear() }; ownerState.value = null; accountCreatedAtState.value = null; offlineState.value = false
         try { beforeSignOut(); if (delete) backend.deleteAccount() else backend.signOut() }
-        catch (error: Exception) { if (delete) { ownerState.value = backend.identity; throw error } }
+        catch (error: Exception) { if (delete) { ownerState.value = backend.identity; accountCreatedAtState.value = backend.accountCreatedAt; throw error } }
         finally { previous?.let { dao.clearAccount(it); if (delete && backend.identity == null) dao.clearPrivateData(it) } }
         secure.remove("pending-link")
     }

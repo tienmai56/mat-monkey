@@ -17,6 +17,13 @@ class MonthReviewTests {
         assertNull(MonthReviewPeriod.current(Instant.parse("2027-01-01T07:59:59Z"), zone))
     }
 
+    @Test fun reviewIsUnavailableWhenTheMemberJoinedInTheNewMonth() {
+        val period = MonthReviewPeriod.month(YearMonth.of(2026, 12), zone)
+        assertTrue(period.isAvailableTo(Instant.parse("2027-01-01T07:59:59Z")))
+        assertFalse(period.isAvailableTo(Instant.parse("2027-01-01T08:00:00Z")))
+        assertFalse(period.isAvailableTo(Instant.parse("2027-01-02T18:00:00Z")))
+    }
+
     @Test fun reviewBuildsCountsPartnerTechniquesPhotosAndNewTopicInputs() {
         val period = MonthReviewPeriod.month(YearMonth.of(2026, 10), ZoneId.of("UTC"))
         val focus = SessionNoteCodec.encode("", listOf(TrainingFocus(title = "Half guard sweeps")))

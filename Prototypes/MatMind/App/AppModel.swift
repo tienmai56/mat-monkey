@@ -266,6 +266,7 @@ final class AppModel {
         participantPhotoCommentsAvailable = false
         fullyLoadedPhotoComments = []
         resetTrainingActions()
+        accountCreatedAt = nil
         quickLogs = []; sharedSessionIDs = []
 
         resetPeopleLookup()
@@ -473,6 +474,8 @@ final class AppModel {
     private(set) var quickLogTechniques = QuickLogTechnique.defaults
     private(set) var quickLogHitsByID: [String: [QuickLogHit]] = [:]
     private(set) var quickLogAccount: String?
+    /// Auth account creation time; live month reviews stay hidden until this is known.
+    var accountCreatedAt: Date?
     @ObservationIgnored private var quickLogDefaults = UserDefaults.standard
     /// Server detail saves are serialized so a slower earlier tap cannot overwrite a later count.
     @ObservationIgnored private var quickLogTechniqueSave: Task<Void, Never>?
@@ -2302,6 +2305,7 @@ final class AppModel {
 
     func reset() {
         if isLive { return }
+        accountCreatedAt = nil
         monthReviewOpen = nil; monthReviewPreview = false
         resetPeopleLookup()
         resetSessionCreation()

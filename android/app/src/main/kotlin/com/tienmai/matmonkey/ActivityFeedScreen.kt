@@ -23,6 +23,7 @@ import java.time.*
     val undoTraining by model.undoTraining.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val techniqueLog by model.techniqueLog.collectAsStateWithLifecycle()
+    val accountCreatedAt by model.accountCreatedAt.collectAsStateWithLifecycle()
     val now = Instant.now()
     val upcomingPlans = snapshot.upcoming(owner, now)
     val openCrewSessions = snapshot.openCrewSessions(owner, now)
@@ -32,7 +33,7 @@ import java.time.*
     Column(Modifier.fillMaxSize()) {
         TopLevelHeader("Activity") { MainHeaderActions(snapshot, nav) }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            MonthReviewPeriod.current()?.let { period -> item(key = "month-review:${period.key}") {
+            MonthReviewPeriod.current()?.takeIf { period -> accountCreatedAt?.let { period.isAvailableTo(it) } == true }?.let { period -> item(key = "month-review:${period.key}") {
                 MonthReviewEntryCard(model, snapshot, owner, period) { nav.navigate(MonthReviewStory(period.key)) }
             } }
             if (snapshot.quick_logs != null) item { QuickLogWeek(model, snapshot, owner) }

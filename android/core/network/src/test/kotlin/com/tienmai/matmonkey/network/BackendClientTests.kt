@@ -189,6 +189,10 @@ class BackendClientTests {
         val request = server.takeRequest()
         assertEquals("/auth/v1/user", request.path); assertEquals("Bearer valid", request.getHeader("Authorization"))
     }
+    @Test fun authUserDecodesAccountCreationTime() {
+        assertEquals(Instant.parse("2026-12-01T08:00:00Z"), CloudUser("me", created_at = "2026-12-01T08:00:00Z").createdAt)
+        assertNull(CloudUser("me", created_at = "not-a-date").createdAt)
+    }
     @Test fun rhythmQueryUsesAcceptedParticipationAndStablePagination() {
         val path = BackendClient.rhythmPath("me", Instant.parse("2026-08-01T00:00:00Z"), Instant.parse("2026-11-08T00:00:00Z"), 200)
         val url = ("https://local/" + path).toHttpUrl()

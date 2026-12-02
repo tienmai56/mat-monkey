@@ -47,11 +47,19 @@ struct CloudUser: Codable, Equatable, Sendable {
     var email: String? = nil
     var phone: String? = nil
     var phone_confirmed_at: String? = nil
+    var created_at: String? = nil
 
     var confirmedE164Phone: String? {
         guard phone_confirmed_at != nil, let phone else { return nil }
         let digits = phone.filter(\.isNumber)
         return digits.isEmpty ? nil : "+" + digits
+    }
+
+    var createdAt: Date? {
+        guard let created_at else { return nil }
+        let precise = ISO8601DateFormatter()
+        precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return precise.date(from: created_at) ?? ISO8601DateFormatter().date(from: created_at)
     }
 }
 struct SocialRow: Codable, Identifiable, Equatable {
@@ -209,6 +217,8 @@ actor BackendClient {
     }
     func identity() -> String? { credential?.user.id }
     func accountEmail() -> String? { credential?.accountEmail }
+    /// Auth creation time gates month review eligibility.
+    func accountCreatedAt() -> Date? { credential?.user.createdAt }
     func requireGoogleSignIn() async throws {
         let data = try await request(path: "auth/v1/settings", body: nil, authenticated: false)
         try JSONDecoder().decode(CloudAuthSettings.self, from: data).requireGoogle()
@@ -234,7 +244,10 @@ actor BackendClient {
             let verified = try await request(path:"auth/v1/user", body:nil)
             let user = try JSONDecoder().decode(CloudUser.self, from: verified)
             guard user.id == candidate.user.id else { throw CloudError(message:"Identity verification failed.") }
-            if let credential { try saveCredential(JSONEncoder().encode(credential)) }
+            var accepted = candidate
+            accepted.user = user
+            credential = accepted
+            try saveCredential(JSONEncoder().encode(accepted))
         } catch { credential = nil; throw error }
     }
     func signOut() async {
