@@ -159,6 +159,23 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     private val likeVersions = mutableMapOf<String, Int>()
     private val focusLocks = mutableMapOf<String, Mutex>()
     private val focusVersions = mutableMapOf<String, Int>()
+    suspend fun saveDetailFocus(uid: String, id: String, draft: SessionFocusDraft) {
+        focusLocks.getOrPut(id) { Mutex() }.withLock {
+            if (owner.value != uid || repository.backend.identity != uid) throw CloudError.expired()
+            if (snapshot.value?.session(id)?.text("organizer") != uid) throw CloudError("Only the organizer can edit the focus plan.")
+            try {
+                repository.command("edit_session_focus", draft.payload(id), draft.intent)
+            } catch (error: CloudError) {
+                if (error.message.contains("Session changed", ignoreCase = true) && owner.value == uid) {
+                    repository.refresh()
+                    throw CloudError("The session changed. Reopen the focus plan to edit the latest version.")
+                }
+                throw error
+            }
+            if (owner.value == uid) repository.refresh()
+        }
+    }
+
     fun saveFocus(id: String, items: List<TrainingFocus>) {
         val uid = owner.value ?: return
         val content = snapshot.value?.session(id)?.let { SessionNoteCodec.decode(it.text("note")) } ?: return

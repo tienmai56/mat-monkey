@@ -216,6 +216,37 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("Settings")
         assertNull(find("Close account"))
     }
+    fun testUpcomingSessionFocusCanCancelRetrySaveAndReopenInPlace() {
+        launch("session-detail-focus")
+        tap("Add a focus")
+        waitFor("What are we working on?")
+        tap("Guard retention")
+        tap("Close focus editor")
+        waitFor("Add a focus")
+        assertNull(find("Guard retention"))
+        tap("Add a focus")
+        val title = waitFor("Focus title")
+        val value = android.os.Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Half guard escapes")
+        }
+        assertTrue(title.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value))
+        waitFor("Half guard escapes")
+        tap("Save focus plan")
+        waitFor("Couldn't save the focus plan. Try again.")
+        waitFor("Half guard escapes")
+        tap("Save focus plan")
+        waitFor("Session details")
+        waitFor("0 of 1 focuses completed")
+        waitFor("Half guard escapes")
+        tap("Edit session focus")
+        waitFor("Half guard escapes")
+        waitForVisible("Save focus plan")
+        assertNull(find("Save training"))
+        screenshot("upcoming-session-focus-sheet")
+        tap("Close focus editor")
+        waitFor("Session details")
+    }
+
     fun testTrainingFocusUsesOneCompactChecklistInsteadOfBreakItDownFields() {
         launch("training-focus")
         waitFor("What are we working on?")

@@ -58,6 +58,21 @@ class ParityFixtureActivity : ComponentActivity() {
                             )
                         }
                         "open-mat-form" -> OpenMatFormParityFixture()
+                        "session-detail-focus" -> {
+                            var session by remember { mutableStateOf(jsonObject("id" to "session", "version" to 4, "note" to "Bring a gi")) }
+                            var failFirstSave by remember { mutableStateOf(true) }
+                            ScreenContent("Session details", back = {}) {
+                                SessionDetailFocus(session, true, false, listOf(LocalGoal("guard", "Guard retention")), onToggle = {}) { draft ->
+                                    if (failFirstSave) {
+                                        failFirstSave = false
+                                        throw java.io.IOException()
+                                    }
+                                    val payload = draft.payload(session.id)
+                                    check(payload.number("version") == session.number("version"))
+                                    session = jsonObject("id" to session.id, "version" to session.number("version") + 1, "note" to payload.text("note"))
+                                }
+                            }
+                        }
                         "account" -> {
                             var open by remember { mutableStateOf(false) }
                             var belt by remember { mutableStateOf("blue") }
