@@ -1,5 +1,13 @@
 # Android sync verification
 
+## December 2 — Upcoming session focus editor
+
+Production iOS source `8c573b411fc80878c96a678d7173638e9b91ccf3` and Android source `40daeabebc695057ab279daf0a33e041abbd138f`. The production Xcode target compiles `TrainingScreen.swift` and `TrainingFocusEditor.swift`. The Android organizer now opens the focus composer from the corresponding session-detail controls.
+
+- The model regression checks the versioned command payload, stable focus IDs, goal links, nested details, trimming, removing the last focus, invalid rows, and preservation of the underlying session note.
+- Staging APK SHA-256 `3eb22ab8026a6cb3415827d0ef3572448ffa4d3d2628bd8c0f295de7103f3bea`, 61,531,630 bytes. Signature scheme v2 and 16 KB ZIP alignment passed. Signing certificate SHA-1 `ca538a8b2b3eddf77770f1acbef2f0c43b1efcc6` and SHA-256 `9e8ab06ea8215f902837eabeeee8d5a7f13396424f895cef6be52ef57749a6f4`.
+- The app reuses the deployed `edit_session_focus` contract. This run did not deploy backend changes or write to a live member's session.
+
 ## December 2 — Account sheet
 
 Android source `f04b1e9c696f066a4adaf159a4d9f5b8511abaab`, including the follow-suggestions update from `e56b7550`. The production iOS reference was `216abd25`.

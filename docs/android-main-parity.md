@@ -1,5 +1,11 @@
 # Android synchronization with main
 
+## December 2 — Coming up → Add a focus
+
+Production iOS at `8c573b411fc80878c96a678d7173638e9b91ccf3` opens a focus-only sheet from the session detail. Android previously sent both **Add a focus** and the pencil next to **What we're working on** to the full training editor.
+
+Both controls now open a draft over the current session. Organizers can enter a focus, add descriptions or details, or select a local goal. **Save focus plan** submits the existing versioned focus command and returns to the checklist. Dismissing discards the draft. A failed save leaves the entries available for retry. The top **Edit session** action still opens the scheduling form.
+
 ## December 2 — Stats → Account
 
 Source cutoff `216abd25023c19910a444d44851e896f077819a5`. The production iOS target compiles `Prototypes/MatMind/Features/Profile/ProfileScreen.swift`. The previous Android Stats update changed the header and tabs while its gear still navigated to the legacy Settings form.
