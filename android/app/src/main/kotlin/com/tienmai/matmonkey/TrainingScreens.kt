@@ -6,24 +6,31 @@ import android.app.TimePickerDialog
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.tienmai.matmonkey.data.PhotoPipeline
@@ -39,28 +46,150 @@ import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 fun displayDate(value: String): String = runCatching { Instant.parse(value).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE, MMM d · h:mm a")) }.getOrDefault(value)
-@Composable fun SessionTicket(session: JsonObject, snapshot: SocialSnapshot, reserveMenuSpace: Boolean = false, onClick: () -> Unit) {
+private data class SessionTicketHue(val tint: Color, val ink: Color)
+
+private fun sessionTicketHue(session: JsonObject, snapshot: SocialSnapshot, owner: String?): SessionTicketHue {
+    if (owner != null && session.text("organizer") == owner) return SessionTicketHue(MMColor.coral100, MMColor.coral700)
+    val organizer = session.text("organizer")
+    val friendship = owner?.let { me ->
+        snapshot.friendships.firstOrNull { row ->
+            row.flag("active") && setOf(row.text("a"), row.text("b")) == setOf(me, organizer)
+        }
+    }
+    return when (friendship?.text("hue")) {
+        "sun" -> SessionTicketHue(MMColor.sun100, MMColor.sun600)
+        "sky" -> SessionTicketHue(MMColor.sky100, MMColor.sky700)
+        "plum" -> SessionTicketHue(MMColor.plum100, MMColor.plum700)
+        "coral" -> SessionTicketHue(MMColor.coral100, MMColor.coral700)
+        else -> SessionTicketHue(MMColor.mint100, MMColor.mint700)
+    }
+}
+
+@Composable fun SessionTicket(
+    session: JsonObject,
+    snapshot: SocialSnapshot,
+    owner: String? = null,
+    reserveMenuSpace: Boolean = false,
+    big: Boolean = false,
+    completionStatus: String? = null,
+    onComplete: (() -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+) {
     val date = session.instant("starts_at")?.atZone(ZoneId.systemDefault())
     val organizerID = session.text("organizer")
-    val organizerName = (session["participants"] as? JsonArray).orEmpty()
-        .mapNotNull { it as? JsonObject }
+    val embedded = (session["participants"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+    val organizerName = embedded
         .firstOrNull { it.text("user_id") == organizerID }
         ?.text("name")
         .orEmpty()
         .ifBlank { snapshot.name(organizerID) }
-    MMCard(Modifier.clickable(onClick = onClick)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.background(MMColor.mint100, RoundedCornerShape(10.dp)).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(date?.dayOfWeek?.name?.take(3).orEmpty(), color = MMColor.mint700, style = MaterialTheme.typography.bodySmall)
-                Text(date?.dayOfMonth?.toString().orEmpty(), style = MaterialTheme.typography.headlineMedium, color = MMColor.mint700)
+        .ifBlank { session.text("organizer_name") }
+    val people = snapshot.participants.filter { it.text("session_id") == session.id }.ifEmpty { embedded }
+    val avatarIDs = (listOf(organizerID) + people.filter { it.text("rsvp") == "going" || it.flag("attended") }.map { it.text("user_id") })
+        .filter(String::isNotBlank).distinct().take(3)
+    val hue = sessionTicketHue(session, snapshot, owner)
+    val stubWidth = if (big) 96.dp else 84.dp
+    val click = if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)
+
+    Box(Modifier.fillMaxWidth()) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().then(click),
+            shape = RoundedCornerShape(24.dp),
+            color = MMColor.surfaceCard,
+            shadowElevation = 2.dp,
+        ) {
+            Row(Modifier.height(IntrinsicSize.Min)) {
+                Column(
+                    Modifier.width(stubWidth).fillMaxHeight().background(hue.tint).padding(vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        date?.dayOfWeek?.name?.take(3).orEmpty(),
+                        color = hue.ink,
+                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp, lineHeight = 13.sp, letterSpacing = .52.sp),
+                    )
+                    Text(
+                        date?.dayOfMonth?.toString().orEmpty(),
+                        Modifier.padding(top = 4.dp, bottom = 2.dp),
+                        style = MaterialTheme.typography.headlineLarge.copy(fontSize = if (big) 48.sp else 40.sp, lineHeight = if (big) 48.sp else 40.sp),
+                        color = hue.ink,
+                    )
+                    Text(
+                        date?.format(DateTimeFormatter.ofPattern("MMM"))?.uppercase().orEmpty(),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = hue.ink,
+                    )
+                }
+                Canvas(Modifier.width(2.dp).fillMaxHeight().padding(vertical = 10.dp)) {
+                    drawLine(
+                        color = MMColor.ink200,
+                        start = androidx.compose.ui.geometry.Offset(size.width / 2f, 0f),
+                        end = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height),
+                        strokeWidth = 2.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
+                    )
+                }
+                Column(
+                    Modifier.weight(1f).padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        session.text("title").ifBlank { "Training" },
+                        Modifier.padding(end = if (reserveMenuSpace) 30.dp else 0.dp),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MMColor.ink900,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MMIcon("clock", null, Modifier.size(14.dp), MMColor.textTertiary)
+                        Text(date?.format(DateTimeFormatter.ofPattern("h:mm a")).orEmpty(), style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary, maxLines = 1)
+                        MMIcon("map-pin", null, Modifier.padding(start = 4.dp).size(14.dp), MMColor.textTertiary)
+                        Text(session.text("venue"), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SessionTicketAvatars(avatarIDs, snapshot, organizerID, organizerName)
+                        Spacer(Modifier.weight(1f))
+                        when {
+                            completionStatus != null -> SessionStatusPill(completionStatus.lowercase())
+                            onComplete != null -> Button(
+                                onClick = onComplete,
+                                modifier = Modifier.heightIn(min = 36.dp),
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(containerColor = MMColor.accent, contentColor = MMColor.white),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            ) { Text("Complete & Share", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1) }
+                            else -> Text(
+                                if (owner != null && organizerID == owner) "You host" else "by ${organizerName.substringBefore(' ')}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MMColor.textTertiary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(session.text("title"), style = MaterialTheme.typography.titleMedium)
-                Text(session.text("venue"), style = MaterialTheme.typography.bodySmall)
-                Text(displayDate(session.text("starts_at")), style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { MMAvatar(organizerName, Modifier.size(28.dp)); Text("With $organizerName", style = MaterialTheme.typography.bodySmall) }
-            }
-            if (reserveMenuSpace) Spacer(Modifier.size(MMSpacing.tapTarget)) else MMIcon("chevron-right", "Open training")
+        }
+        Box(
+            Modifier.align(Alignment.TopStart).offset(x = stubWidth - 9.dp, y = (-9).dp).size(18.dp).background(MMColor.bgApp, CircleShape),
+        )
+        Box(
+            Modifier.align(Alignment.BottomStart).offset(x = stubWidth - 9.dp, y = 9.dp).size(18.dp).background(MMColor.bgApp, CircleShape),
+        )
+    }
+}
+
+@Composable
+private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, organizerID: String, organizerName: String) {
+    val shown = ids.ifEmpty { listOf(organizerID) }.take(3)
+    Box(Modifier.width((28 + (shown.size - 1).coerceAtLeast(0) * 18).dp).height(28.dp)) {
+        shown.forEachIndexed { index, id ->
+            val name = if (id == organizerID) organizerName else snapshot.name(id)
+            MMAvatar(
+                name,
+                Modifier.offset(x = (index * 18).dp).size(28.dp).background(MMColor.white, CircleShape),
+            )
         }
     }
 }
@@ -115,10 +244,28 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
                 )
             }
         }
+        if (past && mine.isNotEmpty()) {
+            Text(
+                "Past training",
+                Modifier.padding(start = 20.dp, end = 20.dp, top = MMSpacing.space4),
+                style = MaterialTheme.typography.titleMedium,
+                color = MMColor.textPrimary,
+            )
+        }
         mine.forEach { session ->
             val showsMenu = session.text("organizer") == owner && session.text("status") != "completed"
+            val ownerRow = snapshot.participants.firstOrNull { it.text("session_id") == session.id && it.text("user_id") == owner }
+            val completionStatus = if (past && (session.text("status") == "completed" || ownerRow?.flag("attended") == true || session.id in snapshot.shared_session_ids.orEmpty())) "Completed" else null
+            val canComplete = past && session.text("organizer") == owner && ownerRow?.text("rsvp") == "going" && completionStatus == null
             Box(Modifier.padding(horizontal = MMSpacing.gutterScreen)) {
-                SessionTicket(session, snapshot, reserveMenuSpace = showsMenu) { nav.navigate(TrainingDetail(session.id)) }
+                SessionTicket(
+                    session,
+                    snapshot,
+                    owner = owner,
+                    reserveMenuSpace = showsMenu,
+                    completionStatus = completionStatus,
+                    onComplete = if (canComplete) ({ nav.navigate(Complete(session.id)) }) else null,
+                ) { nav.navigate(TrainingDetail(session.id)) }
                 if (showsMenu) {
                     var menu by remember(session.id) { mutableStateOf(false) }
                     Box(Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp)) {
@@ -159,7 +306,7 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
     snapshot: SocialSnapshot,
     owner: String,
     back: () -> Unit,
-    created: (String) -> Unit,
+    created: (String, Boolean) -> Unit,
     editing: JsonObject? = null,
     initialPast: Boolean = false,
     goalID: String? = null,
@@ -202,7 +349,10 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
         loaded = true
     }
     LaunchedEffect(raw, loaded) { if (loaded) { delay(350); model.repository.saveDraft(draftKey, raw) } }
-    if (!loaded) { ScreenContent("Training", back) { Text("Loading your saved plan…") }; return }
+    if (!loaded) {
+        ScreenContent("Training", back, navigationIcon = "x", navigationLabel = "Close") { Text("Loading your saved plan…") }
+        return
+    }
     val createTitle = when {
         draft.locked -> "Retry remaining sessions"
         editing != null -> "Save training"
@@ -243,7 +393,7 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
             }
             model.repository.refresh(); model.repository.clearDraft(draftKey)
             if (!draft.past && goalID != null) model.attachGoalToSessions(goalID, progress.created.values)
-            created(progress.created.getValue(chosen.first()))
+            created(progress.created.getValue(chosen.first()), draft.past)
         } else {
             val guests = snapshot.participants.filter { it.text("session_id") == editing.id && it.text("user_id") != owner }.map { it.text("user_id") }.toSet()
             com.tienmai.matmonkey.data.SessionEditSaver(
@@ -251,7 +401,7 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
                 persist = { progress -> model.repository.saveDraft(draftKey, wireJson.encodeToString(PlanDraft.serializer(), progress)); update(progress, force = true) },
             ).save(draft, editing, fields, guests, ZoneId.systemDefault())
             model.repository.refresh()
-            model.repository.clearDraft(draftKey); created(editing.id)
+            model.repository.clearDraft(draftKey); created(editing.id, draft.past)
         }
     }
     ScreenContent(
@@ -265,12 +415,14 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
                 }
             }
         },
+        navigationIcon = if (editing == null) "x" else "chevron-left",
+        navigationLabel = if (editing == null) "Close" else "Go back",
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (editing == null && !draft.locked) MMTabs(listOf("Upcoming", "Already happened"), if (draft.past) 1 else 0, { update(draft.switched(it == 1)) })
         SessionTitleField(draft.title, { update(draft.copy(title = it)) })
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("When", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text("When", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             Text(if (draft.past) draft.dates.firstOrNull()?.let { runCatching { LocalDate.parse(it).format(DateTimeFormatter.ofPattern("EEE, MMM d")) }.getOrNull() }.orEmpty() else "${draft.dates.size} selected", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
         }
         SessionCalendar(draft.dates, draft.past, !draft.locked, editingDate = if (editing != null) initial.date else null, single = draft.intervalWeeks > 0) { selected ->
@@ -285,7 +437,7 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
         if (editing != null) {
             draft.additional.forEach { extra -> key(extra.id) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Additional session", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Text("Additional session", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                     IconButton({ update(draft.copy(additional = draft.additional.filterNot { it.id == extra.id })) }, enabled = !draft.locked) { MMIcon("x", "Remove time") }
                 }
                 SessionCalendar(setOf(extra.date), false, !draft.locked, editingDate = initial.date) { days ->
@@ -301,15 +453,15 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
             }, primary = false, enabled = !draft.locked)
             Text("The first time updates this session. Each added time creates a separate session with the same details and guest list.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
         }
-        Text("Location", style = MaterialTheme.typography.titleMedium)
+        Text("Location", style = MaterialTheme.typography.titleSmall)
         GymSearchField(draft.gym, { update(draft.copy(gym = it)) }, snapshot.profiles.map { it.text("gym") }.filter(String::isNotBlank).distinct(), "Gym or venue")
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Description", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text("Description", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             Text("Optional", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
         }
-        MMInput(draft.note, { update(draft.copy(note = it)) }, "Gi or no-gi? Bring anything?", singleLine = false)
+        MMInput(draft.note, { update(draft.copy(note = it)) }, "Gi or no-gi? Bring anything?", Modifier.heightIn(min = 112.dp), singleLine = false)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("What are we working on?", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text("What are we working on?", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             Text(if (FocusTree.optional(draft.focus).isEmpty()) "Optional" else "${FocusTree.optional(draft.focus).count { it.isCompleted }}/${FocusTree.optional(draft.focus).size}", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
         }
         val localGoals by model.goals.collectAsStateWithLifecycle()
@@ -324,13 +476,13 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
         }
         FocusEditor(draft.focus, allowsCompletion = draft.past, onChange = { update(draft.copy(focus = it)) })
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (draft.past) "Who was there" else "Invite friends", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text(if (draft.past) "Who was there" else "Invite friends", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             Text("${draft.invited.size} picked", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
         }
         SessionInvitePicker(snapshot, owner, (snapshot.inviteeIDs(owner) + draft.invited).distinct(), draft.invited, !draft.locked) { update(draft.copy(invited = it)) }
         if (editing != null) Text("Guests you keep retain their RSVP.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
-        else {
-            Text("Who can join?", style = MaterialTheme.typography.titleMedium)
+        else if (!draft.past) {
+            Text("Who can join", style = MaterialTheme.typography.titleSmall)
             MMTabs(listOf("Invited people", "Anyone with link"), if (draft.privacy == "link") 1 else 0, onSelect = {
                 update(draft.copy(privacy = if (it == 1) "link" else "friends"))
             })
@@ -347,11 +499,11 @@ private fun SessionTitleField(value: String, onValue: (String) -> Unit) {
             value = value,
             onValueChange = onValue,
             modifier = Modifier.weight(1f).heightIn(min = 52.dp),
-            textStyle = MaterialTheme.typography.headlineLarge.copy(color = MMColor.textPrimary),
+            textStyle = MaterialTheme.typography.headlineLarge.copy(fontSize = 30.sp, lineHeight = 33.sp, letterSpacing = (-1.05).sp, color = MMColor.textPrimary),
             cursorBrush = SolidColor(MMColor.accent),
             decorationBox = { field ->
                 Box(contentAlignment = Alignment.CenterStart) {
-                    if (value.isBlank()) Text("Session title", style = MaterialTheme.typography.headlineLarge, color = MMColor.textTertiary)
+                    if (value.isBlank()) Text("Session title", style = MaterialTheme.typography.headlineLarge.copy(fontSize = 30.sp, lineHeight = 33.sp, letterSpacing = (-1.05).sp), color = MMColor.textTertiary)
                     field()
                 }
             },
@@ -573,7 +725,7 @@ private fun CompactFocusField(
             if (isOrganizer && displayed.text("status") == "planned") model.prepareSessionInvitation(id)
         }
         if (pending != null && session == null) Text("$hostName invited you to train", style = MaterialTheme.typography.titleLarge)
-        SessionTicket(displayed, snapshot) { }
+        SessionTicket(displayed, snapshot, owner = owner, big = true)
         SessionMetadataCard(displayed)
         val content = SessionNoteCodec.decode(displayed.text("note"))
         if (content.note.isNotBlank()) Text("“${content.note}”", color = MMColor.ink700, style = MaterialTheme.typography.bodyMedium)
@@ -821,6 +973,8 @@ private fun CompactFocusField(
                 }
             }
         },
+        navigationIcon = "x",
+        navigationLabel = "Close",
     ) {
         if (session == null) {
             MMEmpty("Training unavailable", "Refresh your training and try again.", action = "Refresh", onAction = model::refresh)

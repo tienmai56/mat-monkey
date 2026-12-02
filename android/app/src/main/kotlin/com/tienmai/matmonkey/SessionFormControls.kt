@@ -30,10 +30,16 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable fun SessionTimeChoices(time: String, enabled: Boolean, latest: LocalTime? = null, select: (String) -> Unit) {
+@Composable fun SessionTimeChoices(
+    time: String,
+    enabled: Boolean,
+    latest: LocalTime? = null,
+    presets: List<String> = listOf("06:30", "12:15", "18:00", "19:30"),
+    select: (String) -> Unit,
+) {
     val context = LocalContext.current
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        (listOf("06:30", "12:15", "18:00", "19:30") + time).distinct().forEach { value ->
+        (presets + time).distinct().forEach { value ->
             MMChoiceChip(time == value, { select(value) }, LocalTime.parse(value).format(DateTimeFormatter.ofPattern("h:mm a")), enabled = enabled && PlanTime.allowed(value, latest))
         }
         MMChoiceChip(false, {

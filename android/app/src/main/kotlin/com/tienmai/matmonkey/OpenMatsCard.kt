@@ -2,6 +2,7 @@ package com.tienmai.matmonkey
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -18,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -233,6 +235,7 @@ private fun openMatStyle(mat: JsonObject): String = when (mat.text("style")) { "
     else MMAvatar(person.text("name"), Modifier.size(40.dp))
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable fun OpenMatEditor(model: MatMonkeyViewModel, owner: String, id: String?, nav: NavHostController) {
     val board by model.openMatBoard.collectAsStateWithLifecycle()
     val mat = id?.let { board?.mat(it) }
@@ -242,14 +245,23 @@ private fun openMatStyle(mat: JsonObject): String = when (mat.text("style")) { "
     val draft = remember(raw) { wireJson.decodeFromString<OpenMatDraft>(raw) }
     val busy by model.busy.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var findingCity by remember { mutableStateOf(false) }
     LaunchedEffect(draft.venue) {
-        if (draft.venue.trim().length < 2 || draft.city.isNotBlank()) return@LaunchedEffect
+        if (draft.venue.trim().length < 2 || draft.city.isNotBlank()) {
+            findingCity = false
+            return@LaunchedEffect
+        }
         kotlinx.coroutines.delay(500)
-        @Suppress("DEPRECATION")
-        val city = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { android.location.Geocoder(context).getFromLocationName(draft.venue, 3)?.firstOrNull { !it.locality.isNullOrBlank() }?.locality }.getOrNull() }
-        if (city != null && model.owner.value == owner) {
-            val current = wireJson.decodeFromString<OpenMatDraft>(raw)
-            raw = wireJson.encodeToString(OpenMatDraft.serializer(), current.withResolvedCity(draft.venue, city))
+        findingCity = true
+        try {
+            @Suppress("DEPRECATION")
+            val city = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { android.location.Geocoder(context).getFromLocationName(draft.venue, 3)?.firstOrNull { !it.locality.isNullOrBlank() }?.locality }.getOrNull() }
+            if (city != null && model.owner.value == owner) {
+                val current = wireJson.decodeFromString<OpenMatDraft>(raw)
+                raw = wireJson.encodeToString(OpenMatDraft.serializer(), current.withResolvedCity(draft.venue, city))
+            }
+        } finally {
+            findingCity = false
         }
     }
     var sent by rememberSaveable { mutableStateOf(false) }
@@ -261,52 +273,167 @@ private fun openMatStyle(mat: JsonObject): String = when (mat.text("style")) { "
     }
     LaunchedEffect(raw, loaded) { if (loaded && model.owner.value == owner) model.repository.saveDraft(key, raw) }
     fun change(next: OpenMatDraft) { if (busy) return; raw = wireJson.encodeToString(OpenMatDraft.serializer(), next.copy(intent = java.util.UUID.randomUUID().toString())) }
-    ScreenContent(if (id == null) "Add an open mat" else "Edit open mat", { nav.popBackStack() }) {
+    val problem = draft.problem()
+    val canEdit = id == null || (mat != null && mat.text("created_by") == owner)
+    val locked = mat?.text("status") in setOf("live", "archived")
+    ScreenContent(
+        if (id == null) "Add an open mat" else "Fix your open mat",
+        { nav.popBackStack() },
+        footer = {
+            Surface(color = MMColor.bgApp, shadowElevation = 6.dp) {
+                Column(
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = MMSpacing.gutterScreen, vertical = MMSpacing.space5),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        when {
+                            locked -> "This open mat is already on the map."
+                            findingCity -> "Finding the gym on the map…"
+                            problem != null -> problem
+                            else -> "We check every open mat before it goes on the map."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MMColor.textSecondary,
+                    )
+                    MMButton(if (id == null) "Send for review" else "Resend for review", { model.run {
+                        require(draft.problem() == null) { draft.problem().orEmpty() }
+                        model.command("submit_open_mat", draft.payload(), "open-mat:${draft.intent}", refresh = false)
+                        model.repository.clearDraft(key); model.loadOpenMats(); sent = true
+                    } }, Modifier.fillMaxWidth(), enabled = loaded && canEdit && !locked && !busy && !findingCity && problem == null && !sent)
+                }
+            }
+        },
+        navigationIcon = "x",
+        navigationLabel = "Close",
+    ) {
         if (!loaded) { Text("Loading your draft…"); return@ScreenContent }
         if (id != null && (mat == null || mat.text("created_by") != owner)) { Text("This open mat cannot be edited."); return@ScreenContent }
-        Text("Location", style = MaterialTheme.typography.titleLarge)
-        GymSearchField(draft.venue, { change(draft.copy(venue = it)) }, emptyList(), label = "Gym or venue")
-        MMInput(draft.city, { change(draft.copy(city = it)) }, "City")
-        Text("When", style = MaterialTheme.typography.titleLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MMChoiceChip(draft.repeats, { change(draft.copy(repeats = true)) }, "Every week")
-            MMChoiceChip(!draft.repeats, { change(draft.copy(repeats = false)) }, "One-off")
+        if (mat?.text("status") == "sent_back" && mat.text("review_note").isNotBlank()) MMCard {
+            Row(horizontalArrangement = Arrangement.spacedBy(MMSpacing.space4), verticalAlignment = Alignment.Top) {
+                MMLogo(Modifier.size(32.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(MMSpacing.space2)) {
+                    Text("Note from Mat Monkey", style = MaterialTheme.typography.titleSmall)
+                    Text(mat.text("review_note"), style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
+                }
+            }
         }
-        if (draft.repeats) {
-            var days by remember { mutableStateOf(false) }
-            Box {
-                TextButton({ days = true }) { Text(DayOfWeek.of(draft.weekday).name.lowercase().replaceFirstChar { it.uppercase() }) }
-                MMDropdownMenu(days, { days = false }) {
-                    (1..7).forEach { value ->
-                        MMMenuItem(
-                            DayOfWeek.of(value).name.lowercase().replaceFirstChar { it.uppercase() },
-                            { days = false; change(draft.copy(weekday = value)) },
+        Text("Location", style = MaterialTheme.typography.titleSmall)
+        GymSearchField(
+            draft.venue,
+            { venue -> change(draft.copy(venue = venue, city = if (venue == draft.venue) draft.city else "")) },
+            emptyList(),
+            label = "Gym or venue",
+        )
+        if (draft.venue.isNotBlank()) Row(horizontalArrangement = Arrangement.spacedBy(MMSpacing.space3), verticalAlignment = Alignment.Top) {
+            MMIcon("globe", null, Modifier.padding(top = 1.dp).size(14.dp), MMColor.textTertiary)
+            Text(
+                when {
+                    findingCity -> "Finding the gym on the map…"
+                    draft.city.isBlank() -> "We couldn't place this gym. Pick it from the suggestions."
+                    else -> "In ${draft.city}. Once it's live, members whose home gym is in ${draft.city} can see it and join."
+                },
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                color = MMColor.textTertiary,
+            )
+        }
+        Text("When", style = MaterialTheme.typography.titleSmall)
+        MMTabs(listOf("Weekly", "One-off"), if (draft.repeats) 0 else 1, { change(draft.copy(repeats = it == 0)) })
+        if (draft.repeats) OpenMatWeekdayPicker(draft.weekday) { change(draft.copy(weekday = it)) }
+        else SessionCalendar(setOf(draft.date), false, single = true) { change(draft.copy(date = it.single())) }
+        SessionTimeChoices(
+            draft.time,
+            !busy,
+            presets = listOf("10:00", "11:00", "14:00", "17:00"),
+        ) { change(draft.copy(time = it)) }
+        Text("Style", style = MaterialTheme.typography.titleSmall)
+        MMTabs(listOf("Gi", "No-gi", "Both"), listOf("gi", "nogi", "both").indexOf(draft.style).coerceAtLeast(0), {
+            change(draft.copy(style = listOf("gi", "nogi", "both")[it]))
+        })
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("What's available", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Text(if (draft.amenities.isEmpty()) "Optional" else "${draft.amenities.size} picked", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+        }
+        OpenMatAmenityPicker(draft.amenities) { value ->
+            change(draft.copy(amenities = if (value in draft.amenities) draft.amenities - value else draft.amenities + value))
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Description", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Text("Optional", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+        }
+        MMInput(draft.note, { change(draft.copy(note = it.take(1000))) }, "Mat fee, where to park, where to sign in", Modifier.heightIn(min = 112.dp), singleLine = false)
+        Spacer(Modifier.height(MMSpacing.space8))
+    }
+    if (sent) AlertDialog(
+        onDismissRequest = { sent = false; nav.popBackStack() },
+        title = { Text(if (id == null) "Sent for review" else "Sent again for review") },
+        text = { Text("It usually takes less than 2 hours to approve. You'll get a notification once it's published.") },
+        confirmButton = { TextButton({ sent = false; nav.popBackStack() }) { Text("Done") } },
+    )
+}
+
+@Composable
+private fun OpenMatWeekdayPicker(selected: Int, select: (Int) -> Unit) {
+    val letters = listOf("M", "T", "W", "T", "F", "S", "S")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        letters.forEachIndexed { index, letter ->
+            val day = index + 1
+            val picked = selected == day
+            Surface(
+                onClick = { select(day) },
+                modifier = Modifier.size(40.dp),
+                shape = CircleShape,
+                color = if (picked) MMColor.ink900 else MMColor.white,
+                border = if (picked) null else BorderStroke(1.5.dp, MMColor.ink900.copy(alpha = .12f)),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(letter, style = MaterialTheme.typography.labelLarge, color = if (picked) MMColor.paper else MMColor.textPrimary)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OpenMatAmenityPicker(selected: Set<String>, toggle: (String) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val tileWidth = (maxWidth - 24.dp) / 4
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            maxItemsInEachRow = 4,
+        ) {
+            openMatAmenities.forEach { (value, data) ->
+                val picked = value in selected
+                Surface(
+                    onClick = { toggle(value) },
+                    modifier = Modifier.width(tileWidth).height(84.dp),
+                    shape = RoundedCornerShape(MMRadius.radiusMd),
+                    color = if (picked) MMColor.ink900 else MMColor.white,
+                    border = if (picked) null else BorderStroke(1.5.dp, MMColor.ink900.copy(alpha = .12f)),
+                ) {
+                    Column(
+                        Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        MMIcon(data.second, null, Modifier.size(24.dp), if (picked) MMColor.paper else MMColor.textPrimary)
+                        Spacer(Modifier.height(MMSpacing.space4))
+                        Text(
+                            data.first,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (picked) MMColor.paper else MMColor.textPrimary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             }
-        } else SessionCalendar(setOf(draft.date), false, single = true) { change(draft.copy(date = it.single())) }
-        SessionTimeChoices(draft.time, !busy) { change(draft.copy(time = it)) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("gi" to "Gi", "nogi" to "No-gi", "both" to "Both").forEach { (value, title) -> MMChoiceChip(draft.style == value, { change(draft.copy(style = value)) }, title) }
         }
-        Text("At the gym", style = MaterialTheme.typography.titleMedium)
-        openMatAmenities.forEach { (value, data) ->
-            Row(Modifier.fillMaxWidth().clickable { change(draft.copy(amenities = if (value in draft.amenities) draft.amenities - value else draft.amenities + value)) }, verticalAlignment = Alignment.CenterVertically) {
-                MMIcon(data.second, null); Text(data.first, Modifier.weight(1f).padding(start = 12.dp))
-                Checkbox(value in draft.amenities, null)
-            }
-        }
-        MMInput(draft.note, { change(draft.copy(note = it)) }, "Anything visitors should know?", singleLine = false)
-        val problem = draft.problem()
-        if (problem != null) Text(problem, style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
-        MMButton("Send for review", { model.run {
-            require(draft.problem() == null) { draft.problem().orEmpty() }
-            model.command("submit_open_mat", draft.payload(), "open-mat:${draft.intent}", refresh = false)
-            model.repository.clearDraft(key); model.loadOpenMats(); sent = true
-        } }, Modifier.fillMaxWidth(), enabled = loaded && !busy && problem == null)
     }
-    if (sent) AlertDialog(onDismissRequest = { sent = false; nav.popBackStack() }, title = { Text("Sent for review") }, text = { Text("The Mat Monkey team will check your open mat. We'll let you know when it's ready.") }, confirmButton = { TextButton({ sent = false; nav.popBackStack() }) { Text("Got it") } })
 }
 
 @Composable fun OpenMatReviewScreen(model: MatMonkeyViewModel, nav: NavHostController) {

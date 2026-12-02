@@ -1,5 +1,30 @@
 # Android sync verification
 
+## Current run — iOS/main baseline `6bc76c8ddc199513b9550b03b80b6e0dab956b35`
+
+Android's Activity follow suggestions, session tickets, upcoming/past training creation and detail, completion handoff, and Add/Fix open-mat editor now follow the production SwiftUI structure and behavior. A created elapsed session goes directly to **Share the session**; future-only privacy controls stay out of that path. All session surfaces use the same perforated ticket and contextual action hierarchy, while follow suggestions remain a compact horizontal rail with the iOS dismiss/Undo and optimistic Follow behavior.
+
+This is an Android client-only correction. It reuses the existing follow, session, media, invitation and open-mat review contracts. **No Supabase migration, RPC/command change, Edge Function deployment, storage-policy change or backend deployment is required.** A new Android build is required.
+
+| Check | Result |
+| --- | --- |
+| Generated tokens / whitespace | Passed |
+| Model / network / data JVM | 95 / 25 / 17 passed; **137 total**, zero failures/errors/skips |
+| App JVM | `NO-SOURCE`; excluded from executed counts |
+| Staging Kotlin + Android test fixture compilation | Passed; three existing legacy-runner deprecation warnings |
+| Lint | Zero errors; 24 warnings (`UseKtx` 15, `HardcodedText` 3, and one each of `GradleDependency`, `IconLauncherShape`, `ModifierParameter`, `ObsoleteSdkInt`, `UnusedAttribute`) |
+| Staging app + isolated UI-test APK | Assembled |
+| APK signature / 16 KB ZIP alignment | Passed; APK Signature Scheme v2 |
+| Runtime execution | Not run: no Android device is attached to this workspace |
+
+APK: `android/app/build/outputs/apk/staging/debug/app-staging-debug.apk`, 61,216,594 bytes.
+
+- APK SHA-256: `aceeb5cb49cd46be8b3e362279617af3ef4334a0298eef4739c4a4c3408d3e81`
+- Signing SHA-1: `1C:68:56:C9:31:C6:67:11:F4:DF:1F:EC:3C:E0:3A:D4:11:62:A5:5E`
+- Signing SHA-256: `A5:F3:23:F8:66:FF:53:FA:4D:8A:3D:74:0E:E2:1F:B2:AF:33:02:E9:1F:CF:F3:45:B6:6C:70:99:06:65:A5:87`
+
+Final device acceptance should compare Activity suggestions with one and several candidates, upcoming and elapsed ticket/detail states, past creation through completion, and weekly/one-off open-mat review at the target display and font scales.
+
 ## Current run — iOS/main baseline `7b2013011e140799d5214b82c45a1d6232c39a6d`
 
 Android's dark month review, menu system, created-session detail, invitation response and **Share the session** workflow now follow the production SwiftUI hierarchy and behavior. All production popup menus route through one paper/ink component; session detail includes current metadata, focus, attendees, organizer controls, RSVP/decline-note behavior and completion actions; the memory composer retains session context and enforces the same media-or-real-words publication rule as iOS.

@@ -54,11 +54,19 @@ import java.time.*
                 if (job.state == "failed") MMButton("Retry upload", { model.retryPublish(job) }, primary = false)
             } }
             items(snapshot.pendingInvitations(owner), key = { "invite:${it.id}" }) { invite -> InvitationCard(model, invite, snapshot.invitationPreview(invite.id)) { nav.navigate(TrainingDetail(invite.id)) } }
-            item(key = "follow-suggestions") { FollowSuggestions(model, snapshot, owner) { nav.navigate(FriendDetail(it)) } }
+            item(key = "follow-suggestions") {
+                FollowSuggestions(
+                    model,
+                    snapshot,
+                    owner,
+                    open = { nav.navigate(FriendDetail(it)) },
+                    seeAll = { nav.navigate(PeopleSearch) },
+                )
+            }
             item(key = "open-mats") { OpenMatsCard(model, owner, nav) }
-            if (upcomingPlans.isNotEmpty()) item(key = "upcoming-roll") { UpcomingTickets(upcomingPlans, snapshot) { nav.navigate(TrainingDetail(it)) } }
+            if (upcomingPlans.isNotEmpty()) item(key = "upcoming-roll") { UpcomingTickets(upcomingPlans, snapshot, owner = owner) { nav.navigate(TrainingDetail(it)) } }
             if (openCrewSessions.isNotEmpty()) item(key = "crew-plans") {
-                UpcomingTickets(openCrewSessions, snapshot, title = "Open from your crew") { nav.navigate(TrainingDetail(it)) }
+                UpcomingTickets(openCrewSessions, snapshot, owner = owner, title = "Open from your crew") { nav.navigate(TrainingDetail(it)) }
             }
             if (snapshot.posts.isNotEmpty()) item { SectionHeading("Activity", "house") }
             if (activityIsEmpty) item(key = "activity-memory-empty") {

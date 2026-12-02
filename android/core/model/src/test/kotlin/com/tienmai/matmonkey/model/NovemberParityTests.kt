@@ -17,7 +17,15 @@ class NovemberParityTests {
         val result = s.followSuggestions("me", listOf(person("one")), listOf(person("one"), person("three")))
         assertEquals(listOf("one", "two", "three"), result.map { it.person.id })
         assertEquals("In your contacts", result.first().reason)
-        assertTrue(result[1].reason.startsWith("2 shared"))
+        assertEquals("2 shared partners", result[1].reason)
+        assertEquals("At Academy", result[2].reason)
+    }
+    @Test fun oneMutualPartnerUsesTheSameReasonCopyAsIOS() {
+        val s = SocialSnapshot(
+            profiles = listOf(person("me"), person("candidate"), person("partner", "Sarah Lee")),
+            circle = listOf(jsonObject("id" to "candidate", "mutual" to listOf("partner"))),
+        )
+        assertEquals("Trains with Sarah", s.followSuggestions("me", emptyList(), emptyList()).single().reason)
     }
     @Test fun suggestionsExcludeSelfExistingPartnersAndBlankUsernames() {
         val s = SocialSnapshot(profiles = listOf(person("me")), friendships = listOf(jsonObject("a" to "me", "b" to "partner", "active" to true)), follows = listOf(jsonObject("follower" to "me", "followee" to "followed")))

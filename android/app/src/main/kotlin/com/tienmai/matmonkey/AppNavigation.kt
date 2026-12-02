@@ -128,7 +128,10 @@ import java.time.ZoneId
                 snapshot,
                 owner,
                 { nav.popBackStack() },
-                { id -> nav.navigate(TrainingDetail(id)) { popUpTo<Create> { inclusive = true } } },
+                { id, wasPast ->
+                    if (wasPast) nav.navigate(Complete(id)) { popUpTo<Create> { inclusive = true } }
+                    else nav.navigate(TrainingDetail(id)) { popUpTo<Create> { inclusive = true } }
+                },
                 initialPast = route.past,
                 goalID = route.goalID,
                 initialFriendID = route.friendID,
@@ -137,7 +140,7 @@ import java.time.ZoneId
         composable<EditTraining> { entry ->
             val session = snapshot.session(entry.toRoute<EditTraining>().id)
             if (session == null) ScreenContent("Edit training", { nav.popBackStack() }) { Text("Training unavailable. Refresh and try again.") }
-            else CreateScreen(model, snapshot, owner, { nav.popBackStack() }, { nav.popBackStack() }, editing = session)
+            else CreateScreen(model, snapshot, owner, { nav.popBackStack() }, { _, _ -> nav.popBackStack() }, editing = session)
         }
         composable<TrainingDetail> { entry -> SessionScreen(model, snapshot, owner, entry.toRoute<TrainingDetail>().id, nav) }
         composable<SharedGoal> { entry -> SharedGoalScreen(model, snapshot, owner, entry.toRoute<SharedGoal>().id) { nav.popBackStack() } }
@@ -178,6 +181,8 @@ import java.time.ZoneId
     footer: (@Composable () -> Unit)? = null,
     horizontalPadding: Dp = MMSpacing.gutterScreen,
     showMark: Boolean = back == null,
+    navigationIcon: String = "chevron-left",
+    navigationLabel: String = "Go back",
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
@@ -188,7 +193,7 @@ import java.time.ZoneId
                 Modifier.fillMaxWidth().heightIn(min = MMSpacing.headerHeight).padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(back) { MMIcon("chevron-left", "Go back") }
+                IconButton(back) { MMIcon(navigationIcon, navigationLabel) }
                 Text(
                     title,
                     Modifier.weight(1f),

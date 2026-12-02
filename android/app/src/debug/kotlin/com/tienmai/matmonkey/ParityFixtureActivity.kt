@@ -189,8 +189,25 @@ class ParityFixtureActivity : ComponentActivity() {
                             "rhythm" -> ProfileRhythm(SocialSnapshot(quick_logs = listOf(jsonObject("id" to "log", "logged_on" to LocalDate.now().toString()))), "me")
                             "suggestions" -> {
                                 var followed by remember { mutableStateOf(emptySet<String>()) }
-                                SuggestionRows(listOf(FollowSuggestion(jsonObject("id" to "p", "name" to "Test partner", "username" to "test_partner"), "In your contacts")), followed, false) { followed = if (it.person.id in followed) followed - it.person.id else followed + it.person.id }
+                                SuggestionRows(
+                                    listOf(FollowSuggestion(jsonObject("id" to "p", "name" to "Test partner", "username" to "test_partner", "belt" to "blue"), "In your contacts")),
+                                    followed,
+                                    false,
+                                    compact = true,
+                                ) { followed = if (it.person.id in followed) followed - it.person.id else followed + it.person.id }
                             }
+                            "session-ticket" -> SessionTicket(
+                                session = jsonObject(
+                                    "id" to "ticket",
+                                    "title" to "Saturday open mat",
+                                    "starts_at" to "2026-12-05T18:00:00Z",
+                                    "venue" to "Ralph Gracie Jiu Jitsu",
+                                    "organizer" to "me",
+                                ),
+                                snapshot = SocialSnapshot(profiles = listOf(jsonObject("id" to "me", "name" to "Test member"))),
+                                owner = "me",
+                                big = true,
+                            )
                             "upcoming" -> {
                                 val plans = (1..3).map { jsonObject("id" to "plan$it", "title" to "Training $it", "starts_at" to "2026-11-1${it}T18:00:00Z", "venue" to "Test academy") }
                                 UpcomingTickets(plans, SocialSnapshot()) {}

@@ -1,5 +1,19 @@
 # Android synchronization with main
 
+## December 1 open-mat and training-session parity
+
+The production SwiftUI Activity suggestions, `SessionTicket`, training composer/detail, completion composer and open-mat editor were audited against pinned main `6bc76c8ddc199513b9550b03b80b6e0dab956b35`. This is an Android client correction; it reuses the existing follow, session, media and open-mat review contracts and requires no schema, migration, RPC, Storage policy, Auth setting or Edge Function change.
+
+| Current iOS behavior | Android implementation |
+| --- | --- |
+| **Train with people you know** is a compact sideways rail, not a vertically stretched profile card | Android now uses the 148 dp paper tiles, belt-ring avatars, source chips, inverse Follow state, timed Following removal, See all search tile, persistent dismiss and five-second Undo behavior. The contact, shared-partner and gym explanations use the same copy as iOS. |
+| Upcoming and past sessions share the perforated ticket visual language | Activity, Training and session detail now use the colored date stub, month label, dashed tear line, punched notches, friend/self hue, avatar stack, host/status treatment and contextual **Complete & Share** action. |
+| Creating an elapsed session continues into **Share the session** | Android routes a successfully created past session directly to the completion composer, removes the future-only join-mode control from past creation and retains focus, attendee, media/caption and audience context. Upcoming creation continues to session detail. |
+| Session detail uses one contextual sticky action area | The retired generic card/outline-button presentation is replaced by the iOS hierarchy: large ticket, metadata, note/focus, past media, crew/RVSP rows, organizer controls and completion/share state. |
+| Add/Fix open mat uses weekly/one-off tabs, weekday dots, current presets, compact amenities and review status | Android now follows the iOS editor hierarchy, resolves the gym city, validates in the sticky review footer, presents sent-back notes and uses the current review confirmation copy. |
+
+Generated-token and whitespace checks pass. The full Gradle baseline passes with **137 JVM tests** (95 model, 25 network, 17 data), zero failures/errors/skips; app JVM remains `NO-SOURCE`. Staging lint has zero errors and 24 warnings. Both the staging app and isolated UI-test APK assemble, the app APK verifies with APK Signature Scheme v2 and 16 KB ZIP alignment, and its SHA-256 is `aceeb5cb49cd46be8b3e362279617af3ef4334a0298eef4739c4a4c3408d3e81`. No Android device is attached to this Cloud workspace, so signed-in visual and interaction acceptance remains a device check.
+
 ## December 1 training workflow and dark-surface parity
 
 The production SwiftUI month review, training planner, session detail, invitation RSVP and **Share the session** composer were audited against pinned main `7b2013011e140799d5214b82c45a1d6232c39a6d`. This is an Android client correction; it consumes the decline-note snapshot contract already present on main and requires no schema, migration, RPC, Storage policy, Auth setting or Edge Function change.

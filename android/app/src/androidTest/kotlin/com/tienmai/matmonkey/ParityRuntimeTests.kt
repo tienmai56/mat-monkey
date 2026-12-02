@@ -298,11 +298,19 @@ class ParityRuntimeTests : InstrumentationTestCase() {
     }
     fun testSuggestionFollowKeepsFollowingState() {
         launch("suggestions")
-        tap("Follow Test")
-        waitFor("Following")
+        tap("Follow Test partner")
+        waitFor("Following Test partner")
         screenshot("follow-suggestion")
-        tap("Following")
-        waitFor("Follow Test")
+        tap("Following Test partner")
+        waitFor("Follow Test partner")
+    }
+    fun testSessionTicketUsesTheIOSTearOffHierarchy() {
+        launch("session-ticket")
+        waitFor("Saturday open mat")
+        waitFor("Ralph Gracie Jiu Jitsu")
+        waitFor("You host")
+        assertNull(find("Open training"))
+        screenshot("session-ticket-ios-parity")
     }
     fun testRhythmIsReadOnly() {
         launch("rhythm")
