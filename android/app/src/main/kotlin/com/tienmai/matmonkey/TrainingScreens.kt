@@ -163,8 +163,9 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
     editing: JsonObject? = null,
     initialPast: Boolean = false,
     goalID: String? = null,
+    initialFriendID: String? = null,
 ) {
-    val initial = remember(editing?.id, initialPast, goalID) {
+    val initial = remember(editing?.id, initialPast, goalID, initialFriendID) {
         if (editing == null) {
             val today = LocalDate.now()
             PlanDraft(
@@ -173,6 +174,7 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
                 date = (if (initialPast) today.minusDays(1) else today.plusDays(1)).toString(),
                 dates = if (initialPast) setOf(today.minusDays(1).toString()) else emptySet(),
                 time = if (initialPast) "18:00" else "10:00",
+                invited = initialFriendID?.let(::setOf).orEmpty(),
             ).refreshed(today)
         }
         else {
@@ -181,7 +183,10 @@ fun displayDate(value: String): String = runCatching { Instant.parse(value).atZo
             PlanDraft(title = editing.text("title"), gym = editing.text("venue"), date = start.toLocalDate().toString(), dates = setOf(start.toLocalDate().toString()), time = start.toLocalTime().withSecond(0).withNano(0).toString(), note = note.note, focus = note.focus, privacy = editing.text("join_mode"), invited = snapshot.participants.filter { it.text("session_id") == editing.id && it.text("user_id") != owner }.map { it.text("user_id") }.toSet())
         }
     }
-    val draftKey = editing?.let { "edit:${it.id}" } ?: goalID?.let { "plan-for-goal:$it" } ?: "plan"
+    val draftKey = editing?.let { "edit:${it.id}" }
+        ?: goalID?.let { "plan-for-goal:$it" }
+        ?: initialFriendID?.let { "plan-with:$it" }
+        ?: "plan"
     var raw by rememberSaveable { mutableStateOf(wireJson.encodeToString(PlanDraft.serializer(), initial)) }
     var loaded by remember { mutableStateOf(false) }
     val draft = remember(raw) { wireJson.decodeFromString<PlanDraft>(raw) }

@@ -236,7 +236,32 @@ class ParityRuntimeTests : InstrumentationTestCase() {
     fun testEmptyProfileStillShowsStampCalendarAtLargeText() {
         launch("empty-calendar", 1.3f)
         waitFor(java.time.YearMonth.now().format(java.time.format.DateTimeFormatter.ofPattern("MMMM")))
+        val calendarBounds = android.graphics.Rect().also { waitFor("Training activity calendar").getBoundsInScreen(it) }
+        val commentaryBounds = android.graphics.Rect().also { waitFor("Training calendar commentary").getBoundsInScreen(it) }
+        val minimumGap = (12 * instrumentation.targetContext.resources.displayMetrics.density).toInt()
+        assertTrue(
+            "Monkey commentary must clear the calendar card by at least 12dp",
+            commentaryBounds.top >= calendarBounds.bottom + minimumGap,
+        )
         screenshot("empty-stamp-calendar")
+    }
+    fun testTrainingPartnerProfileMatchesIOSHierarchyAtLargeText() {
+        launch("friend-profile", 1.3f)
+        waitFor("More options")
+        waitFor("Tien Mai")
+        waitFor("@tien · Ralph Gracie Jiu Jitsu")
+        waitFor("Blue belt · 0 stripes")
+        waitFor("No streak yet")
+        waitFor("0 sessions together")
+        waitFor("2 training partners")
+        waitFor("Following")
+        waitFor("Invite to train")
+        waitFor("No sessions yet with you or your training partners.")
+        waitFor("You see the sessions Tien trained in with you or your training partners.")
+        assertNull(find("Training partner"))
+        screenshot("training-partner-profile-ios-parity")
+        tap("Gallery")
+        waitFor("No photos yet from sessions with you or your training partners.")
     }
     fun testStampIntroductionOpensCalendarAtLargeText() {
         launch("stamps", 1.3f)

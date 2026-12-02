@@ -18,15 +18,22 @@ import com.tienmai.matmonkey.model.*
 import java.time.*
 import java.time.format.DateTimeFormatter
 
-@Composable fun ProfileActivityCalendar(snapshot: SocialSnapshot, owner: String, own: Boolean = true, open: (String) -> Unit) {
+@Composable fun ProfileActivityCalendar(
+    snapshot: SocialSnapshot,
+    owner: String,
+    own: Boolean = true,
+    showTitle: Boolean = true,
+    emptyText: String = "Your stamps will appear here as you finish sessions.",
+    open: (String) -> Unit,
+) {
     val history = remember(snapshot, owner) { snapshot.profileHistory(owner) }
-    Text("Activity", style = MaterialTheme.typography.titleLarge)
+    if (showTitle) Text("Activity", style = MaterialTheme.typography.titleLarge)
 
     var month by rememberSaveable(owner) { mutableStateOf(YearMonth.now().toString()) }
     var picked by rememberSaveable(owner) { mutableStateOf<String?>(null) }
     val calendar = ProfileCalendar(LocalDate.now(), history, YearMonth.parse(month), picked?.let(LocalDate::parse))
     val person = snapshot.person(owner)
-    MMCard {
+    MMCard(Modifier.semantics { contentDescription = "Training activity calendar" }) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton({ month = calendar.page(-1).month.toString(); picked = null }, enabled = calendar.month > calendar.firstMonth) { MMIcon("chevron-left", "Previous month") }
             Text(calendar.month.format(DateTimeFormatter.ofPattern(if (calendar.month.year == LocalDate.now().year) "MMMM" else "MMMM yyyy")), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
@@ -59,7 +66,14 @@ import java.time.format.DateTimeFormatter
             }
         }
     }
-    if (own) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+    if (own) Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp)
+            .semantics { contentDescription = "Training calendar commentary" },
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
         MMLogo(Modifier.size(36.dp))
         MMCard(Modifier.weight(1f)) { Text(calendar.quip(snapshot::name), style = MaterialTheme.typography.bodySmall) }
     }
@@ -73,5 +87,11 @@ import java.time.format.DateTimeFormatter
                 Text("View memory", color = MMColor.textSecondary)
             }
         }
-    } else if (!own) Text("Nothing logged in ${calendar.month.format(DateTimeFormatter.ofPattern("MMMM"))}.")
+    } else if (!own) Text(
+        if (history.isEmpty()) emptyText else "Nothing logged in ${calendar.month.format(DateTimeFormatter.ofPattern("MMMM"))}.",
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 22.dp),
+        color = MMColor.textSecondary,
+        style = MaterialTheme.typography.bodyMedium,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    )
 }

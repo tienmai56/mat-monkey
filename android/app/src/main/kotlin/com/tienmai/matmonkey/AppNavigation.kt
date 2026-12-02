@@ -28,7 +28,7 @@ import kotlinx.serialization.Serializable
 import java.time.ZoneId
 
 @Serializable data object Home
-@Serializable data class Create(val past: Boolean = false, val goalID: String? = null)
+@Serializable data class Create(val past: Boolean = false, val goalID: String? = null, val friendID: String? = null)
 @Serializable data class EditTraining(val id: String)
 @Serializable data class TrainingDetail(val id: String)
 @Serializable data class SharedGoal(val id: String)
@@ -39,6 +39,7 @@ import java.time.ZoneId
 @Serializable data object PeopleSearch
 @Serializable data class AddFriends(val scan: Boolean = false)
 @Serializable data class FriendDetail(val id: String)
+@Serializable data class PartnerList(val id: String)
 @Serializable data class GoalEditorRoute(val id: String? = null)
 @Serializable data class GoalDetail(val id: String)
 @Serializable data object Notifications
@@ -130,6 +131,7 @@ import java.time.ZoneId
                 { id -> nav.navigate(TrainingDetail(id)) { popUpTo<Create> { inclusive = true } } },
                 initialPast = route.past,
                 goalID = route.goalID,
+                initialFriendID = route.friendID,
             )
         }
         composable<EditTraining> { entry ->
@@ -146,6 +148,7 @@ import java.time.ZoneId
         composable<PeopleSearch> { PeopleSearchScreen(model, snapshot, owner, nav) }
         composable<AddFriends> { entry -> AddFriendsScreen(model, snapshot, owner, nav, entry.toRoute<AddFriends>().scan) }
         composable<FriendDetail> { entry -> FriendScreen(model, snapshot, owner, entry.toRoute<FriendDetail>().id, nav) }
+        composable<PartnerList> { entry -> PartnerListScreen(model, snapshot, owner, entry.toRoute<PartnerList>().id, nav) }
         composable<GoalEditorRoute> { entry -> GoalEditorRouteScreen(model, snapshot, owner, entry.toRoute<GoalEditorRoute>().id, back = { nav.popBackStack() }) }
         composable<GoalDetail> { entry ->
             val id = entry.toRoute<GoalDetail>().id

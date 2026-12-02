@@ -169,10 +169,11 @@ internal fun StatsProfileHeader(
 }
 
 @Composable
-private fun StatsGallery(
+internal fun StatsGallery(
     model: MatMonkeyViewModel,
     snapshot: SocialSnapshot,
     owner: String,
+    emptyText: String = "Photos from your sessions collect here. Add one when you finish a session.",
     open: (String) -> Unit,
 ) {
     val formatter = DateTimeFormatter.ofPattern("MMMM yyyy")
@@ -182,7 +183,7 @@ private fun StatsGallery(
     Column(Modifier.fillMaxWidth()) {
         if (photos.isEmpty()) {
             Text(
-                "Photos from your sessions collect here. Add one when you finish a session.",
+                emptyText,
                 Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MMColor.textSecondary,

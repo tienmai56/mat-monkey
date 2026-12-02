@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.tienmai.matmonkey.design.*
 import com.tienmai.matmonkey.model.*
 import java.time.*
@@ -77,6 +78,61 @@ class ParityFixtureActivity : ComponentActivity() {
                                     ProfileRhythm(snapshot, "me")
                                 }
                                 FixtureTabBar(3)
+                            }
+                        }
+                        "friend-profile" -> {
+                            val partner = jsonObject(
+                                "id" to "friend",
+                                "name" to "Tien Mai",
+                                "username" to "tien",
+                                "gym" to "Ralph Gracie Jiu Jitsu",
+                                "belt" to "blue",
+                                "stripes" to 0,
+                                "monkey" to "happy.sky-700.tuft",
+                            )
+                            val snapshot = SocialSnapshot(
+                                server_time = Instant.now().toString(),
+                                profiles = listOf(jsonObject("id" to "me", "name" to "Test member"), partner),
+                                friendships = listOf(jsonObject("id" to "friends", "a" to "me", "b" to "friend", "active" to true, "timezone" to "UTC")),
+                                follows = listOf(jsonObject("follower" to "me", "followee" to "friend")),
+                                training_invitations = emptyList(),
+                            )
+                            val partners = listOf(
+                                jsonObject("id" to "me", "name" to "Test member"),
+                                jsonObject("id" to "other", "name" to "Alex Rivera"),
+                            )
+                            var section by remember { mutableIntStateOf(0) }
+                            ScreenContent(
+                                "",
+                                back = {},
+                                action = { HeaderIconButton("ellipsis", "More options", filled = true) {} },
+                                horizontalPadding = 0.dp,
+                            ) {
+                                FriendProfileHeader(snapshot, "me", partner, partners, true, false, {}, {}, {})
+                                MMSectionTabs(
+                                    listOf(MMSectionTab("Activity", "activity"), MMSectionTab("Gallery", "images")),
+                                    section,
+                                    { section = it },
+                                    Modifier.padding(top = 12.dp),
+                                )
+                                if (section == 0) Column(Modifier.padding(horizontal = MMSpacing.gutterScreen, vertical = 12.dp)) {
+                                    ProfileActivityCalendar(
+                                        snapshot,
+                                        "friend",
+                                        own = false,
+                                        showTitle = false,
+                                        emptyText = "No sessions yet with you or your training partners.",
+                                    ) {}
+                                } else Text(
+                                    "No photos yet from sessions with you or your training partners.",
+                                    Modifier.fillMaxWidth().padding(32.dp),
+                                    color = MMColor.textSecondary,
+                                )
+                                Text(
+                                    "You see the sessions Tien trained in with you or your training partners.",
+                                    Modifier.fillMaxWidth().padding(32.dp),
+                                    color = MMColor.textTertiary,
+                                )
                             }
                         }
                         else -> ScreenContent("Android parity checks") {
