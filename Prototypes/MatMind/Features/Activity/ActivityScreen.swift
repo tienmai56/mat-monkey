@@ -883,9 +883,9 @@ private struct ReadyToShare: View {
         if !showsPastPrompt { return "\(session.day) \(session.month) \(session.date) · \(session.time) · \(session.gym)" }
         if !canShare { return "Your crew's post-roll memory starts here." }
         switch session.people.count {
-        case ...1: return "Add a photo and share it with your crew."
-        case 2: return "Add a photo and share it with the two of you."
-        case let n: return "Add a photo and share it with the \(n) of you."
+        case ...1: return "Wrap up your training."
+        case 2: return "Wrap up training for the two of you."
+        case let n: return "Wrap up training for the \(n) of you."
         }
     }
 
@@ -906,9 +906,20 @@ private struct ReadyToShare: View {
                     .foregroundStyle(keepsUpcomingStyle ? MMColor.ink700 : MMColor.ink200)
                     .padding(.top, 4)
                 HStack(spacing: 14) {
-                    MMButton(canShare ? "Complete & share" : "View session", variant: keepsUpcomingStyle ? .secondary : .primary,
-                             size: .sm, iconLeft: canShare ? "camera" : "calendar") {
-                        mm.go(canShare ? .complete(id: session.id) : .session(id: session.id))
+                    MMButton(canShare ? "Complete session" : "View session", variant: keepsUpcomingStyle ? .secondary : .primary,
+                             size: .sm, iconLeft: canShare ? "check" : "calendar") {
+                        if canShare {
+                            guard mm.privateReflectionsAvailable else {
+                                mm.go(.complete(id: session.id))
+                                return
+                            }
+                            Task {
+                                guard await mm.markTrainingDone(session) else { return }
+                                mm.go(.reflection(id: session.id, shareAfter: true))
+                            }
+                        } else {
+                            mm.go(.session(id: session.id))
+                        }
                     }
                     if canShare {
                         Button("Didn't train") { confirmingSkip = true }
