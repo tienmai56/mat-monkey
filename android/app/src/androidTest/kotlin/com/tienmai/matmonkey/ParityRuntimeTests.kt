@@ -203,6 +203,19 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("Choose one day.")
         screenshot("open-mat-form-ios-parity")
     }
+    fun testStatsAccountSheetShowsEditableProfileAndDismisses() {
+        launch("account")
+        tap("Settings")
+        waitFor("Account")
+        waitFor("Build my monkey")
+        waitFor("Profile photo")
+        waitFor("Username")
+        assertNull(find("Edit profile & monkey"))
+        screenshot("stats-account-sheet")
+        tap("Close account")
+        waitFor("Settings")
+        assertNull(find("Close account"))
+    }
     fun testTrainingFocusUsesOneCompactChecklistInsteadOfBreakItDownFields() {
         launch("training-focus")
         waitFor("What are we working on?")

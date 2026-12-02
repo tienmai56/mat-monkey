@@ -58,6 +58,16 @@ class ParityFixtureActivity : ComponentActivity() {
                             )
                         }
                         "open-mat-form" -> OpenMatFormParityFixture()
+                        "account" -> {
+                            var open by remember { mutableStateOf(false) }
+                            var belt by remember { mutableStateOf("blue") }
+                            TopLevelHeader("Stats", showMark = false) { HeaderIconButton("settings", "Settings", filled = true) { open = true } }
+                            if (open) AccountModal({ open = false }) {
+                                AccountProfileForm(jsonObject("name" to "Jordan", "username" to "jordan"), "Jordan", "jordan",
+                                    "Test academy", belt, 2, "member@example.test", false, emptyList(),
+                                    {}, {}, {}, {}, {}, { belt = it }, {}, {}, {})
+                            }
+                        }
                         "stats-design" -> {
                             val snapshot = SocialSnapshot(
                                 profiles = listOf(

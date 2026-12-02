@@ -1,5 +1,14 @@
 # Android sync verification
 
+## December 2 — Account sheet
+
+Android source `f04b1e9c696f066a4adaf159a4d9f5b8511abaab`, including the follow-suggestions update from `e56b7550`. The production iOS reference was `216abd25`.
+
+- Generated tokens and whitespace passed. Gradle assembled staging debug and the instrumentation APK. JVM results were 98 model, 26 network and 17 data tests, all passing. The app unit target has no source. Staging lint reported zero errors and 23 warnings.
+- On Android 10/API 29, the two targeted instrumentation tests passed on the integrated APK. The isolated profile fixture opens the production Account sheet components, checks the visible fields and dismisses to Stats. The calendar integration test inserts, updates and removes a tagged event in a temporary local calendar and preserves an unrelated event. [Runtime screenshot](images/android-account/stats-account-sheet.png).
+- Artifact `android/app/build/outputs/apk/staging/debug/app-staging-debug.apk`, SHA-256 `fab8a6762493150be5cb79dd106e2399388c43622516f26405ad6914c26b5e02`. Signature scheme v2 and 16 KB ZIP alignment passed. Certificate SHA-1 `CA:53:8A:8B:2B:3E:DD:F7:77:70:F1:AC:BE:F2:F0:C4:3B:1E:FC:C6`, SHA-256 `9E:8A:B0:6E:A8:21:5F:90:28:37:EA:BE:EE:E8:D5:A7:F1:33:96:42:4F:89:5C:EF:6B:E5:2E:F5:77:49:A6:F4`.
+- The hosted Android job failed during SDK setup, before Gradle. The checks above ran with the local SDK. Signed-in profile writes, third-party calendar delivery, phone verification, push and account deletion require staging device acceptance. Backend deployments were unnecessary.
+
 ## Current run — follow-suggestion regression at main `216abd25023c19910a444d44851e896f077819a5`
 
 The production **Train with people you know** card is now independently renderable by the Android parity fixture, so the fixture and Activity use the same composable rather than parallel markup. The regression rejects the retired vertical-profile copy, verifies the current gym-based explanation and belt treatment, caps the overall card height, and locks compact suggestions to the iOS 148 dp rail width. The stale screenshot copy (`A familiar face makes a good training partner.` / `Trains at …`) is absent from both the active source and this clean APK.

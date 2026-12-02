@@ -36,6 +36,13 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     val repository = app.sessions
     val snapshot = repository.snapshot
     val owner = repository.owner
+    internal val accountCalendar = AccountCalendar(app)
+    internal fun syncAccountCalendar(uid: String) {
+        viewModelScope.launch {
+            val data = snapshot.value?.takeIf { repository.snapshotOwner.value == uid }
+            accountCalendar.sync(uid, data) { owner.value == uid && snapshot.value === data && repository.snapshotOwner.value == uid }
+        }
+    }
     val accountCreatedAt = repository.accountCreatedAt
     val offline = repository.offline
     val busy = MutableStateFlow(false)
@@ -651,13 +658,17 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             if (value != null && repository.snapshotOwner.value == owner.value) {
                 ready.value = true
                 val uid = owner.value
+                if (uid != null) syncAccountCalendar(uid)
                 if (uid != null && quickDetailsSync?.isActive != true) {
                     quickDetailsSync = viewModelScope.launch { try { syncQuickLogDetails(value, uid) } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Keep the local recovery copy; a later snapshot or edit retries. */ } }
                 }
             }
             TrainingWidgets.update(app)
         } }
-        viewModelScope.launch { try { repository.restore() } catch (e: Exception) { handle(e) } finally { ready.value = true } }
+        viewModelScope.launch {
+            try { repository.restore() } catch (e: Exception) { handle(e) } finally { ready.value = true }
+            accountCalendar.cleanupInactive(owner.value)
+        }
     }
     fun run(action: suspend () -> Unit) {
         if (busy.value) return
@@ -730,11 +741,13 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         if (refresh) repository.refresh()
         return result
     }
-    fun signOut() = run {
+    fun signOut() = run { signOutSession() }
+    suspend fun signOutSession() {
         backgroundJobs.toList().forEach { it.cancel() }; goals.value = emptyList(); sessionGoals.value = emptyMap(); techniques.value = PrivateTechniques(); techniqueLog.value = null; undoLog.value = null; undoTraining.value = null; announcement.value = null
         val previous = owner.value
         if (previous != null) WorkManager.getInstance(app).cancelAllWorkByTag("account:$previous")
         repository.clearSession { PushCoordinator.unregister(app) }
+        accountCalendar.cleanupInactive(null)
         TrainingWidgets.update(app)
         previous?.let { withContext(Dispatchers.IO) { java.io.File(app.noBackupFilesDir, "photos/$it").deleteRecursively(); java.io.File(app.cacheDir, "private-videos/$it").deleteRecursively(); java.io.File(app.cacheDir, "camera").deleteRecursively(); java.io.File(app.cacheDir, "stories/$previous").deleteRecursively(); java.io.File(app.cacheDir, "exports/$previous").deleteRecursively() } }
         runCatching { CredentialManager.create(app).clearCredentialState(ClearCredentialStateRequest()) }
@@ -743,6 +756,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         backgroundJobs.toList().forEach { it.cancel() }; goals.value = emptyList(); sessionGoals.value = emptyMap(); techniques.value = PrivateTechniques(); techniqueLog.value = null; undoLog.value = null; undoTraining.value = null; announcement.value = null
         val previous = owner.value
         repository.clearSession(delete = true) { PushCoordinator.unregister(app) }
+        accountCalendar.cleanupInactive(null)
         if (previous != null) {
             waitlistPreferences.edit().remove(previous).apply()
             announcements.edit().apply { announcements.all.keys.filter { it.startsWith("$previous:") }.forEach { remove(it) } }.apply()

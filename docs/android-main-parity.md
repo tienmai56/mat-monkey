@@ -1,5 +1,15 @@
 # Android synchronization with main
 
+## December 2 — Stats → Account
+
+Source cutoff `216abd25023c19910a444d44851e896f077819a5`. The production iOS target compiles `Prototypes/MatMind/Features/Profile/ProfileScreen.swift`. The previous Android Stats update changed the header and tabs while its gear still navigated to the legacy Settings form.
+
+The gear now presents a scrollable white Account sheet over Stats. From the same sheet members can build or edit their monkey, change their photo, edit their name and gym, save their username independently, see their private email, and choose belt and stripes. Closing saves changed profile fields. The sheet also exposes number discovery, admin review with the waiting count, calendar sync, local export, notifications, delete confirmation and sign-out. More settings holds the Android blocked list, configured policy links and diagnostic copy.
+
+Android uses the native Calendar Provider and lets members select a writable device calendar, including a configured Google calendar. Sync follows future hosted or accepted sessions, preserves past entries, and updates or removes account-tagged events. Android push availability follows the build configuration. The signed-in photo, SMS, push and destructive account flows still require acceptance with a configured staging account.
+
+![Android Account sheet on API 29 with isolated fixture data](images/android-account/stats-account-sheet.png)
+
 ## December 2 follow-suggestion regression guard
 
 The reported Android screenshot was compared with active main `216abd25023c19910a444d44851e896f077819a5`. Its vertically stretched profile layout and exact `A familiar face makes a good training partner.` / `Trains at …` copy are not present in active source or the clean staging APK. The production card has now been extracted as one independently renderable composable shared by Activity and a deterministic fixture. A runtime regression enforces the current gym-based copy, rejects the retired copy, bounds the card height and locks compact tiles to the iOS 148 dp width.

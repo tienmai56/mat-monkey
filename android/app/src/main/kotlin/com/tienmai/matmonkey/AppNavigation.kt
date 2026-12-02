@@ -44,7 +44,6 @@ import java.time.ZoneId
 @Serializable data class GoalDetail(val id: String)
 @Serializable data object Notifications
 @Serializable data object BlockedPeople
-@Serializable data object Settings
 @Serializable data object EditMonkey
 @Serializable data class OpenMatDetail(val id: String)
 @Serializable data object OpenMats
@@ -167,7 +166,6 @@ import java.time.ZoneId
         composable<OpenMats> { OpenMatsBoardScreen(model, owner, nav) }
         composable<OpenMatForm> { entry -> OpenMatEditor(model, owner, entry.toRoute<OpenMatForm>().id, nav) }
         composable<OpenMatReview> { OpenMatReviewScreen(model, nav) }
-        composable<Settings> { SettingsScreen(model, nav) }
         composable<EditMonkey> { ProfileEditor(model, snapshot, { nav.popBackStack() }, monkeyOnly = true) }
         composable<EditProfile> { ProfileEditor(model, snapshot, onDone = { nav.popBackStack() }) }
         composable<MonthReviewStory> { entry ->
