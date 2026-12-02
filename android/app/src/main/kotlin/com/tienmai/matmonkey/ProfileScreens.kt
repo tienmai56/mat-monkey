@@ -315,7 +315,7 @@ import java.util.UUID
     val settings = !allowed && (asked || android.os.Build.VERSION.SDK_INT < 33 || PushCoordinator.allowed(context))
     AccountAction(if (settings) "Turn on in Settings" else "Enable notifications", "bell", configured) {
         if (settings) context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
-        else if (!allowed && android.os.Build.VERSION.SDK_INT >= 33) request.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        else if (!allowed) request.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         else PushCoordinator.register(context)
     }
     if (!configured) AccountHint("Push notifications are unavailable in this build. Your invitations and updates are in the app.")

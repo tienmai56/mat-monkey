@@ -665,7 +665,10 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             }
             TrainingWidgets.update(app)
         } }
-        viewModelScope.launch { try { repository.restore() } catch (e: Exception) { handle(e) } finally { ready.value = true } }
+        viewModelScope.launch {
+            try { repository.restore() } catch (e: Exception) { handle(e) } finally { ready.value = true }
+            accountCalendar.cleanupInactive(owner.value)
+        }
     }
     fun run(action: suspend () -> Unit) {
         if (busy.value) return

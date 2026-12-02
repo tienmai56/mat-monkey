@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import com.tienmai.matmonkey.model.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,7 +42,7 @@ internal class AccountCalendar(private val context: Context) {
     fun calendar(owner: String) = prefs.getLong("target:$owner", -1)
     fun hasAccess() = calendarPermissions.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
     fun select(owner: String, id: Long) {
-        prefs.edit().putLong("target:$owner", id).putBoolean("cleanup:$owner", true).apply()
+        prefs.edit { putLong("target:$owner", id); putBoolean("cleanup:$owner", true) }
     }
 
     suspend fun choices(): List<Pair<Long, String>> = withContext(Dispatchers.IO) {
@@ -92,7 +94,7 @@ internal class AccountCalendar(private val context: Context) {
                     }).build()
                 if (calendar(owner) != target || (target >= 0 && !isCurrent())) return@withLock
                 if (ops.isNotEmpty()) resolver.applyBatch(android.provider.CalendarContract.AUTHORITY, ArrayList(ops))
-                if (target < 0) prefs.edit().remove("cleanup:$owner").remove("target:$owner").apply()
+                if (target < 0) prefs.edit { remove("cleanup:$owner"); remove("target:$owner") }
                 status.value = owner to when {
                     target < 0 -> ""
                     count == 0 -> "All set. New plans will show up on your calendar."
@@ -154,7 +156,7 @@ internal class AccountCalendar(private val context: Context) {
         AccountHint("Sessions you plan or join go on your calendar, and move when plans change.")
         if (choosing && !access) {
             AccountAction("Turn on in Settings", "calendar") {
-                model.app.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${model.app.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                model.app.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${model.app.packageName}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         } else if (choosing) {
             if (calendars.isEmpty()) AccountHint("Add a writable calendar to this device, then try again.")
