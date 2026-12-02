@@ -1,5 +1,13 @@
 # Android synchronization with main
 
+## December 2 follow-suggestion regression guard
+
+The reported Android screenshot was compared with active main `216abd25023c19910a444d44851e896f077819a5`. Its vertically stretched profile layout and exact `A familiar face makes a good training partner.` / `Trains at …` copy are not present in active source or the clean staging APK. The production card has now been extracted as one independently renderable composable shared by Activity and a deterministic fixture. A runtime regression enforces the current gym-based copy, rejects the retired copy, bounds the card height and locks compact tiles to the iOS 148 dp width.
+
+Generated-token and whitespace checks pass. The Gradle baseline passes with **140 JVM tests** (97 model, 26 network, 17 data), zero failures/errors/skips; app JVM remains `NO-SOURCE`. Staging lint has zero errors and 24 warnings, both app and runtime-test APKs assemble, and the staging APK verifies with APK Signature Scheme v2 and 16 KB ZIP alignment. Its SHA-256 is `13235cf75660c5390485f85c8f8bb645c443bc34d100470f3e3fffe366e43d18`. The compiled runtime regression could not execute on this host because KVM is unavailable, ADB's managed home is read-only, and the software-emulated API 35 guest did not reach a usable Activity service.
+
+The test artifact is **Mat Monkey Staging** (`com.tienmai.matmonkey.staging.debug`). It coexists with production (`com.tienmai.matmonkey`), so testing the production launcher would continue to show an independently installed older binary.
+
 ## December 1 open-mat and training-session parity
 
 The production SwiftUI Activity suggestions, `SessionTicket`, training composer/detail, completion composer and open-mat editor were audited against pinned main `6bc76c8ddc199513b9550b03b80b6e0dab956b35`. This is an Android client correction; it reuses the existing follow, session, media and open-mat review contracts and requires no schema, migration, RPC, Storage policy, Auth setting or Edge Function change.

@@ -59,54 +59,76 @@ fun FollowSuggestions(
             model.dismissSuggestions(owner, dismissed)
             undo = null
         }
-        showsCard -> Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(MMRadius.radiusLg),
-            color = MMColor.surfaceCard,
-            shadowElevation = 2.dp,
-        ) {
-            Column(Modifier.padding(vertical = MMSpacing.space6), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(
-                    Modifier.padding(start = MMSpacing.space6, end = MMSpacing.space3),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(MMSpacing.space4),
-                ) {
-                    Column(Modifier.weight(1f).padding(top = MMSpacing.space1), verticalArrangement = Arrangement.spacedBy(MMSpacing.space2)) {
-                        Text("Train with people you know", style = MaterialTheme.typography.titleMedium, color = MMColor.textPrimary)
-                        Text(suggestionSubtitle(people), style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
-                    }
-                    IconButton({
-                        undo = dismissed
-                        dismissed = dismissed + people.map { it.person.id }
-                        model.dismissSuggestions(owner, dismissed)
-                    }, Modifier.size(MMSpacing.tapTarget)) {
-                        MMIcon("x", "Dismiss suggestions", Modifier.size(20.dp), MMColor.ink900)
-                    }
+        showsCard -> FollowSuggestionsCard(
+            people = people,
+            followed = keeping.toSet(),
+            busy = busy,
+            dismiss = {
+                undo = dismissed
+                dismissed = dismissed + people.map { it.person.id }
+                model.dismissSuggestions(owner, dismissed)
+            },
+            open = open,
+            seeAll = seeAll,
+        ) { suggestion ->
+            val id = suggestion.person.id
+            val following = id in keeping
+            model.run {
+                model.command(
+                    if (following) "set_follow" else "follow_username",
+                    if (following) jsonObject("user_id" to id, "follow" to false)
+                    else jsonObject("user_id" to id, "username" to suggestion.person.text("username")),
+                )
+            }
+            keeping = if (following) keeping - id else keeping + id
+            if (!following) scope.launch {
+                delay(1_500)
+                keeping = keeping - id
+            }
+        }
+    }
+}
+
+/** Production presentation kept independently renderable for visual regression fixtures. */
+@Composable
+fun FollowSuggestionsCard(
+    people: List<FollowSuggestion>,
+    followed: Set<String>,
+    busy: Boolean,
+    dismiss: () -> Unit,
+    open: (String) -> Unit,
+    seeAll: () -> Unit,
+    follow: (FollowSuggestion) -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Follow suggestions card" },
+        shape = RoundedCornerShape(MMRadius.radiusLg),
+        color = MMColor.surfaceCard,
+        shadowElevation = 2.dp,
+    ) {
+        Column(Modifier.padding(vertical = MMSpacing.space6), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(
+                Modifier.padding(start = MMSpacing.space6, end = MMSpacing.space3),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(MMSpacing.space4),
+            ) {
+                Column(Modifier.weight(1f).padding(top = MMSpacing.space1), verticalArrangement = Arrangement.spacedBy(MMSpacing.space2)) {
+                    Text("Train with people you know", style = MaterialTheme.typography.titleMedium, color = MMColor.textPrimary)
+                    Text(suggestionSubtitle(people), style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
                 }
-                SuggestionRows(
-                    people = people.take(8),
-                    followed = keeping.toSet(),
-                    busy = busy,
-                    compact = true,
-                    open = open,
-                    seeAll = seeAll.takeIf { people.size > 8 },
-                ) { suggestion ->
-                    val id = suggestion.person.id
-                    val following = id in keeping
-                    model.run {
-                        model.command(
-                            if (following) "set_follow" else "follow_username",
-                            if (following) jsonObject("user_id" to id, "follow" to false)
-                            else jsonObject("user_id" to id, "username" to suggestion.person.text("username")),
-                        )
-                    }
-                    keeping = if (following) keeping - id else keeping + id
-                    if (!following) scope.launch {
-                        delay(1_500)
-                        keeping = keeping - id
-                    }
+                IconButton(dismiss, Modifier.size(MMSpacing.tapTarget)) {
+                    MMIcon("x", "Dismiss suggestions", Modifier.size(20.dp), MMColor.ink900)
                 }
             }
+            SuggestionRows(
+                people = people.take(8),
+                followed = followed,
+                busy = busy,
+                compact = true,
+                open = open,
+                seeAll = seeAll.takeIf { people.size > 8 },
+                follow = follow,
+            )
         }
     }
 }
@@ -149,7 +171,8 @@ fun SuggestionRows(
         val person = suggestion.person
         val isFollowing = person.id in followed
         Surface(
-            modifier = Modifier.width(if (compact) 148.dp else 260.dp).heightIn(min = 232.dp),
+            modifier = Modifier.width(if (compact) 148.dp else 260.dp).heightIn(min = 232.dp)
+                .semantics { contentDescription = "Follow suggestion ${person.text("name")}" },
             shape = RoundedCornerShape(MMRadius.radiusLg),
             color = MMColor.bgApp,
             tonalElevation = 0.dp,

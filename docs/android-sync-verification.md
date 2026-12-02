@@ -1,5 +1,30 @@
 # Android sync verification
 
+## Current run — follow-suggestion regression at main `216abd25023c19910a444d44851e896f077819a5`
+
+The production **Train with people you know** card is now independently renderable by the Android parity fixture, so the fixture and Activity use the same composable rather than parallel markup. The regression rejects the retired vertical-profile copy, verifies the current gym-based explanation and belt treatment, caps the overall card height, and locks compact suggestions to the iOS 148 dp rail width. The stale screenshot copy (`A familiar face makes a good training partner.` / `Trains at …`) is absent from both the active source and this clean APK.
+
+This remains an Android client-only presentation correction. It changes no schema, migration, RPC/command, Storage policy, Auth setting or Edge Function. The supplied staging APK has application ID `com.tienmai.matmonkey.staging.debug` and installs beside the production `com.tienmai.matmonkey` app.
+
+| Check | Result |
+| --- | --- |
+| Generated tokens / whitespace | Passed |
+| Model / network / data JVM | 97 / 26 / 17 passed; **140 total**, zero failures/errors/skips |
+| App JVM | `NO-SOURCE`; excluded from executed counts |
+| Staging Kotlin + Android runtime-test compilation | Passed; three existing legacy-runner deprecation warnings |
+| Lint | Zero errors; 24 warnings |
+| Staging app + isolated UI-test APK | Assembled from a clean build |
+| APK signature / 16 KB ZIP alignment | Passed; APK Signature Scheme v2 |
+| Runtime execution | Not run: this host has no KVM, and its managed ADB home is read-only; the software-emulated API 35 guest did not reach a usable Activity service |
+
+APK: `android/app/build/outputs/apk/staging/debug/app-staging-debug.apk`, 57,773,636 bytes.
+
+- APK SHA-256: `13235cf75660c5390485f85c8f8bb645c443bc34d100470f3e3fffe366e43d18`
+- Signing SHA-1: `1C:68:56:C9:31:C6:67:11:F4:DF:1F:EC:3C:E0:3A:D4:11:62:A5:5E`
+- Signing SHA-256: `A5:F3:23:F8:66:FF:53:FA:4D:8A:3D:74:0E:E2:1F:B2:AF:33:02:E9:1F:CF:F3:45:B6:6C:70:99:06:65:A5:87`
+
+Final device acceptance should launch **Mat Monkey Staging**, verify a one-person and multi-person horizontal rail at normal/large text, and confirm that the dismiss, Follow/Following, delayed removal, Undo and See all interactions still work.
+
 ## Current run — iOS/main baseline `a3e5f000830f1711ebe5eb38871d9204388ba8c4`
 
 Android's **Add an open mat** and **Fix your open mat** flow now matches the production SwiftUI structure and behavior: a centered close header, home-gym/city prefill, venue-to-city resolution, the next Saturday default, weekly/one-off scheduling, iOS time presets, style tabs, the icon amenity grid, optional description, sticky review action, reviewer-feedback sheet, and sent confirmation. The shared form, tab, navigation and gym-search controls also expose the enabled state and accessibility labels required by the flow.
