@@ -61,6 +61,12 @@ struct SocialRow: Codable, Identifiable, Equatable {
     init(from decoder: Decoder) throws { values = try decoder.singleValueContainer().decode([String: ArchiveValue].self) }
     func encode(to encoder: Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(values) }
     func text(_ key: String) -> String { values[key]?.string ?? "" }
+    /// Match feed_page's (published_at, id) descending cursor, including ties.
+    static func newestPostFirst(_ first: SocialRow, _ second: SocialRow) -> Bool {
+        let a = first.date("published_at") ?? .distantPast
+        let b = second.date("published_at") ?? .distantPast
+        return a == b ? first.id > second.id : a > b
+    }
     func flag(_ key: String) -> Bool { values[key] == .bool(true) }
     func number(_ key: String) -> Int { if case .number(let n) = values[key] { return Int(n) }; return 0 }
     func date(_ key: String) -> Date? {

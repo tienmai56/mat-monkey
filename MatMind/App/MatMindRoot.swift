@@ -514,7 +514,7 @@ final class LiveMatMindRuntime: AppRuntime {
             !personalSessionIDs.contains(row.id) && (row.date("starts_at") ?? .distantPast) > now &&
             !model.attendees(row.id).contains { $0.text("user_id") == userID }
         }.map(sessionValue)
-        ui.posts = model.snapshot.posts.filter { $0.text("deleted_at").isEmpty && !deletingPosts.contains($0.id) }.map { row in
+        ui.posts = model.snapshot.posts.filter { $0.text("deleted_at").isEmpty && !deletingPosts.contains($0.id) }.sorted(by: SocialRow.newestPostFirst).map { row in
             let date = row.date("occurred_at") ?? Date()
             return Post(id: row.id, organizer: localID(row.text("author")), title: row.text("title"), gym: row.text("venue"),
                         date: dateText(date, "EEE, MMM d"), ago: RelativeDateTimeFormatter().localizedString(for: row.date("published_at") ?? date, relativeTo: Date()),
@@ -982,6 +982,14 @@ final class LiveMatMindRuntime: AppRuntime {
                            cloudID: row.id, createdAt: row.date("created_at"))
         } + unmatched
     }
+    /// A deliberate pull must read after the gesture, rather than joining a
+    /// background snapshot that may predate a friend's latest publication.
+    func refreshActivity() async {
+        await model.refresh(force: true)
+        sync()
+        await loadPhotos()
+    }
+
     func perform(_ operation: String, _ payload: [String: Any]) async -> Bool {
         if operation == "add_comment", let id = payload["post_id"] as? String, let body = payload["body"] as? String {
             let saved = await model.addComment(postID: id, body: body)

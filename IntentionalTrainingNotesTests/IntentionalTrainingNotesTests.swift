@@ -3648,6 +3648,58 @@ final class BackendSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testActivityPullFetchesNewPostsInsteadOfJoiningOlderBackgroundRead() async throws {
+        let started = expectation(description: "Background snapshot started before publication")
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(), snapshotStarted: started, holdSnapshots: true)
+        let fresh = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
+        let (client, _) = try makeClient(credential: fresh, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        model.userID = "owner"
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
+        let background = Task { await model.refresh() }
+        await fulfillment(of: [started], timeout: 5)
+        let newPost = SocialRow(values: ["id": .string("new-memory"), "author": .string("owner"),
+            "published_at": .string("2026-12-02T10:00:00Z"), "occurred_at": .string("2026-11-28T12:00:00Z")])
+        await fixture.setSnapshotPosts([newPost])
+        let finished = expectation(description: "Pull fetched publication without waiting for background read")
+        let pull = Task { await runtime.refreshActivity(); finished.fulfill() }
+        await fulfillment(of: [finished], timeout: 5)
+        await fixture.releaseSnapshots()
+        await pull.value
+        await background.value
+        runtime.sync()
+
+        XCTAssertNil(model.error)
+        XCTAssertFalse(model.busy)
+        XCTAssertEqual(ui.feedPosts.map(\.id), ["new-memory"], "An older response cannot hide a newly fetched memory")
+        let requests = await fixture.requests
+        XCTAssertEqual(requests.filter { $0.url?.path == "/rest/v1/rpc/snapshot" }.count, 2)
+    }
+
+    @MainActor
+    func testActivityOrdersByPublicationEvenAfterHydrationOrReorderedSnapshot() throws {
+        let model = SocialAppModel()
+        model.userID = "owner"
+        func post(_ id: String, published: String, occurred: String) -> SocialRow {
+            SocialRow(values: ["id": .string(id), "author": .string("owner"),
+                "published_at": .string(published), "occurred_at": .string(occurred)])
+        }
+        let older = post("old", published: "2026-12-01T12:00:00Z", occurred: "2026-12-01T12:00:00Z")
+        let latest = post("z", published: "2026-12-02T10:00:00Z", occurred: "2026-11-28T12:00:00Z")
+        let tied = post("a", published: "2026-12-02T10:00:00.000Z", occurred: "2026-12-02T09:00:00Z")
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
+        for rows in [[older, tied, latest], [latest, older, tied], [tied, latest, older]] {
+            model.snapshot.posts = rows
+            runtime.sync()
+            XCTAssertEqual(ui.feedPosts.map(\.id), ["z", "a", "old"])
+            XCTAssertEqual(rows.sorted(by: SocialRow.newestPostFirst).last?.id, "old", "Pagination uses publication order too")
+        }
+        XCTAssertEqual(ui.feedPosts.first?.occurredAt, latest.date("occurred_at"), "Display the training date independently of posting order")
+    }
+
+    @MainActor
     func testSavingProfileReplacesAnOlderRefresh() async throws {
         let started = expectation(description: "Pre-save snapshot started")
         let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(), snapshotStarted: started, holdSnapshots: true)
@@ -4224,6 +4276,8 @@ private actor BackendHTTPFixture {
     let snapshotStarted: XCTestExpectation?
     private var holdSnapshots: Bool
     private var snapshotWaiters: [CheckedContinuation<Void, Never>] = []
+    private var snapshotPosts: [SocialRow] = []
+    func setSnapshotPosts(_ posts: [SocialRow]) { snapshotPosts = posts }
     private var profileSaved = false
     private let likeStarted: XCTestExpectation?
     private let likeStatus: Int
@@ -4418,6 +4472,7 @@ private actor BackendHTTPFixture {
         }
         if request.url?.path == "/rest/v1/rpc/snapshot" {
             var snapshot = SocialSnapshot(server_time: profileSaved ? "profile-saved" : "snapshot-loaded")
+            snapshot.posts = snapshotPosts
             snapshot.likes = likedPosts.map { SocialRow(values: ["post_id": .string($0), "user_id": .string("owner")]) }
             if profileSaved {
                 snapshot.profiles = try JSONDecoder().decode([SocialRow].self, from: Data(#"[{"id":"owner","name":"Alex"}]"#.utf8))

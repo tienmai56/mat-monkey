@@ -15,7 +15,9 @@ struct ActivityScreen: View {
         let prompt = mm.quickTrainingLogEnabled ? nil : mm.activityPrompt(at: now)
         let openSessions = mm.openCrewSessions(at: now)
         let plans = mm.activityPlans(at: now)
-        return MMScreen(tabPadding: true, lazyContent: true) {
+        return MMScreen(tabPadding: true, lazyContent: true, onRefresh: {
+            await mm.runtime?.refreshActivity()
+        }) {
             MMHeader(title: "Activity", large: true, leading: {
                 MMHeaderMark()
                     .onLongPressGesture { if !mm.isLive { mm.showDemoPanel = true } }

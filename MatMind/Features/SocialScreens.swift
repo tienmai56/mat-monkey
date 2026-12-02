@@ -7,13 +7,13 @@ struct SocialActivityScreen: View {
         ScrollView {
             LazyVStack(spacing:16) {
                 if app.snapshot.posts.isEmpty { ContentUnavailableView("Train together. Share the memory.",systemImage:"photo.on.rectangle",description:Text("Completed sessions shared by your friends appear here.")) }
-                ForEach(app.snapshot.posts.sorted { $0.text("published_at") > $1.text("published_at") }) { post in NavigationLink { SocialPostScreen(postID:post.id) } label: { SocialPostCard(post:post) }.buttonStyle(.plain) }
+                ForEach(app.snapshot.posts.sorted(by: SocialRow.newestPostFirst)) { post in NavigationLink { SocialPostScreen(postID:post.id) } label: { SocialPostCard(post:post) }.buttonStyle(.plain) }
                 if app.moreFeed && !app.snapshot.posts.isEmpty { Button("Load more") { Task { await app.loadMoreFeed() } }.disabled(app.busy) }
             }.padding()
         }
         .background(MMColor.bgApp).navigationTitle("mat monkey.")
         .toolbar { NavigationLink { SocialNotificationsScreen() } label: { Image(systemName:"bell") }.accessibilityLabel("Notifications") }
-        .refreshable { await app.refresh() }
+        .refreshable { await app.refresh(force: true) }
     }
 }
 struct SocialPostCard: View {

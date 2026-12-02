@@ -1,5 +1,7 @@
 # Mat Monkey iOS
 
+**Activity refresh:** pull down from the top of Activity to fetch a fresh snapshot, including on short feeds. A manual pull replaces an older background read. Memories stay newest-published first after detail loads and pagination; the date shown on a post still describes when training happened. This client fix requires a new iOS build. Regression tests cover a publication during a pending background read and stable ordering with backdated sessions and equal publication times.
+
 In **Training → Past**, organizers can open a planned session and tap the trash icon to **Delete session**. Confirmation removes only that session from everyone's schedule; other recurring dates stay saved. Details close only after a successful save, and failures can be retried. Completed sessions keep their existing deletion flow. This client change requires a new iOS build.
 
 **Delete completed training:** hosts can tap the trash icon in completed session details and confirm permanent deletion for everyone. The session, shared memory, all participant media records, comments, likes, invitations and streak credits are removed; stored files are queued for retryable cleanup. Requires the new migration, updated notification worker and a new iOS build. See [completed-session deletion](docs/completed-session-deletion.md).
