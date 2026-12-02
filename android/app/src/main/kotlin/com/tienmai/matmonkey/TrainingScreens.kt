@@ -2,7 +2,6 @@ package com.tienmai.matmonkey
 
 import android.content.Context
 import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -357,7 +356,7 @@ private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, or
         ?: "plan"
     var raw by rememberSaveable { mutableStateOf(wireJson.encodeToString(PlanDraft.serializer(), initial)) }
     var loaded by remember { mutableStateOf(false) }
-    val draft = remember(raw) { wireJson.decodeFromString<PlanDraft>(raw) }
+    val draft = remember(raw, editing?.id) { wireJson.decodeFromString<PlanDraft>(raw).let { if (editing != null) it.singleSessionEdit() else it } }
     fun update(value: PlanDraft, force: Boolean = false) { if (!draft.locked || force) raw = wireJson.encodeToString(PlanDraft.serializer(), value) }
     val context = LocalContext.current
     val busy by model.busy.collectAsStateWithLifecycle()
@@ -375,8 +374,8 @@ private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, or
         return
     }
     val createTitle = when {
-        draft.locked -> "Retry remaining sessions"
         editing != null -> "Save training"
+        draft.locked -> "Retry remaining sessions"
         draft.past -> "Next: add a photo"
         draft.intervalWeeks > 0 -> if (draft.invited.isEmpty()) "Create recurring training" else "Send recurring invites to ${draft.invited.size}"
         draft.dates.size > 1 && draft.invited.isEmpty() -> "Create ${draft.dates.size} sessions"
@@ -431,7 +430,7 @@ private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, or
         footer = {
             Surface(color = MMColor.bgApp) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = MMSpacing.gutterScreen, vertical = MMSpacing.space5), verticalArrangement = Arrangement.spacedBy(MMSpacing.space3)) {
-                    if (draft.locked) Text(if (draft.originalSaved) "Session updated. Retry to save any remaining additional sessions." else "Your schedule is saved for retry. Completed sessions will not be created again.", style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
+                    if (draft.locked) Text(if (editing != null) "Your changes are saved for retry. Tap Save training to finish." else "Your schedule is saved for retry. Completed sessions will not be created again.", style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
                     MMButton(createTitle, ::submit, Modifier.fillMaxWidth(), enabled = canSubmit)
                 }
             }
@@ -454,25 +453,6 @@ private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, or
         SessionTimeChoices(draft.time, !draft.locked, latest) { update(draft.copy(time = it)) }
         if (editing == null && !draft.past) RepeatRow(draft.intervalWeeks, draft.endsOn, draft.dates.firstOrNull() ?: draft.date, draft.time, !draft.locked) { weeks, end ->
             update(draft.repeating(weeks).copy(endsOn = end))
-        }
-        if (editing != null) {
-            draft.additional.forEach { extra -> key(extra.id) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Additional session", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                    IconButton({ update(draft.copy(additional = draft.additional.filterNot { it.id == extra.id })) }, enabled = !draft.locked) { MMIcon("x", "Remove time") }
-                }
-                SessionCalendar(setOf(extra.date), false, !draft.locked, editingDate = initial.date) { days ->
-                    update(draft.copy(additional = draft.additional.map { if (it.id == extra.id) it.copy(date = days.single()) else it }))
-                }
-                SessionTimeChoices(extra.time, !draft.locked) { time -> update(draft.copy(additional = draft.additional.map { if (it.id == extra.id) it.copy(time = time) else it })) }
-            } }
-            MMButton("Add another time", {
-                val last = draft.additional.lastOrNull()?.let { LocalDateTime.of(LocalDate.parse(it.date), LocalTime.parse(it.time)) }
-                    ?: LocalDateTime.of(LocalDate.parse(draft.dates.firstOrNull() ?: draft.date), LocalTime.parse(draft.time))
-                val next = last.plusHours(1)
-                update(draft.copy(additional = draft.additional + ExtraSessionTime(date = next.toLocalDate().toString(), time = next.toLocalTime().toString())))
-            }, primary = false, enabled = !draft.locked)
-            Text("The first time updates this session. Each added time creates a separate session with the same details and guest list.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
         }
         Text("Location", style = MaterialTheme.typography.titleSmall)
         GymSearchField(draft.gym, { update(draft.copy(gym = it)) }, snapshot.profiles.map { it.text("gym") }.filter(String::isNotBlank).distinct(), "Gym or venue")
