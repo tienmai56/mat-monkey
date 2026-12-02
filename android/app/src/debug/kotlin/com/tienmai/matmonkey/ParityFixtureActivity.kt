@@ -207,6 +207,28 @@ class ParityFixtureActivity : ComponentActivity() {
                                     compact = true,
                                 ) { followed = if (it.person.id in followed) followed - it.person.id else followed + it.person.id }
                             }
+                            "suggestions-card" -> {
+                                val suggestion = FollowSuggestion(
+                                    jsonObject(
+                                        "id" to "tien",
+                                        "name" to "tien",
+                                        "username" to "tien",
+                                        "gym" to "Ralph Gracie Jiu Jitsu",
+                                        "belt" to "blue",
+                                        "monkey" to "happy.sky-700.tuft",
+                                    ),
+                                    "At Ralph Gracie Jiu Jitsu",
+                                )
+                                var followed by remember { mutableStateOf(emptySet<String>()) }
+                                FollowSuggestionsCard(
+                                    people = listOf(suggestion),
+                                    followed = followed,
+                                    busy = false,
+                                    dismiss = {},
+                                    open = {},
+                                    seeAll = {},
+                                ) { followed = if (it.person.id in followed) followed - it.person.id else followed + it.person.id }
+                            }
                             "session-ticket" -> SessionTicket(
                                 session = jsonObject(
                                     "id" to "ticket",

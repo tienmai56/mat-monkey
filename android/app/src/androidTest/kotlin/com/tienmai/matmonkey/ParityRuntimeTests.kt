@@ -344,6 +344,22 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         tap("Following Test partner")
         waitFor("Follow Test partner")
     }
+    fun testSuggestionCardUsesTheCompactIOSRail() {
+        launch("suggestions-card")
+        waitFor("Train with people you know")
+        waitFor("Teammates at Ralph Gracie Jiu Jitsu you don't follow yet.")
+        waitFor("At Ralph Gracie Jiu Jitsu")
+        waitFor("Blue belt")
+        waitFor("Follow tien")
+        assertNull(find("A familiar face makes a good training partner."))
+        assertNull(find("Trains at Ralph Gracie Jiu Jitsu"))
+        val density = instrumentation.targetContext.resources.displayMetrics.density
+        val card = android.graphics.Rect().also { waitFor("Follow suggestions card").getBoundsInScreen(it) }
+        val tile = android.graphics.Rect().also { waitFor("Follow suggestion tien").getBoundsInScreen(it) }
+        assertTrue("Suggestion card must stay compact", card.height() <= (400 * density).toInt())
+        assertTrue("Suggestion tile must keep the iOS 148dp width", tile.width() in (140 * density).toInt()..(156 * density).toInt())
+        screenshot("follow-suggestions-ios-parity")
+    }
     fun testSessionTicketUsesTheIOSTearOffHierarchy() {
         launch("session-ticket")
         waitFor("Saturday open mat")
