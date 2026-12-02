@@ -725,8 +725,8 @@ final class IntentionalTrainingNotesTests: XCTestCase {
             accepted.set("me", .going)
             return accepted
         }
-        XCTAssertTrue(ui.pendingTrainingInvitations.isEmpty,
-                      "A stale occurrence-level invite cannot survive a series acceptance")
+        XCTAssertEqual(ui.pendingTrainingInvitations.map(\.id), ["one-off"],
+                       "Series acceptance removes its stale occurrences while keeping unrelated invitations")
         XCTAssertEqual(ui.joinedInvitations(at: now).map(\.id), ["repeat-0"],
                        "Accepting the series keeps one invitation entry while all dates are joined")
     }
