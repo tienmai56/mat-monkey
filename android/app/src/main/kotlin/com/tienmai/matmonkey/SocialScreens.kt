@@ -174,9 +174,43 @@ private fun JsonObject.commentIdentity() = text("client_id").ifBlank { id }
         if (comments.isEmpty()) Text("Say something kind about the rolls.", color = MMColor.textTertiary)
 
     }
-    if (edit) AlertDialog(onDismissRequest = { edit = false }, title = { Text("Edit caption") }, text = { MMInput(caption, { caption = it }, "How were the rolls?", Modifier.heightIn(min = 180.dp), singleLine = false) }, confirmButton = { TextButton({ model.run { val post = snapshot.posts.first { it.id == id }; model.command("edit_post", jsonObject("post_id" to id, "version" to post.number("version"), "caption" to caption)); edit = false; model.message.value = "Caption saved" } }, enabled = caption.length <= 4000) { Text("Save caption") } }, dismissButton = { TextButton({ edit = false }) { Text("Cancel") } })
-    if (report) AlertDialog(onDismissRequest = { report = false }, title = { Text("Report this memory") }, text = { MMInput(reason, { reason = it }, "What should be reviewed?", singleLine = false) }, confirmButton = { TextButton({ report = false; model.run { model.command("report_post", jsonObject("post_id" to id, "reason" to reason)); model.message.value = "Report sent. Thank you for looking out for your crew." } }, enabled = reason.isNotBlank() && reason.length <= 2000) { Text("Send report") } }, dismissButton = { TextButton({ report = false }) { Text("Cancel") } })
-    if (delete) AlertDialog(onDismissRequest = { delete = false }, title = { Text("Delete this memory?") }, text = { Text("This removes it from Activity for everyone.") }, confirmButton = { TextButton({ delete = false; model.run { val post = snapshot.posts.first { it.id == id }; model.command("delete_post", jsonObject("post_id" to id, "version" to post.number("version"))); nav.popBackStack() } }) { Text("Delete memory") } }, dismissButton = { TextButton({ delete = false }) { Text("Keep memory") } })
+    if (edit) MMSheet(onDismissRequest = { if (!busy) edit = false }) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 34.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            MMDialogHeader("Edit caption", onClose = { if (!busy) edit = false })
+            MMInput(caption, { caption = it }, "How were the rolls?", Modifier.heightIn(min = 180.dp), singleLine = false)
+            MMDialogAction("Save caption", {
+                model.run(onSuccess = { edit = false; model.message.value = "Caption saved" }) {
+                    val post = snapshot.posts.first { it.id == id }
+                    model.command("edit_post", jsonObject("post_id" to id, "version" to post.number("version"), "caption" to caption))
+                }
+            }, Modifier.fillMaxWidth(), MMDialogActionStyle.Primary, caption.length <= 4000 && !busy)
+        }
+    }
+    if (report) MMSheet(onDismissRequest = { if (!busy) report = false }) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 34.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            MMDialogHeader("Report this memory", onClose = { if (!busy) report = false })
+            MMInput(reason, { reason = it }, "What should be reviewed?", singleLine = false)
+            MMDialogAction("Send report", {
+                model.run(onSuccess = { report = false; model.message.value = "Report sent. Thank you for looking out for your crew." }) {
+                    model.command("report_post", jsonObject("post_id" to id, "reason" to reason))
+                }
+            }, Modifier.fillMaxWidth(), MMDialogActionStyle.Primary, reason.isNotBlank() && reason.length <= 2000 && !busy)
+        }
+    }
+    if (delete) MMConfirmationSheet(
+        title = "Delete this memory?",
+        message = "It disappears from every profile. Training attendance and streak credit remain.",
+        confirmTitle = "Delete memory",
+        dismissTitle = "Keep memory",
+        onConfirm = {
+            model.run(onSuccess = { delete = false; nav.popBackStack() }) {
+                val post = snapshot.posts.first { it.id == id }
+                model.command("delete_post", jsonObject("post_id" to id, "version" to post.number("version")))
+            }
+        },
+        onDismissRequest = { if (!busy) delete = false },
+        confirmEnabled = !busy,
+    )
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun FriendScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, id: String, nav: NavHostController) {
@@ -264,34 +298,30 @@ private fun JsonObject.commentIdentity() = text("client_id").ifBlank { id }
             textAlign = TextAlign.Center,
         )
     }
-    if (confirmUnfollow) ModalBottomSheet(onDismissRequest = { confirmUnfollow = false }, containerColor = MMColor.bgApp) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = MMSpacing.gutterScreen).padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("Unfollow ${person?.text("name")?.substringBefore(' ').orEmpty()}?", style = MaterialTheme.typography.titleLarge)
-            Text(
-                "This removes your training-partner connection for both of you. You can connect again through your partners or a QR code.",
-                color = MMColor.textSecondary,
-            )
-            Button(
-                onClick = {
-                    confirmUnfollow = false
-                    model.run { model.command("set_follow", jsonObject("user_id" to id, "follow" to false)) }
-                },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                enabled = !busy,
-                shape = RoundedCornerShape(MMRadius.radiusPill),
-                colors = ButtonDefaults.buttonColors(containerColor = MMColor.danger500, contentColor = MMColor.white),
-            ) { MMIcon("user-minus", null, Modifier.size(18.dp), MMColor.white); Spacer(Modifier.width(8.dp)); Text("Unfollow") }
-            MMButton("Keep following", { confirmUnfollow = false }, Modifier.fillMaxWidth(), primary = false)
-        }
-    }
-    if (block) AlertDialog(
-        onDismissRequest = { block = false },
-        title = { Text("Block ${person?.text("name")?.substringBefore(' ').orEmpty()}?") },
-        confirmButton = { TextButton({ block = false; model.run { model.command("block_user", jsonObject("user_id" to id)); nav.popBackStack() } }) { Text("Block user", color = MMColor.danger500) } },
-        dismissButton = { TextButton({ block = false }) { Text("Cancel") } },
+    if (confirmUnfollow) MMConfirmationSheet(
+        title = "Unfollow ${person?.text("name")?.substringBefore(' ').orEmpty()}?",
+        message = "This removes your training-partner connection for both of you. You can connect again through your partners or a QR code.",
+        confirmTitle = "Unfollow",
+        dismissTitle = "Keep following",
+        onConfirm = {
+            model.run(onSuccess = { confirmUnfollow = false }) {
+                model.command("set_follow", jsonObject("user_id" to id, "follow" to false))
+            }
+        },
+        onDismissRequest = { if (!busy) confirmUnfollow = false },
+        confirmEnabled = !busy,
+    )
+    if (block) MMConfirmationSheet(
+        title = "Block ${person?.text("name")?.substringBefore(' ').orEmpty()}?",
+        confirmTitle = "Block user",
+        dismissTitle = "Cancel",
+        onConfirm = {
+            model.run(onSuccess = { block = false; nav.popBackStack() }) {
+                model.command("block_user", jsonObject("user_id" to id))
+            }
+        },
+        onDismissRequest = { if (!busy) block = false },
+        confirmEnabled = !busy,
     )
 }
 

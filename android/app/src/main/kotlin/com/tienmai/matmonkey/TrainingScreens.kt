@@ -197,6 +197,7 @@ private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, or
     var past by rememberSaveable { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<JsonObject?>(null) }
     var preparingShareID by remember { mutableStateOf<String?>(null) }
+    val busy by model.busy.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val prepareIDs = snapshot.sessions.filter {
@@ -293,13 +294,33 @@ private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, or
             }
         }
     }
-    deleting?.let { session -> AlertDialog(
-        onDismissRequest = { deleting = null },
-        title = { Text("Delete ${session.text("title").ifBlank { "this session" }}?") },
-        text = { Text("This planned session comes off everyone's schedule. Other sessions in a repeat schedule stay saved.") },
-        confirmButton = { TextButton({ deleting = null; model.run { model.command("cancel_session", jsonObject("session_id" to session.id)) } }) { Text("Delete session", color = MMColor.danger500) } },
-        dismissButton = { TextButton({ deleting = null }) { Text("Keep session") } },
-    ) }
+    deleting?.let { session ->
+        val hasOthers = snapshot.participants.any { it.text("session_id") == session.id && it.text("user_id") != owner }
+        val series = session.text("series_id").takeIf(String::isNotBlank)
+        MMConfirmationSheet(
+            title = "Delete ${session.text("title").ifBlank { "this session" }}?",
+            message = if (series != null) {
+                "Delete just this session, or stop every future training in this repeat schedule. Past training stays saved."
+            } else if (hasOthers) "It comes off everyone's schedule." else "It comes off your schedule.",
+            confirmTitle = "Delete session",
+            dismissTitle = "Keep it",
+            onConfirm = {
+                model.run(onSuccess = { deleting = null }) {
+                    model.command("cancel_session", jsonObject("session_id" to session.id))
+                }
+            },
+            onDismissRequest = { if (!busy) deleting = null },
+            confirmEnabled = !busy,
+            extraDestructiveTitle = series?.let { "Stop all future repeats" },
+            onExtraDestructive = series?.let { seriesID ->
+                {
+                    model.run(onSuccess = { deleting = null; model.message.value = "Future repeats stopped." }) {
+                        model.command("stop_recurring_session", jsonObject("series_id" to seriesID))
+                    }
+                }
+            },
+        )
+    }
 }
 @Composable fun CreateScreen(
     model: MatMonkeyViewModel,
@@ -597,22 +618,20 @@ internal fun FocusEditor(items: List<TrainingFocus>, allowsCompletion: Boolean, 
             Text("Name each focus, or remove the blank one.", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
         }
     }
-    if (removeID != null) ModalBottomSheet(
-        onDismissRequest = { removeID = null },
-        containerColor = MMColor.surfaceCard,
-        shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl),
-    ) {
-        Column(Modifier.padding(MMSpacing.space8), verticalArrangement = Arrangement.spacedBy(MMSpacing.space6)) {
-            val focus = items.firstOrNull { it.id == removeID }
-            Text("Remove ${focus?.title?.ifBlank { "this focus" } ?: "this focus"}?", style = MaterialTheme.typography.headlineMedium)
-            Text("Its description and details go with it.", color = MMColor.textSecondary)
-            MMButton("Remove focus", {
-                val remaining = items.filterNot { it.id == removeID }
+    removeID?.let { target ->
+        val focus = items.firstOrNull { it.id == target }
+        MMConfirmationSheet(
+            title = "Remove ${focus?.title?.ifBlank { "this focus" } ?: "this focus"}?",
+            message = "Its description and details go with it.",
+            confirmTitle = "Remove focus",
+            dismissTitle = "Keep focus",
+            onConfirm = {
+                val remaining = items.filterNot { it.id == target }
                 onChange(if (remaining.isEmpty()) listOf(TrainingFocus()) else remaining)
                 removeID = null
-            }, Modifier.fillMaxWidth())
-            MMButton("Keep focus", { removeID = null }, Modifier.fillMaxWidth(), primary = false)
-        }
+            },
+            onDismissRequest = { removeID = null },
+        )
     }
 }
 
@@ -766,7 +785,7 @@ private fun CompactFocusField(
 
     if (addPeople && displayed != null) {
         val addable = snapshot.inviteeIDs(owner).filter { id -> participants.none { it.text("user_id") == id } }
-        ModalBottomSheet(onDismissRequest = { addPeople = false }, containerColor = MMColor.bgApp, shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl)) {
+        MMSheet(onDismissRequest = { addPeople = false }) {
             Column(Modifier.fillMaxWidth().padding(MMSpacing.space7), verticalArrangement = Arrangement.spacedBy(MMSpacing.space5)) {
                 Text("Add people", style = MaterialTheme.typography.headlineMedium)
                 Text("They're added straight to the session.", color = MMColor.textSecondary)
@@ -786,7 +805,7 @@ private fun CompactFocusField(
         }
     }
 
-    if (showDecline) ModalBottomSheet(onDismissRequest = { showDecline = false }, containerColor = MMColor.bgApp, shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl)) {
+    if (showDecline) MMSheet(onDismissRequest = { showDecline = false }) {
         Column(Modifier.fillMaxWidth().padding(MMSpacing.space7), verticalArrangement = Arrangement.spacedBy(MMSpacing.space5)) {
             Text("Note for $hostName", style = MaterialTheme.typography.headlineMedium)
             MMInput(declineNote, { declineNote = it.take(200) }, "Anything $hostName should know?", Modifier.heightIn(min = 112.dp), singleLine = false)
@@ -812,12 +831,28 @@ private fun CompactFocusField(
         }
     }
 
-    if (delete && displayed != null) AlertDialog(
-        onDismissRequest = { delete = false },
-        title = { Text(if (completed) "Delete completed session?" else "Delete planned session?") },
-        text = { Text(if (completed) "This permanently deletes the session and everyone's photos, videos, comments and shared memory. It also removes this session from training history and streaks. This can't be undone." else "This planned session comes off everyone's schedule. Other sessions in a repeat schedule stay saved.") },
-        confirmButton = { TextButton({ delete = false; model.run { model.command(if (completed) "delete_completed_session" else "cancel_session", jsonObject("session_id" to id)); nav.popBackStack() } }) { Text("Delete session", color = MMColor.danger500) } },
-        dismissButton = { TextButton({ delete = false }) { Text("Keep session") } },
+    if (delete && displayed != null) MMConfirmationSheet(
+        title = if (completed) "Delete completed session?" else "Delete planned session?",
+        message = if (completed) {
+            "This permanently deletes the session and everyone's photos, videos, comments and shared memory. It also removes this session from training history and streaks. This can't be undone."
+        } else if (participants.any { it.text("user_id") != owner }) {
+            "This planned session comes off everyone's schedule. Other sessions in a repeat schedule stay saved."
+        } else {
+            "This planned session comes off your schedule. Other sessions in a repeat schedule stay saved."
+        },
+        confirmTitle = "Delete session",
+        dismissTitle = "Keep session",
+        onConfirm = {
+            model.run(onSuccess = {
+                delete = false
+                if (completed) model.message.value = "Session deleted"
+                nav.popBackStack()
+            }) {
+                model.command(if (completed) "delete_completed_session" else "cancel_session", jsonObject("session_id" to id))
+            }
+        },
+        onDismissRequest = { if (!busy) delete = false },
+        confirmEnabled = !busy,
     )
 }
 

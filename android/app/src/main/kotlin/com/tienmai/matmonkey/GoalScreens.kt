@@ -110,11 +110,7 @@ import java.io.File
             }
         }
     }
-    if (adding) ModalBottomSheet(
-        onDismissRequest = { adding = false },
-        containerColor = MMColor.surfaceCard,
-        shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl),
-    ) {
+    if (adding) MMSheet(onDismissRequest = { adding = false }) {
         Box(Modifier.fillMaxWidth().fillMaxHeight(0.92f)) {
             GoalEditorRouteScreen(model, snapshot, owner, null, back = { adding = false })
         }
@@ -392,48 +388,51 @@ fun GoalEditorRouteScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, o
             }
         }
     }
-    if (removePart != null) ModalBottomSheet(onDismissRequest = { removePart = null }, containerColor = MMColor.bgApp) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            val partName = goal.parts.firstOrNull { it.id == removePart }?.title?.ifBlank { "Unnamed part" } ?: "part"
-            Text("Delete $partName?", style = MaterialTheme.typography.headlineMedium)
-            Text("Its numbered entries and references go with it.")
-            MMButton("Delete part", { update(goal.copy(parts = goal.parts.filterNot { it.id == removePart })); removePart = null }, Modifier.fillMaxWidth())
-            MMButton("Keep it", { removePart = null }, Modifier.fillMaxWidth(), primary = false)
-        }
+    removePart?.let { target ->
+        val partName = goal.parts.firstOrNull { it.id == target }?.title?.ifBlank { "Unnamed part" } ?: "part"
+        MMConfirmationSheet(
+            title = "Delete $partName?",
+            message = "Its numbered entries and references go with it.",
+            confirmTitle = "Delete part",
+            dismissTitle = "Keep it",
+            onConfirm = { update(goal.copy(parts = goal.parts.filterNot { it.id == target })); removePart = null },
+            onDismissRequest = { removePart = null },
+        )
     }
-    if (removeNote != null) ModalBottomSheet(onDismissRequest = { removeNote = null }, containerColor = MMColor.surfaceCard, shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl)) {
-        val target = removeNote
-        val part = goal.parts.firstOrNull { it.id == target?.first }
-        val number = part?.noteItems?.indexOfFirst { it.id == target?.second }?.plus(1)?.coerceAtLeast(1) ?: 1
-        Column(Modifier.padding(MMSpacing.space8), verticalArrangement = Arrangement.spacedBy(MMSpacing.space6)) {
-            Text("Delete entry $number?", style = MaterialTheme.typography.headlineMedium)
-            Text("Its note and references go with it.", color = MMColor.textSecondary)
-            MMButton("Delete entry", {
-                if (target != null && part != null) changePart(part.copy(noteItems = part.noteItems.filterNot { it.id == target.second }))
+    removeNote?.let { target ->
+        val part = goal.parts.firstOrNull { it.id == target.first }
+        val number = part?.noteItems?.indexOfFirst { it.id == target.second }?.plus(1)?.coerceAtLeast(1) ?: 1
+        MMConfirmationSheet(
+            title = "Delete entry $number?",
+            message = "Its note and references go with it.",
+            confirmTitle = "Delete entry",
+            dismissTitle = "Keep entry",
+            onConfirm = {
+                if (part != null) changePart(part.copy(noteItems = part.noteItems.filterNot { it.id == target.second }))
                 removeNote = null
-            }, Modifier.fillMaxWidth())
-            MMButton("Keep entry", { removeNote = null }, Modifier.fillMaxWidth(), primary = false)
-        }
+            },
+            onDismissRequest = { removeNote = null },
+        )
     }
-    if (delete) ModalBottomSheet(onDismissRequest = { delete = false }, containerColor = MMColor.bgApp) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("Delete this goal?", style = MaterialTheme.typography.headlineMedium)
-            Text("Your notes and references will be removed. Any shared copy will stop being available to partners.")
-            MMButton("Delete goal", { model.run {
+    if (delete) MMConfirmationSheet(
+        title = "Delete this goal?",
+        message = "Your notes and references will be removed. Any shared copy will stop being available to partners.",
+        confirmTitle = "Delete goal",
+        dismissTitle = "Keep goal",
+        onConfirm = { model.run {
                 goal.sharedID?.let { model.command("unshare_goal", jsonObject("goal_id" to it)) }
                 model.saveGoals(model.goals.value.filterNot { it.id == goal.id }); delete = false; back()
-            } }, Modifier.fillMaxWidth())
-            MMButton("Keep goal", { delete = false }, Modifier.fillMaxWidth(), primary = false)
-        }
-    }
-    if (discard) ModalBottomSheet(onDismissRequest = { discard = false }, containerColor = MMColor.surfaceCard, shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl)) {
-        Column(Modifier.padding(MMSpacing.space8), verticalArrangement = Arrangement.spacedBy(MMSpacing.space6)) {
-            Text("Discard your changes?", style = MaterialTheme.typography.headlineMedium)
-            Text("Your saved goal will stay as it was.", color = MMColor.textSecondary)
-            MMButton("Discard changes", back, Modifier.fillMaxWidth())
-            MMButton("Keep editing", { discard = false }, Modifier.fillMaxWidth(), primary = false)
-        }
-    }
+            } },
+        onDismissRequest = { delete = false },
+    )
+    if (discard) MMConfirmationSheet(
+        title = "Discard your changes?",
+        message = "Your saved goal will stay as it was.",
+        confirmTitle = "Discard changes",
+        dismissTitle = "Keep editing",
+        onConfirm = back,
+        onDismissRequest = { discard = false },
+    )
     if (sharing) GoalSharingSheet(model, snapshot, owner, goal) { sharing = false }
 }
 
@@ -477,7 +476,7 @@ private fun GoalInlineField(
 @Composable private fun GoalSharingSheet(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, goal: LocalGoal, dismiss: () -> Unit) {
     val context = LocalContext.current
     var guests by remember { mutableStateOf(emptySet<String>()) }
-    ModalBottomSheet(onDismissRequest = dismiss, containerColor = MMColor.surfaceCard, shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl)) {
+    MMSheet(onDismissRequest = dismiss) {
         Column(Modifier.fillMaxWidth().padding(MMSpacing.space8), verticalArrangement = Arrangement.spacedBy(MMSpacing.space5)) {
             Text("Share ${goal.title}", style = MaterialTheme.typography.headlineMedium)
             snapshot.connectionIDs(owner).forEach { id -> Row(Modifier.fillMaxWidth().heightIn(min = MMSpacing.tapTarget), verticalAlignment = Alignment.CenterVertically) {

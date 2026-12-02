@@ -194,9 +194,6 @@ internal suspend fun readRollCallContacts(context: Context): List<RollCallContac
             Text("Number ending ${state?.text("phone_hint")}", Modifier.weight(1f).padding(start = 6.dp))
             TextButton({ editing = true }, enabled = !busy) { Text("Change") }
         }
-        if (privacy) AlertDialog(onDismissRequest = { privacy = false }, title = { Text("Find me by number") },
-            text = { Text("Teammates with your number can see your name, gym and belt. Matching uses a scrambled copy of your confirmed number. Mat Monkey never texts your contacts. Switch this off to stop future matches.") },
-            confirmButton = { TextButton({ privacy = false }) { Text("Done") } })
         if (unavailable) Text("Contact matching isn't available on this backend yet.", style = MaterialTheme.typography.bodySmall)
         if (editing) {
             TextButton({ editing = false; phone = ""; code = ""; sent = false }, enabled = !busy) { Text("Cancel") }
@@ -216,6 +213,25 @@ internal suspend fun readRollCallContacts(context: Context): List<RollCallContac
                     editing = false; phone = ""; code = ""
                 } }, enabled = code.length >= 6)
             }
+        }
+    }
+    if (privacy) MMSheet(onDismissRequest = { privacy = false }) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 34.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            MMDialogHeader("Find me by number", onClose = { privacy = false })
+            Text(
+                "Teammates who have your number can see you in their Activity suggestions. They see your name, gym and belt, never your number.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MMColor.textSecondary,
+            )
+            Text(
+                "Mat Monkey uses a scrambled copy of your confirmed number for matching and never texts your contacts. Turning this off takes you out of matches straight away.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MMColor.textSecondary,
+            )
+            MMDialogAction("Done", { privacy = false }, Modifier.fillMaxWidth())
         }
     }
 }

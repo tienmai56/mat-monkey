@@ -195,7 +195,18 @@ import java.util.UUID
             }
         }
     }
-    if (delete) AlertDialog(onDismissRequest = { delete = false }, title = { Text("Delete your account?") }, text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { Text("This permanently deletes your cloud account, shared training data, and media. You will also be signed out on this device. Type DELETE to continue."); MMInput(confirm, { confirm = it }, "Type DELETE") } }, confirmButton = { TextButton({ delete = false; model.deleteAccount() }, enabled = confirm == "DELETE" && !busy) { Text("Delete account") } }, dismissButton = { TextButton({ delete = false }) { Text("Keep account") } })
+    if (delete) MMSheet(onDismissRequest = { if (!busy) delete = false }, dismissEnabled = !busy) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 34.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            MMDialogHeader(
+                title = "Delete your account?",
+                description = "This permanently deletes your cloud account, shared training data and media. Local training archives stay on this device. Type DELETE to continue.",
+                onClose = { if (!busy) delete = false },
+            )
+            MMInput(confirm, { confirm = it }, "Type DELETE")
+            MMDialogAction("Delete account", { model.deleteAccount { delete = false } }, Modifier.fillMaxWidth(), MMDialogActionStyle.Danger, confirm == "DELETE" && !busy)
+            MMDialogAction("Keep account", { delete = false }, Modifier.fillMaxWidth(), enabled = !busy)
+        }
+    }
 }
 
 @Composable internal fun AccountProfileForm(
@@ -243,19 +254,10 @@ import java.util.UUID
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun AccountModal(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val close by rememberUpdatedState(onClose)
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = {
-        if (it == SheetValue.Hidden) { close(); false } else true
-    })
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheet, containerColor = MMColor.white,
-        shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl)) {
+    MMSheet(onDismissRequest = onClose, skipPartiallyExpanded = true) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Account", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
-                IconButton(onClose) { MMIcon("x", "Close account") }
-            }
+            MMDialogHeader("Account", onClose = onClose)
             content()
         }
     }

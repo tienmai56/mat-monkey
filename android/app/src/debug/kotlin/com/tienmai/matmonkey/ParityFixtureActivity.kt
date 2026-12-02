@@ -68,6 +68,33 @@ class ParityFixtureActivity : ComponentActivity() {
                                     {}, {}, {}, {}, {}, { belt = it }, {}, {}, {})
                             }
                         }
+                        "session-delete-confirmation" -> {
+                            var open by remember { mutableStateOf(true) }
+                            Box(Modifier.fillMaxSize()) {
+                                Text(if (open) "Training behind confirmation" else "Session kept", Modifier.padding(24.dp))
+                                if (open) MMConfirmationSheet(
+                                    title = "Delete Jiu-Jitsu training?",
+                                    message = "This planned session comes off everyone's schedule. Other sessions in a repeat schedule stay saved.",
+                                    confirmTitle = "Delete session",
+                                    dismissTitle = "Keep it",
+                                    onConfirm = { open = false },
+                                    onDismissRequest = { open = false },
+                                )
+                            }
+                        }
+                        "review-sent-modal" -> {
+                            var open by remember { mutableStateOf(true) }
+                            Box(Modifier.fillMaxSize()) {
+                                Text(if (open) "Open mat form behind modal" else "Review confirmation closed", Modifier.padding(24.dp))
+                                if (open) MMModalDialog(
+                                    title = "Sent for review",
+                                    description = "It usually takes less than 2 hours to approve. You'll get a notification once it's published.",
+                                    onDismissRequest = { open = false },
+                                ) {
+                                    MMDialogAction("Done", { open = false }, Modifier.weight(1f), MMDialogActionStyle.Primary)
+                                }
+                            }
+                        }
                         "stats-design" -> {
                             val snapshot = SocialSnapshot(
                                 profiles = listOf(

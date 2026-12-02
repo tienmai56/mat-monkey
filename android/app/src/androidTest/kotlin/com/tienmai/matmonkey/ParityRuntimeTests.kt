@@ -216,6 +216,42 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("Settings")
         assertNull(find("Close account"))
     }
+    fun testSessionDeleteUsesTheIOSConfirmationSheet() {
+        launch("session-delete-confirmation", 1.2f)
+        waitFor("Delete Jiu-Jitsu training?")
+        waitFor("This planned session comes off everyone's schedule. Other sessions in a repeat schedule stay saved.")
+        waitFor("Delete session")
+        waitFor("Keep it")
+        assertNull(find("Keep session"))
+        val density = instrumentation.targetContext.resources.displayMetrics.density
+        val sheet = android.graphics.Rect().also { waitFor("Delete Jiu-Jitsu training? confirmation").getBoundsInScreen(it) }
+        val window = android.graphics.Rect().also { instrumentation.uiAutomation.rootInActiveWindow.getBoundsInScreen(it) }
+        val destructive = android.graphics.Rect().also { waitFor("Delete session").getBoundsInScreen(it) }
+        val safe = android.graphics.Rect().also { waitFor("Keep it").getBoundsInScreen(it) }
+        assertTrue("Confirmation must be anchored in the lower half like iOS", sheet.top >= window.centerY())
+        assertTrue("Confirmation must retain the mobile sheet gutters", sheet.width() >= window.width() - (48 * density).toInt())
+        assertTrue("The destructive choice must precede the safe choice", destructive.bottom <= safe.top)
+        screenshot("session-delete-confirmation-ios-parity")
+        tap("Keep it")
+        waitFor("Session kept")
+        assertNull(find("Delete session"))
+    }
+    fun testCenteredModalUsesTheIOSPaperAndWidth() {
+        launch("review-sent-modal", 1.2f)
+        waitFor("Sent for review")
+        waitFor("It usually takes less than 2 hours to approve. You'll get a notification once it's published.")
+        waitFor("Close")
+        waitFor("Done")
+        val density = instrumentation.targetContext.resources.displayMetrics.density
+        val dialog = android.graphics.Rect().also { waitFor("Sent for review dialog").getBoundsInScreen(it) }
+        val window = android.graphics.Rect().also { instrumentation.uiAutomation.rootInActiveWindow.getBoundsInScreen(it) }
+        assertTrue("Centered modals must keep the iOS 340dp maximum width", dialog.width() <= (340 * density).toInt())
+        assertTrue("Centered modals must stay clear of screen edges", dialog.left > window.left && dialog.right < window.right)
+        assertTrue("Centered modals must be vertically centered", dialog.centerY() in (window.height() * 35 / 100)..(window.height() * 65 / 100))
+        screenshot("review-sent-modal-ios-parity")
+        tap("Done")
+        waitFor("Review confirmation closed")
+    }
     fun testTrainingFocusUsesOneCompactChecklistInsteadOfBreakItDownFields() {
         launch("training-focus")
         waitFor("What are we working on?")

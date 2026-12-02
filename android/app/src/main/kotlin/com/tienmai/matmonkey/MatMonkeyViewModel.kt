@@ -677,6 +677,23 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             try { action() } catch (e: CancellationException) { throw e } catch (e: Exception) { handle(e) } finally { busy.value = false }
         }
     }
+    /** Keep destructive confirmations open on failure and navigate only after the command succeeds. */
+    fun run(onSuccess: () -> Unit, action: suspend () -> Unit) {
+        if (busy.value) return
+        viewModelScope.launch {
+            busy.value = true
+            try {
+                action()
+                onSuccess()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                handle(e)
+            } finally {
+                busy.value = false
+            }
+        }
+    }
     private suspend fun handle(e: Exception) {
         if (e is CloudError && e.sessionExpired) repository.clearSession()
         error.value = (e as? CloudError)?.message ?: e.message?.takeIf { e is IllegalArgumentException } ?: "Could not connect. Check your connection and try again."
@@ -752,7 +769,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         previous?.let { withContext(Dispatchers.IO) { java.io.File(app.noBackupFilesDir, "photos/$it").deleteRecursively(); java.io.File(app.cacheDir, "private-videos/$it").deleteRecursively(); java.io.File(app.cacheDir, "camera").deleteRecursively(); java.io.File(app.cacheDir, "stories/$previous").deleteRecursively(); java.io.File(app.cacheDir, "exports/$previous").deleteRecursively() } }
         runCatching { CredentialManager.create(app).clearCredentialState(ClearCredentialStateRequest()) }
     }
-    fun deleteAccount() = run {
+    fun deleteAccount(onSuccess: () -> Unit = {}) = run(onSuccess) {
         backgroundJobs.toList().forEach { it.cancel() }; goals.value = emptyList(); sessionGoals.value = emptyMap(); techniques.value = PrivateTechniques(); techniqueLog.value = null; undoLog.value = null; undoTraining.value = null; announcement.value = null
         val previous = owner.value
         repository.clearSession(delete = true) { PushCoordinator.unregister(app) }

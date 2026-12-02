@@ -10,6 +10,22 @@ Android uses the native Calendar Provider and lets members select a writable dev
 
 ![Android Account sheet on API 29 with isolated fixture data](images/android-account/stats-account-sheet.png)
 
+## December 2 pop-up and destructive-confirmation parity
+
+Android's production pop-ups were audited against SwiftUI and the Mat Monkey `Dialog` / `mmSheet` patterns at pinned main `e56b755099ab1376995451f9523a41513c9d08ce`. Raw Material alerts had been supplying the lavender surface, platform typography, oversized center frame and loose text actions visible in the reported session-deletion screenshot. The change was then rebased over Android main `8c573b411fc80878c96a678d7173638e9b91ccf3`; the newly landed Account and number-privacy presentations were included in the inventory. Production Android now has no raw `AlertDialog` call sites.
+
+| iOS presentation or behavior | Android implementation |
+| --- | --- |
+| Destructive choices use a compact confirmation sheet with a clear safe choice | Session/memory/goal/focus deletion, repeat cancellation, block/unfollow, open-mat unpublishing and discard confirmations now share the white 28 dp sheet, 48% ink overlay, danger-tint pill and secondary safe action. Series deletion also offers **Stop all future repeats**. |
+| Shared sheets are white with the display/body hierarchy, 28 dp top radius and one drag handle | Account, number privacy, add people, decline note, technique log, invite/repeat, goal editor/sharing, announcements, caption/report, account deletion, open-mat attendees/feedback and admin review now use the same sheet surface instead of individually colored Material sheets. |
+| Centered modals are compact white cards, max 340 dp, with float shadow and close control | Global errors and open-mat review confirmation use the shared modal rather than Material's default alert chrome. |
+| Joining an open mat updates the detail state inline | Android no longer adds a second **You're going** alert after the attendance action. |
+| A destructive request cannot disappear before its result is known | Actions disable repeat taps and swipe dismissal while saving. Session detail/list and other network-backed confirmations close only after success; failures leave the confirmation available to retry. Completed session deletion returns only after success and reports **Session deleted**. |
+
+Generated-token and whitespace checks pass. The Gradle baseline passes with **141 JVM tests** (98 model, 26 network, 17 data), zero failures/errors/skips; app JVM is `NO-SOURCE`. Staging lint has zero errors and 23 warnings. The staging app and isolated runtime-test APK assemble, and the app APK verifies with APK Signature Scheme v2 and 16 KB ZIP alignment. Its SHA-256 is `193814d9afb299502c21b3c90284f82eecf3beff51318662f02c863536c3055a`.
+
+Deterministic large-text fixtures cover the session-delete confirmation and the centered review modal, including bottom anchoring, action order, modal width, edge clearance and dismissal. They compiled but could not execute on this host: `/dev/kvm` is unavailable and ADB cannot create its required `/home/agent/.android` directory on the managed read-only filesystem.
+
 ## December 2 follow-suggestion regression guard
 
 The reported Android screenshot was compared with active main `216abd25023c19910a444d44851e896f077819a5`. Its vertically stretched profile layout and exact `A familiar face makes a good training partner.` / `Trains at …` copy are not present in active source or the clean staging APK. The production card has now been extracted as one independently renderable composable shared by Activity and a deterministic fixture. A runtime regression enforces the current gym-based copy, rejects the retired copy, bounds the card height and locks compact tiles to the iOS 148 dp width.

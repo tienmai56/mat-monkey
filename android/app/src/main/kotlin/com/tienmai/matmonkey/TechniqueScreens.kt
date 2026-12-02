@@ -141,9 +141,11 @@ private data class RemovedTechnique(val technique: QuickTechnique, val index: In
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
-        containerColor = MMColor.surfaceCard,
+        containerColor = MMColor.white,
         shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl),
-        dragHandle = { BottomSheetDefaults.DragHandle(color = MMColor.ink700) },
+        tonalElevation = 0.dp,
+        scrimColor = MMColor.ink900.copy(alpha = .48f),
+        dragHandle = { BottomSheetDefaults.DragHandle(color = MMColor.ink200) },
         content = content,
     )
 }
