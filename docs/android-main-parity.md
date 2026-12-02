@@ -1,5 +1,39 @@
 # Android synchronization with main
 
+## December 2 — Stats → Account
+
+Source cutoff `216abd25023c19910a444d44851e896f077819a5`. The production iOS target compiles `Prototypes/MatMind/Features/Profile/ProfileScreen.swift`. The previous Android Stats update changed the header and tabs while its gear still navigated to the legacy Settings form.
+
+The gear now presents a scrollable white Account sheet over Stats. From the same sheet members can build or edit their monkey, change their photo, edit their name and gym, save their username independently, see their private email, and choose belt and stripes. Closing saves changed profile fields. The sheet also exposes number discovery, admin review with the waiting count, calendar sync, local export, notifications, delete confirmation and sign-out. More settings holds the Android blocked list, configured policy links and diagnostic copy.
+
+Android uses the native Calendar Provider and lets members select a writable device calendar, including a configured Google calendar. Sync follows future hosted or accepted sessions, preserves past entries, and updates or removes account-tagged events. Android push availability follows the build configuration. The signed-in photo, SMS, push and destructive account flows still require acceptance with a configured staging account.
+
+![Android Account sheet on API 29 with isolated fixture data](images/android-account/stats-account-sheet.png)
+
+## December 2 pop-up and destructive-confirmation parity
+
+Android's production pop-ups were audited against SwiftUI and the Mat Monkey `Dialog` / `mmSheet` patterns at pinned main `e56b755099ab1376995451f9523a41513c9d08ce`. Raw Material alerts had been supplying the lavender surface, platform typography, oversized center frame and loose text actions visible in the reported session-deletion screenshot. The change was then rebased over Android main `8c573b411fc80878c96a678d7173638e9b91ccf3`; the newly landed Account and number-privacy presentations were included in the inventory. Production Android now has no raw `AlertDialog` call sites.
+
+| iOS presentation or behavior | Android implementation |
+| --- | --- |
+| Destructive choices use a compact confirmation sheet with a clear safe choice | Session/memory/goal/focus deletion, repeat cancellation, block/unfollow, open-mat unpublishing and discard confirmations now share the white 28 dp sheet, 48% ink overlay, danger-tint pill and secondary safe action. Series deletion also offers **Stop all future repeats**. |
+| Shared sheets are white with the display/body hierarchy, 28 dp top radius and one drag handle | Account, number privacy, add people, decline note, technique log, invite/repeat, goal editor/sharing, announcements, caption/report, account deletion, open-mat attendees/feedback and admin review now use the same sheet surface instead of individually colored Material sheets. |
+| Centered modals are compact white cards, max 340 dp, with float shadow and close control | Global errors and open-mat review confirmation use the shared modal rather than Material's default alert chrome. |
+| Joining an open mat updates the detail state inline | Android no longer adds a second **You're going** alert after the attendance action. |
+| A destructive request cannot disappear before its result is known | Actions disable repeat taps and swipe dismissal while saving. Session detail/list and other network-backed confirmations close only after success; failures leave the confirmation available to retry. Completed session deletion returns only after success and reports **Session deleted**. |
+
+Generated-token and whitespace checks pass. The Gradle baseline passes with **141 JVM tests** (98 model, 26 network, 17 data), zero failures/errors/skips; app JVM is `NO-SOURCE`. Staging lint has zero errors and 23 warnings. The staging app and isolated runtime-test APK assemble, and the app APK verifies with APK Signature Scheme v2 and 16 KB ZIP alignment. Its SHA-256 is `193814d9afb299502c21b3c90284f82eecf3beff51318662f02c863536c3055a`.
+
+Deterministic large-text fixtures cover the session-delete confirmation and the centered review modal, including bottom anchoring, action order, modal width, edge clearance and dismissal. They compiled but could not execute on this host: `/dev/kvm` is unavailable and ADB cannot create its required `/home/agent/.android` directory on the managed read-only filesystem.
+
+## December 2 follow-suggestion regression guard
+
+The reported Android screenshot was compared with active main `216abd25023c19910a444d44851e896f077819a5`. Its vertically stretched profile layout and exact `A familiar face makes a good training partner.` / `Trains at …` copy are not present in active source or the clean staging APK. The production card has now been extracted as one independently renderable composable shared by Activity and a deterministic fixture. A runtime regression enforces the current gym-based copy, rejects the retired copy, bounds the card height and locks compact tiles to the iOS 148 dp width.
+
+Generated-token and whitespace checks pass. The Gradle baseline passes with **140 JVM tests** (97 model, 26 network, 17 data), zero failures/errors/skips; app JVM remains `NO-SOURCE`. Staging lint has zero errors and 24 warnings, both app and runtime-test APKs assemble, and the staging APK verifies with APK Signature Scheme v2 and 16 KB ZIP alignment. Its SHA-256 is `13235cf75660c5390485f85c8f8bb645c443bc34d100470f3e3fffe366e43d18`. The compiled runtime regression could not execute on this host because KVM is unavailable, ADB's managed home is read-only, and the software-emulated API 35 guest did not reach a usable Activity service.
+
+The test artifact is **Mat Monkey Staging** (`com.tienmai.matmonkey.staging.debug`). It coexists with production (`com.tienmai.matmonkey`), so testing the production launcher would continue to show an independently installed older binary.
+
 ## December 1 open-mat and training-session parity
 
 The production SwiftUI Activity suggestions, `SessionTicket`, training composer/detail, completion composer and open-mat editor were audited against pinned main `6bc76c8ddc199513b9550b03b80b6e0dab956b35`. This is an Android client correction; it reuses the existing follow, session, media and open-mat review contracts and requires no schema, migration, RPC, Storage policy, Auth setting or Edge Function change.

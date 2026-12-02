@@ -36,7 +36,7 @@ import java.time.*
     val owner by model.owner.collectAsStateWithLifecycle()
     val current = kind ?: return
     key(current) {
-        ModalBottomSheet(onDismissRequest = { model.answerAnnouncement(current) }, containerColor = MMColor.bgApp) {
+        MMSheet(onDismissRequest = { model.answerAnnouncement(current) }) {
             if (current == "widget") {
                 WidgetIntroduction(onDone = { model.answerAnnouncement(current) })
             } else {

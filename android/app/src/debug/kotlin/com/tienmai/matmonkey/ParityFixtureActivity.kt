@@ -58,6 +58,43 @@ class ParityFixtureActivity : ComponentActivity() {
                             )
                         }
                         "open-mat-form" -> OpenMatFormParityFixture()
+                        "account" -> {
+                            var open by remember { mutableStateOf(false) }
+                            var belt by remember { mutableStateOf("blue") }
+                            TopLevelHeader("Stats", showMark = false) { HeaderIconButton("settings", "Settings", filled = true) { open = true } }
+                            if (open) AccountModal({ open = false }) {
+                                AccountProfileForm(jsonObject("name" to "Jordan", "username" to "jordan"), "Jordan", "jordan",
+                                    "Test academy", belt, 2, "member@example.test", false, emptyList(),
+                                    {}, {}, {}, {}, {}, { belt = it }, {}, {}, {})
+                            }
+                        }
+                        "session-delete-confirmation" -> {
+                            var open by remember { mutableStateOf(true) }
+                            Box(Modifier.fillMaxSize()) {
+                                Text(if (open) "Training behind confirmation" else "Session kept", Modifier.padding(24.dp))
+                                if (open) MMConfirmationSheet(
+                                    title = "Delete Jiu-Jitsu training?",
+                                    message = "This planned session comes off everyone's schedule. Other sessions in a repeat schedule stay saved.",
+                                    confirmTitle = "Delete session",
+                                    dismissTitle = "Keep it",
+                                    onConfirm = { open = false },
+                                    onDismissRequest = { open = false },
+                                )
+                            }
+                        }
+                        "review-sent-modal" -> {
+                            var open by remember { mutableStateOf(true) }
+                            Box(Modifier.fillMaxSize()) {
+                                Text(if (open) "Open mat form behind modal" else "Review confirmation closed", Modifier.padding(24.dp))
+                                if (open) MMModalDialog(
+                                    title = "Sent for review",
+                                    description = "It usually takes less than 2 hours to approve. You'll get a notification once it's published.",
+                                    onDismissRequest = { open = false },
+                                ) {
+                                    MMDialogAction("Done", { open = false }, Modifier.weight(1f), MMDialogActionStyle.Primary)
+                                }
+                            }
+                        }
                         "stats-design" -> {
                             val snapshot = SocialSnapshot(
                                 profiles = listOf(
@@ -195,6 +232,28 @@ class ParityFixtureActivity : ComponentActivity() {
                                     followed,
                                     false,
                                     compact = true,
+                                ) { followed = if (it.person.id in followed) followed - it.person.id else followed + it.person.id }
+                            }
+                            "suggestions-card" -> {
+                                val suggestion = FollowSuggestion(
+                                    jsonObject(
+                                        "id" to "tien",
+                                        "name" to "tien",
+                                        "username" to "tien",
+                                        "gym" to "Ralph Gracie Jiu Jitsu",
+                                        "belt" to "blue",
+                                        "monkey" to "happy.sky-700.tuft",
+                                    ),
+                                    "At Ralph Gracie Jiu Jitsu",
+                                )
+                                var followed by remember { mutableStateOf(emptySet<String>()) }
+                                FollowSuggestionsCard(
+                                    people = listOf(suggestion),
+                                    followed = followed,
+                                    busy = false,
+                                    dismiss = {},
+                                    open = {},
+                                    seeAll = {},
                                 ) { followed = if (it.person.id in followed) followed - it.person.id else followed + it.person.id }
                             }
                             "session-ticket" -> SessionTicket(

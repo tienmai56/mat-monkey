@@ -6,6 +6,24 @@ import java.time.*
 import kotlinx.serialization.json.*
 
 class RecentParityTests {
+    @Test fun calendarExportsOnlyMyFutureUnattendedPlans() {
+        val now = Instant.parse("2026-12-02T12:00:00Z")
+        fun session(id: String, host: String, delta: Long) = jsonObject("id" to id, "organizer" to host,
+            "title" to "Open mat", "venue" to "Academy", "starts_at" to now.plusSeconds(delta).toString(), "status" to "planned")
+        fun participant(id: String, rsvp: String, attended: Boolean = false) =
+            jsonObject("session_id" to id, "user_id" to "me", "rsvp" to rsvp, "attended" to attended)
+        val plan = session("joined", "host", 100)
+        val data = SocialSnapshot(sessions = listOf(plan, session("invited", "host", 200), session("done", "me", 300),
+            session("elapsed", "me", -60), session("solo", "me", 400)), activity_sessions = listOf(plan),
+            profiles = listOf(jsonObject("id" to "host", "name" to "Alex Lee")),
+            participants = listOf(participant("joined", "going"), participant("invited", "invited"), participant("done", "going", true)))
+        val events = data.accountCalendarEvents("me", now)
+        assertEquals(listOf("joined", "solo"), events.map { it.session })
+        assertEquals("BJJ · Open mat", events.first().title)
+        assertEquals("Academy", events.first().venue)
+        assertTrue(events.first().notes.contains("Training with Alex"))
+        assertTrue(events.last().notes.contains("Solo training"))
+    }
     @Test fun repeatedUndoWalksBackwardAndExpiresFromLastAddition() {
         val undo = QuickLogUndoWindow()
         undo.added("a", 0); undo.added("b", 2000)

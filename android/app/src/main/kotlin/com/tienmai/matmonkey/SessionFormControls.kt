@@ -96,11 +96,7 @@ import java.time.format.DateTimeFormatter
         }
         if (people.size > 8) InviteUtilityTile("plus", "+${people.size - 8}\nSee all") { focusSearch = false; expanded = true }
     }
-    if (expanded) ModalBottomSheet(
-        onDismissRequest = { expanded = false; query = "" },
-        containerColor = MMColor.surfaceCard,
-        shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl),
-    ) {
+    if (expanded) MMSheet(onDismissRequest = { expanded = false; query = "" }) {
         val requester = remember { FocusRequester() }
         LaunchedEffect(Unit) { if (focusSearch) requester.requestFocus() }
         val matches = ranked.filter { id ->
@@ -202,11 +198,7 @@ private fun lastTrainingWith(snapshot: SocialSnapshot, owner: String, id: String
             Text("${weekday}s at $clock · ${endsOn?.let { "Until $it" } ?: "No end date"}", Modifier.padding(start = 34.dp), style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
         }
     }
-    if (sheet) ModalBottomSheet(
-        onDismissRequest = { sheet = false },
-        containerColor = MMColor.surfaceCard,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl),
-    ) {
+    if (sheet) MMSheet(onDismissRequest = { sheet = false }) {
         Column(Modifier.fillMaxWidth().padding(horizontal = MMSpacing.space7, vertical = MMSpacing.space6), verticalArrangement = Arrangement.spacedBy(MMSpacing.space5)) {
             Text("Repeat training", style = MaterialTheme.typography.headlineMedium)
             listOf(0 to "Doesn't repeat", 1 to "Every week", 2 to "Every 2 weeks").forEach { (value, label) ->
@@ -254,8 +246,17 @@ private fun lastTrainingWith(snapshot: SocialSnapshot, owner: String, id: String
     var confirm by remember { mutableStateOf(false) }
     val busy by model.busy.collectAsStateWithLifecycle()
     TextButton({ confirm = true }, enabled = !busy) { Text("Stop all future repeats") }
-    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Stop all future repeats?") },
-        text = { Text("Future planned sessions in this series will be cancelled. Past sessions and completed memories stay.") },
-        confirmButton = { TextButton({ model.run { model.command("stop_recurring_session", jsonObject("series_id" to series)); confirm = false; model.message.value = "Future repeats stopped." } }, enabled = !busy) { Text("Stop repeats") } },
-        dismissButton = { TextButton({ confirm = false }) { Text("Keep repeating") } })
+    if (confirm) MMConfirmationSheet(
+        title = "Stop all future repeats?",
+        message = "Future planned sessions in this series will be cancelled. Past sessions and completed memories stay.",
+        confirmTitle = "Stop repeats",
+        dismissTitle = "Keep repeating",
+        onConfirm = {
+            model.run(onSuccess = { confirm = false; model.message.value = "Future repeats stopped." }) {
+                model.command("stop_recurring_session", jsonObject("series_id" to series))
+            }
+        },
+        onDismissRequest = { if (!busy) confirm = false },
+        confirmEnabled = !busy,
+    )
 }
