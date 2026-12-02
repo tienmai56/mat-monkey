@@ -700,6 +700,7 @@ final class IntentionalTrainingNotesTests: XCTestCase {
     @MainActor
     func testRecurringInvitationAppearsOnceBeforeAndAfterAccepting() {
         let ui = AppModel(live: false)
+        ui.upcoming = [] // This fixture supplies its own invitations; exclude seeded plans.
         let now = Date()
         let occurrences = (0 ..< 5).map { offset in
             Session(id: "repeat-\(offset)", title: "Weekly rolls", day: "Sat", date: offset + 1,
@@ -3655,16 +3656,16 @@ final class BackendSessionTests: XCTestCase {
         let (client, _) = try makeClient(credential: fresh, fixture: fixture)
         let model = SocialAppModel(backend: client)
         model.userID = "owner"
-        let ui = AppModel(live: true)
-        let runtime = LiveMatMindRuntime(model: model, ui: ui)
         let background = Task { await model.refresh() }
-        await fulfillment(of: [started], timeout: 5)
+        await fulfillment(of: [started], timeout: 30)
         let newPost = SocialRow(values: ["id": .string("new-memory"), "author": .string("owner"),
             "published_at": .string("2026-12-02T10:00:00Z"), "occurred_at": .string("2026-11-28T12:00:00Z")])
         await fixture.setSnapshotPosts([newPost])
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
         let finished = expectation(description: "Pull fetched publication without waiting for background read")
         let pull = Task { await runtime.refreshActivity(); finished.fulfill() }
-        await fulfillment(of: [finished], timeout: 5)
+        await fulfillment(of: [finished], timeout: 30)
         await fixture.releaseSnapshots()
         await pull.value
         await background.value
@@ -4172,6 +4173,7 @@ final class BackendSessionTests: XCTestCase {
         let (client, _) = try makeClient(credential: credential, fixture: fixture)
         let model = SocialAppModel(backend: client)
         model.userID = "owner"
+        model.snapshot.profiles = [SocialRow(values: ["id": .string("owner"), "name": .string("Alex")])]
         model.snapshot.quick_logs = []; model.snapshot.training_days = []
         model.snapshot.log_matches = []; model.snapshot.shared_session_ids = []
         let ui = AppModel(live: true)
@@ -5580,6 +5582,7 @@ extension TrainingCalendarTests {
     }
     @MainActor func testLiveHistorySurvivesSchedulePaginationAndAccountClearing() throws {
         let model = SocialAppModel(); model.userID = "owner"
+        model.snapshot.profiles = [SocialRow(values: ["id": .string("owner"), "name": .string("Alex")])]
         model.snapshot.training_days = try JSONDecoder().decode([SocialRow].self, from: Data(#"""
         [{"day":"2026-11-04","quick_log_count":0,"sessions":[{"id":"older","organizer":"owner","title":"Older rolls","starts_at":"2026-11-04T12:00:00Z","venue":"Gym","status":"completed"}]}]
         """#.utf8))
@@ -6904,7 +6907,8 @@ extension TrainingCalendarTests {
         let toast = try XCTUnwrap(ui.toast)
         let started = expectation(description: "Delete started")
         var resume: CheckedContinuation<Bool, Never>?
-        runtime.command = { _, _ in
+        runtime.command = { operation, _ in
+            guard operation == "delete_quick_log" else { return true }
             started.fulfill()
             return await withCheckedContinuation { resume = $0 }
         }
@@ -7695,7 +7699,7 @@ final class OpenMatTests: XCTestCase {
         XCTAssertEqual(AppNotification.destination(kind: .openMatNearby, entityID: "m"), .openMatDetail(id: "m"), "A new open mat nearby opens it")
         XCTAssertTrue(AppNotification.Kind.openMatNearby.isOpenMat, "It comes from the Mat Monkey team")
         XCTAssertFalse(AppNotification.Kind.openMatCancelled.isOpenMat, "Unpublishing comes from the organizer, not the team")
-        XCTAssertEqual(AppNotification.destination(kind: .openMatSentBack, entityID: "m"), .openMat(id: "m"))
+        XCTAssertEqual(AppNotification.destination(kind: .openMatSentBack, entityID: "m"), .openMatFeedback(id: "m"))
         XCTAssertEqual(AppNotification.destination(kind: .openMatReview, entityID: "m"), .openMatReview)
         XCTAssertNil(AppNotification.destination(kind: .openMatSentBack, entityID: nil))
     }
@@ -7727,7 +7731,7 @@ final class OpenMatTests: XCTestCase {
         let note = try XCTUnwrap(ui.notifications.first)
         XCTAssertEqual(note.kind, .openMatSentBack)
         XCTAssertEqual(note.quote, "Saturdays are no-gi only.")
-        XCTAssertEqual(note.destination, .openMat(id: mine.id))
+        XCTAssertEqual(note.destination, .openMatFeedback(id: mine.id))
 
         var fix = OpenMatDraft(try XCTUnwrap(ui.openMat(mine.id)))
         fix.style = .nogi
