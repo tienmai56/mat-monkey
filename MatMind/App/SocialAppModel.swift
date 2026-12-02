@@ -160,7 +160,7 @@ import SwiftData
     }
 
     func loadMoreFeed() async {
-        guard !busy,let last = snapshot.posts.sorted(by:{$0.text("published_at") > $1.text("published_at")}).last else { return }
+        guard !busy,let last = snapshot.posts.sorted(by: SocialRow.newestPostFirst).last else { return }
         busy=true; defer {busy=false}
         let generation=epoch
         do {

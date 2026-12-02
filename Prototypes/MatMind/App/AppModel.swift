@@ -9,6 +9,7 @@ protocol AppRuntime: AnyObject {
     func setTelemetryConsent(_ enabled: Bool)
     func authenticate() async
     func signOut() async
+    func refreshActivity() async
     func perform(_ operation: String, _ payload: [String: Any]) async -> Bool
     func setLike(_ postID: String, liked: Bool)
     func submitComment(_ postID: String, text: String) -> CommentSubmission?
@@ -65,6 +66,7 @@ protocol AppRuntime: AnyObject {
 }
 
 extension AppRuntime {
+    func refreshActivity() async {}
     func prepareSessionInvitation(_ sessionID: String) async {}
     func refreshTrainingInvitation(_ sessionID: String) async {}
     func submitComment(_ postID: String, text: String) -> CommentSubmission? {
