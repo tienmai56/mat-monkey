@@ -405,6 +405,9 @@ final class LiveMatMindRuntime: AppRuntime {
         ui.participantPhotosAvailable = model.snapshot.participant_photos_available == true
         ui.photoCommentsAvailable = model.snapshot.session_photo_comments_available == true
         ui.participantPhotoCommentsAvailable = model.snapshot.participant_photo_comments_available == true
+        ui.privateReflectionsAvailable = hasProfile && model.snapshot.private_reflections_available == true
+            && model.snapshot.bad_habits != nil && model.snapshot.private_reflections != nil
+            && model.snapshot.bad_habit_check_ins != nil
         ui.fullyLoadedPhotoComments = model.fullyLoadedPhotoComments
         ui.isSignedIn = true
         if ui.quickTrainingLogEnabled, ui.trainingUndo == nil,
@@ -501,6 +504,26 @@ final class LiveMatMindRuntime: AppRuntime {
             ui.applyServerQuickLogTechniques(serverTechniques, detailsAvailable: quickLogDetailsAvailable)
         }
         ui.completedSessions = sessions.filter { completedIDs.contains($0.id) }
+        if ui.privateReflectionsAvailable {
+            ui.badHabits = (model.snapshot.bad_habits ?? []).compactMap { row in
+                let title = row.text("title")
+                return title.isEmpty ? nil : BadHabit(id: row.id, title: title, createdAt: row.date("created_at") ?? .distantPast)
+            }.sorted { $0.createdAt < $1.createdAt }
+            let checkIns = (model.snapshot.bad_habit_check_ins ?? []).compactMap { row -> BadHabitCheckIn? in
+                guard let outcome = BadHabitOutcome(rawValue: row.text("outcome")) else { return nil }
+                return BadHabitCheckIn(id: row.id, habitID: row.text("habit_id"), sessionID: row.text("session_id"),
+                                       outcome: outcome, createdAt: row.date("created_at") ?? .distantPast)
+            }
+            let bySession = Dictionary(grouping: checkIns, by: \.sessionID)
+            ui.privateReflections = (model.snapshot.private_reflections ?? []).map { row in
+                PrivateReflection(id: row.id, sessionID: row.text("session_id"), note: row.text("note"),
+                                  updatedAt: row.date("updated_at") ?? .distantPast,
+                                  checkIns: (bySession[row.text("session_id")] ?? []).sorted { $0.createdAt < $1.createdAt })
+            }
+        } else {
+            ui.badHabits = []
+            ui.privateReflections = []
+        }
         let rhythm = model.snapshot.rhythm_sessions ?? model.snapshot.sessions.compactMap { row -> RhythmSession? in
             guard let start = row.date("starts_at") else { return nil }
             return RhythmSession(id: row.id, starts_at: ISO8601DateFormatter().string(from: start), status: row.text("status"),

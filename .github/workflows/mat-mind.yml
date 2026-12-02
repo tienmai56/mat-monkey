@@ -190,6 +190,10 @@ jobs:
         env:
           PGPASSWORD: local-test-password
         run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f supabase/tests/decline_notes.sql
+      - name: Validate private reflections and owner-only access
+        env:
+          PGPASSWORD: local-test-password
+        run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f supabase/tests/private_reflections.sql
       - name: Validate username search and following
         env:
           PGPASSWORD: local-test-password

@@ -11,6 +11,28 @@ Production iOS source `8c573b411fc80878c96a678d7173638e9b91ccf3` and Android sou
 - Staging APK SHA-256 `125f2ae4c02520c88574ae74e09555212e31e30213e02c8d52aaff331cdd7e2f`, 61,465,514 bytes. Signature scheme v2 and 16 KB ZIP alignment passed. Signing certificate SHA-1 `ca538a8b2b3eddf77770f1acbef2f0c43b1efcc6` and SHA-256 `9e8ab06ea8215f902837eabeeee8d5a7f13396424f895cef6be52ef57749a6f4`.
 - The app reuses the deployed `edit_session_focus` contract. This run did not deploy backend changes or write to a live member's session.
 
+## December 2 — training time, editing and stamps
+
+Source iOS/main cutoff `436601df57c7085eb7db54a1395c6d0478a406cf`. Android uses the iOS wheel-sheet interaction for custom time, removes additional-session creation from editing per the user's explicit instruction, and supplies personal stamp history from confirmed sessions and private quick logs.
+
+- Generated-token and whitespace checks passed.
+- Model 100, network 26 and data 17 tests passed: **143 total**, zero failures/errors/skips. Regression coverage includes selected-day/backdated logs, multiple logs per day, private-profile separation, malformed/future logs, undo-shaped removal, confirmed-session deduplication, legacy edit drafts and lost-response retries. App JVM has no source.
+- Staging app and instrumentation APKs assembled. Lint: zero errors and 24 warnings (15 UseKtx, 3 HardcodedText, one each InflateParams, GradleDependency, IconLauncherShape, ModifierParameter, ObsoleteSdkInt, UnusedAttribute). Four legacy instrumentation-runner deprecation warnings remain.
+- Runtime incomplete: ADB fails with `Cannot mkdir '/home/agent/.android': Read-only file system`; `/dev/kvm` is unavailable. The wheel and immediate-stamp fixtures compile, but no device result or visual comparison is claimed.
+- No schema, server contract or backend deployment changed.
+
+Artifact: `android/app/build/outputs/apk/staging/debug/app-staging-debug.apk`, **61,588,757 bytes**, package `com.tienmai.matmonkey.staging.debug`.
+
+- SHA-256: `dc015e9f21dc4e0baf5db8dc6d9f516348d6db86cc697be8eb060fd4d6a70384`.
+- APK Signature Scheme v2 and 16 KB ZIP alignment passed.
+- Signing certificate SHA-1: `1c6856c931c66711f4df1fec3ce03ad41162a55e`; SHA-256: `a5f323f866ff53fa4d8a3d740ee21fb2af3302e91fcff345b66c70990665a587` (existing key retained).
+
+Device acceptance:
+
+1. Plan → Other: change hour/minute/AM-PM, close without saving, reopen, then **Use this time**; check normal and large text. For past logging today, confirm a future clock time clamps to now.
+2. Edit a session: verify no **Add another time**, change its time and guests, save, then check the original ID and absence of extra sessions. Retry a failed edit and a restored legacy draft.
+3. Quick-log today and a previous day; open Stats → Activity, verify each selected-day stamp and multiple-log count, tap the ticket to open the private technique log, undo a new log and verify the stamp/count updates. Confirm published training counts once and partner profiles expose no private logs.
+
 ## December 2 — Account sheet
 
 Android source `f04b1e9c696f066a4adaf159a4d9f5b8511abaab`, including the follow-suggestions update from `e56b7550`. The production iOS reference was `216abd25`.

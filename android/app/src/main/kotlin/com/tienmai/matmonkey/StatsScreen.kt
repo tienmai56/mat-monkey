@@ -88,7 +88,10 @@ fun StatsScreen(
         )
         when (section) {
             1 -> Column(Modifier.padding(horizontal = MMSpacing.gutterScreen)) {
-                ProfileActivityCalendar(snapshot, owner) { nav.navigate(PostDetail(it)) }
+                ProfileActivityCalendar(snapshot, owner,
+                    openQuickLog = { model.techniqueLog.value = it },
+                    openSession = { nav.navigate(TrainingDetail(it)) },
+                ) { nav.navigate(PostDetail(it)) }
             }
             2 -> StatsGallery(model, snapshot, owner) { nav.navigate(PostDetail(it)) }
             else -> Column(

@@ -33,6 +33,26 @@ class ParityFixtureActivity : ComponentActivity() {
                     androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MMColor.bgApp) {
                     val fixture = intent.getStringExtra("fixture")
                     when (fixture) {
+                        "session-time-wheel" -> {
+                            var time by remember { mutableStateOf("10:00") }
+                            Column(Modifier.padding(16.dp)) {
+                                Text("Selected time: $time")
+                                SessionTimeChoices(time, true, latest = LocalTime.of(11, 0)) { time = it }
+                            }
+                        }
+                        "quick-log-stamp" -> {
+                            var logged by remember { mutableStateOf(false) }
+                            var opened by remember { mutableStateOf(false) }
+                            val day = LocalDate.now().toString()
+                            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                                MMButton("Log training", { logged = true })
+                                ProfileActivityCalendar(
+                                    SocialSnapshot(quick_logs = if (logged) listOf(jsonObject("id" to "log", "user_id" to "me", "logged_on" to day)) else emptyList()), "me",
+                                    openQuickLog = { opened = it == "log" },
+                                ) {}
+                                if (opened) Text("Opened private training log")
+                            }
+                        }
                         "welcome" -> WelcomeContent(busy = false, onContinue = {})
                         "widget-prompt" -> WidgetIntroduction(onDone = {})
                         "profile-setup" -> ProfileSetupParityFixture()

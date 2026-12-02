@@ -203,6 +203,29 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("Choose one day.")
         screenshot("open-mat-form-ios-parity")
     }
+    fun testCustomTimeOpensWheelAndCommitsOnlyOnUse() {
+        launch("session-time-wheel", 1.2f)
+        tap("Other")
+        waitFor("Choose a time")
+        waitFor("Use this time")
+        assertNull(find("OK"))
+        screenshot("training-custom-time-wheel")
+        tap("Close")
+        waitFor("Selected time: 10:00")
+        tap("Other")
+        tap("Use this time")
+        waitFor("Selected time: 10:00")
+        assertNull(find("Use this time"))
+    }
+    fun testQuickLogImmediatelyCreatesPersonalStamp() {
+        launch("quick-log-stamp")
+        assertNull(find("Quick training log"))
+        tap("Log training")
+        waitFor("Quick training log")
+        tap("View training log")
+        waitFor("Opened private training log")
+        screenshot("stats-quick-log-stamp")
+    }
     fun testStatsAccountSheetShowsEditableProfileAndDismisses() {
         launch("account")
         tap("Settings")

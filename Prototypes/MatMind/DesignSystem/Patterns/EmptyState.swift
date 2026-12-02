@@ -64,7 +64,7 @@ struct MMEmptyState: View {
 /// Shared peek-and-nod motion for a memory frame or technique index card.
 /// The existing Silverback moves as a whole, never changing its artwork.
 /// Reduce Motion holds the still peeking pose.
-private struct PeekABooCardArtwork: View {
+struct PeekABooCardArtwork: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var techniques = false
 

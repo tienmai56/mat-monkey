@@ -199,7 +199,16 @@ struct TrainingScreen: View {
         return VStack(alignment: .leading, spacing: 8) {
             SessionTicket(session: s, reservesMenuSpace: showsMenu,
                           completionStatus: section == "past" ? mm.trainingCompletionStatus(s) : nil,
-                          onComplete: canComplete ? { mm.go(.complete(id: s.id)) } : nil,
+                          onComplete: canComplete ? {
+                              guard mm.privateReflectionsAvailable else {
+                                  mm.go(.complete(id: s.id))
+                                  return
+                              }
+                              Task {
+                                  guard await mm.markTrainingDone(s) else { return }
+                                  mm.go(.reflection(id: s.id, shareAfter: true))
+                              }
+                          } : nil,
                           onTap: { mm.go(.session(id: s.id)) })
                 .overlay(alignment: .topTrailing) {
                     if showsMenu { sessionMenu(s) }
@@ -716,6 +725,10 @@ struct SessionDetailScreen: View {
                         .padding(.top, MMSpace.s4)
                     }
                 }
+                if completed && mm.canReflect(on: s) {
+                    privateReflection(s)
+                        .padding(.top, MMLayout.sectionGap)
+                }
                 if mine != .invited {
                     sessionPhotos(s)
                         .padding(.top, MMLayout.sectionGap)
@@ -928,6 +941,53 @@ struct SessionDetailScreen: View {
             }
             .disabled(picked.isEmpty)
         }
+    }
+
+    private func privateReflection(_ session: Session) -> some View {
+        let reflection = mm.reflection(forSession: session.id)
+        return Button {
+            mm.go(.reflection(id: session.id, shareAfter: false))
+        } label: {
+            VStack(alignment: .leading, spacing: MMSpace.s5) {
+                HStack(spacing: MMSpace.s3) {
+                    MMIcon("lock", size: 16, color: MMColor.textTertiary)
+                    Text("Private reflection")
+                        .mmFont(.display, 18, lineHeight: 1.1)
+                        .foregroundStyle(MMColor.textPrimary)
+                    Spacer()
+                    MMMeta(reflection == nil ? "Not added" : "Only you")
+                    MMIcon("chevron-right", size: 17, color: MMColor.textTertiary)
+                }
+                if let reflection {
+                    if !reflection.checkIns.isEmpty {
+                        VStack(alignment: .leading, spacing: MMSpace.s4) {
+                            ForEach(reflection.checkIns) { check in
+                                HStack(spacing: MMSpace.s3) {
+                                    Text(mm.badHabits.first(where: { $0.id == check.habitID })?.title ?? "Bad habit")
+                                        .mmFont(.body, 15, .medium, lineHeight: 1.2)
+                                        .foregroundStyle(MMColor.textPrimary)
+                                    Spacer(minLength: MMSpace.s4)
+                                    Circle().fill(check.outcome.color).frame(width: 7, height: 7)
+                                    Text(check.outcome.title)
+                                        .mmFont(.body, 13, .semibold, lineHeight: 1)
+                                        .foregroundStyle(MMColor.textSecondary)
+                                }
+                            }
+                        }
+                    }
+                    if !reflection.note.isEmpty {
+                        Text(reflection.note)
+                            .mmFont(.body, 15, lineHeight: 1.45)
+                            .foregroundStyle(MMColor.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(MMPressStyle())
+        .padding(.horizontal, MMSpace.s2)
+        .accessibilityHint(reflection == nil ? "Add a private reflection" : "Edit your private reflection")
     }
 
     private func sessionPhotos(_ session: Session) -> some View {
