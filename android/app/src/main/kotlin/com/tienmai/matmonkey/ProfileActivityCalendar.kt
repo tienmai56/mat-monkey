@@ -24,9 +24,11 @@ import java.time.format.DateTimeFormatter
     own: Boolean = true,
     showTitle: Boolean = true,
     emptyText: String = "Your stamps will appear here as you finish sessions.",
+    openQuickLog: (String) -> Unit = {},
+    openSession: (String) -> Unit = {},
     open: (String) -> Unit,
 ) {
-    val history = remember(snapshot, owner) { snapshot.profileHistory(owner) }
+    val history = remember(snapshot, owner, own) { if (own) snapshot.trainingStampHistory(owner) else snapshot.profileHistory(owner) }
     if (showTitle) Text("Activity", style = MaterialTheme.typography.titleLarge)
 
     var month by rememberSaveable(owner) { mutableStateOf(YearMonth.now().toString()) }
@@ -81,10 +83,18 @@ import java.time.format.DateTimeFormatter
     if (selected != null) {
         Text(selected.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")), style = MaterialTheme.typography.titleMedium)
         calendar.byDay[selected].orEmpty().forEach { item ->
-            MMCard(Modifier.clickable { open(item.post.id) }) {
+            val quickLogID = item.quickLogID
+            val sessionID = item.unsharedSessionID
+            MMCard(Modifier.clickable {
+                when {
+                    quickLogID != null -> openQuickLog(quickLogID)
+                    sessionID != null -> openSession(sessionID)
+                    else -> open(item.post.id)
+                }
+            }) {
                 Text(item.post.text("title"), style = MaterialTheme.typography.titleMedium)
                 Text(item.post.text("venue")); Text(displayDate(item.post.text("occurred_at")), style = MaterialTheme.typography.bodySmall)
-                Text("View memory", color = MMColor.textSecondary)
+                Text(if (item.quickLogID != null) "View training log" else if (item.unsharedSessionID != null) "View training" else "View memory", color = MMColor.textSecondary)
             }
         }
     } else if (!own) Text(

@@ -1,6 +1,9 @@
 package com.tienmai.matmonkey
 
-import android.app.TimePickerDialog
+import android.view.LayoutInflater
+import android.widget.TimePicker
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
@@ -37,18 +40,36 @@ import java.time.format.DateTimeFormatter
     presets: List<String> = listOf("06:30", "12:15", "18:00", "19:30"),
     select: (String) -> Unit,
 ) {
-    val context = LocalContext.current
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    var chosen by rememberSaveable { mutableStateOf(time) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         (presets + time).distinct().forEach { value ->
             MMChoiceChip(time == value, { select(value) }, LocalTime.parse(value).format(DateTimeFormatter.ofPattern("h:mm a")), enabled = enabled && PlanTime.allowed(value, latest))
         }
         MMChoiceChip(false, {
-            val value = LocalTime.parse(time)
-            TimePickerDialog(context, { _, h, m ->
-                val picked = LocalTime.of(h, m)
-                select(if (latest != null && picked > latest) PlanTime.fit(picked.toString(), latest) else picked.toString())
-            }, value.hour, value.minute, false).show()
+            chosen = latest?.let { minOf(LocalTime.parse(time), it).toString() } ?: time
+            choosing = true
         }, "Other", enabled = enabled)
+    }
+    if (choosing) MMSheet(onDismissRequest = { choosing = false }, skipPartiallyExpanded = true) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 34.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            MMDialogHeader("Choose a time", onClose = { choosing = false })
+            AndroidView(
+                modifier = Modifier.fillMaxWidth(),
+                factory = { context ->
+                    (LayoutInflater.from(context).inflate(R.layout.session_time_wheel, null) as TimePicker).apply {
+                        setIs24HourView(false)
+                        hour = LocalTime.parse(chosen).hour
+                        minute = LocalTime.parse(chosen).minute
+                        setOnTimeChangedListener { _, h, m -> chosen = LocalTime.of(h, m).toString() }
+                    }
+                },
+            )
+            MMDialogAction("Use this time", {
+                select(latest?.let { minOf(LocalTime.parse(chosen), it).toString() } ?: chosen)
+                choosing = false
+            }, Modifier.fillMaxWidth(), MMDialogActionStyle.Primary, enabled)
+        }
     }
 }
 

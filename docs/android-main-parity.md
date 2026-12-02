@@ -1,5 +1,15 @@
 # Android synchronization with main
 
+## December 2 — training time, single-session editing and private stamps
+
+Source cutoff: `436601df57c7085eb7db54a1395c6d0478a406cf`. The production Xcode target includes `Features/Create/CreateScreen.swift`, `Features/Training/TrainingScreen.swift` and `Features/Profile/ProfileScreen.swift` under `Prototypes/MatMind`.
+
+- **Other time:** Android's system analog clock dialog is replaced by the shared white sheet with **Choose a time**, a native spinner/wheel and **Use this time**. Changes remain staged until confirmation; closing cancels them. Logging today caps the committed time at now. Planning, editing and open-mat forms share this control.
+- **Edit training:** removed **Add another time**, extra calendars and explanatory copy. The saver only updates the original session and guests. Legacy drafts discard unsubmitted additional times while retaining original edit receipts, frozen payloads and already-created session IDs, so retries cannot create hidden extra sessions. This is the user's explicit Android product requirement: the pinned iOS source still contains the additional-time feature.
+- **Stats → Activity:** Android previously supplied published memories only. Personal history now combines confirmed training with private quick logs, uses each log's `logged_on` civil day, counts separate same-day logs and decorates a confirmed session with its memory only once. Quick-log tickets open the existing technique logger; unshared training opens session details. Partner profiles and galleries retain their published-memory source.
+
+The iOS parity skill guided source tracing, draft compatibility and private/public history separation. Generated tokens and whitespace pass; 143 JVM tests pass (100 model, 26 network, 17 data), with no failures/errors/skips. App JVM is `NO-SOURCE`. Lint has zero errors and 24 warnings, including an `InflateParams` warning for the parentless wheel hosted by Compose. App and instrumentation APKs assemble; v2 signing and 16 KB ZIP alignment pass. Runtime fixtures compiled but were not executed: no KVM, and ADB cannot create `/home/agent/.android` on this read-only host. No backend change is needed. See `android-sync-verification.md` for the artifact and device checklist.
+
 ## December 2 — Stats → Account
 
 Source cutoff `216abd25023c19910a444d44851e896f077819a5`. The production iOS target compiles `Prototypes/MatMind/Features/Profile/ProfileScreen.swift`. The previous Android Stats update changed the header and tabs while its gear still navigated to the legacy Settings form.
