@@ -19,8 +19,9 @@ struct PrivateReflectionScreen: View {
     var body: some View {
         if let session = mm.findSession(id) {
             MMScreen {
-                MMHeader(title: "Tracking a pattern", leading: {
+                MMHeader(title: "Private reflection", leading: {
                     MMIconButton("x", label: "Close") { mm.back() }
+                        .disabled(saving)
                 })
             } content: {
                 VStack(alignment: .leading, spacing: 0) {
@@ -73,7 +74,7 @@ struct PrivateReflectionScreen: View {
                         .scaleEffect(0.82)
                         .frame(height: 128)
                         .accessibilityHidden(true)
-                    Text("A pattern is a habit you want to fix")
+                    Text("Track a bad habit you want to fix")
                         .mmFont(.display, 16, lineHeight: 1.15)
                         .foregroundStyle(MMColor.textPrimary)
                         .multilineTextAlignment(.center)
@@ -90,6 +91,7 @@ struct PrivateReflectionScreen: View {
                 }
                 .frame(maxWidth: .infinity)
             } else {
+                Text("Bad habits").mmFont(.display, 18)
                 ForEach(habits) { habit in
                     habitRow(habit)
                 }
@@ -98,7 +100,7 @@ struct PrivateReflectionScreen: View {
             if addingHabit {
                 inlineHabitField
             } else {
-                ReflectionTextAction("Add a pattern", icon: "plus") {
+                ReflectionTextAction("Add a bad habit", icon: "plus") {
                     withAnimation(MMMotion.easeOut()) { addingHabit = true }
                 }
                 .frame(maxWidth: .infinity, alignment: habits.isEmpty ? .center : .leading)

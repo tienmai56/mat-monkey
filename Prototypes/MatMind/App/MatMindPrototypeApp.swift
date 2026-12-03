@@ -252,7 +252,7 @@ private struct SessionChecklistReview: View {
             }
             .padding(MMSpace.s6)
         } footer: {
-            MMButton(past ? "Next: add a photo" : "Create session", iconLeft: past ? "camera" : "send", fullWidth: true) { }
+            MMButton(past ? "Save session" : "Create session", iconLeft: past ? nil : "send", fullWidth: true) { }
         }
     }
 }
