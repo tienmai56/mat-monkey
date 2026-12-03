@@ -31,7 +31,7 @@ struct GoalsScreen: View {
                 .padding(.top, 2)
             if mm.goalsSection == .shared {
                 SharedGoalsSection()
-            } else if goals.isEmpty && mm.badHabits.isEmpty {
+            } else if goals.isEmpty {
                 MMEmptyState(artwork: .goals, title: "What are you\nchasing?",
                              message: "Name it. Bring it to the mat.",
                              actionTitle: "Add a goal", actionIcon: "plus",
@@ -63,33 +63,9 @@ struct GoalsScreen: View {
                     }
                     .padding(.horizontal, 16)
                 }
-                if !mm.badHabits.isEmpty {
-                    MMEyebrow("Bad habits")
-                    MMFlowLayout(spacing: MMSpace.s6, lineSpacing: MMSpace.s3) {
-                        ForEach(BadHabitOutcome.allCases, id: \.self) { outcome in
-                            HStack(spacing: MMSpace.s3) {
-                                Circle().fill(outcome.color).frame(width: 7, height: 7)
-                                Text(outcome.title)
-                                    .mmFont(.body, 12, .medium, lineHeight: 1)
-                                    .foregroundStyle(MMColor.textTertiary)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, MMSpace.s5)
-                    VStack(spacing: 10) {
-                        ForEach(mm.badHabits) { habit in
-                            BadHabitPatternCard(habit: habit) {
-                                mm.go(.badHabit(id: habit.id))
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                }
             }
         }
         .animation(MMMotion.easeOut(), value: goals.map(\.id))
-        .animation(MMMotion.easeOut(), value: mm.badHabits.map(\.id))
         .animation(MMMotion.easeOut(), value: mm.sharedGoals.map(\.id))
         .sheet(item: $editingGoal) { goal in
             MatGoalEditorSheet(draft: goal, isNew: mm.goal(goal.id) == nil)
@@ -134,45 +110,6 @@ struct GoalsScreen: View {
                 mm.showToast((error as? LocalizedError)?.errorDescription ?? "That file couldn't be read.")
             }
         }
-    }
-}
-
-private struct BadHabitPatternCard: View {
-    @Environment(AppModel.self) private var mm
-    let habit: BadHabit
-    let action: () -> Void
-
-    var body: some View {
-        let entries = mm.checkIns(forHabit: habit.id)
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: MMSpace.s5) {
-                HStack(alignment: .firstTextBaseline, spacing: MMSpace.s4) {
-                    Text(habit.title)
-                        .mmFont(.display, 18, lineHeight: 1.2)
-                        .foregroundStyle(MMColor.textPrimary)
-                        .multilineTextAlignment(.leading)
-                    Spacer(minLength: MMSpace.s4)
-                    MMIcon("chevron-right", size: 18, color: MMColor.textTertiary)
-                }
-                if entries.isEmpty {
-                    MMMeta("No check-ins yet")
-                } else {
-                    MMFlowLayout(spacing: MMSpace.s3, lineSpacing: MMSpace.s3) {
-                        ForEach(Array(entries.prefix(18).reversed())) { entry in
-                            RoundedRectangle(cornerRadius: MMRadius.xs, style: .continuous)
-                                .fill(entry.outcome.color)
-                                .frame(width: 24, height: 30)
-                        }
-                    }
-                    MMMeta(entries.count == 1 ? "1 check-in" : "\(entries.count) check-ins")
-                }
-            }
-            .padding(MMSpace.s6)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .mmCardSurface(radius: MMRadius.lg)
-        }
-        .buttonStyle(MMPressStyle())
-        .accessibilityLabel("\(habit.title), \(entries.count) check-ins")
     }
 }
 

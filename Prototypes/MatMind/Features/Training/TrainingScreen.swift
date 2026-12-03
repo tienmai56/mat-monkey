@@ -963,7 +963,7 @@ struct SessionDetailScreen: View {
                         VStack(alignment: .leading, spacing: MMSpace.s4) {
                             ForEach(reflection.checkIns) { check in
                                 HStack(spacing: MMSpace.s3) {
-                                    Text(mm.badHabits.first(where: { $0.id == check.habitID })?.title ?? "Bad habit")
+                                    Text(mm.badHabits.first(where: { $0.id == check.habitID })?.title ?? "Pattern")
                                         .mmFont(.body, 15, .medium, lineHeight: 1.2)
                                         .foregroundStyle(MMColor.textPrimary)
                                     Spacer(minLength: MMSpace.s4)

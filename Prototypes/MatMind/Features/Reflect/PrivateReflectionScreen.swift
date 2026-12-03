@@ -82,7 +82,7 @@ struct PrivateReflectionScreen: View {
             } label: {
                 HStack(spacing: MMSpace.s4) {
                     MMIcon("repeat-2", size: 20, color: MMColor.textPrimary)
-                    Text("Bad habits")
+                    Text("Tracking a pattern")
                         .mmFont(.display, 17, lineHeight: 1.1)
                         .foregroundStyle(MMColor.textPrimary)
                     Spacer(minLength: MMSpace.s4)
@@ -94,20 +94,33 @@ struct PrivateReflectionScreen: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Bad habits, \(habits.isEmpty ? "optional" : "\(habits.count) tracking")")
+            .accessibilityLabel("Tracking a pattern, \(habits.isEmpty ? "optional" : "\(habits.count) tracking")")
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
 
             if expanded {
                 VStack(alignment: .leading, spacing: MMSpace.s7) {
                     if habits.isEmpty {
-                        VStack(spacing: MMSpace.s4) {
+                        VStack(spacing: MMSpace.s5) {
                             PeekABooCardArtwork(techniques: true)
                                 .scaleEffect(0.82)
                                 .frame(height: 128)
                                 .accessibilityHidden(true)
-                            Text("Nothing to track yet")
-                                .mmFont(.display, 16, lineHeight: 1.1)
+                            Text("A pattern is a habit you want to fix")
+                                .mmFont(.display, 16, lineHeight: 1.15)
+                                .foregroundStyle(MMColor.textPrimary)
+                                .multilineTextAlignment(.center)
+                            Text("Check it after training. Track your progress in Stats.")
+                                .mmFont(.body, 13, lineHeight: 1.35)
                                 .foregroundStyle(MMColor.textSecondary)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                            MMFlowLayout(spacing: MMSpace.s3, lineSpacing: MMSpace.s3) {
+                                ForEach(BadHabitOutcome.allCases, id: \.self) { outcome in
+                                    MMBadge(outcome.title, variant: .neutral, dot: true,
+                                            dotColor: outcome.color, height: 32,
+                                            fontSize: 12, paddingX: 10)
+                                }
+                            }
                         }
                         .frame(maxWidth: .infinity)
                     } else {
@@ -116,12 +129,13 @@ struct PrivateReflectionScreen: View {
                         }
                     }
 
-                    if habits.isEmpty || addingHabit {
+                    if addingHabit {
                         inlineHabitField
                     } else {
-                        ReflectionTextAction("Add a bad habit", icon: "plus") {
+                        ReflectionTextAction("Add a pattern", icon: "plus") {
                             withAnimation(MMMotion.easeOut()) { addingHabit = true }
                         }
+                        .frame(maxWidth: .infinity, alignment: habits.isEmpty ? .center : .leading)
                     }
                 }
                 .padding(.top, MMSpace.s5)
@@ -153,7 +167,7 @@ struct PrivateReflectionScreen: View {
 
     private var inlineHabitField: some View {
         HStack(alignment: .bottom, spacing: MMSpace.s4) {
-            MMTextField(placeholder: "Name the habit", text: $habitTitle, autoFocus: addingHabit,
+            MMTextField(placeholder: "Habit you want to fix", text: $habitTitle, autoFocus: addingHabit,
                         onSubmit: commitHabit)
             Button("Add", action: commitHabit)
                 .mmFont(.body, 14, .bold, lineHeight: 1)
@@ -232,7 +246,7 @@ struct BadHabitDetailScreen: View {
         if let habit = mm.badHabits.first(where: { $0.id == id }) {
             let entries = mm.checkIns(forHabit: id)
             MMScreen {
-                MMHeader(title: "Bad habit", leading: {
+                MMHeader(title: "Pattern", leading: {
                     MMIconButton("chevron-left", label: "Back") { mm.back() }
                 })
             } content: {
@@ -334,6 +348,45 @@ private struct ReflectionTextAction: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+struct PatternProgressCard: View {
+    @Environment(AppModel.self) private var mm
+    let habit: BadHabit
+    let action: () -> Void
+
+    var body: some View {
+        let entries = mm.checkIns(forHabit: habit.id)
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: MMSpace.s5) {
+                HStack(alignment: .firstTextBaseline, spacing: MMSpace.s4) {
+                    Text(habit.title)
+                        .mmFont(.display, 18, lineHeight: 1.2)
+                        .foregroundStyle(MMColor.textPrimary)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: MMSpace.s4)
+                    MMIcon("chevron-right", size: 18, color: MMColor.textTertiary)
+                }
+                if entries.isEmpty {
+                    MMMeta("No check-ins yet")
+                } else {
+                    MMFlowLayout(spacing: MMSpace.s3, lineSpacing: MMSpace.s3) {
+                        ForEach(Array(entries.prefix(18).reversed())) { entry in
+                            RoundedRectangle(cornerRadius: MMRadius.xs, style: .continuous)
+                                .fill(entry.outcome.color)
+                                .frame(width: 24, height: 30)
+                        }
+                    }
+                    MMMeta(entries.count == 1 ? "1 check-in" : "\(entries.count) check-ins")
+                }
+            }
+            .padding(MMSpace.s6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .mmCardSurface(radius: MMRadius.lg)
+        }
+        .buttonStyle(MMPressStyle())
+        .accessibilityLabel("\(habit.title), \(entries.count) check-ins")
     }
 }
 

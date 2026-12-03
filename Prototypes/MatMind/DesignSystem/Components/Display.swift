@@ -53,16 +53,19 @@ struct MMBadge: View {
     let text: String
     var variant: MMBadgeVariant = .neutral
     var dot = false
+    var dotColor: Color?
     var icon: String?
     var height: CGFloat = 24
     var fontSize: CGFloat = 12
     var paddingX: CGFloat = 10
 
-    init(_ text: String, variant: MMBadgeVariant = .neutral, dot: Bool = false, icon: String? = nil,
+    init(_ text: String, variant: MMBadgeVariant = .neutral, dot: Bool = false,
+         dotColor: Color? = nil, icon: String? = nil,
          height: CGFloat = 24, fontSize: CGFloat = 12, paddingX: CGFloat = 10) {
         self.text = text
         self.variant = variant
         self.dot = dot
+        self.dotColor = dotColor
         self.icon = icon
         self.height = height
         self.fontSize = fontSize
@@ -72,7 +75,7 @@ struct MMBadge: View {
     var body: some View {
         let c = variant.colors
         HStack(spacing: 5) {
-            if dot { Circle().fill(c.fg).frame(width: 6, height: 6) }
+            if dot { Circle().fill(dotColor ?? c.fg).frame(width: 6, height: 6) }
             if let icon { MMIcon(icon, size: fontSize + 2, weight: .bold) }
             Text(text).mmFont(.body, fontSize, .bold, lineHeight: 1)
         }

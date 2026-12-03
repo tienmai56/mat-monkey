@@ -587,7 +587,42 @@ private struct ProfileProgressSection: View {
                     .padding(.horizontal, MMSpace.s6)
                     .padding(.top, MMSpace.s6)
             }
+            PatternStatsSection()
             TechniqueStatsSection()
+        }
+    }
+}
+
+private struct PatternStatsSection: View {
+    @Environment(AppModel.self) private var mm
+
+    var body: some View {
+        if !mm.badHabits.isEmpty {
+            VStack(alignment: .leading, spacing: MMSpace.s5) {
+                Text("Patterns")
+                    .mmFont(.display, 18)
+                    .foregroundStyle(MMColor.textPrimary)
+                MMFlowLayout(spacing: MMSpace.s6, lineSpacing: MMSpace.s3) {
+                    ForEach(BadHabitOutcome.allCases, id: \.self) { outcome in
+                        HStack(spacing: MMSpace.s3) {
+                            Circle().fill(outcome.color).frame(width: 7, height: 7)
+                            Text(outcome.title)
+                                .mmFont(.body, 12, .medium, lineHeight: 1)
+                                .foregroundStyle(MMColor.textTertiary)
+                        }
+                    }
+                }
+                VStack(spacing: 10) {
+                    ForEach(mm.badHabits) { habit in
+                        PatternProgressCard(habit: habit) {
+                            mm.go(.badHabit(id: habit.id))
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, MMSpace.s6)
+            .padding(.top, MMSpace.s6)
+            .animation(MMMotion.easeOut(), value: mm.badHabits.map(\.id))
         }
     }
 }
