@@ -200,20 +200,21 @@ struct PrivateReflectionScreen: View {
 /// Chronological history only: no scores or performance analytics.
 struct BadHabitDetailScreen: View {
     @State private var confirmingDeletion = false
-    @State private var deleting = false
+    // The model removes the habit before the navigation pop finishes.
+    @State private var deletionSnapshot: (habit: BadHabit, entries: [HabitSessionEntry])?
     @Environment(AppModel.self) private var mm
     let id: String
 
     var body: some View {
-        if let habit = mm.badHabits.first(where: { $0.id == id }) {
-            let entries = mm.habitSessionHistory(habit)
+        if let habit = deletionSnapshot?.habit ?? mm.badHabits.first(where: { $0.id == id }) {
+            let entries = deletionSnapshot?.entries ?? mm.habitSessionHistory(habit)
             MMScreen {
                 MMHeader(title: "Bad habit", leading: {
                     MMIconButton("chevron-left", label: "Back") { mm.back() }
                 }, trailing: {
                     if mm.badHabitRemovalAvailable {
                         MMIconButton("trash-2", label: "Delete bad habit") { confirmingDeletion = true }
-                            .disabled(deleting || mm.busy)
+                            .disabled(deletionSnapshot != nil || mm.busy)
                     }
                 })
             } content: {
@@ -244,7 +245,7 @@ struct BadHabitDetailScreen: View {
             }
             .confirmationDialog("Delete “\(habit.title)”?", isPresented: $confirmingDeletion, titleVisibility: .visible) {
                 Button("Delete bad habit", role: .destructive) {
-                    Task { await removeHabit() }
+                    Task { await removeHabit(habit, entries: entries) }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
@@ -256,11 +257,11 @@ struct BadHabitDetailScreen: View {
     }
 
     @MainActor
-    private func removeHabit() async {
-        guard !deleting else { return }
-        deleting = true
-        defer { deleting = false }
+    private func removeHabit(_ habit: BadHabit, entries: [HabitSessionEntry]) async {
+        guard deletionSnapshot == nil else { return }
+        deletionSnapshot = (habit, entries)
         guard await mm.deleteBadHabit(id) else {
+            deletionSnapshot = nil
             mm.showToast("Couldn’t delete the habit. Try again.", .danger)
             return
         }
