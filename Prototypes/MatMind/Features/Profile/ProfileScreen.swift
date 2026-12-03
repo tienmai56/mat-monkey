@@ -648,9 +648,12 @@ private struct PatternStatsSection: View {
                     MMTextField(placeholder: "Habit you want to fix", text: $title,
                                 error: tooLong ? "Use 80 characters or fewer." : saveError,
                                 autoFocus: true, onSubmit: submit)
-                    MMButton("Add", size: .md, action: submit)
-                        .disabled(name.isEmpty || tooLong || mm.busy)
-                    MMIconButton("x", label: "Cancel adding habit") { closeEditor() }
+                    if name.isEmpty {
+                        MMButton("Cancel", variant: .ghost, action: closeEditor)
+                    } else {
+                        MMButton(saving ? "Adding…" : "Add", action: submit)
+                            .disabled(tooLong || mm.busy)
+                    }
                 }
                 .disabled(saving)
                 .onChange(of: title) { _, _ in saveError = nil }
