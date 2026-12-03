@@ -553,11 +553,7 @@ extension AppModel {
                                      occurredAt: day, sessionID: session.id)
             return ProfileHistory.Item(post: ticket, day: day, unsharedSessionID: post == nil ? session.id : nil)
         }
-        let formatter = DateFormatter()
-        formatter.calendar = TrainingCalendar.calendar
-        formatter.timeZone = TrainingCalendar.calendar.timeZone
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
+        let formatter = TrainingCalendar.dayFormatter(calendar: TrainingCalendar.calendar)
         for log in quickLogs {
             guard let day = formatter.date(from: log.loggedOn) else { continue }
             let ticket = Post(id: "quick-log-\(log.id)", organizer: "me", title: "Quick training log",
@@ -808,7 +804,7 @@ struct PastSessionTicket: View {
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
-        .accessibilityAction(named: Text("Open memory"), onTap)
+        .accessibilityAction(named: Text(item.quickLogID != nil ? "Track bad habits" : "Open memory"), onTap)
         .accessibilityElement(children: .contain)
     }
 }

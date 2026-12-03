@@ -502,10 +502,20 @@ final class LiveMatMindRuntime: AppRuntime {
             let id = row.text("id"), name = row.text("name")
             return id.isEmpty || name.isEmpty ? nil : QuickLogTechnique(id: id, name: name)
         }
+        ui.quickLogHabitsAvailable = hasProfile && model.snapshot.quick_log_habit_check_ins != nil
+        var quickMarks: [String: [String: BadHabitOutcome]] = [:]
+        var matchedMarks: [String: [String: BadHabitOutcome]] = [:]
+        for row in model.snapshot.quick_log_habit_check_ins ?? [] {
+            guard let outcome = BadHabitOutcome(rawValue: row.text("outcome")) else { continue }
+            let habit = row.text("habit_id"), log = row.text("quick_log_id")
+            if log.isEmpty { matchedMarks[row.text("session_id"), default: [:]][habit] = outcome }
+            else { quickMarks[log, default: [:]][habit] = outcome }
+        }
+        ui.matchedHabitOutcomes = matchedMarks
         ui.applyServerQuickLogs((model.snapshot.quick_logs ?? []).compactMap { row in
             guard let at = row.date("logged_at") else { return nil }
             return QuickLog(id: row.id, loggedOn: row.text("logged_on"), loggedAt: at,
-                            timezone: row.text("timezone"), hits: quickLogHits(row))
+                            timezone: row.text("timezone"), hits: quickLogHits(row), habitOutcomes: quickMarks[row.id] ?? [:])
         }, serverDetailsAuthoritative: quickLogDetailsAvailable && model.snapshot.quick_log_techniques != nil
             && !ui.preservingLegacyQuickLogDetails)
         if hasProfile {
@@ -1061,7 +1071,7 @@ final class LiveMatMindRuntime: AppRuntime {
             ?? UUID()
         // A quick log is already on the card (or about to be), so its save neither locks the app nor
         // reloads everything; one reload follows a burst of taps.
-        let quickLog = ["create_quick_log", "delete_quick_log", "save_quick_log_hits",
+        let quickLog = ["create_quick_log", "delete_quick_log", "save_quick_log_hits", "save_quick_log_habits",
                         "save_quick_log_techniques", "migrate_quick_log_details"].contains(operation)
         let addingBadHabit = operation == "add_bad_habit"
         // Acknowledging a suggestion is bookkeeping. It can be triggered by Undo's
@@ -1085,6 +1095,7 @@ final class LiveMatMindRuntime: AppRuntime {
         if quickLog, result != nil {
             if operation == "delete_quick_log", let id = body["id"] as? String {
                 model.snapshot.quick_logs?.removeAll { $0.id == id }
+                model.snapshot.quick_log_habit_check_ins?.removeAll { $0.text("quick_log_id") == id }
             }
             scheduleQuickLogRefresh()
         }

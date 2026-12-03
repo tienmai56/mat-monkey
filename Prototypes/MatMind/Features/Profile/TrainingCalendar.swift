@@ -22,7 +22,7 @@ struct TrainingStampCalendar: View {
     @State private var picked: Date?
     /// The month whose stamps have landed, so paging re-runs the stamp-in.
     @State private var stampedMonth: Date?
-    @State private var countingLog: QuickLog?
+    @State private var editingLog: QuickLog?
 
     private var calendar: Calendar { history.calendar }
 
@@ -71,7 +71,8 @@ struct TrainingStampCalendar: View {
                     ForEach(items) { item in
                         PastSessionTicket(item: item, owner: owner) {
                             if let logID = item.quickLogID {
-                                countingLog = mm.quickLogs.first { $0.id == logID }
+                                guard mm.quickLogHabitsAvailable else { return }
+                                editingLog = mm.quickLogs.first { $0.id == logID }
                             } else if let sessionID = item.unsharedSessionID {
                                 mm.go(.session(id: sessionID))
                             } else {
@@ -94,9 +95,8 @@ struct TrainingStampCalendar: View {
         }
         .onAppear { land(shown) }
         .onChange(of: shown) { _, newMonth in land(newMonth) }
-        .sheet(item: $countingLog) { log in
-            QuickLogSheet(date: history.items.first { $0.quickLogID == log.id }?.day ?? log.loggedAt,
-                          logID: log.id) { countingLog = nil }
+        .sheet(item: $editingLog) { log in
+            QuickLogHabitSheet(log: log, date: history.items.first { $0.quickLogID == log.id }?.day ?? log.loggedAt) { editingLog = nil }
         }
     }
 

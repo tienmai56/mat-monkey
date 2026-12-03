@@ -122,17 +122,7 @@ struct PrivateReflectionScreen: View {
             Text(habit.title)
                 .mmFont(.display, 16, lineHeight: 1.2)
                 .foregroundStyle(MMColor.textPrimary)
-            MMFlowLayout(spacing: MMSpace.s4, lineSpacing: MMSpace.s4) {
-                ForEach(BadHabitOutcome.checkInChoices, id: \.self) { outcome in
-                    MMTag(outcome.title, selected: outcomes[habit.id] == outcome, fill: outcome.chipFill) {
-                        withAnimation(MMMotion.easeOut(MMMotion.fast)) {
-                            if outcomes[habit.id] == outcome { outcomes.removeValue(forKey: habit.id) }
-                            else { outcomes[habit.id] = outcome }
-                        }
-                    }
-                    .accessibilityAddTraits(outcomes[habit.id] == outcome ? .isSelected : [])
-                }
-            }
+            HabitOutcomeChoices(selection: $outcomes[habit.id])
         }
     }
 
@@ -316,7 +306,24 @@ struct BadHabitDetailScreen: View {
     }
 }
 
-private struct ReflectionTextAction: View {
+struct HabitOutcomeChoices: View {
+    @Binding var selection: BadHabitOutcome?
+
+    var body: some View {
+        MMFlowLayout(spacing: MMSpace.s4, lineSpacing: MMSpace.s4) {
+            ForEach(BadHabitOutcome.checkInChoices, id: \.self) { outcome in
+                MMTag(outcome.title, selected: selection == outcome, fill: outcome.chipFill) {
+                    withAnimation(MMMotion.easeOut(MMMotion.fast)) {
+                        selection = selection == outcome ? nil : outcome
+                    }
+                }
+                .accessibilityAddTraits(selection == outcome ? .isSelected : [])
+            }
+        }
+    }
+}
+
+struct ReflectionTextAction: View {
     let title: String
     let icon: String?
     let action: () -> Void

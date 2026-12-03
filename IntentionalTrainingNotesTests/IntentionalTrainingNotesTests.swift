@@ -3204,6 +3204,7 @@ final class MultiDayScheduleTests: XCTestCase {
     @MainActor
     func testHabitHistoryIncludesUntrackedSessionsWithoutSavingCheckIns() {
         let ui = AppModel(live: false)
+        ui.quickLogs = []
         let start = date("2026-12-01T12:00:00Z")
         let habit = BadHabit(id: "frames", title: "Late frames", createdAt: start)
         func session(_ id: String, day: Int, attended: Bool = true) -> Session {
@@ -3228,6 +3229,31 @@ final class MultiDayScheduleTests: XCTestCase {
         XCTAssertEqual(BadHabitOutcome.checkInChoices, [.didAgain, .caughtMyself])
         XCTAssertNil(ui.reflection(forSession: "skipped"))
         XCTAssertNil(ui.reflection(forSession: "legacy"))
+    }
+
+    @MainActor
+    func testQuickLogHabitCanBeAddedMarkedClearedAndUndone() async throws {
+        let ui = AppModel(live: false)
+        ui.quickLogs = []
+        let today = Date()
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today)!
+        let log = try XCTUnwrap(ui.logTrainingNow(yesterday))
+        let skipped = try XCTUnwrap(ui.logTrainingNow(today))
+        let habit = BadHabit(id: "frames", title: "Late frames", createdAt: today)
+        let saved = await ui.saveQuickLogHabits(log.id, original: [:], outcomes: [habit.id: .caughtMyself], newHabit: habit)
+        XCTAssertTrue(saved)
+        let history = ui.habitSessionHistory(habit)
+        let backdated = try XCTUnwrap(history.first { $0.id == log.id })
+        XCTAssertTrue(Calendar.current.isDate(backdated.date, inSameDayAs: yesterday))
+        XCTAssertEqual(backdated.outcome, .caughtMyself)
+        XCTAssertEqual(history.first { $0.id == skipped.id }?.outcome, .untracked)
+        let cleared = await ui.saveQuickLogHabits(log.id, original: [habit.id: .caughtMyself], outcomes: [:], newHabit: nil)
+        XCTAssertTrue(cleared)
+        XCTAssertEqual(ui.quickLogs.first { $0.id == log.id }?.habitOutcomes, [:])
+        let undone = await ui.deleteQuickLog(skipped.id)
+        XCTAssertTrue(undone)
+        XCTAssertFalse(ui.habitSessionHistory(habit).contains { $0.id == skipped.id })
+        XCTAssertTrue(ui.badHabits.contains(habit))
     }
 
     @MainActor

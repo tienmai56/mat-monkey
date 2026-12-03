@@ -329,12 +329,31 @@ import SwiftData
             result = try await backend.command(operation,payload:payload,key:key)
         } catch { if generation == epoch { fail(error) }; return nil }
         guard generation == epoch else { return nil }
+        if operation == "save_quick_log_habits", case .object(let log)? = result["log"],
+           let id = log["id"]?.string, case .object(let outcomes)? = result["outcomes"] {
+            // A newly tapped day may still exist only in the optimistic week card.
+            // Install the acknowledged log and marks together before closing the sheet.
+            refreshRequest?.task.cancel()
+            refreshRequest = nil
+            if let habit = payload["new_habit"] as? [String: String],
+               let habitID = habit["id"], let title = habit["title"] {
+                applyConfirmedBadHabit(id: habitID, title: title)
+            }
+            snapshot.quick_logs?.removeAll { $0.id == id }
+            snapshot.quick_logs?.append(SocialRow(values: log))
+            snapshot.quick_log_habit_check_ins?.removeAll { $0.text("quick_log_id") == id }
+            snapshot.quick_log_habit_check_ins?.append(contentsOf: outcomes.map { habit, outcome in
+                SocialRow(values: ["quick_log_id": .string(id), "habit_id": .string(habit), "outcome": outcome])
+            })
+            persistCache()
+        }
         if operation == "delete_bad_habit", let id = payload["habit_id"] as? String {
             let checks = snapshot.bad_habit_check_ins ?? []
             let affected = Set(checks.filter { $0.text("habit_id") == id }.map { $0.text("session_id") })
             let remaining = checks.filter { $0.text("habit_id") != id }
             let emptied = affected.subtracting(remaining.map { $0.text("session_id") })
             snapshot.bad_habits?.removeAll { $0.id == id }
+            snapshot.quick_log_habit_check_ins?.removeAll { $0.text("habit_id") == id }
             snapshot.bad_habit_check_ins = remaining
             snapshot.private_reflections?.removeAll { emptied.contains($0.text("session_id")) && $0.text("note").isEmpty }
             persistCache()
