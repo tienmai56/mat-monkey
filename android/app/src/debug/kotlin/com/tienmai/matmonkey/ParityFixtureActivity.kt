@@ -56,6 +56,7 @@ class ParityFixtureActivity : ComponentActivity() {
                                 MMButton("Log training", { logged = true })
                                 ProfileActivityCalendar(
                                     SocialSnapshot(quick_logs = if (logged) listOf(jsonObject("id" to "log", "user_id" to "me", "logged_on" to day)) else emptyList()), "me",
+                                    showTitle = false,
                                     openQuickLog = { opened = it == "log" },
                                 ) {}
                                 if (opened) Text("Opened private training log")

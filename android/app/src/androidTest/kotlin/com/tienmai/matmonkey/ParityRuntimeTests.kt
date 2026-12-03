@@ -256,7 +256,7 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         assertNull(find("Quick training log"))
         tap("Log training")
         waitFor("Quick training log")
-        tap("View training log")
+        tap("Training history ticket: Quick training log")
         waitFor("Opened private training log")
         screenshot("stats-quick-log-stamp")
     }
@@ -421,6 +421,23 @@ class ParityRuntimeTests : InstrumentationTestCase() {
             commentaryBounds.top >= calendarBounds.bottom + minimumGap,
         )
         screenshot("empty-stamp-calendar")
+    }
+    fun testProfileQuickLogUsesIOSSpacingAndTicketAtLargeText() {
+        launch("quick-log-stamp", 1.3f)
+        tap("Log training")
+        waitFor("Quick training log")
+        val calendar = android.graphics.Rect().also { waitFor("Training activity calendar").getBoundsInScreen(it) }
+        val commentary = android.graphics.Rect().also { waitFor("Training calendar commentary").getBoundsInScreen(it) }
+        val heading = android.graphics.Rect().also { waitFor("Selected training day heading").getBoundsInScreen(it) }
+        val ticket = android.graphics.Rect().also { waitFor("Training history ticket: Quick training log").getBoundsInScreen(it) }
+        val density = instrumentation.targetContext.resources.displayMetrics.density
+        assertTrue("Five-week calendar must keep the compact iOS height", calendar.height() <= (380 * density).toInt())
+        assertTrue("Selected-day heading must clear the monkey commentary", heading.top >= commentary.bottom + (16 * density).toInt())
+        assertTrue("Training ticket must clear the selected-day heading", ticket.top >= heading.bottom + (8 * density).toInt())
+        assertTrue("Quick training ticket must not contain phantom empty-field spacing", ticket.height() <= (120 * density).toInt())
+        assertNull(find("Activity"))
+        assertNull(find("View training log"))
+        screenshot("profile-quick-log-ios-parity")
     }
     fun testTrainingPartnerProfileMatchesIOSHierarchyAtLargeText() {
         launch("friend-profile", 1.3f)
