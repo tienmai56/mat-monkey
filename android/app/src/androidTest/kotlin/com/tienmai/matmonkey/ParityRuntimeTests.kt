@@ -67,11 +67,14 @@ class ParityRuntimeTests : InstrumentationTestCase() {
     }
     fun testPhoneDiscoveryIntroVerificationRetryAndCompletion() {
         fun enter(field: String, value: String) {
-            val node = waitFor(field)
-            assertTrue(node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
-            }))
+            tap(field)
             instrumentation.waitForIdleSync()
+            val now = android.os.SystemClock.uptimeMillis()
+            instrumentation.sendKeySync(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_A, 0, android.view.KeyEvent.META_CTRL_ON))
+            instrumentation.sendKeySync(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_A, 0, android.view.KeyEvent.META_CTRL_ON))
+            instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DEL)
+            instrumentation.sendStringSync(value)
+            waitFor(value)
         }
         launch("phone-discovery")
         waitForVisible("Let your crew find you.")
@@ -100,12 +103,23 @@ class ParityRuntimeTests : InstrumentationTestCase() {
     }
 
     fun testPhoneDiscoveryLargeTextCanPostponeWithoutVerification() {
-        launch("phone-discovery", 1.5f)
-        waitForVisible("Let your crew find you.")
-        waitForVisible("Maybe later")
-        screenshot("phone-discovery-large-text")
-        tap("Maybe later")
-        waitFor("Phone introduction postponed")
+        // Dialog windows read the system configuration rather than the fixture's local density.
+        val previous = instrumentation.targetContext.resources.configuration.fontScale
+        fun setFontScale(scale: Float) {
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand("settings put system font_scale $scale")).use { it.readBytes() }
+            val deadline = System.currentTimeMillis() + 20_000
+            while (instrumentation.targetContext.resources.configuration.fontScale != scale && System.currentTimeMillis() < deadline) Thread.sleep(100)
+            assertEquals(scale, instrumentation.targetContext.resources.configuration.fontScale)
+        }
+        try {
+            setFontScale(1.5f)
+            launch("phone-discovery", 1.5f)
+            waitForVisible("Let your crew find you.")
+            waitForVisible("Maybe later")
+            screenshot("phone-discovery-large-text")
+            tap("Maybe later")
+            waitFor("Phone introduction postponed")
+        } finally { setFontScale(previous) }
     }
 
     fun testCreateGoalFromEmptyAndPopulatedGoalsTab() {
