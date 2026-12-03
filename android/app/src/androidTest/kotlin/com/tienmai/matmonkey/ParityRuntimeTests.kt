@@ -65,6 +65,50 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         try { File(directory, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         finally { image.recycle() }
     }
+    fun testCreateGoalFromEmptyAndPopulatedGoalsTab() {
+        fun enter(field: String, value: String) {
+            val deadline = System.currentTimeMillis() + 15_000
+            var focused: AccessibilityNodeInfo?
+            do {
+                focused = instrumentation.uiAutomation.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                if (focused?.contentDescription == field) break
+                Thread.sleep(100)
+            } while (System.currentTimeMillis() < deadline)
+            assertEquals("Expected focus to move to $field", field, focused?.contentDescription?.toString())
+            val args = android.os.Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+            }
+            assertTrue(focused!!.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))
+            instrumentation.waitForIdleSync()
+        }
+        launch("goal-creation")
+        tap("Add a goal")
+        waitForVisible("Close")
+        assertFalse(waitFor("Add goal").isEnabled)
+        enter("Goal", "Single leg finish")
+        waitForVisible("Add goal")
+        screenshot("goal-create-name")
+        tap("Add a part")
+        enter("Objective", "Finish on top")
+        waitForVisible("Add goal")
+        screenshot("goal-create-objective")
+        tap("Add goal")
+        waitFor("Single leg finish")
+        waitFor("1 part")
+
+        tap("Add a goal")
+        enter("Goal", "Discard this draft")
+        tap("Close")
+        waitFor("Working on")
+        assertNull(find("Discard this draft"))
+        tap("Add a goal")
+        assertFalse(waitFor("Add goal").isEnabled)
+        enter("Goal", "Guard recovery")
+        tap("Add goal")
+        waitFor("Guard recovery")
+        waitFor("0 parts")
+        waitFor("Single leg finish")
+    }
     fun testContactSuggestionsSurviveSignOutButNotAccountDeletion() = kotlinx.coroutines.runBlocking {
         val app = instrumentation.targetContext.applicationContext as MatMonkeyApplication
         val dao = app.database.dao()

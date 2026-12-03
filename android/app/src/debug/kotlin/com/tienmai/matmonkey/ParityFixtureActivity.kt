@@ -80,6 +80,13 @@ class ParityFixtureActivity : ComponentActivity() {
                                 {},
                             )
                         }
+                        "goal-creation" -> {
+                            val model = viewModel<MatMonkeyViewModel> { MatMonkeyViewModel(application as MatMonkeyApplication) }
+                            var goals by remember { mutableStateOf(emptyList<LocalGoal>()) }
+                            GoalsTab(model, SocialSnapshot(), "goal-fixture", rememberNavController(), goals, emptyMap()) { saved ->
+                                goals = upsertGoal(goals, saved)
+                            }
+                        }
                         "goals-empty" -> EmptyTabFixture("Goals", 2) {
                             MMTabs(listOf("Mine", "Shared"), 0, {}, Modifier.padding(horizontal = MMSpacing.gutterScreen))
                             MMIllustratedEmptyState(
