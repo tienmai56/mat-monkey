@@ -34,6 +34,8 @@ protocol AppRuntime: AnyObject {
     /// message to show, so a caller inside a sheet can display it (the app-level alert sits under sheets).
     func enableNotifications() async -> String?
     func create(_ draft: SessionDraft, key: UUID) async -> String?
+    /// Reconcile locally applied creations with the server after the complete batch has presented.
+    func reconcileCreatedSessions()
     func saveSessionMedia(_ sessionID: String, media: [String]) async -> Bool
     func publish(_ sessionID: String, media: [String], caption: String, people: [String]) async -> PublishResult?
     func saveSessionPhoto(_ sessionID: String, photo: String) async -> Bool
@@ -67,6 +69,7 @@ protocol AppRuntime: AnyObject {
 
 extension AppRuntime {
     func refreshActivity() async {}
+    func reconcileCreatedSessions() {}
     func prepareSessionInvitation(_ sessionID: String) async {}
     func refreshTrainingInvitation(_ sessionID: String) async {}
     func submitComment(_ postID: String, text: String) -> CommentSubmission? {
@@ -1522,18 +1525,33 @@ final class AppModel {
         }
         let generation = creationGeneration
         let goalToAttach = !presentingResult || requests[0].draft.past ? nil : pendingPlanGoal
+        var needsReconciliation = false
+        var didReconcile = false
         creatingSessions = true
-        defer { if generation == creationGeneration { creatingSessions = false } }
+        defer {
+            if generation == creationGeneration {
+                creatingSessions = false
+                if needsReconciliation && !didReconcile { runtime?.reconcileCreatedSessions() }
+            }
+        }
         for request in requests {
             guard generation == creationGeneration, !Task.isCancelled else { return false }
             if createdSessions[request.id] != nil { continue }
             let id: String?
-            if let runtime { id = await runtime.create(request.draft, key: request.id) }
+            if let runtime {
+                needsReconciliation = true
+                id = await runtime.create(request.draft, key: request.id)
+            }
             else { id = createPreviewTraining(request.draft) }
             guard generation == creationGeneration, let id else { return false }
             createdSessions[request.id] = id
             if let goalToAttach { setGoal(goalToAttach, forSession: id) }
         }
+        if needsReconciliation {
+            runtime?.reconcileCreatedSessions()
+            didReconcile = true
+        }
+        guard generation == creationGeneration else { return false }
         guard presentingResult else { return true }
         pendingPlanGoal = nil
         if requests.count == 1, let request = requests.first, let id = createdSessions[request.id] {

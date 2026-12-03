@@ -275,6 +275,30 @@ import SwiftData
         for task in likeTasks.values { task.cancel() }
         likeTasks = [:]; localLikes = [:]; likeRevision = 0
     }
+    /// Make an acknowledged creation available to navigation without waiting for the much
+    /// larger snapshot and rhythm-history reads. A background refresh remains authoritative.
+    func applyConfirmedSession(_ session: SocialRow, participants: [SocialRow]) {
+        guard let owner = userID, session.text("organizer") == owner else { return }
+        // A read started before the command cannot be allowed to erase the confirmed row.
+        refreshRequest?.task.cancel()
+        refreshRequest = nil
+        snapshot.sessions.removeAll { $0.id == session.id }
+        snapshot.sessions.append(session)
+        snapshot.participants.removeAll { $0.text("session_id") == session.id }
+        snapshot.participants.append(contentsOf: participants)
+        if snapshot.rhythm_sessions != nil {
+            snapshot.rhythm_sessions?.removeAll { $0.id == session.id }
+            snapshot.rhythm_sessions?.append(RhythmSession(
+                id: session.id,
+                starts_at: session.text("starts_at"),
+                status: session.text("status"),
+                organizer: owner,
+                session_participants: participants.map {
+                    RhythmSession.Participation(user_id: $0.text("user_id"), rsvp: $0.text("rsvp"), attended: $0.flag("attended"))
+                }
+            ))
+        }
+    }
     /// `busy` guards save controls and shows the spinner during the write itself;
     /// navigation stays available, and the follow-up refresh runs without disabling saves.
     /// `blocking: false` skips the save guard, for writes the UI has already applied optimistically.

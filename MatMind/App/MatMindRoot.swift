@@ -316,6 +316,8 @@ final class LiveMatMindRuntime: AppRuntime {
     private var commentIDs: [String: UUID] = [:]
     /// One quiet reload after a burst of quick logs, instead of a full reload per tap.
     private var quickLogRefresh: Task<Void, Never>?
+    /// Creation presents from its acknowledged local row; one background read reconciles the batch.
+    private var sessionCreationRefresh: Task<Void, Never>?
     private var presentedLogMatches: Set<String> = []
     private let invitationLinks = SessionInvitationLinkCache()
     var busy: Bool { model.busy }
@@ -1126,26 +1128,82 @@ final class LiveMatMindRuntime: AppRuntime {
             calendar.timeZone = TimeZone(identifier: draft.timezone) ?? .current
             if let end = recurrence.endDateKey(calendar: calendar) { payload["ends_on"] = end }
         }
-        let result = await model.perform(draft.recurrence != nil && !draft.past ? "create_recurring_session" : "create_session", payload, key: key)
+        let result = await model.perform(
+            draft.recurrence != nil && !draft.past ? "create_recurring_session" : "create_session",
+            payload,
+            key: key,
+            refresh: false
+        )
         guard model.userID == owner, let id = result?["id"]?.string else { return nil }
-        if draft.past {
+        let alreadyCompleted = draft.past && (model.snapshot.sessions.contains {
+            $0.id == id && $0.text("status") == "completed"
+        } || ui.completedSessions.contains { $0.id == id })
+        var confirmedPartners: [String] = []
+        if draft.past && !alreadyCompleted {
             guard let completionKey = UUID(uuidString: id) else { return nil }
-            sync()
-            // Creation and completion each have a stable receipt when a reply is lost.
-            if !ui.completedSessions.contains(where: { $0.id == id }) {
-                for person in draft.invited {
-                    guard model.userID == owner,
-                          await model.perform("manage_participant", ["session_id": id, "user_id": cloudID(person),
-                                                                     "remove": false]) != nil else { return nil }
-                }
+            // Past sessions add partners as going, then immediately become a private completed
+            // session. None of these acknowledged writes needs a full snapshot in between.
+            for person in draft.invited {
                 guard model.userID == owner,
-                      await model.perform("mark_training_done", ["session_id": id, "action_id": id,
-                                                                 "timezone": draft.timezone], key: completionKey) != nil else { return nil }
+                      await model.perform(
+                        "manage_participant",
+                        ["session_id": id, "user_id": cloudID(person), "remove": false],
+                        refresh: false
+                      ) != nil else { return nil }
+                confirmedPartners.append(person)
             }
+            guard model.userID == owner,
+                  await model.perform(
+                    "mark_training_done",
+                    ["session_id": id, "action_id": id, "timezone": draft.timezone],
+                    key: completionKey,
+                    refresh: false
+                  ) != nil else { return nil }
         }
         guard model.userID == owner else { return nil }
-        sync()
+        if !alreadyCompleted {
+            var values: [String: ArchiveValue] = [
+                "id": .string(id),
+                "organizer": .string(owner),
+                "title": .string(draft.title),
+                "starts_at": .string(ISO8601DateFormatter().string(from: date)),
+                "timezone": .string(draft.timezone),
+                "venue": .string(draft.gym),
+                "note": .string(SessionNoteCodec.encode(note: draft.note, focus: draft.focusItems)),
+                "join_mode": .string(draft.privacy.rawValue),
+                "status": .string(draft.past ? "completed" : "planned"),
+                "version": .number(draft.past ? 1 : 0)
+            ]
+            if let seriesID = result?["series_id"]?.string { values["series_id"] = .string(seriesID) }
+            let guests = (draft.past ? confirmedPartners : draft.invited).map { person in
+                SocialRow(values: [
+                    "session_id": .string(id),
+                    "user_id": .string(cloudID(person)),
+                    "rsvp": .string(draft.past ? "going" : "invited"),
+                    "attended": .bool(draft.past)
+                ])
+            }
+            let host = SocialRow(values: [
+                "session_id": .string(id),
+                "user_id": .string(owner),
+                "rsvp": .string("going"),
+                "attended": .bool(draft.past)
+            ])
+            model.applyConfirmedSession(SocialRow(values: values), participants: [host] + guests)
+        }
         return id
+    }
+    func reconcileCreatedSessions() {
+        // Publish every acknowledged row in one UI pass, even for a multi-day batch.
+        sync()
+        sessionCreationRefresh?.cancel()
+        let owner = model.userID
+        sessionCreationRefresh = Task { [weak self] in
+            guard let self, let owner, model.userID == owner else { return }
+            await model.refresh(force: true)
+            guard !Task.isCancelled, model.userID == owner else { return }
+            sync()
+        }
     }
     /// Prepare/upload once per selection. Publishing reuses a photo already saved to the session.
     private func uploadSessionPhoto(_ sessionID: String, photo: String, participant: Bool = false) async throws -> String {

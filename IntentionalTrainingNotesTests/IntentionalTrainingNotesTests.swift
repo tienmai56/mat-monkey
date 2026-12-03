@@ -3866,8 +3866,8 @@ final class BackendSessionTests: XCTestCase {
     }
 
     @MainActor
-    func testMultiDayCreationStaysBusyBetweenWritesAndRejectsDuplicateSubmission() async throws {
-        let started = expectation(description: "First session saved, refresh pending")
+    func testMultiDayCreationPresentsBeforeSingleBackgroundRefreshCompletes() async throws {
+        let started = expectation(description: "Batch reconciliation started")
         let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(), snapshotStarted: started, holdSnapshots: true)
         let fresh = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
         let (client, _) = try makeClient(credential: fresh, fixture: fixture)
@@ -3878,22 +3878,80 @@ final class BackendSessionTests: XCTestCase {
         ui.runtime = runtime
         runtime.sync()
         let requests = creationRequests()
-        let batch = Task { await ui.createSessions(requests) }
-        await fulfillment(of: [started], timeout: 5)
-        XCTAssertTrue(ui.busy)
-        let duplicate = await ui.createSessions(requests)
-        XCTAssertFalse(duplicate)
-        await fixture.releaseSnapshots()
-        let result = await batch.value
+
+        let result = await ui.createSessions(requests)
+
         XCTAssertTrue(result)
+        XCTAssertEqual(ui.createdCount(for: requests), 3)
+        XCTAssertEqual(ui.upcoming.count, 3, "Acknowledged rows should present without the snapshot")
+        XCTAssertEqual(ui.tab, .training)
+        XCTAssertFalse(ui.busy)
+        await fulfillment(of: [started], timeout: 5)
+        let inFlight = await fixture.requests
+        XCTAssertEqual(inFlight.filter { $0.url?.path == "/rest/v1/rpc/snapshot" }.count, 1)
+        XCTAssertFalse(inFlight.contains { $0.url?.path == "/rest/v1/sessions" }, "Rhythm history must not hold up presentation")
+
+        await fixture.releaseSnapshots()
+        let deadline = Date().addingTimeInterval(5)
+        while model.snapshot.server_time != "snapshot-loaded", Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(model.snapshot.server_time, "snapshot-loaded")
+        XCTAssertEqual(ui.upcoming.count, 3)
         let saved = await fixture.createdSessionCount
         XCTAssertEqual(saved, 3)
-        XCTAssertFalse(ui.busy)
+        let completedRequests = await fixture.requests
+        XCTAssertEqual(completedRequests.filter { $0.url?.path == "/rest/v1/rpc/snapshot" }.count, 1,
+                       "A multi-day batch should reconcile once, not once per session")
     }
 
     @MainActor
-    func testSigningOutStopsRemainingSessionCreationsAndClearsRetryState() async throws {
-        let started = expectation(description: "First session refresh pending")
+    func testPastSessionAddsPartnersWithoutReloadingBetweenCommands() async throws {
+        let started = expectation(description: "Past-session reconciliation started")
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(), snapshotStarted: started, holdSnapshots: true)
+        let fresh = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
+        let (client, _) = try makeClient(credential: fresh, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        model.userID = "owner"
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
+        ui.runtime = runtime
+        runtime.sync()
+        var draft = SessionDraft(title: "Morning rolls", day: "", date: 0, month: "", time: "9:00 AM", gym: "Home gym",
+                                 note: "", invited: ["friend"], privacy: .friends, past: true)
+        draft.startsAt = Date().addingTimeInterval(-3600)
+        draft.timezone = "UTC"
+        let request = SessionCreationRequest(draft: draft)
+
+        let result = await ui.createSessions([request])
+
+        XCTAssertTrue(result)
+        let id = try XCTUnwrap(ui.completedSessions.first?.id)
+        let session = try XCTUnwrap(ui.findSession(id))
+        XCTAssertEqual(session.status(of: "friend"), .going)
+        XCTAssertTrue(session.people.allSatisfy(\.attended))
+        XCTAssertEqual(ui.path.last, .reflection(id: id, afterCompletion: false))
+        await fulfillment(of: [started], timeout: 5)
+        let inFlight = await fixture.requests
+        let operations = try inFlight.filter { $0.url?.path == "/rest/v1/rpc/command" }.compactMap { request in
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [String: Any])
+            return body["operation"] as? String
+        }
+        XCTAssertEqual(operations, ["create_session", "manage_participant", "mark_training_done"])
+        XCTAssertEqual(inFlight.filter { $0.url?.path == "/rest/v1/rpc/snapshot" }.count, 1,
+                       "Partner saves must not trigger intermediate full reloads")
+
+        await fixture.releaseSnapshots()
+        let deadline = Date().addingTimeInterval(5)
+        while model.snapshot.server_time != "snapshot-loaded", Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(ui.findSession(id)?.status(of: "friend"), .going)
+    }
+
+    @MainActor
+    func testSigningOutWhileCreationReconciliationIsInFlightKeepsAccountCleared() async throws {
+        let started = expectation(description: "Creation reconciliation pending")
         let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(), snapshotStarted: started, holdSnapshots: true)
         let fresh = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
         let (client, _) = try makeClient(credential: fresh, fixture: fixture)
@@ -3904,16 +3962,22 @@ final class BackendSessionTests: XCTestCase {
         ui.runtime = runtime
         runtime.sync()
         let requests = creationRequests()
-        let batch = Task { await ui.createSessions(requests) }
+
+        let result = await ui.createSessions(requests)
+
+        XCTAssertTrue(result)
         await fulfillment(of: [started], timeout: 5)
-        model.userID = nil
+        await model.logout()
         runtime.sync()
         await fixture.releaseSnapshots()
-        let result = await batch.value
-        XCTAssertFalse(result)
+        try await Task.sleep(for: .milliseconds(50))
+
+        XCTAssertNil(model.userID)
+        XCTAssertTrue(model.snapshot.sessions.isEmpty)
+        XCTAssertTrue(ui.upcoming.isEmpty)
         XCTAssertEqual(ui.createdCount(for: requests), 0)
         let saved = await fixture.createdSessionCount
-        XCTAssertEqual(saved, 1)
+        XCTAssertEqual(saved, 3)
         XCTAssertFalse(ui.busy)
         XCTAssertTrue(ui.path.isEmpty)
     }
@@ -4369,6 +4433,8 @@ private actor BackendHTTPFixture {
     private let loseCreateResponseAt: Int?
     private var createAttempts = 0
     private var createReceipts: [String: (payload: Data, id: String)] = [:]
+    private var managedParticipants: [String: Set<String>] = [:]
+    private var completedSessions: Set<String> = []
     var createdSessionCount: Int { createReceipts.count }
 
     init(failureStatus: Int, failureBody: Data, rejectFreshToken: Bool = false, refreshStatus: Int = 200, refreshBody: Data? = nil,
@@ -4429,6 +4495,47 @@ private actor BackendHTTPFixture {
         let waiters = snapshotWaiters
         snapshotWaiters = []
         for waiter in waiters { waiter.resume() }
+    }
+
+    private func createdRows() throws -> (sessions: [SocialRow], participants: [SocialRow]) {
+        var sessions: [SocialRow] = []
+        var participants: [SocialRow] = []
+        for receipt in createReceipts.values.sorted(by: { $0.id < $1.id }) {
+            guard let payload = try JSONSerialization.jsonObject(with: receipt.payload) as? [String: Any] else { continue }
+            func text(_ key: String) -> String { payload[key] as? String ?? "" }
+            sessions.append(SocialRow(values: [
+                "id": .string(receipt.id),
+                "organizer": .string("owner"),
+                "title": .string(text("title")),
+                "starts_at": .string(text("starts_at")),
+                "timezone": .string(text("timezone")),
+                "venue": .string(text("venue")),
+                "note": .string(text("note")),
+                "join_mode": .string(text("join_mode")),
+                "status": .string(completedSessions.contains(receipt.id) ? "completed" : "planned"),
+                "version": .number(completedSessions.contains(receipt.id) ? 1 : 0)
+            ]))
+            participants.append(SocialRow(values: [
+                "session_id": .string(receipt.id), "user_id": .string("owner"),
+                "rsvp": .string("going"), "attended": .bool(completedSessions.contains(receipt.id))
+            ]))
+            for invited in payload["invited"] as? [String] ?? [] {
+                participants.append(SocialRow(values: [
+                    "session_id": .string(receipt.id), "user_id": .string(invited),
+                    "rsvp": .string("invited"), "attended": .bool(false)
+                ]))
+            }
+            for person in managedParticipants[receipt.id] ?? [] {
+                participants.removeAll {
+                    $0.text("session_id") == receipt.id && $0.text("user_id") == person
+                }
+                participants.append(SocialRow(values: [
+                    "session_id": .string(receipt.id), "user_id": .string(person),
+                    "rsvp": .string("going"), "attended": .bool(completedSessions.contains(receipt.id))
+                ]))
+            }
+        }
+        return (sessions, participants)
     }
 
     func respond(to original: URLRequest) async throws -> (Int, Data) {
@@ -4514,6 +4621,18 @@ private actor BackendHTTPFixture {
                 if liked { likedPosts.insert(postID) } else { likedPosts.remove(postID) }
                 return (200, Data("{}".utf8))
             }
+            if command["operation"] as? String == "manage_participant", let payload = command["payload"] as? [String: Any],
+               let sessionID = payload["session_id"] as? String, let person = payload["user_id"] as? String {
+                var people = managedParticipants[sessionID] ?? []
+                if payload["remove"] as? Bool == true { people.remove(person) } else { people.insert(person) }
+                managedParticipants[sessionID] = people
+                return (200, Data("{}".utf8))
+            }
+            if command["operation"] as? String == "mark_training_done", let payload = command["payload"] as? [String: Any],
+               let sessionID = payload["session_id"] as? String {
+                completedSessions.insert(sessionID)
+                return (200, Data("{}".utf8))
+            }
             if command["operation"] as? String == "friend_token" {
                 return (200, try JSONSerialization.data(withJSONObject: ["token": String(repeating: "a1", count: 32)]))
             }
@@ -4543,6 +4662,9 @@ private actor BackendHTTPFixture {
             var snapshot = SocialSnapshot(server_time: profileSaved ? "profile-saved" : "snapshot-loaded")
             snapshot.posts = snapshotPosts
             snapshot.likes = likedPosts.map { SocialRow(values: ["post_id": .string($0), "user_id": .string("owner")]) }
+            let created = try createdRows()
+            snapshot.sessions = created.sessions
+            snapshot.participants = created.participants
             if profileSaved {
                 snapshot.profiles = try JSONDecoder().decode([SocialRow].self, from: Data(#"[{"id":"owner","name":"Alex"}]"#.utf8))
             }
