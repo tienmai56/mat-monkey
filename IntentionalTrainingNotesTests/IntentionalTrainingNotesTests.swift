@@ -3941,6 +3941,74 @@ final class BackendSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testBadHabitAppearsBeforeBackgroundRefreshCompletes() async throws {
+        let started = expectation(description: "Bad-habit reconciliation started")
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(), snapshotStarted: started, holdSnapshots: true)
+        let credential = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
+        let (client, _) = try makeClient(credential: credential, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        model.userID = "owner"
+        model.snapshot.profiles = [SocialRow(values: ["id": .string("owner"), "name": .string("Alex")])]
+        model.snapshot.private_reflections_available = true
+        model.snapshot.bad_habits = []
+        model.snapshot.private_reflections = []
+        model.snapshot.bad_habit_check_ins = []
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
+        ui.runtime = runtime
+        runtime.sync()
+
+        let saved = await ui.addBadHabit("Late frames")
+
+        XCTAssertTrue(saved)
+        XCTAssertEqual(ui.badHabits.map(\.title), ["Late frames"])
+        XCTAssertFalse(ui.busy)
+        await fulfillment(of: [started], timeout: 5)
+        let inFlight = await fixture.requests
+        XCTAssertEqual(inFlight.filter { $0.url?.path == "/rest/v1/rpc/command" }.count, 1)
+        XCTAssertEqual(inFlight.filter { $0.url?.path == "/rest/v1/rpc/snapshot" }.count, 1)
+        XCTAssertFalse(inFlight.contains { $0.url?.path == "/rest/v1/sessions" },
+                       "Rhythm history must not hold up the Bad habits editor")
+
+        await fixture.releaseSnapshots()
+        let deadline = Date().addingTimeInterval(5)
+        while (model.snapshot.server_time != "snapshot-loaded" || ui.badHabits.first?.title != "Late frames"), Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(model.snapshot.server_time, "snapshot-loaded")
+        XCTAssertEqual(ui.badHabits.map(\.title), ["Late frames"])
+    }
+
+    @MainActor
+    func testFailedBadHabitDoesNotPublishOrRefresh() async throws {
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(), badHabitStatus: 409)
+        let credential = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
+        let (client, _) = try makeClient(credential: credential, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        model.userID = "owner"
+        model.snapshot.profiles = [SocialRow(values: ["id": .string("owner"), "name": .string("Alex")])]
+        model.snapshot.private_reflections_available = true
+        model.snapshot.bad_habits = []
+        model.snapshot.private_reflections = []
+        model.snapshot.bad_habit_check_ins = []
+        let ui = AppModel(live: true)
+        let runtime = LiveMatMindRuntime(model: model, ui: ui)
+        ui.runtime = runtime
+        runtime.sync()
+
+        let saved = await ui.addBadHabit("Late frames")
+
+        XCTAssertFalse(saved)
+        XCTAssertTrue(ui.badHabits.isEmpty)
+        XCTAssertTrue(ui.privateReflections.isEmpty)
+        XCTAssertEqual(model.error, "Habit could not be saved")
+        XCTAssertFalse(ui.busy)
+        let requests = await fixture.requests
+        XCTAssertEqual(requests.filter { $0.url?.path == "/rest/v1/rpc/command" }.count, 1)
+        XCTAssertFalse(requests.contains { $0.url?.path == "/rest/v1/rpc/snapshot" })
+    }
+
+    @MainActor
     func testPastSessionAddsPartnersWithoutReloadingBetweenCommands() async throws {
         let started = expectation(description: "Past-session reconciliation started")
         let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(), snapshotStarted: started, holdSnapshots: true)
@@ -4465,11 +4533,13 @@ private actor BackendHTTPFixture {
     private let usernameRows: [SocialRow]
     private let followUsernameStatus: Int
     private let openMatSharing: Bool
+    private let badHabitStatus: Int
     private let loseCreateResponseAt: Int?
     private var createAttempts = 0
     private var createReceipts: [String: (payload: Data, id: String)] = [:]
     private var managedParticipants: [String: Set<String>] = [:]
     private var completedSessions: Set<String> = []
+    private var savedBadHabits: [SocialRow] = []
     var createdSessionCount: Int { createReceipts.count }
 
     init(failureStatus: Int, failureBody: Data, rejectFreshToken: Bool = false, refreshStatus: Int = 200, refreshBody: Data? = nil,
@@ -4477,7 +4547,7 @@ private actor BackendHTTPFixture {
          likeStarted: XCTestExpectation? = nil, holdLikes: Bool = false, likeStatus: Int = 200,
          acknowledgementStarted: XCTestExpectation? = nil, openMatSharing: Bool = false,
          commentStarted: XCTestExpectation? = nil, holdComments: Bool = false, commentStatus: Int = 200,
-         commentDetailsStatus: Int = 200) {
+         commentDetailsStatus: Int = 200, badHabitStatus: Int = 200) {
         self.failureStatus = failureStatus
         self.failureBody = failureBody
         self.rejectFreshToken = rejectFreshToken
@@ -4491,6 +4561,7 @@ private actor BackendHTTPFixture {
         self.usernameRows = usernameRows
         self.followUsernameStatus = followUsernameStatus
         self.openMatSharing = openMatSharing
+        self.badHabitStatus = badHabitStatus
         self.likeStarted = likeStarted
         self.holdLikes = holdLikes
         self.likeStatus = likeStatus
@@ -4668,6 +4739,18 @@ private actor BackendHTTPFixture {
                 completedSessions.insert(sessionID)
                 return (200, Data("{}".utf8))
             }
+            if command["operation"] as? String == "add_bad_habit", let payload = command["payload"] as? [String: Any],
+               let title = payload["title"] as? String {
+                guard badHabitStatus == 200 else {
+                    return (badHabitStatus, Data(#"{"message":"Habit could not be saved"}"#.utf8))
+                }
+                let timestamp = "2026-12-03T08:00:00Z"
+                let id = "20000000-0000-0000-0000-000000000002"
+                savedBadHabits = [SocialRow(values: [
+                    "id": .string(id), "title": .string(title), "created_at": .string(timestamp)
+                ])]
+                return (200, try JSONSerialization.data(withJSONObject: ["id": id]))
+            }
             if command["operation"] as? String == "friend_token" {
                 return (200, try JSONSerialization.data(withJSONObject: ["token": String(repeating: "a1", count: 32)]))
             }
@@ -4700,6 +4783,13 @@ private actor BackendHTTPFixture {
             let created = try createdRows()
             snapshot.sessions = created.sessions
             snapshot.participants = created.participants
+            if !savedBadHabits.isEmpty {
+                snapshot.private_reflections_available = true
+                snapshot.bad_habits = savedBadHabits
+                snapshot.private_reflections = []
+                snapshot.bad_habit_check_ins = []
+                snapshot.profiles.append(SocialRow(values: ["id": .string("owner"), "name": .string("Alex")]))
+            }
             if profileSaved {
                 snapshot.profiles = try JSONDecoder().decode([SocialRow].self, from: Data(#"[{"id":"owner","name":"Alex"}]"#.utf8))
             }

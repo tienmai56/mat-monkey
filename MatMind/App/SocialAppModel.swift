@@ -299,6 +299,22 @@ import SwiftData
             ))
         }
     }
+    /// Publish an acknowledged habit without waiting for the full account snapshot
+    /// and rhythm-history reads. A background refresh still reconciles server metadata.
+    func applyConfirmedBadHabit(id: String, title: String, now: Date = Date()) {
+        guard userID != nil, !id.isEmpty, !title.isEmpty else { return }
+        // A read started before the command cannot erase the just-confirmed habit.
+        refreshRequest?.task.cancel()
+        refreshRequest = nil
+        var habits = snapshot.bad_habits ?? []
+        let createdAt = habits.first(where: { $0.id == id })?.text("created_at")
+            ?? ISO8601DateFormatter().string(from: now)
+        habits.removeAll { $0.id == id }
+        habits.append(SocialRow(values: [
+            "id": .string(id), "title": .string(title), "created_at": .string(createdAt)
+        ]))
+        snapshot.bad_habits = habits
+    }
     /// `busy` guards save controls and shows the spinner during the write itself;
     /// navigation stays available, and the follow-up refresh runs without disabling saves.
     /// `blocking: false` skips the save guard, for writes the UI has already applied optimistically.

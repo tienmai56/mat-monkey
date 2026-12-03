@@ -321,6 +321,8 @@ final class LiveMatMindRuntime: AppRuntime {
     private var quickLogRefresh: Task<Void, Never>?
     /// Creation presents from its acknowledged local row; one background read reconciles the batch.
     private var sessionCreationRefresh: Task<Void, Never>?
+    /// A new habit appears from the acknowledged row; this read reconciles server metadata.
+    private var badHabitRefresh: Task<Void, Never>?
     private var presentedLogMatches: Set<String> = []
     private let invitationLinks = SessionInvitationLinkCache()
     var busy: Bool { model.busy }
@@ -1061,6 +1063,7 @@ final class LiveMatMindRuntime: AppRuntime {
         // reloads everything; one reload follows a burst of taps.
         let quickLog = ["create_quick_log", "delete_quick_log", "save_quick_log_hits",
                         "save_quick_log_techniques", "migrate_quick_log_details"].contains(operation)
+        let addingBadHabit = operation == "add_bad_habit"
         // Acknowledging a suggestion is bookkeeping. It can be triggered by Undo's
         // follow-up sync and must never turn that local action into a global spinner.
         let acknowledgingMatch = operation == "acknowledge_log_match"
@@ -1075,7 +1078,7 @@ final class LiveMatMindRuntime: AppRuntime {
         }
         let result = await model.perform(operation, body, key: receiptKey,
                                          blocking: deleting == nil && deletingComment == nil && !quickLog && !acknowledgingMatch && !waitlist && !["share_goal", "set_follow", "follow_username"].contains(operation),
-                                         refresh: !quickLog && !acknowledgingMatch && !waitlist)
+                                         refresh: !quickLog && !addingBadHabit && !acknowledgingMatch && !waitlist)
         if acknowledgingMatch, result != nil, let id = body["id"] as? String {
             model.snapshot.log_matches?.removeAll { $0.id == id }
         }
@@ -1085,6 +1088,12 @@ final class LiveMatMindRuntime: AppRuntime {
             }
             scheduleQuickLogRefresh()
         }
+        var reconcileBadHabit = false
+        if addingBadHabit, let id = result?["id"]?.string,
+           let title = body["title"] as? String {
+            model.applyConfirmedBadHabit(id: id, title: title)
+            reconcileBadHabit = true
+        }
         // On failure the post or comment comes back and the error alert explains why.
         if let deleting { deletingPosts.remove(deleting) }
         if let deletingComment {
@@ -1093,6 +1102,7 @@ final class LiveMatMindRuntime: AppRuntime {
             deletingComments.remove(deletingComment)
         }
         sync()
+        if reconcileBadHabit { scheduleBadHabitRefresh() }
         return result != nil
     }
     private func scheduleQuickLogRefresh() {
@@ -1103,6 +1113,16 @@ final class LiveMatMindRuntime: AppRuntime {
             await self.model.refresh(force: true)
             guard !Task.isCancelled else { return }
             self.sync()
+        }
+    }
+    private func scheduleBadHabitRefresh() {
+        badHabitRefresh?.cancel()
+        let owner = model.userID
+        badHabitRefresh = Task { [weak self] in
+            guard let self, let owner, model.userID == owner else { return }
+            await model.refresh(force: true)
+            guard !Task.isCancelled, model.userID == owner else { return }
+            sync()
         }
     }
     func enableNotifications() async -> String? {
