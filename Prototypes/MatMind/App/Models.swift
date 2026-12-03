@@ -291,15 +291,25 @@ struct BadHabit: Identifiable, Hashable {
 enum BadHabitOutcome: String, CaseIterable, Codable, Hashable {
     case didAgain = "did_again"
     case caughtMyself = "caught_myself"
-    case didntComeUp = "didnt_come_up"
+    // Older check-ins used this wire value. New check-ins only record an observed habit.
+    case untracked = "didnt_come_up"
+
+    static let checkInChoices: [Self] = [.didAgain, .caughtMyself]
 
     var title: String {
         switch self {
         case .didAgain: "Repeated it"
         case .caughtMyself: "Corrected it"
-        case .didntComeUp: "Didn’t happen"
+        case .untracked: "Not tracked"
         }
     }
+}
+
+struct HabitSessionEntry: Identifiable {
+    let id: String   // Session ID
+    let title: String
+    let date: Date
+    let outcome: BadHabitOutcome
 }
 
 struct BadHabitCheckIn: Identifiable, Hashable {

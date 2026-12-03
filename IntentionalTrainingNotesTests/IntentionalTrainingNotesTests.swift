@@ -3202,6 +3202,35 @@ final class MultiDayScheduleTests: XCTestCase {
     }
 
     @MainActor
+    func testHabitHistoryIncludesUntrackedSessionsWithoutSavingCheckIns() {
+        let ui = AppModel(live: false)
+        let start = date("2026-12-01T12:00:00Z")
+        let habit = BadHabit(id: "frames", title: "Late frames", createdAt: start)
+        func session(_ id: String, day: Int, attended: Bool = true) -> Session {
+            Session(id: id, title: id, day: "", date: 1, month: "Dec", time: "12:00 PM", gym: "Gym",
+                    organizer: "me", people: [Attendee(id: "me", status: .going, attended: attended)],
+                    startsAt: start.addingTimeInterval(Double(day) * 86_400))
+        }
+        ui.upcoming = [session("planned", day: 4, attended: false)]
+        ui.toComplete = nil
+        ui.drafts = []
+        ui.completedSessions = [session("before", day: -2), session("backdated", day: -1),
+                                session("other-habit", day: 0), session("skipped", day: 1), session("legacy", day: 2)]
+        func reflection(_ id: String, _ habitID: String, _ outcome: BadHabitOutcome) -> PrivateReflection {
+            PrivateReflection(id: id, sessionID: id, note: "", updatedAt: start,
+                              checkIns: [BadHabitCheckIn(id: id, habitID: habitID, sessionID: id, outcome: outcome, createdAt: start)])
+        }
+        ui.privateReflections = [reflection("backdated", habit.id, .caughtMyself), reflection("other-habit", "another", .didAgain),
+                                 reflection("legacy", habit.id, .untracked)]
+        let entries = ui.habitSessionHistory(habit)
+        XCTAssertEqual(entries.map(\.id), ["legacy", "skipped", "other-habit", "backdated"])
+        XCTAssertEqual(entries.map(\.outcome), [.untracked, .untracked, .untracked, .caughtMyself])
+        XCTAssertEqual(BadHabitOutcome.checkInChoices, [.didAgain, .caughtMyself])
+        XCTAssertNil(ui.reflection(forSession: "skipped"))
+        XCTAssertNil(ui.reflection(forSession: "legacy"))
+    }
+
+    @MainActor
     func testPastSessionIsSavedBeforeOptionalReflection() async throws {
         let ui = AppModel(live: false)
         var past = draft(title: "Yesterday's rolls")
@@ -3228,7 +3257,7 @@ final class MultiDayScheduleTests: XCTestCase {
         ui.finishHabitCheckIn(session.id, afterCompletion: false)
         XCTAssertEqual(ui.path, [.session(id: session.id)])
         XCTAssertTrue(ui.canShareMemory(for: session))
-        XCTAssertEqual(ui.checkIns(forHabit: habit.id).first?.sessionID, session.id)
+        XCTAssertEqual(ui.habitSessionHistory(habit).first(where: { $0.id == session.id })?.outcome, .caughtMyself)
         XCTAssertEqual(session.startsAt, past.startsAt)
         XCTAssertEqual(ui.posts, originalPosts)
         XCTAssertFalse(ui.sharedSessionIDs.contains(session.id))

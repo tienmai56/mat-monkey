@@ -91,7 +91,7 @@ struct PrivateReflectionScreen: View {
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                     MMFlowLayout(spacing: MMSpace.s3, lineSpacing: MMSpace.s3) {
-                        ForEach(BadHabitOutcome.allCases, id: \.self) { outcome in
+                        ForEach(BadHabitOutcome.checkInChoices, id: \.self) { outcome in
                             MMTag(outcome.title, size: .sm, fill: outcome.chipFill)
                         }
                     }
@@ -120,7 +120,7 @@ struct PrivateReflectionScreen: View {
                 .mmFont(.display, 16, lineHeight: 1.2)
                 .foregroundStyle(MMColor.textPrimary)
             MMFlowLayout(spacing: MMSpace.s4, lineSpacing: MMSpace.s4) {
-                ForEach(BadHabitOutcome.allCases, id: \.self) { outcome in
+                ForEach(BadHabitOutcome.checkInChoices, id: \.self) { outcome in
                     MMTag(outcome.title, selected: outcomes[habit.id] == outcome, fill: outcome.chipFill) {
                         withAnimation(MMMotion.easeOut(MMMotion.fast)) {
                             if outcomes[habit.id] == outcome { outcomes.removeValue(forKey: habit.id) }
@@ -206,7 +206,7 @@ struct BadHabitDetailScreen: View {
 
     var body: some View {
         if let habit = mm.badHabits.first(where: { $0.id == id }) {
-            let entries = mm.checkIns(forHabit: id)
+            let entries = mm.habitSessionHistory(habit)
             MMScreen {
                 MMHeader(title: "Bad habit", leading: {
                     MMIconButton("chevron-left", label: "Back") { mm.back() }
@@ -230,11 +230,11 @@ struct BadHabitDetailScreen: View {
                     } else {
                         pattern(entries)
                             .padding(.top, MMSpace.s7)
-                        MMEyebrow("Every check-in", topPadding: MMLayout.sectionGap)
+                        MMEyebrow("Session history", topPadding: MMLayout.sectionGap)
                             .padding(.horizontal, -MMLayout.gutter)
                         VStack(alignment: .leading, spacing: MMSpace.s7) {
                             ForEach(entries) { entry in
-                                checkInRow(entry)
+                                sessionRow(entry)
                             }
                         }
                     }
@@ -268,10 +268,10 @@ struct BadHabitDetailScreen: View {
         mm.showToast("Bad habit deleted", .success)
     }
 
-    private func pattern(_ entries: [BadHabitCheckIn]) -> some View {
+    private func pattern(_ entries: [HabitSessionEntry]) -> some View {
         VStack(alignment: .leading, spacing: MMSpace.s5) {
             MMFlowLayout(spacing: MMSpace.s3, lineSpacing: MMSpace.s3) {
-                ForEach(entries.prefix(24)) { entry in
+                ForEach(Array(entries.prefix(24).reversed())) { entry in
                     entry.outcome.mark(RoundedRectangle(cornerRadius: MMRadius.xs, style: .continuous))
                         .frame(width: 26, height: 34)
                         .accessibilityLabel(entry.outcome.title)
@@ -290,14 +290,13 @@ struct BadHabitDetailScreen: View {
         }
     }
 
-    private func checkInRow(_ entry: BadHabitCheckIn) -> some View {
-        let date = mm.findSession(entry.sessionID).map { mm.startDate(of: $0) } ?? entry.createdAt
-        return HStack(alignment: .firstTextBaseline, spacing: MMSpace.s5) {
+    private func sessionRow(_ entry: HabitSessionEntry) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: MMSpace.s5) {
             VStack(alignment: .leading, spacing: MMSpace.s2) {
-                Text(mm.findSession(entry.sessionID)?.title ?? "Training")
+                Text(entry.title)
                     .mmFont(.body, 15, .medium, lineHeight: 1.2)
                     .foregroundStyle(MMColor.textPrimary)
-                Text(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                Text(entry.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
                     .mmFont(.body, 13, lineHeight: 1.2)
                     .foregroundStyle(MMColor.textTertiary)
             }
@@ -344,7 +343,9 @@ struct PatternProgressCard: View {
     let action: () -> Void
 
     var body: some View {
-        let entries = mm.checkIns(forHabit: habit.id)
+        let entries = mm.habitSessionHistory(habit)
+        let count = entries.filter { $0.outcome != .untracked }.count
+        let countLabel = "\(count) of \(entries.count) \(entries.count == 1 ? "session" : "sessions") tracked"
         Button(action: action) {
             VStack(alignment: .leading, spacing: MMSpace.s5) {
                 HStack(alignment: .firstTextBaseline, spacing: MMSpace.s4) {
@@ -364,7 +365,7 @@ struct PatternProgressCard: View {
                                 .frame(width: 24, height: 30)
                         }
                     }
-                    MMMeta(entries.count == 1 ? "1 check-in" : "\(entries.count) check-ins")
+                    MMMeta(countLabel)
                 }
             }
             .padding(MMSpace.s6)
@@ -372,7 +373,7 @@ struct PatternProgressCard: View {
             .mmCardSurface(radius: MMRadius.lg)
         }
         .buttonStyle(MMPressStyle())
-        .accessibilityLabel("\(habit.title), \(entries.count) check-ins")
+        .accessibilityLabel("\(habit.title), \(entries.isEmpty ? "No check-ins yet" : countLabel)")
     }
 }
 
@@ -381,7 +382,7 @@ extension BadHabitOutcome {
         switch self {
         case .didAgain: .danger
         case .caughtMyself: .success
-        case .didntComeUp: .white
+        case .untracked: .white
         }
     }
 
@@ -389,7 +390,7 @@ extension BadHabitOutcome {
 
     func mark<S: InsettableShape>(_ shape: S) -> some View {
         shape.fill(color).overlay {
-            if self == .didntComeUp { shape.strokeBorder(MMColor.controlBorder, lineWidth: 1) }
+            if self == .untracked { shape.strokeBorder(MMColor.controlBorder, lineWidth: 1) }
         }
     }
 
@@ -397,7 +398,7 @@ extension BadHabitOutcome {
         switch self {
         case .didAgain: MMColor.danger500
         case .caughtMyself: MMColor.mint500
-        case .didntComeUp: MMColor.white
+        case .untracked: MMColor.white
         }
     }
 }
