@@ -1113,6 +1113,7 @@ final class LiveMatMindRuntime: AppRuntime {
             track("training_session_creation_failed", screen: "create", properties: ["creation_attempt_id": key.uuidString.lowercased(), "error_code": "validation", "failure_stage": "frontend_validation"])
             model.error = "Choose a date, time and gym."; return nil
         }
+        guard let owner = model.userID else { return nil }
         // A past session's partners are added below as attended, without an invitation
         // to something that already happened.
         var payload: [String: Any] = ["title": draft.title, "starts_at": ISO8601DateFormatter().string(from: date), "timezone": draft.timezone,
@@ -1125,11 +1126,25 @@ final class LiveMatMindRuntime: AppRuntime {
             if let end = recurrence.endDateKey(calendar: calendar) { payload["ends_on"] = end }
         }
         let result = await model.perform(draft.recurrence != nil && !draft.past ? "create_recurring_session" : "create_session", payload, key: key)
-        // Past sessions require the organizer to confirm attendance before publishing.
-        if draft.past, let id = result?["id"]?.string {
-            for person in draft.invited { _ = await model.perform("manage_participant", ["session_id": id, "user_id": cloudID(person), "remove": false]) }
+        guard model.userID == owner, let id = result?["id"]?.string else { return nil }
+        if draft.past {
+            guard let completionKey = UUID(uuidString: id) else { return nil }
+            sync()
+            // Creation and completion each have a stable receipt when a reply is lost.
+            if !ui.completedSessions.contains(where: { $0.id == id }) {
+                for person in draft.invited {
+                    guard model.userID == owner,
+                          await model.perform("manage_participant", ["session_id": id, "user_id": cloudID(person),
+                                                                     "remove": false]) != nil else { return nil }
+                }
+                guard model.userID == owner,
+                      await model.perform("mark_training_done", ["session_id": id, "action_id": id,
+                                                                 "timezone": draft.timezone], key: completionKey) != nil else { return nil }
+            }
         }
-        sync(); return result?["id"]?.string
+        guard model.userID == owner else { return nil }
+        sync()
+        return id
     }
     /// Prepare/upload once per selection. Publishing reuses a photo already saved to the session.
     private func uploadSessionPhoto(_ sessionID: String, photo: String, participant: Bool = false) async throws -> String {

@@ -1472,8 +1472,15 @@ final class AppModel {
         let id = createPreviewTraining(d)
         if !d.past, let goal = pendingPlanGoal { setGoal(goal, forSession: id) }
         pendingPlanGoal = nil
-        replace(d.past ? .complete(id: id) : .session(id: id))
+        presentCreatedSession(id, past: d.past)
         showToast(d.invited.isEmpty ? "Session created" : "Invites sent to \(d.invited.count)", .success)
+    }
+
+    private func presentCreatedSession(_ id: String, past: Bool) {
+        replace(.session(id: id))
+        if past, let session = findSession(id), canReflect(on: session) {
+            go(.reflection(id: id, afterCompletion: false))
+        }
     }
 
     func createdCount(for requests: [SessionCreationRequest]) -> Int {
@@ -1514,8 +1521,10 @@ final class AppModel {
         guard presentingResult else { return true }
         pendingPlanGoal = nil
         if requests.count == 1, let request = requests.first, let id = createdSessions[request.id] {
-            replace(request.draft.past ? .complete(id: id) : .session(id: id))
-            if request.draft.recurrence != nil && !request.draft.past {
+            presentCreatedSession(id, past: request.draft.past)
+            if request.draft.past {
+                showToast("Session saved", .success)
+            } else if request.draft.recurrence != nil {
                 showToast(request.draft.invited.isEmpty ? "Recurring training created" : "Recurring invites sent", .success)
             } else {
                 showToast(request.draft.invited.isEmpty ? "Session created" : "Invites sent to \(request.draft.invited.count)", .success)
@@ -1539,12 +1548,12 @@ final class AppModel {
 
     private func createPreviewSession(_ d: SessionDraft, seriesID: String? = nil) -> String {
         let id = "n\(UUID().uuidString)"
-        var people = [Attendee(id: "me", status: .going)]
-        people += d.invited.map { Attendee(id: $0, status: d.past ? .going : .invited) }
+        var people = [Attendee(id: "me", status: .going, attended: d.past)]
+        people += d.invited.map { Attendee(id: $0, status: d.past ? .going : .invited, attended: d.past) }
         let session = Session(id: id, title: d.title, day: d.day, date: d.date, month: d.month, time: d.time, gym: d.gym,
                               organizer: "me", privacy: d.privacy, people: people, note: d.note.isEmpty ? nil : d.note,
                               focusItems: TrainingFocusTree.normalized(d.focusItems), startsAt: d.startsAt, seriesID: seriesID)
-        if d.past { drafts.append(session); return id }
+        if d.past { completedSessions.append(session); return id }
         upcoming.append(session)
         // The first two invitees accept live, so the plan-together journey feels real.
         for (i, pid) in d.invited.prefix(2).enumerated() {

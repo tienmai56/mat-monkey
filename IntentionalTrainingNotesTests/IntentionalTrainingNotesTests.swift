@@ -1674,13 +1674,13 @@ final class MatMindLiveUITests: XCTestCase {
         XCTAssertNil(ui.findSession("session"))
     }
 
-    func testUnsharedPastDraftRemainsInTrainingAfterPublishingWithoutAPhoto() throws {
+    func testSavedPastSessionRemainsInTrainingAfterPublishingWithoutAPhoto() throws {
         let ui = AppModel(live: false)
         let draft = SessionDraft(title: "Yesterday's rounds", day: "Mon", date: 2, month: "Nov", time: "6:00 PM",
                                  gym: "Home gym", note: "", invited: [], privacy: .friends, past: true,
                                  startsAt: Date().addingTimeInterval(-86400))
         ui.createSession(draft)
-        let session = try XCTUnwrap(ui.drafts.last)
+        let session = try XCTUnwrap(ui.completedSessions.last)
         XCTAssertTrue(ui.trainingSessions(past: true).contains { $0.id == session.id })
         XCTAssertNotNil(ui.findSession(session.id))
         let result = ui.publish(session.id, photo: nil, caption: "Great rounds", people: ["me"])
@@ -3151,16 +3151,30 @@ final class MultiDayScheduleTests: XCTestCase {
     }
 
     @MainActor
-    func testPastSessionsRemainSingleAndContinueToPhotoCompletion() async {
+    func testPastSessionIsSavedBeforeOptionalReflection() async throws {
         let ui = AppModel(live: false)
         var past = draft(title: "Yesterday's rolls")
         past.past = true
+        past.startsAt = Date().addingTimeInterval(-86_400)
+        let originalPosts = ui.posts
         let request = SessionCreationRequest(draft: past)
         let rejected = await ui.createSessions([request, SessionCreationRequest(draft: past)])
         XCTAssertFalse(rejected)
         let result = await ui.createSessions([request])
         XCTAssertTrue(result)
-        XCTAssertEqual(ui.path.last, ui.drafts.last.map { .complete(id: $0.id) })
+        let session = try XCTUnwrap(ui.completedSessions.last)
+        XCTAssertEqual(ui.path, [.session(id: session.id), .reflection(id: session.id, afterCompletion: false)])
+        ui.back()
+        XCTAssertEqual(ui.path.last, .session(id: session.id))
+        XCTAssertTrue(ui.canReflect(on: session))
+        XCTAssertNil(ui.reflection(forSession: session.id))
+        let habit = BadHabit(id: "frames", title: "Late frames", createdAt: Date())
+        let saved = await ui.savePrivateReflection(sessionID: session.id, note: "", outcomes: [habit.id: .caughtMyself], newHabits: [habit])
+        XCTAssertTrue(saved)
+        XCTAssertEqual(ui.checkIns(forHabit: habit.id).first?.sessionID, session.id)
+        XCTAssertEqual(session.startsAt, past.startsAt)
+        XCTAssertEqual(ui.posts, originalPosts)
+        XCTAssertFalse(ui.sharedSessionIDs.contains(session.id))
     }
 }
 

@@ -651,31 +651,32 @@ struct SessionDetailScreen: View {
             MMHeader(title: mine == .invited ? "Training invitation" : "", leading: {
                 MMIconButton("chevron-left", label: "Back") { mm.back() }
             }, trailing: {
-                if isOrganizer {
+                if isOrganizer && completed {
+                    Menu {
+                        if mm.quickTrainingLogEnabled && !mm.sharedSessionIDs.contains(s.id) {
+                            Button { mm.go(.complete(id: s.id)) } label: { Label("Share a memory", image: "camera") }
+                        }
+                        Button { shareInvitation(s) } label: { Label("Share session link", image: "share-2") }
+                            .disabled(preparingShare || invitationShare != nil)
+                        Button(role: .destructive) { showDeleteSession = true } label: {
+                            Label("Delete session", image: "trash-2")
+                        }
+                        .disabled(deletingSession)
+                    } label: {
+                        MMIcon("ellipsis", size: 20)
+                            .frame(width: MMLayout.tapTarget, height: MMLayout.tapTarget)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Session options")
+                } else if isOrganizer {
                     HStack(spacing: MMSpace.s2) {
-                        if mm.isCompleted(s) || mm.trainingSessions(past: true).contains(where: { $0.id == s.id }) {
-                            MMIconButton("trash-2", label: mm.isCompleted(s) ? "Delete completed session" : "Delete planned session") {
-                                showDeleteSession = true
-                            }
-                            .disabled(deletingSession)
+                        if mm.trainingSessions(past: true).contains(where: { $0.id == s.id }) {
+                            MMIconButton("trash-2", label: "Delete planned session") { showDeleteSession = true }
+                                .disabled(deletingSession)
                         }
-                        if !mm.isCompleted(s) {
-                            MMButton("Edit session", variant: .ghost, size: .sm, iconLeft: "pencil") {
-                                editingSession = s
-                            }
-                        }
-                        MMIconButton("share-2", label: "Share session") {
-                            guard !preparingShare, invitationShare == nil else { return }
-                            preparingShare = true
-                            shareTask = Task {
-                                let url = await mm.sessionInvitationURL(s.id)
-                                guard !Task.isCancelled else { return }
-                                if let url {
-                                    invitationShare = TrainingInvitationShare(url: url, title: "Training invitation")
-                                } else { preparingShare = false }
-                            }
-                        }
-                        .disabled(preparingShare || invitationShare != nil)
+                        MMButton("Edit session", variant: .ghost, size: .sm, iconLeft: "pencil") { editingSession = s }
+                        MMIconButton("share-2", label: "Share session") { shareInvitation(s) }
+                            .disabled(preparingShare || invitationShare != nil)
                     }
                 }
             })
@@ -765,9 +766,7 @@ struct SessionDetailScreen: View {
             if completed {
                 VStack(spacing: 8) {
                     MMBadge("Completed", variant: .success, dot: true)
-                    if isOrganizer && mm.quickTrainingLogEnabled && !mm.sharedSessionIDs.contains(s.id) {
-                        MMButton("Share a memory", iconLeft: "camera", fullWidth: true) { mm.go(.complete(id: s.id)) }
-                    } else if !isOrganizer && s.people.contains(where: { $0.id == "me" && $0.attended }) {
+                    if !isOrganizer && s.people.contains(where: { $0.id == "me" && $0.attended }) {
                         if mm.canPostParticipantPhoto(s) {
                             let hasPhoto = s.sessionPhotos.contains { $0.author == "me" }
                             if !hasPhoto {
@@ -943,34 +942,44 @@ struct SessionDetailScreen: View {
         }
     }
 
+    private func shareInvitation(_ session: Session) {
+        guard !preparingShare, invitationShare == nil else { return }
+        preparingShare = true
+        shareTask = Task {
+            let url = await mm.sessionInvitationURL(session.id)
+            guard !Task.isCancelled else { return }
+            if let url { invitationShare = TrainingInvitationShare(url: url, title: "Training invitation") }
+            else { preparingShare = false }
+        }
+    }
+
     private func privateReflection(_ session: Session) -> some View {
         let reflection = mm.reflection(forSession: session.id)
         return Button {
             mm.go(.reflection(id: session.id, afterCompletion: false))
         } label: {
             VStack(alignment: .leading, spacing: MMSpace.s5) {
-                HStack(spacing: MMSpace.s3) {
-                    MMIcon("lock", size: 16, color: MMColor.textTertiary)
-                    Text("Private reflection")
-                        .mmFont(.display, 18, lineHeight: 1.1)
+                HStack {
+                    Text(reflection == nil ? "Add private reflection" : "Private reflection")
+                        .mmFont(.display, 18)
                         .foregroundStyle(MMColor.textPrimary)
                     Spacer()
-                    MMMeta(reflection == nil ? "Not added" : "Only you")
                     MMIcon("chevron-right", size: 17, color: MMColor.textTertiary)
                 }
                 if let reflection {
-                    if !reflection.checkIns.isEmpty {
-                        VStack(alignment: .leading, spacing: MMSpace.s4) {
-                            ForEach(reflection.checkIns) { check in
+                    ForEach(BadHabitOutcome.allCases, id: \.self) { outcome in
+                        let checks = reflection.checkIns.filter { $0.outcome == outcome }
+                        if !checks.isEmpty {
+                            VStack(alignment: .leading, spacing: MMSpace.s3) {
                                 HStack(spacing: MMSpace.s3) {
-                                    Text(mm.badHabits.first(where: { $0.id == check.habitID })?.title ?? "Pattern")
+                                    outcome.mark(Circle()).frame(width: 7, height: 7)
+                                    MMMeta(outcome.title)
+                                }
+                                ForEach(checks) { check in
+                                    Text(mm.badHabits.first { $0.id == check.habitID }?.title ?? "Bad habit")
                                         .mmFont(.body, 15, .medium, lineHeight: 1.2)
                                         .foregroundStyle(MMColor.textPrimary)
-                                    Spacer(minLength: MMSpace.s4)
-                                    check.outcome.mark(Circle()).frame(width: 7, height: 7)
-                                    Text(check.outcome.title)
-                                        .mmFont(.body, 13, .semibold, lineHeight: 1)
-                                        .foregroundStyle(MMColor.textSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
                         }
@@ -979,15 +988,15 @@ struct SessionDetailScreen: View {
                         Text(reflection.note)
                             .mmFont(.body, 15, lineHeight: 1.45)
                             .foregroundStyle(MMColor.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
+            .frame(maxWidth: .infinity, minHeight: MMLayout.tapTarget, alignment: .leading)
+            .multilineTextAlignment(.leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(MMPressStyle())
-        .padding(.horizontal, MMSpace.s2)
-        .accessibilityHint(reflection == nil ? "Add a private reflection" : "Edit your private reflection")
+        .accessibilityHint("Only you can see this reflection")
     }
 
     private func sessionPhotos(_ session: Session) -> some View {
