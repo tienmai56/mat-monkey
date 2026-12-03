@@ -65,6 +65,49 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         try { File(directory, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         finally { image.recycle() }
     }
+    fun testPhoneDiscoveryIntroVerificationRetryAndCompletion() {
+        fun enter(field: String, value: String) {
+            val node = waitFor(field)
+            assertTrue(node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+            }))
+            instrumentation.waitForIdleSync()
+        }
+        launch("phone-discovery")
+        waitForVisible("Let your crew find you.")
+        waitForVisible("Mobile number")
+        assertNull(find("Find me by number"))
+        screenshot("phone-discovery-intro")
+        enter("Mobile number", "1234567")
+        tap("Text me a code")
+        waitFor("That doesn't look like a full mobile number.")
+        enter("Mobile number", "+14155552671")
+        tap("Text me a code")
+        waitForVisible("Check your texts.")
+        waitFor("Enter the 6-digit code sent to +1 ••• ••• 2671.")
+        enter("Verification code", "000000")
+        tap("Confirm my number")
+        waitFor("That code didn't work. Try again.")
+        screenshot("phone-discovery-code-error")
+        tap("Use a different number")
+        waitForVisible("Mobile number")
+        assertNull(find("That code didn't work. Try again."))
+        tap("Text me a code")
+        waitForVisible("Verification code")
+        enter("Verification code", "123456")
+        tap("Confirm my number")
+        waitFor("Number confirmed. Teammates can find you")
+    }
+
+    fun testPhoneDiscoveryLargeTextCanPostponeWithoutVerification() {
+        launch("phone-discovery", 1.5f)
+        waitForVisible("Let your crew find you.")
+        waitForVisible("Maybe later")
+        screenshot("phone-discovery-large-text")
+        tap("Maybe later")
+        waitFor("Phone introduction postponed")
+    }
+
     fun testCreateGoalFromEmptyAndPopulatedGoalsTab() {
         fun saveButton() = generateSequence(waitFor("Add goal")) { it.parent }
             .first { it.className == "android.widget.Button" || it.isClickable }

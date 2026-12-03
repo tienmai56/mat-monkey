@@ -35,18 +35,15 @@ import java.time.*
     val snapshot by model.snapshot.collectAsStateWithLifecycle()
     val owner by model.owner.collectAsStateWithLifecycle()
     val current = kind ?: return
-    key(current) {
-        MMSheet(onDismissRequest = { model.answerAnnouncement(current) }) {
+    key(current, owner) {
+        if (current == "phone") {
+            PhoneDiscoveryIntroduction(model, owner)
+        } else MMSheet(onDismissRequest = { model.answerAnnouncement(current) }) {
             if (current == "widget") {
                 WidgetIntroduction(onDone = { model.answerAnnouncement(current) })
             } else {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    if (current == "phone") {
-                        Text("Let your crew find you", style = MaterialTheme.typography.headlineMedium)
-                        Text("Confirm your private number once. Mat Monkey can then suggest you only to members who already have that number in their contacts.")
-                        ContactDiscoverySetting(model, prompt = true)
-                        MMButton("Maybe later", { model.answerAnnouncement(current) }, Modifier.fillMaxWidth(), primary = false)
-                    } else if (current == "stamps") {
+                    if (current == "stamps") {
                         StampIntroduction(snapshot?.person(owner.orEmpty())?.text("monkey").orEmpty(), { model.answerAnnouncement(current); model.showStatsActivity.value = true }, { model.answerAnnouncement(current) }, onboarding = model.isOnboardingIntroduction)
                     } else {
                         Text(when (current) { "monkey" -> "Your monkey's waiting"; "extras" -> "Your monkey got new gear"; else -> "Log training in one tap" }, style = MaterialTheme.typography.headlineMedium)

@@ -83,6 +83,21 @@ class BackendClient(
             store.save(fresh); credential = fresh
         }
     }
+    /** Resume after an accepted SMS even when enabling discovery failed or the UI was recreated. */
+    suspend fun confirmPhoneDiscovery(phone: String, code: String, expectedOwner: String): JsonObject {
+        val epoch = generation.get()
+        fun requireOwner() {
+            if (identity != expectedOwner || generation.get() != epoch) throw CloudError.expired()
+        }
+        requireOwner()
+        val confirmed = confirmedPhone()
+        requireOwner()
+        if (confirmed != phone) { confirmPhoneCode(phone, code); requireOwner() }
+        val status = rpc("set_contact_discovery", jsonObject("enabled" to true), expectedOwner).jsonObject
+        requireOwner()
+        if (!status.flag("discoverable")) throw CloudError("Your number is confirmed, but finding you by it didn't switch on. Try again.")
+        return status
+    }
     suspend fun requireGoogleSignIn() {
         val settings = request("auth/v1/settings", authenticated = false).objectValue()
         if ((settings["external"] as? JsonObject)?.flag("google") != true) throw CloudError("Google sign-in is currently unavailable. Please try again later.")

@@ -1080,10 +1080,10 @@ private fun SetupTextField(
     )
 }
 
-private enum class SetupButtonVariant { Primary, Secondary, Ghost }
+internal enum class SetupButtonVariant { Primary, Secondary, Ghost }
 
 @Composable
-private fun SetupButton(
+internal fun SetupButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
