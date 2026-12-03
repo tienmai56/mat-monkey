@@ -1,5 +1,30 @@
 # Android sync verification
 
+## Phone discovery introduction parity
+
+- iOS/main cutoff: `76c44d27c56bbb51bc22a0c2efe3807413770eb5`.
+- Android source: `6f21755cde1151b475501f615e228dda2da74079`.
+- Production mapping: `AppShell` → `PhoneDiscoveryPromptSheet` / `FindYourCrewArt` → Android `AnnouncementSheet` → `PhoneDiscoveryIntroduction` / `PhoneDiscoverySheet`. `PhoneDiscoveryPolicy` mirrors iOS `PhoneNumbers`; the network confirmation operation preserves account boundaries and resumes after partial success.
+- Generated-token and whitespace checks passed. Full Gradle baseline plus `:app:assembleStagingDebugAndroidTest` passed. Actual XML totals: 106 model + 29 network + 17 data = **152 passed**, zero failures/errors/skips. App JVM tests: `NO-SOURCE`.
+- Added five dialing/masking tests and three network regressions covering consumed-code retry, account mismatch, unsuccessful discovery enablement and sign-out during lookup.
+- Lint: zero errors, 24 existing warnings (15 UseKtx, 3 HardcodedText; one each UnusedAttribute, InflateParams, GradleDependency, ModifierParameter, ObsoleteSdkInt, IconLauncherShape). Four existing instrumentation deprecation warnings remain.
+- Staging app and instrumentation APKs assembled. No backend deployment or schema change.
+
+Runtime: **2 targeted instrumentation tests passed** on Android 10/API 29 x86_64, software emulation, 392×820 at density 160. The tests exercise keyboard entry, an invalid number with its error visible above the keyboard/actions, the masked code screen, rejected-code retry, switching numbers, confirmation success, and postponement at a verified 1.5× system font scale. The debug-only fixtures reuse the production sheet with isolated SMS callbacks; they do not send texts or bypass production authentication. Normal introduction, code-error and enlarged-text screenshots were inspected. A real keyboard run exposed a clipped validation message; the field now requests scrolling to reveal the complete error.
+
+Screenshots: [introduction](images/android-phone-discovery/phone-discovery-intro.png), [verification error](images/android-phone-discovery/phone-discovery-code-error.png), [1.5× text form](images/android-phone-discovery/phone-discovery-large-text.png).
+
+Android GitHub CI passed for the verified implementation: [PR staging job](https://github.com/tienmai56/mat-monkey/actions/runs/47013510878/job/143937226526) and [branch staging job](https://github.com/tienmai56/mat-monkey/actions/runs/47013504413/job/143937249157). The workflow now explicitly installs `platform-tools`; setup previously failed requesting Google's retired `tools` package before any project checks ran.
+
+Remaining device acceptance: real staging SMS delivery, country-menu selection, busy back/swipe dismissal, recreation and reduced-motion behavior. Recent-API coverage remains unavailable here: there is no `/dev/kvm`, and the software API 35 image did not finish startup. The API 29 image recovered from an initial system permission-controller timeout and completed the tests; this was a host/emulator startup issue.
+
+Artifact: `android/app/build/outputs/apk/staging/debug/app-staging-debug.apk`, **61,835,145 bytes**, package `com.tienmai.matmonkey.staging.debug`.
+
+- APK SHA-256: `4ece951e484ca41d5b97b0f4ddc009649c7436ad82bf4d549d9cd09c039d8a37`.
+- APK signature verification and 16 KB ZIP alignment passed; arm64-v8a and x86_64 ELF `PT_LOAD` segments are all aligned to 16,384 bytes.
+- Preserved signing certificate SHA-1: `1c6856c931c66711f4df1fec3ce03ad41162a55e`; SHA-256: `a5f323f866ff53fa4d8a3d740ee21fb2af3302e91fcff345b66c70990665a587`.
+- Local evidence: `/tmp/phone-discovery-build.log`, `/tmp/phone-discovery-runtime-tests.log`, `/tmp/phone-discovery-signing.txt`; module XML test results and `android/app/build/reports/lint-results-stagingDebug.xml`.
+
 ## Session photo reminder
 
 Source iOS/main: `d41c0e58e03543c441eca2ebe877f72083422005`. Upcoming and past session details now show the iOS photo-section heading, count and animated Silverback empty state; pending invitations remain excluded, and media mutation stays protected by existing time/attendance rules.
