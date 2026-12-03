@@ -628,15 +628,31 @@ final class AppModel {
     }
 
     func reflection(forSession id: String) -> PrivateReflection? {
-        privateReflections.first { $0.sessionID == id }
+        guard var reflection = privateReflections.first(where: { $0.sessionID == id }) else { return nil }
+        reflection.checkIns.removeAll { $0.outcome == .untracked }
+        return reflection.checkIns.isEmpty && reflection.note.isEmpty ? nil : reflection
     }
 
-    func checkIns(forHabit id: String) -> [BadHabitCheckIn] {
-        privateReflections.flatMap(\.checkIns).filter { $0.habitID == id }.sorted {
-            let first = findSession($0.sessionID).map { startDate(of: $0) } ?? $0.createdAt
-            let second = findSession($1.sessionID).map { startDate(of: $0) } ?? $1.createdAt
-            return first == second ? $0.id > $1.id : first > second
+    /// Plot one block per attended session from the day tracking started. Keep explicit
+    /// historical check-ins, including ones entered when logging a backdated session.
+    func habitSessionHistory(_ habit: BadHabit, calendar: Calendar = .current) -> [HabitSessionEntry] {
+        let sessions = calendarSessions
+        let byID = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
+        var entries: [String: HabitSessionEntry] = [:]
+        let firstDay = calendar.startOfDay(for: habit.createdAt)
+        for session in sessions where session.people.contains(where: { $0.id == "me" && $0.attended }) {
+            let date = startDate(of: session)
+            guard date >= firstDay else { continue }
+            entries[session.id] = HabitSessionEntry(id: session.id, title: session.title, date: date, outcome: .untracked)
         }
+        for reflection in privateReflections {
+            guard let check = reflection.checkIns.first(where: { $0.habitID == habit.id }) else { continue }
+            let session = byID[check.sessionID]
+            entries[check.sessionID] = HabitSessionEntry(id: check.sessionID, title: session?.title ?? "Training",
+                                                         date: session.map { startDate(of: $0) } ?? check.createdAt,
+                                                         outcome: check.outcome)
+        }
+        return entries.values.sorted { $0.date == $1.date ? $0.id > $1.id : $0.date > $1.date }
     }
 
     func deleteBadHabit(_ id: String) async -> Bool {
@@ -664,7 +680,7 @@ final class AppModel {
     func savePrivateReflection(sessionID: String, note: String,
                                outcomes: [String: BadHabitOutcome], newHabits: [BadHabit]) async -> Bool {
         guard !busy, let session = findSession(sessionID), canReflect(on: session),
-              note.count <= 4_000, newHabits.count <= 20 else { return false }
+              note.count <= 4_000, newHabits.count <= 20, !outcomes.values.contains(.untracked) else { return false }
         let cleanNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let payload: [String: Any] = [
             "session_id": sessionID,
