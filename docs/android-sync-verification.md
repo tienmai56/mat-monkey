@@ -1,5 +1,24 @@
 # Android sync verification
 
+## Session photo reminder
+
+Source iOS/main: `d41c0e58e03543c441eca2ebe877f72083422005`. Upcoming and past session details now show the iOS photo-section heading, count and animated Silverback empty state; pending invitations remain excluded, and media mutation stays protected by existing time/attendance rules.
+
+- Generated-token check and whitespace: passed.
+- JVM: 101 model + 26 network + 17 data = **144 passed**, zero failures/errors/skips. App JVM: `NO-SOURCE`.
+- Staging lint: zero errors, 24 existing warnings (15 UseKtx, 3 HardcodedText, and one each UnusedAttribute, InflateParams, GradleDependency, ModifierParameter, ObsoleteSdkInt, IconLauncherShape).
+- Staging app and instrumentation APKs assembled; four existing instrumentation deprecation warnings.
+- Runtime not executed: `/dev/kvm` absent; ADB fails with `Cannot mkdir '/home/agent/.android': Read-only file system`. Fixture covers large-text caption visibility, removal after first media and singular/plural counts. No device screenshot or animation validation is claimed.
+- No backend deployment needed.
+
+Artifact: `android/app/build/outputs/apk/staging/debug/app-staging-debug.apk`, 61,656,761 bytes, package `com.tienmai.matmonkey.staging.debug`.
+
+- APK SHA-256: `ea278528e591cfabbaf2dea9051d53fcaa3b767fa6b07eb758e0872c87d672a4`.
+- APK Signature Scheme v2 and 16 KB ZIP alignment passed.
+- Existing signing certificate SHA-1: `1c6856c931c66711f4df1fec3ce03ad41162a55e`; SHA-256: `a5f323f866ff53fa4d8a3d740ee21fb2af3302e91fcff345b66c70990665a587`.
+
+Device acceptance: open an upcoming hosted or joined session with no photos, confirm the reminder sits between focus and crew and photo upload remains disabled. Observe peek/flash/nod, repeat with animations disabled and large text, then verify the reminder disappears for organizer or participant media. Check pending invitations do not expose the section.
+
 ## December 2 — Upcoming session focus editor
 
 Production iOS source `8c573b411fc80878c96a678d7173638e9b91ccf3` and Android source `e19dfe7a7066bd8614c87be5e8d767d7e19e0774`, including the shared sheet from main `8833918f`. The production Xcode target compiles `TrainingScreen.swift` and `TrainingFocusEditor.swift`. The Android organizer now opens the focus composer from the corresponding session-detail controls.

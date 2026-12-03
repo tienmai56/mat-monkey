@@ -748,7 +748,10 @@ private fun CompactFocusField(
                 onToggle = { itemID, checked -> model.saveFocus(id, FocusTree.update(content.focus, itemID) { it.copy(isCompleted = checked) }) },
                 onSave = { plan -> model.saveDetailFocus(owner, id, plan) })
         }
-        if (past && displayed.text("status") != "cancelled") SessionPhotos(model, snapshot, displayed, owner)
+        if (mine?.text("rsvp") != "invited" && pending == null) SessionPhotos(
+            model, snapshot, displayed, owner,
+            allowEditing = past && displayed.text("status") != "cancelled",
+        )
         Text("Who's coming", style = MaterialTheme.typography.titleMedium)
         MMCard {
             val ordered = participants.sortedBy { if (it.text("user_id") == organizer) 0 else 1 }

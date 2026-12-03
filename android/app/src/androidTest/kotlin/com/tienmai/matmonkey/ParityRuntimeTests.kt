@@ -203,6 +203,18 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("Choose one day.")
         screenshot("open-mat-form-ios-parity")
     }
+    fun testUpcomingPhotoReminderClearsWhenMediaArrives() {
+        launch("session-photo-reminder", 1.3f)
+        waitFor("Photos & videos")
+        waitFor("None yet")
+        waitForVisible("Post-roll photos land here.")
+        screenshot("session-photo-reminder-large-text")
+        tap("Add fixture photo")
+        waitFor("1 item")
+        assertNull(find("Post-roll photos land here."))
+        tap("Add fixture photo")
+        waitFor("2 items")
+    }
     fun testCustomTimeOpensWheelAndCommitsOnlyOnUse() {
         launch("session-time-wheel", 1.2f)
         tap("Other")

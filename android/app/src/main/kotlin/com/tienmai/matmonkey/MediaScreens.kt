@@ -157,20 +157,21 @@ import java.util.UUID
     else PrivateVideoAttachment(model, key, bucket, owner)
 }
 
-@Composable fun SessionPhotos(model: MatMonkeyViewModel, snapshot: SocialSnapshot, session: JsonObject, owner: String) {
+@Composable fun SessionPhotos(model: MatMonkeyViewModel, snapshot: SocialSnapshot, session: JsonObject, owner: String, allowEditing: Boolean = true) {
     val organizer = session.text("organizer") == owner
     val gallery = snapshot.gallery(session)
     var editing by remember(session.id) { mutableStateOf(false) }
     var selection by rememberSaveable(session.id) { mutableStateOf(emptyList<String>()) }
+    val contributionCount = snapshot.media.count { it.text("session_id") == session.id && it.flag("session_photo") && it.text("owner") != session.text("organizer") && it.text("state") == "ready" }
+    SessionPhotoSectionHeading(gallery.size + contributionCount)
     if (gallery.isNotEmpty()) {
-        Text("Session memories", style = MaterialTheme.typography.titleLarge)
         gallery.forEach { photo ->
             if (snapshot.session_photo_comments_available == true) PhotoThread(model, snapshot, photo, session.text("organizer"), owner, null)
             PrivateMedia(model, photo, owner)
         }
     }
     ParticipantPhotos(model, snapshot, session, owner)
-    if (organizer && snapshot.session_media_available == true) {
+    if (allowEditing && organizer && snapshot.session_media_available == true) {
         TextButton({ selection = emptyList(); editing = !editing }) { Text("Edit session photos & videos") }
         if (editing) {
             Text("This replaces the session gallery. Published memories keep their original media.", style = MaterialTheme.typography.bodySmall)
@@ -189,4 +190,12 @@ import java.util.UUID
             } })
         }
     }
+}
+
+@Composable internal fun SessionPhotoSectionHeading(itemCount: Int, animate: Boolean = true) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text("Photos & videos", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        Text(if (itemCount == 0) "None yet" else if (itemCount == 1) "1 item" else "$itemCount items", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+    }
+    if (itemCount == 0) MMSessionPhotoReminder(animate = animate)
 }

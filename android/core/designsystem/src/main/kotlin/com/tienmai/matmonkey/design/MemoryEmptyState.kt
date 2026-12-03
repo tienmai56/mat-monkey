@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -229,3 +230,45 @@ private fun segment(value: Float, start: Float, end: Float, easing: Easing): Flo
     easing.transform(((value - start) / (end - start)).coerceIn(0f, 1f)).coerceIn(0f, 1f)
 
 private fun lerp(start: Float, end: Float, amount: Float): Float = start + ((end - start) * amount)
+
+/** Session detail's small photo reminder, using the original Silverback asset. */
+@Composable
+fun MMSessionPhotoReminder(modifier: Modifier = Modifier, animate: Boolean = true) {
+    val context = LocalContext.current
+    val motionEnabled = animate && remember(context) {
+        runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f }.getOrDefault(true)
+    }
+    val elapsed by if (motionEnabled) {
+        rememberInfiniteTransition(label = "session-photo-reminder").animateFloat(
+            0f, LOOP_MILLIS,
+            infiniteRepeatable(tween(LOOP_MILLIS.toInt(), easing = LinearEasing), RepeatMode.Restart),
+            label = "peek-click-nod",
+        )
+    } else remember { mutableFloatStateOf(STILL_MILLIS) }
+    val reveal = segment(elapsed, 700f, 1120f, BounceEasing) * (1f - segment(elapsed, 4000f, 4400f, EaseOutEasing))
+    val click = segment(elapsed, 1720f, 1800f, EaseOutEasing) * (1f - segment(elapsed, 1900f, 2120f, EaseOutEasing))
+    val nod = segment(elapsed, 1900f, 2120f, BounceEasing) * (1f - segment(elapsed, 2520f, 2740f, EaseOutEasing))
+    Row(modifier.fillMaxWidth().heightIn(min = 128.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MMSpacing.space5)) {
+        Box(Modifier.width(104.dp).height(112.dp).clearAndSetSemantics {}) {
+            MMLogo(Modifier.size(44.dp, 50.dp).graphicsLayer {
+                translationX = lerp(13f, 49f, reveal).dp.toPx()
+                translationY = lerp(34f, 6f, reveal).dp.toPx()
+                rotationZ = (12f + 8f * nod) * reveal
+                transformOrigin = TransformOrigin(0f, 1f)
+            })
+            Surface(
+                Modifier.width(68.dp).height(67.dp).graphicsLayer {
+                    translationX = 10.dp.toPx(); translationY = 34.dp.toPx()
+                    rotationZ = -9f + 3f * click
+                },
+                shape = RoundedCornerShape(MMRadius.radiusSm), color = MMColor.surfaceCard, shadowElevation = 4.dp,
+            ) {
+                Box(Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 14.dp).background(MMColor.surfaceSunken, RoundedCornerShape(MMRadius.radiusXs)), contentAlignment = Alignment.Center) {
+                    MMIcon("camera", null, Modifier.size(23.dp).graphicsLayer { scaleX = 1f - .14f * click; scaleY = 1f - .14f * click }, MMColor.textTertiary)
+                    Box(Modifier.matchParentSize().background(MMColor.surfaceCard.copy(alpha = .95f * click), RoundedCornerShape(MMRadius.radiusXs)))
+                }
+            }
+        }
+        Text("Post-roll photos land here.", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MMColor.textPrimary)
+    }
+}
