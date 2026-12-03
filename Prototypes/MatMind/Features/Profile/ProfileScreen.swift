@@ -617,7 +617,7 @@ private struct PatternStatsSection: View {
                         .frame(width: 112, height: 66)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: MMSpace.s2) {
-                        Text("Pick a habit to work on in training.")
+                        Text("Track bad habits and observe your progress over time")
                             .mmFont(.body, 15)
                             .foregroundStyle(MMColor.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
