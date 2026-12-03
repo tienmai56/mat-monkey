@@ -7,8 +7,6 @@ struct PrivateReflectionScreen: View {
     let id: String
     let shareAfter: Bool
 
-    @State private var expanded = false
-    @State private var note = ""
     @State private var outcomes: [String: BadHabitOutcome] = [:]
     @State private var newHabits: [BadHabit] = []
     @State private var addingHabit = false
@@ -17,22 +15,17 @@ struct PrivateReflectionScreen: View {
     @State private var saving = false
 
     private var habits: [BadHabit] { mm.badHabits + newHabits }
-    private var hasReflection: Bool {
-        !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !outcomes.isEmpty
-    }
 
     var body: some View {
         if let session = mm.findSession(id) {
             MMScreen {
-                MMHeader(title: "Private reflection", leading: {
+                MMHeader(title: "Tracking a pattern", leading: {
                     MMIconButton("x", label: "Close") { mm.back() }
                 })
             } content: {
                 VStack(alignment: .leading, spacing: 0) {
                     sessionHeading(session)
-                    badHabits
-                        .padding(.top, MMLayout.sectionGap)
-                    noteField
+                    patternTracking
                         .padding(.top, MMLayout.sectionGap)
                     Color.clear.frame(height: MMSpace.s8)
                 }
@@ -50,7 +43,7 @@ struct PrivateReflectionScreen: View {
     }
 
     private var primaryTitle: String {
-        if shareAfter && !hasReflection && newHabits.isEmpty && habitTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if shareAfter && outcomes.isEmpty && newHabits.isEmpty && habitTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "Continue without reflection"
         }
         return shareAfter ? "Save reflection & continue" : "Save reflection"
@@ -75,76 +68,47 @@ struct PrivateReflectionScreen: View {
         .padding(.top, MMSpace.s4)
     }
 
-    private var badHabits: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(MMMotion.easeOut()) { expanded.toggle() }
-            } label: {
-                HStack(spacing: MMSpace.s4) {
-                    MMIcon("repeat-2", size: 20, color: MMColor.textPrimary)
-                    Text("Tracking a pattern")
-                        .mmFont(.display, 17, lineHeight: 1.1)
+    private var patternTracking: some View {
+        VStack(alignment: .leading, spacing: MMSpace.s7) {
+            if habits.isEmpty {
+                VStack(spacing: MMSpace.s5) {
+                    PeekABooCardArtwork(techniques: true)
+                        .scaleEffect(0.82)
+                        .frame(height: 128)
+                        .accessibilityHidden(true)
+                    Text("A pattern is a habit you want to fix")
+                        .mmFont(.display, 16, lineHeight: 1.15)
                         .foregroundStyle(MMColor.textPrimary)
-                    Spacer(minLength: MMSpace.s4)
-                    MMMeta(habits.isEmpty ? "Optional" : "\(habits.count) tracking")
-                    MMIcon("chevron-down", size: 18, color: MMColor.textTertiary)
-                        .rotationEffect(.degrees(expanded ? 180 : 0))
+                        .multilineTextAlignment(.center)
+                    Text("Check it after training. Track your progress in Stats.")
+                        .mmFont(.body, 13, lineHeight: 1.35)
+                        .foregroundStyle(MMColor.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    MMFlowLayout(spacing: MMSpace.s3, lineSpacing: MMSpace.s3) {
+                        ForEach(BadHabitOutcome.allCases, id: \.self) { outcome in
+                            MMBadge(outcome.title, variant: .neutral, dot: true,
+                                    dotColor: outcome.color, height: 32,
+                                    fontSize: 12, paddingX: 10)
+                        }
+                    }
                 }
-                .frame(minHeight: MMLayout.tapTarget)
-                .contentShape(Rectangle())
+                .frame(maxWidth: .infinity)
+            } else {
+                ForEach(habits) { habit in
+                    habitRow(habit)
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Tracking a pattern, \(habits.isEmpty ? "optional" : "\(habits.count) tracking")")
-            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
 
-            if expanded {
-                VStack(alignment: .leading, spacing: MMSpace.s7) {
-                    if habits.isEmpty {
-                        VStack(spacing: MMSpace.s5) {
-                            PeekABooCardArtwork(techniques: true)
-                                .scaleEffect(0.82)
-                                .frame(height: 128)
-                                .accessibilityHidden(true)
-                            Text("A pattern is a habit you want to fix")
-                                .mmFont(.display, 16, lineHeight: 1.15)
-                                .foregroundStyle(MMColor.textPrimary)
-                                .multilineTextAlignment(.center)
-                            Text("Check it after training. Track your progress in Stats.")
-                                .mmFont(.body, 13, lineHeight: 1.35)
-                                .foregroundStyle(MMColor.textSecondary)
-                                .multilineTextAlignment(.center)
-                                .fixedSize(horizontal: false, vertical: true)
-                            MMFlowLayout(spacing: MMSpace.s3, lineSpacing: MMSpace.s3) {
-                                ForEach(BadHabitOutcome.allCases, id: \.self) { outcome in
-                                    MMBadge(outcome.title, variant: .neutral, dot: true,
-                                            dotColor: outcome.color, height: 32,
-                                            fontSize: 12, paddingX: 10)
-                                }
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                    } else {
-                        ForEach(habits) { habit in
-                            habitRow(habit)
-                        }
-                    }
-
-                    if addingHabit {
-                        inlineHabitField
-                    } else {
-                        ReflectionTextAction("Add a pattern", icon: "plus") {
-                            withAnimation(MMMotion.easeOut()) { addingHabit = true }
-                        }
-                        .frame(maxWidth: .infinity, alignment: habits.isEmpty ? .center : .leading)
-                    }
+            if addingHabit {
+                inlineHabitField
+            } else {
+                ReflectionTextAction("Add a pattern", icon: "plus") {
+                    withAnimation(MMMotion.easeOut()) { addingHabit = true }
                 }
-                .padding(.top, MMSpace.s5)
-                .padding(.bottom, MMSpace.s2)
+                .frame(maxWidth: .infinity, alignment: habits.isEmpty ? .center : .leading)
             }
         }
-        .padding(.horizontal, MMSpace.s6)
-        .padding(.vertical, MMSpace.s4)
-        .mmCardSurface(radius: MMRadius.lg)
     }
 
     private func habitRow(_ habit: BadHabit) -> some View {
@@ -178,25 +142,11 @@ struct PrivateReflectionScreen: View {
         }
     }
 
-    private var noteField: some View {
-        VStack(alignment: .leading, spacing: MMSpace.s4) {
-            HStack(alignment: .firstTextBaseline) {
-                MMFieldLabel("Note for next time")
-                Spacer()
-                MMMeta("Optional")
-            }
-            MMTextField(placeholder: "What do you want to remember?", text: $note,
-                        multiline: true, rows: 3, growsWithContent: true)
-        }
-    }
-
     private func loadReflection() {
         guard !loaded else { return }
         loaded = true
         guard let reflection = mm.reflection(forSession: id) else { return }
-        note = reflection.note
         outcomes = Dictionary(uniqueKeysWithValues: reflection.checkIns.map { ($0.habitID, $0.outcome) })
-        expanded = !outcomes.isEmpty
     }
 
     private func commitHabit() {
@@ -218,11 +168,12 @@ struct PrivateReflectionScreen: View {
             newHabits = pendingHabits
             habitTitle = ""
         }
-        let mustWrite = mm.reflection(forSession: id) != nil || hasReflection || !pendingHabits.isEmpty
+        let existing = mm.reflection(forSession: id)
+        let mustWrite = existing?.checkIns.isEmpty == false || !outcomes.isEmpty || !pendingHabits.isEmpty
         saving = true
         let saved: Bool
         if mustWrite {
-            saved = await mm.savePrivateReflection(sessionID: id, note: note,
+            saved = await mm.savePrivateReflection(sessionID: id, note: existing?.note ?? "",
                                                     outcomes: outcomes, newHabits: pendingHabits)
         } else {
             saved = true
