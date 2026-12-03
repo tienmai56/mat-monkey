@@ -1,5 +1,13 @@
 # Android synchronization with main
 
+## Session photo reminder parity
+
+Source cutoff `d41c0e58e03543c441eca2ebe877f72083422005`. Production SwiftUI's `SessionPhotoReminderArtwork` appears under **Photos & videos** whenever the session has no media, including before training starts; pending invitees do not see it. Android previously gated the whole photo section on the session being past and had no empty artwork.
+
+Android now shows **Photos & videos**, **None yet** and **Post-roll photos land here.** between focus and the crew, using the existing Silverback asset in the 104×112 reminder scene with a camera-card peek, flash and nod loop. Disabled system animations use a still peeking pose. The placeholder disappears when either selected organizer media or a ready participant photo exists. The count uses those same displayed sources. Organizer editing stays gated until training starts; participant upload permissions remain attendance-gated. The iOS parity skill guided placement, copy, visibility and reduced-motion behavior.
+
+Generated tokens and whitespace pass. The baseline passes with 144 JVM tests (101 model, 26 network, 17 data), no failures/errors/skips; app JVM is `NO-SOURCE`. Lint has zero errors and 24 existing warnings. Staging app and instrumentation APKs assemble; v2 signing and 16 KB ZIP alignment pass. The large-text empty-to-populated fixture compiled but was not run: this host lacks KVM and ADB cannot create `/home/agent/.android` on the read-only filesystem. On-device animation/layout acceptance remains pending. No backend changes.
+
 ## December 2 — Coming up → Add a focus
 
 Production iOS at `8c573b411fc80878c96a678d7173638e9b91ccf3` opens a focus-only sheet from the session detail. Android previously sent both **Add a focus** and the pencil next to **What we're working on** to the full training editor.
