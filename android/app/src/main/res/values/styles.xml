@@ -5,6 +5,7 @@
     <style name="Theme.MatMonkey.TimeWheel" parent="@android:style/Theme.Material.Light">
         <item name="android:textColorPrimary">@color/mm_ink</item>
         <item name="android:textColorSecondary">@color/mm_ink</item>
+        <item name="android:textColorTertiary">@color/mm_ink</item>
         <item name="android:colorControlNormal">@color/mm_ink_400</item>
         <item name="android:colorAccent">@color/mm_coral</item>
     </style>
