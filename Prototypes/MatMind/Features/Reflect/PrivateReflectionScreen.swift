@@ -5,7 +5,7 @@ import SwiftUI
 struct PrivateReflectionScreen: View {
     @Environment(AppModel.self) private var mm
     let id: String
-    let shareAfter: Bool
+    let afterCompletion: Bool
 
     @State private var outcomes: [String: BadHabitOutcome] = [:]
     @State private var newHabits: [BadHabit] = []
@@ -43,10 +43,7 @@ struct PrivateReflectionScreen: View {
     }
 
     private var primaryTitle: String {
-        if shareAfter && outcomes.isEmpty && newHabits.isEmpty && habitTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "Continue without reflection"
-        }
-        return shareAfter ? "Save reflection & continue" : "Save reflection"
+        afterCompletion ? "Save session without sharing" : "Save reflection"
     }
 
     private func sessionHeading(_ session: Session) -> some View {
@@ -87,9 +84,7 @@ struct PrivateReflectionScreen: View {
                         .fixedSize(horizontal: false, vertical: true)
                     MMFlowLayout(spacing: MMSpace.s3, lineSpacing: MMSpace.s3) {
                         ForEach(BadHabitOutcome.allCases, id: \.self) { outcome in
-                            MMBadge(outcome.title, variant: .neutral, dot: true,
-                                    dotColor: outcome.color, height: 32,
-                                    fontSize: 12, paddingX: 10)
+                            MMTag(outcome.title, size: .sm, fill: outcome.chipFill)
                         }
                     }
                 }
@@ -118,12 +113,13 @@ struct PrivateReflectionScreen: View {
                 .foregroundStyle(MMColor.textPrimary)
             MMFlowLayout(spacing: MMSpace.s4, lineSpacing: MMSpace.s4) {
                 ForEach(BadHabitOutcome.allCases, id: \.self) { outcome in
-                    MMTag(outcome.title, selected: outcomes[habit.id] == outcome) {
+                    MMTag(outcome.title, selected: outcomes[habit.id] == outcome, fill: outcome.chipFill) {
                         withAnimation(MMMotion.easeOut(MMMotion.fast)) {
                             if outcomes[habit.id] == outcome { outcomes.removeValue(forKey: habit.id) }
                             else { outcomes[habit.id] = outcome }
                         }
                     }
+                    .accessibilityAddTraits(outcomes[habit.id] == outcome ? .isSelected : [])
                 }
             }
         }
@@ -183,7 +179,7 @@ struct PrivateReflectionScreen: View {
             mm.showToast("Couldn't save reflection. Try again.", .danger)
             return
         }
-        if shareAfter { mm.replace(.complete(id: id)) }
+        if afterCompletion { mm.replace(.session(id: id)) }
         else { mm.back() }
     }
 }
@@ -235,8 +231,7 @@ struct BadHabitDetailScreen: View {
         VStack(alignment: .leading, spacing: MMSpace.s5) {
             MMFlowLayout(spacing: MMSpace.s3, lineSpacing: MMSpace.s3) {
                 ForEach(entries.prefix(24)) { entry in
-                    RoundedRectangle(cornerRadius: MMRadius.xs, style: .continuous)
-                        .fill(entry.outcome.color)
+                    entry.outcome.mark(RoundedRectangle(cornerRadius: MMRadius.xs, style: .continuous))
                         .frame(width: 26, height: 34)
                         .accessibilityLabel(entry.outcome.title)
                 }
@@ -244,7 +239,7 @@ struct BadHabitDetailScreen: View {
             MMFlowLayout(spacing: MMSpace.s6, lineSpacing: MMSpace.s3) {
                 ForEach(BadHabitOutcome.allCases, id: \.self) { outcome in
                     HStack(spacing: MMSpace.s3) {
-                        Circle().fill(outcome.color).frame(width: 7, height: 7)
+                        outcome.mark(Circle()).frame(width: 7, height: 7)
                         Text(outcome.title)
                             .mmFont(.body, 12, .medium, lineHeight: 1)
                             .foregroundStyle(MMColor.textTertiary)
@@ -267,7 +262,7 @@ struct BadHabitDetailScreen: View {
             }
             Spacer(minLength: MMSpace.s4)
             HStack(spacing: MMSpace.s3) {
-                Circle().fill(entry.outcome.color).frame(width: 7, height: 7)
+                entry.outcome.mark(Circle()).frame(width: 7, height: 7)
                 Text(entry.outcome.title)
                     .mmFont(.body, 14, .semibold, lineHeight: 1)
                     .foregroundStyle(MMColor.textSecondary)
@@ -324,8 +319,7 @@ struct PatternProgressCard: View {
                 } else {
                     MMFlowLayout(spacing: MMSpace.s3, lineSpacing: MMSpace.s3) {
                         ForEach(Array(entries.prefix(18).reversed())) { entry in
-                            RoundedRectangle(cornerRadius: MMRadius.xs, style: .continuous)
-                                .fill(entry.outcome.color)
+                            entry.outcome.mark(RoundedRectangle(cornerRadius: MMRadius.xs, style: .continuous))
                                 .frame(width: 24, height: 30)
                         }
                     }
@@ -342,11 +336,25 @@ struct PatternProgressCard: View {
 }
 
 extension BadHabitOutcome {
-    var color: Color {
+    var chipFill: Color {
         switch self {
-        case .didAgain: MMColor.warning500
+        case .didAgain: MMColor.dangerTint
+        case .caughtMyself: MMColor.successTint
+        case .didntComeUp: MMColor.white
+        }
+    }
+
+    func mark<S: InsettableShape>(_ shape: S) -> some View {
+        shape.fill(color).overlay {
+            if self == .didntComeUp { shape.strokeBorder(MMColor.controlBorder, lineWidth: 1) }
+        }
+    }
+
+    private var color: Color {
+        switch self {
+        case .didAgain: MMColor.danger500
         case .caughtMyself: MMColor.mint500
-        case .didntComeUp: MMColor.paper3
+        case .didntComeUp: MMColor.white
         }
     }
 }

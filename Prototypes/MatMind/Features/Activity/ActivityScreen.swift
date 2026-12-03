@@ -915,7 +915,7 @@ private struct ReadyToShare: View {
                             }
                             Task {
                                 guard await mm.markTrainingDone(session) else { return }
-                                mm.go(.reflection(id: session.id, shareAfter: true))
+                                mm.go(.reflection(id: session.id, afterCompletion: true))
                             }
                         } else {
                             mm.go(.session(id: session.id))

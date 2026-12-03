@@ -96,17 +96,19 @@ struct MMTag: View {
     let text: String
     var icon: String?
     var selected = false
+    var fill: Color?
     var size: Size = .md
     var action: (() -> Void)?
     var onRemove: (() -> Void)?
     @Environment(\.isEnabled) private var isEnabled
 
     /// A trailing closure is the tap `action`; pass `onRemove:` by label.
-    init(_ text: String, icon: String? = nil, selected: Bool = false, size: Size = .md,
+    init(_ text: String, icon: String? = nil, selected: Bool = false, size: Size = .md, fill: Color? = nil,
          onRemove: (() -> Void)? = nil, action: (() -> Void)? = nil) {
         self.text = text
         self.icon = icon
         self.selected = selected
+        self.fill = fill
         self.size = size
         self.onRemove = onRemove
         self.action = action
@@ -133,11 +135,15 @@ struct MMTag: View {
             }
         }
         .lineLimit(1)
-        .foregroundStyle(selected ? MMColor.paper : isEnabled ? MMColor.textPrimary : MMColor.textDisabled)
+        .foregroundStyle(selected && fill == nil ? MMColor.paper : isEnabled ? MMColor.textPrimary : MMColor.textDisabled)
         .padding(.horizontal, size == .sm ? 12 : 16)
         .frame(height: size == .sm ? 32 : 40)
         .background {
-            if selected {
+            if let fill {
+                Capsule().fill(fill).overlay {
+                    Capsule().strokeBorder(selected ? MMColor.ink900 : MMColor.borderDefault, lineWidth: selected ? 2.5 : 1)
+                }
+            } else if selected {
                 Capsule().fill(MMColor.ink900)
             } else {
                 Capsule().fill(MMColor.white).overlay(Capsule().strokeBorder(MMColor.borderDefault, lineWidth: 1.5))

@@ -112,8 +112,19 @@ struct CompleteScreen: View {
             .padding(.top, 4)
         } footer: {
             VStack(spacing: 12) {
-                shareHint
-                publishButton(s, people: people)
+                if !canPublish && mm.quickTrainingLogEnabled && mm.canMarkTrainingDone(s) && removed.isEmpty {
+                    MMButton("Save session without sharing", size: .lg, fullWidth: true) {
+                        Task {
+                            guard await mm.markTrainingDone(s) else { return }
+                            if mm.path.dropLast().last == .session(id: id) { mm.back() }
+                            else { mm.replace(.session(id: id)) }
+                        }
+                    }
+                    .disabled(mm.busy || publishing || savingPhoto || loadingMedia || s.mediaLoading || photoSaveFailed)
+                } else {
+                    shareHint
+                    publishButton(s, people: people)
+                }
             }
             .animation(MMMotion.easeOut(MMMotion.fast), value: canPublish)
             .animation(MMMotion.easeOut(MMMotion.fast), value: nudged)

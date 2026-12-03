@@ -295,7 +295,7 @@ enum BadHabitOutcome: String, CaseIterable, Codable, Hashable {
 
     var title: String {
         switch self {
-        case .didAgain: "Did it again"
+        case .didAgain: "Fell into the habit"
         case .caughtMyself: "Caught myself"
         case .didntComeUp: "Didn't come up"
         }
@@ -324,9 +324,8 @@ enum Route: Hashable {
     case session(id: String)
     case create(past: Bool = false, friend: String? = nil, focus: [TrainingFocus] = [])
     case complete(id: String)
-    /// Private notes and optional bad-habit check-ins. `shareAfter` keeps the
-    /// completion flow moving into the separate public composer.
-    case reflection(id: String, shareAfter: Bool)
+    /// After recording attendance, finish on the saved session.
+    case reflection(id: String, afterCompletion: Bool)
     /// A training partner's profile (the same screen as `.person`; kept for links and notifications).
     case friend(id: String)
     /// Friends now open from Profile instead of a tab.

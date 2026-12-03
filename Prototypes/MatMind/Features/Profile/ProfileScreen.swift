@@ -605,7 +605,7 @@ private struct PatternStatsSection: View {
                 MMFlowLayout(spacing: MMSpace.s6, lineSpacing: MMSpace.s3) {
                     ForEach(BadHabitOutcome.allCases, id: \.self) { outcome in
                         HStack(spacing: MMSpace.s3) {
-                            Circle().fill(outcome.color).frame(width: 7, height: 7)
+                            outcome.mark(Circle()).frame(width: 7, height: 7)
                             Text(outcome.title)
                                 .mmFont(.body, 12, .medium, lineHeight: 1)
                                 .foregroundStyle(MMColor.textTertiary)

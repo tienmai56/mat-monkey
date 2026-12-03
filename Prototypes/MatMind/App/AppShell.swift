@@ -43,7 +43,7 @@ struct MMAppShell: View {
         case let .session(id): SessionDetailScreen(id: id)
         case let .create(past, friend, focus): CreateScreen(startPast: past, friend: friend, initialFocus: focus)
         case let .complete(id): CompleteScreen(id: id)
-        case let .reflection(id, shareAfter): PrivateReflectionScreen(id: id, shareAfter: shareAfter)
+        case let .reflection(id, afterCompletion): PrivateReflectionScreen(id: id, afterCompletion: afterCompletion)
         // Training partners get the same profile as everyone else, plus your streak and Invite.
         case let .friend(id): PersonProfileScreen(id: id)
         case .friends: FriendsScreen(pushed: true)

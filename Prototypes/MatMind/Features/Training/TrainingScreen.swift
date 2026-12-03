@@ -206,7 +206,7 @@ struct TrainingScreen: View {
                               }
                               Task {
                                   guard await mm.markTrainingDone(s) else { return }
-                                  mm.go(.reflection(id: s.id, shareAfter: true))
+                                  mm.go(.reflection(id: s.id, afterCompletion: true))
                               }
                           } : nil,
                           onTap: { mm.go(.session(id: s.id)) })
@@ -946,7 +946,7 @@ struct SessionDetailScreen: View {
     private func privateReflection(_ session: Session) -> some View {
         let reflection = mm.reflection(forSession: session.id)
         return Button {
-            mm.go(.reflection(id: session.id, shareAfter: false))
+            mm.go(.reflection(id: session.id, afterCompletion: false))
         } label: {
             VStack(alignment: .leading, spacing: MMSpace.s5) {
                 HStack(spacing: MMSpace.s3) {
@@ -967,7 +967,7 @@ struct SessionDetailScreen: View {
                                         .mmFont(.body, 15, .medium, lineHeight: 1.2)
                                         .foregroundStyle(MMColor.textPrimary)
                                     Spacer(minLength: MMSpace.s4)
-                                    Circle().fill(check.outcome.color).frame(width: 7, height: 7)
+                                    check.outcome.mark(Circle()).frame(width: 7, height: 7)
                                     Text(check.outcome.title)
                                         .mmFont(.body, 13, .semibold, lineHeight: 1)
                                         .foregroundStyle(MMColor.textSecondary)
