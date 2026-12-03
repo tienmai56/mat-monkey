@@ -552,6 +552,12 @@ private struct EmptyTraining: View {
 
 // MARK: - Session detail
 
+enum SessionDetailSectionVisibility {
+    static func showsFocus(hasFocus: Bool, isOrganizer: Bool, isCompleted: Bool) -> Bool {
+        hasFocus || (isOrganizer && !isCompleted)
+    }
+}
+
 struct SessionDetailScreen: View {
     @Environment(AppModel.self) private var mm
     let id: String
@@ -643,6 +649,7 @@ struct SessionDetailScreen: View {
     private func detail(_ s: Session) -> some View {
         let isOrganizer = s.organizer == "me"
         let completed = mm.isCompleted(s) || s.people.contains { $0.id == "me" && $0.attended }
+        let hasFocus = !TrainingFocusTree.optionalOutline(s.focusItems).isEmpty
         let mine = s.status(of: "me")
         // Organizer first, everyone else in invite order.
         let rows = s.people.filter { $0.id == s.organizer } + s.people.filter { $0.id != s.organizer }
@@ -703,7 +710,11 @@ struct SessionDetailScreen: View {
                         .padding(.horizontal, 4)
                         .padding(.top, 14)
                 }
-                if !s.focusItems.isEmpty || isOrganizer {
+                if SessionDetailSectionVisibility.showsFocus(
+                    hasFocus: hasFocus,
+                    isOrganizer: isOrganizer,
+                    isCompleted: completed
+                ) {
                     HStack {
                         Text("What we're working on").mmFont(.display, 18)
                         Spacer()
@@ -715,7 +726,7 @@ struct SessionDetailScreen: View {
                         }
                     }
                     .padding(.top, MMSpace.s6)
-                    if !s.focusItems.isEmpty {
+                    if hasFocus {
                         TrainingSessionFocusChecklist(session: s)
                             .padding(.top, MMSpace.s4)
                     } else {

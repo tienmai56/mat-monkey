@@ -6,6 +6,31 @@ import AuthenticationServices
 @testable import IntentionalTrainingNotes
 
 final class IntentionalTrainingNotesTests: XCTestCase {
+    func testCompletedSessionFocusSectionOnlyAppearsForSavedContent() {
+        let cases = [
+            ("empty completed organizer", false, true, true, false),
+            ("empty completed guest", false, false, true, false),
+            ("empty upcoming organizer", false, true, false, true),
+            ("empty upcoming guest", false, false, false, false),
+            ("populated completed organizer", true, true, true, true),
+            ("populated completed guest", true, false, true, true),
+            ("populated upcoming organizer", true, true, false, true),
+            ("populated upcoming guest", true, false, false, true),
+        ]
+
+        for (name, hasFocus, isOrganizer, isCompleted, expected) in cases {
+            XCTAssertEqual(
+                SessionDetailSectionVisibility.showsFocus(
+                    hasFocus: hasFocus,
+                    isOrganizer: isOrganizer,
+                    isCompleted: isCompleted
+                ),
+                expected,
+                name
+            )
+        }
+    }
+
     @MainActor
     func testWidgetSetupGuidePortsTheThreeStepVisualDesignToIOS() {
         XCTAssertEqual(WidgetPromptSheet.setupTitle, "Track your training")
