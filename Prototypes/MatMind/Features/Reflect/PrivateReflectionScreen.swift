@@ -90,11 +90,14 @@ struct PrivateReflectionScreen: View {
                         .foregroundStyle(MMColor.textSecondary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
-                    MMFlowLayout(spacing: MMSpace.s3, lineSpacing: MMSpace.s3) {
-                        ForEach(BadHabitOutcome.checkInChoices, id: \.self) { outcome in
-                            MMTag(outcome.title, size: .sm, fill: outcome.chipFill)
-                        }
+                    let labels = ForEach(BadHabitOutcome.checkInChoices, id: \.self) { outcome in
+                        MMTag(outcome.title, size: .sm, fill: outcome.chipFill)
                     }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: MMSpace.s3) { labels }
+                        VStack(spacing: MMSpace.s3) { labels }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .center)
                 }
                 .frame(maxWidth: .infinity)
             } else {
