@@ -9,6 +9,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -158,6 +160,7 @@ private fun DiscoveryNumberField(
     var menu by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val requester = remember { FocusRequester() }
+    val reveal = remember { BringIntoViewRequester() }
     val locale = Locale.getDefault()
     val countries = remember(locale) {
         val collator = Collator.getInstance(locale)
@@ -165,7 +168,7 @@ private fun DiscoveryNumberField(
     }
     val label = if (verifying) "Verification code" else "Mobile number"
     val shape = RoundedCornerShape(14.dp)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.bringIntoViewRequester(reveal), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(label, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 16.8.sp))
             Text("*", style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 16.8.sp), color = MMColor.danger500, modifier = Modifier.clearAndSetSemantics {})
@@ -223,6 +226,12 @@ private fun DiscoveryNumberField(
         }
     }
     LaunchedEffect(verifying) { if (verifying) requester.requestFocus() }
+    LaunchedEffect(problem) {
+        if (problem != null) {
+            withFrameNanos { }
+            reveal.bringIntoView()
+        }
+    }
 }
 
 @Composable
