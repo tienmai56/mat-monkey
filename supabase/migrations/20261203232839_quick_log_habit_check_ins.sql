@@ -74,7 +74,10 @@ begin
     on conflict(quick_log_id,habit_id) do update set outcome=excluded.outcome;
   end if;
  end loop;
- return jsonb_build_object('id',log_id);
+ return jsonb_build_object('id',log_id,
+  'log',(select to_jsonb(q) from public.quick_logs q where q.id=log_id),
+  'outcomes',(select coalesce(jsonb_object_agg(c.habit_id,c.outcome),'{}'::jsonb)
+              from public.quick_log_habit_check_ins c where c.quick_log_id=log_id));
 end $$;
 revoke all on function private.save_quick_log_habits(jsonb) from public,anon,authenticated;
 

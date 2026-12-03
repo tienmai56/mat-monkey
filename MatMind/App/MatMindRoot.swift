@@ -1071,7 +1071,7 @@ final class LiveMatMindRuntime: AppRuntime {
             ?? UUID()
         // A quick log is already on the card (or about to be), so its save neither locks the app nor
         // reloads everything; one reload follows a burst of taps.
-        let quickLog = ["create_quick_log", "delete_quick_log", "save_quick_log_hits",
+        let quickLog = ["create_quick_log", "delete_quick_log", "save_quick_log_hits", "save_quick_log_habits",
                         "save_quick_log_techniques", "migrate_quick_log_details"].contains(operation)
         let addingBadHabit = operation == "add_bad_habit"
         // Acknowledging a suggestion is bookkeeping. It can be triggered by Undo's
@@ -1095,6 +1095,7 @@ final class LiveMatMindRuntime: AppRuntime {
         if quickLog, result != nil {
             if operation == "delete_quick_log", let id = body["id"] as? String {
                 model.snapshot.quick_logs?.removeAll { $0.id == id }
+                model.snapshot.quick_log_habit_check_ins?.removeAll { $0.text("quick_log_id") == id }
             }
             scheduleQuickLogRefresh()
         }

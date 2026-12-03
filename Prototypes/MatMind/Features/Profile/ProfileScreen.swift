@@ -804,7 +804,7 @@ struct PastSessionTicket: View {
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
-        .accessibilityAction(named: Text("Open memory"), onTap)
+        .accessibilityAction(named: Text(item.quickLogID != nil ? "Track bad habits" : "Open memory"), onTap)
         .accessibilityElement(children: .contain)
     }
 }
