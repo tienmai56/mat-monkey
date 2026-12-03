@@ -248,7 +248,8 @@ struct BadHabitDetailScreen: View {
             }
             .confirmationDialog("Delete “\(habit.title)”?", isPresented: $confirmingDeletion, titleVisibility: .visible) {
                 Button("Delete bad habit", role: .destructive) {
-                    Task { await removeHabit(habit, entries: entries) }
+                    deletionSnapshot = (habit, entries)
+                    Task { await mm.deleteBadHabit(id) }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
@@ -257,19 +258,6 @@ struct BadHabitDetailScreen: View {
         } else {
             MMColor.bgApp.ignoresSafeArea().toolbar(.hidden, for: .navigationBar)
         }
-    }
-
-    @MainActor
-    private func removeHabit(_ habit: BadHabit, entries: [HabitSessionEntry]) async {
-        guard deletionSnapshot == nil else { return }
-        deletionSnapshot = (habit, entries)
-        guard await mm.deleteBadHabit(id) else {
-            deletionSnapshot = nil
-            mm.showToast("Couldn’t delete the habit. Try again.", .danger)
-            return
-        }
-        if mm.path.last == .badHabit(id: id) { mm.back() }
-        mm.showToast("Bad habit deleted", .success)
     }
 
     private func pattern(_ entries: [HabitSessionEntry]) -> some View {
@@ -347,6 +335,7 @@ struct PatternProgressCard: View {
     let action: () -> Void
 
     var body: some View {
+        let deleting = mm.deletingBadHabitIDs.contains(habit.id)
         let entries = mm.habitSessionHistory(habit)
         let count = entries.filter { $0.outcome != .untracked }.count
         let countLabel = "\(count) of \(entries.count) \(entries.count == 1 ? "session" : "sessions") tracked"
@@ -358,9 +347,15 @@ struct PatternProgressCard: View {
                         .foregroundStyle(MMColor.textPrimary)
                         .multilineTextAlignment(.leading)
                     Spacer(minLength: MMSpace.s4)
-                    MMIcon("chevron-right", size: 18, color: MMColor.textTertiary)
+                    if deleting {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        MMIcon("chevron-right", size: 18, color: MMColor.textTertiary)
+                    }
                 }
-                if entries.isEmpty {
+                if deleting {
+                    MMMeta("Deleting…")
+                } else if entries.isEmpty {
                     MMMeta("No check-ins yet")
                 } else {
                     MMFlowLayout(spacing: MMSpace.s3, lineSpacing: MMSpace.s3) {
@@ -377,7 +372,9 @@ struct PatternProgressCard: View {
             .mmCardSurface(radius: MMRadius.lg)
         }
         .buttonStyle(MMPressStyle())
-        .accessibilityLabel("\(habit.title), \(entries.isEmpty ? "No check-ins yet" : countLabel)")
+        .disabled(deleting)
+        .accessibilityLabel(habit.title)
+        .accessibilityValue(deleting ? "Deleting" : (entries.isEmpty ? "No check-ins yet" : countLabel))
     }
 }
 

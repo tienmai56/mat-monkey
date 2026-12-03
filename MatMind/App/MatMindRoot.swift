@@ -1019,6 +1019,11 @@ final class LiveMatMindRuntime: AppRuntime {
     }
 
     func perform(_ operation: String, _ payload: [String: Any]) async -> Bool {
+        if operation == "delete_bad_habit" {
+            let result = await model.perform(operation, payload, blocking: false, refresh: false)
+            sync()
+            return result != nil
+        }
         if operation == "add_comment", let id = payload["post_id"] as? String, let body = payload["body"] as? String {
             let saved = await model.addComment(postID: id, body: body)
             sync()
