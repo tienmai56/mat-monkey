@@ -909,14 +909,7 @@ private struct ReadyToShare: View {
                     MMButton(canShare ? "Complete session" : "View session", variant: keepsUpcomingStyle ? .secondary : .primary,
                              size: .sm, iconLeft: canShare ? "check" : "calendar") {
                         if canShare {
-                            guard mm.privateReflectionsAvailable else {
-                                mm.go(.complete(id: session.id))
-                                return
-                            }
-                            Task {
-                                guard await mm.markTrainingDone(session) else { return }
-                                mm.go(.reflection(id: session.id, afterCompletion: true))
-                            }
+                            Task { await mm.completeTrainingAndContinue(session) }
                         } else {
                             mm.go(.session(id: session.id))
                         }

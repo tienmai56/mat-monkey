@@ -200,14 +200,7 @@ struct TrainingScreen: View {
             SessionTicket(session: s, reservesMenuSpace: showsMenu,
                           completionStatus: section == "past" ? mm.trainingCompletionStatus(s) : nil,
                           onComplete: canComplete ? {
-                              guard mm.privateReflectionsAvailable else {
-                                  mm.go(.complete(id: s.id))
-                                  return
-                              }
-                              Task {
-                                  guard await mm.markTrainingDone(s) else { return }
-                                  mm.go(.reflection(id: s.id, afterCompletion: true))
-                              }
+                              Task { await mm.completeTrainingAndContinue(s) }
                           } : nil,
                           onTap: { mm.go(.session(id: s.id)) })
                 .overlay(alignment: .topTrailing) {
@@ -664,7 +657,7 @@ struct SessionDetailScreen: View {
             }, trailing: {
                 if isOrganizer && completed {
                     Menu {
-                        if mm.quickTrainingLogEnabled && !mm.sharedSessionIDs.contains(s.id) {
+                        if mm.canShareMemory(for: s) {
                             Button { mm.go(.complete(id: s.id)) } label: { Label("Share a memory", image: "camera") }
                         }
                         Button { shareInvitation(s) } label: { Label("Share session link", image: "share-2") }
@@ -780,7 +773,11 @@ struct SessionDetailScreen: View {
             if completed {
                 VStack(spacing: 8) {
                     MMBadge("Completed", variant: .success, dot: true)
-                    if !isOrganizer && s.people.contains(where: { $0.id == "me" && $0.attended }) {
+                    if mm.canShareMemory(for: s) {
+                        MMButton("Share a memory", variant: .secondary, iconLeft: "camera", fullWidth: true) {
+                            mm.go(.complete(id: s.id))
+                        }
+                    } else if !isOrganizer && s.people.contains(where: { $0.id == "me" && $0.attended }) {
                         if mm.canPostParticipantPhoto(s) {
                             let hasPhoto = s.sessionPhotos.contains { $0.author == "me" }
                             if !hasPhoto {
@@ -804,12 +801,14 @@ struct SessionDetailScreen: View {
             } else if isOrganizer {
                 VStack(spacing: 10) {
                     let photoReady = mm.isReadyToShare(s.id)
-                    MMButton("Take a photo", variant: .secondary, size: .lg, iconLeft: "camera", fullWidth: true) {
-                        mm.go(.complete(id: s.id))
+                    let canComplete = mm.canCompleteTraining(s)
+                    MMButton(canComplete ? "Complete session" : "Take a photo", variant: .secondary, size: .lg,
+                             iconLeft: canComplete ? "check" : "camera", fullWidth: true) {
+                        if canComplete { Task { await mm.completeTrainingAndContinue(s) } }
+                        else { mm.go(.complete(id: s.id)) }
                     }
-                    .disabled(!photoReady)
-                    .accessibilityHint(photoReady ? "Opens the session photo composer" : "Available after your session")
-                    if !photoReady {
+                    .disabled(mm.busy || (!canComplete && !photoReady))
+                    if !photoReady && !canComplete {
                         Text("Available after your session")
                             .mmFont(.body, 12)
                             .foregroundStyle(MMColor.textTertiary)

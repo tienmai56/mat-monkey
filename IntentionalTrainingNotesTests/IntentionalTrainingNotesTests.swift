@@ -3214,14 +3214,20 @@ final class MultiDayScheduleTests: XCTestCase {
         let result = await ui.createSessions([request])
         XCTAssertTrue(result)
         let session = try XCTUnwrap(ui.completedSessions.last)
-        XCTAssertEqual(ui.path, [.session(id: session.id), .reflection(id: session.id, afterCompletion: false)])
+        XCTAssertEqual(ui.path, [.session(id: session.id), .reflection(id: session.id, afterCompletion: true)])
+        ui.finishHabitCheckIn(session.id, afterCompletion: true)
+        XCTAssertEqual(ui.path, [.session(id: session.id), .complete(id: session.id)])
         ui.back()
         XCTAssertEqual(ui.path.last, .session(id: session.id))
         XCTAssertTrue(ui.canReflect(on: session))
         XCTAssertNil(ui.reflection(forSession: session.id))
+        ui.go(.reflection(id: session.id, afterCompletion: false))
         let habit = BadHabit(id: "frames", title: "Late frames", createdAt: Date())
         let saved = await ui.savePrivateReflection(sessionID: session.id, note: "", outcomes: [habit.id: .caughtMyself], newHabits: [habit])
         XCTAssertTrue(saved)
+        ui.finishHabitCheckIn(session.id, afterCompletion: false)
+        XCTAssertEqual(ui.path, [.session(id: session.id)])
+        XCTAssertTrue(ui.canShareMemory(for: session))
         XCTAssertEqual(ui.checkIns(forHabit: habit.id).first?.sessionID, session.id)
         XCTAssertEqual(session.startsAt, past.startsAt)
         XCTAssertEqual(ui.posts, originalPosts)
@@ -3930,7 +3936,7 @@ final class BackendSessionTests: XCTestCase {
         let session = try XCTUnwrap(ui.findSession(id))
         XCTAssertEqual(session.status(of: "friend"), .going)
         XCTAssertTrue(session.people.allSatisfy(\.attended))
-        XCTAssertEqual(ui.path.last, .reflection(id: id, afterCompletion: false))
+        XCTAssertEqual(ui.path.last, .reflection(id: id, afterCompletion: true))
         await fulfillment(of: [started], timeout: 5)
         let inFlight = await fixture.requests
         let operations = try inFlight.filter { $0.url?.path == "/rest/v1/rpc/command" }.compactMap { request in
@@ -6875,6 +6881,33 @@ extension BackendSessionTests {
 
 
 extension TrainingCalendarTests {
+    @MainActor func testCompletingPlanOffersPrivateCheckInThenOptionalMemory() async throws {
+        let ui = AppModel(live: false)
+        let plan = Session(id: "optional-memory", title: "Gi rounds", day: "Tue", date: 1, month: "Dec",
+                           time: "6:00 PM", gym: "Gym", organizer: "me", people: [Attendee(id: "me", status: .going)],
+                           startsAt: Date().addingTimeInterval(-3600))
+        ui.upcoming = [plan]
+        ui.path = [.session(id: plan.id)]
+        let previousPosts = ui.posts
+
+        await ui.completeTrainingAndContinue(plan)
+        XCTAssertEqual(ui.path, [.session(id: plan.id), .reflection(id: plan.id, afterCompletion: true)])
+        let habit = BadHabit(id: "late-frames", title: "Late frames", createdAt: Date())
+        let saved = await ui.savePrivateReflection(sessionID: plan.id, note: "", outcomes: [habit.id: .caughtMyself], newHabits: [habit])
+        XCTAssertTrue(saved)
+        ui.finishHabitCheckIn(plan.id, afterCompletion: true)
+        XCTAssertEqual(ui.path, [.session(id: plan.id), .complete(id: plan.id)])
+        ui.back()
+        XCTAssertEqual(ui.path, [.session(id: plan.id)])
+        XCTAssertEqual(ui.posts, previousPosts)
+        XCTAssertEqual(ui.reflection(forSession: plan.id)?.checkIns.first?.outcome, .caughtMyself)
+        XCTAssertTrue(ui.canShareMemory(for: plan))
+
+        let memory = try XCTUnwrap(ui.publish(plan.id, media: [], caption: "Good rounds", people: plan.going))
+        XCTAssertEqual(memory.post.caption, "Good rounds")
+        XCTAssertFalse(ui.canShareMemory(for: plan))
+    }
+
     @MainActor func testPlanCompletionWaitsForExplicitPublish() async throws {
         let ui = AppModel(live: false)
         let plan = Session(id: "quick-log-plan", title: "Open training", day: "Thu", date: 5, month: "Nov", time: "16:30", gym: "Ralph Gracie", organizer: "me",
