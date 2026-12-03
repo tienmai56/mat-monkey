@@ -295,9 +295,9 @@ enum BadHabitOutcome: String, CaseIterable, Codable, Hashable {
 
     var title: String {
         switch self {
-        case .didAgain: "Slipped up"
-        case .caughtMyself: "Caught it"
-        case .didntComeUp: "Didn't show"
+        case .didAgain: "Repeated it"
+        case .caughtMyself: "Corrected it"
+        case .didntComeUp: "Didn’t happen"
         }
     }
 }
