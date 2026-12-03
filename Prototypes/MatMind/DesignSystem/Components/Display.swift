@@ -32,11 +32,12 @@ struct MMCard<Content: View>: View {
 // MARK: - Badge
 
 enum MMBadgeVariant {
-    case neutral, accent, soft, success, warning, danger, info, flame
+    case neutral, white, accent, soft, success, warning, danger, info, flame
 
     var colors: (bg: Color, fg: Color) {
         switch self {
         case .neutral: (MMColor.paper2, MMColor.textSecondary)
+        case .white: (MMColor.white, MMColor.textSecondary)
         case .accent: (MMColor.accent, .white)
         case .soft: (MMColor.accentTint, MMColor.coral700)
         case .success: (MMColor.successTint, MMColor.mint700)

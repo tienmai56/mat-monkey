@@ -747,11 +747,10 @@ struct SessionDetailScreen: View {
                 }
                 if mine != .invited && SessionDetailSectionVisibility.showsMedia(for: s, isCompleted: completed) {
                     sessionPhotos(s)
-                        .padding(.top, MMLayout.sectionGap)
+                        .padding(.top, MMSpace.s9)
                 }
                 Text("Who's coming").mmFont(.display, 18)
-                    .padding(.horizontal, 4)
-                    .padding(.top, 22)
+                    .padding(.top, MMSpace.s9)
                     .padding(.bottom, 10)
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
@@ -984,13 +983,13 @@ struct SessionDetailScreen: View {
                 }
                 if let reflection {
                     ForEach(reflection.checkIns) { check in
-                        HStack(spacing: MMSpace.s5) {
+                        HStack(alignment: .firstTextBaseline, spacing: MMSpace.s5) {
                             Text(mm.badHabits.first { $0.id == check.habitID }?.title ?? "Bad habit")
                                 .mmFont(.body, 15, .medium, lineHeight: 1.2)
                                 .foregroundStyle(MMColor.textPrimary)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            MMTag(check.outcome.title, size: .sm, fill: check.outcome.chipFill)
+                            MMBadge(check.outcome.title, variant: check.outcome.badgeVariant)
                                 .fixedSize()
                         }
                         .accessibilityElement(children: .combine)
@@ -1033,11 +1032,14 @@ struct SessionDetailScreen: View {
                 VStack(spacing: MMSpace.s8) {
                     ForEach(photos) { photo in
                         VStack(alignment: .leading, spacing: MMSpace.s4) {
+                            Group {
+                                if let source = photo.source { MMSessionMediaTile(source: source, height: 240, radius: MMRadius.md) }
+                                else { MMPhotoTile(photo: nil, height: 240, radius: MMRadius.md) }
+                            }
+                            .accessibilityLabel("Session photo from \(mm.person(photo.author).name)")
                             HStack(spacing: MMSpace.s4) {
                                 PersonProfileButton(person: mm.person(photo.author)) {
-                                    Text(mm.person(photo.author).name + (photo.author == "me" ? " (you)" : ""))
-                                        .mmFont(.body, 15, .bold)
-                                        .foregroundStyle(MMColor.textPrimary)
+                                    MMMeta(mm.person(photo.author).name + (photo.author == "me" ? " (you)" : ""))
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1063,11 +1065,6 @@ struct SessionDetailScreen: View {
                                 Text(photo.comment).mmFont(.body, 15).foregroundStyle(MMColor.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
-                            Group {
-                                if let source = photo.source { MMSessionMediaTile(source: source, height: 240, radius: MMRadius.md) }
-                                else { MMPhotoTile(photo: nil, height: 240, radius: MMRadius.md) }
-                            }
-                                .accessibilityLabel("Session photo from \(mm.person(photo.author).name)")
                         }
                     }
                 }

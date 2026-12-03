@@ -365,13 +365,15 @@ struct PatternProgressCard: View {
 }
 
 extension BadHabitOutcome {
-    var chipFill: Color {
+    var badgeVariant: MMBadgeVariant {
         switch self {
-        case .didAgain: MMColor.dangerTint
-        case .caughtMyself: MMColor.successTint
-        case .didntComeUp: MMColor.white
+        case .didAgain: .danger
+        case .caughtMyself: .success
+        case .didntComeUp: .white
         }
     }
+
+    var chipFill: Color { badgeVariant.colors.bg }
 
     func mark<S: InsettableShape>(_ shape: S) -> some View {
         shape.fill(color).overlay {
