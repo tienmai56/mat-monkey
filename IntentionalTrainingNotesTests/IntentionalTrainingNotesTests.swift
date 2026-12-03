@@ -3202,6 +3202,44 @@ final class MultiDayScheduleTests: XCTestCase {
     }
 
     @MainActor
+    func testConfirmedHabitDeletionLeavesDetailBeforeResponseAndCanRetryAfterFailure() async {
+        let ui = AppModel(live: true)
+        let runtime = TrainingRuntimeStub()
+        ui.runtime = runtime
+        let habit = BadHabit(id: "frames", title: "Late frames", createdAt: Date())
+        ui.badHabits = [habit]
+        ui.badHabitRemovalAvailable = true
+        ui.path = [.badHabit(id: habit.id)]
+        var requests = 0
+        runtime.command = { operation, payload in
+            requests += 1
+            XCTAssertEqual(operation, "delete_bad_habit")
+            XCTAssertEqual(payload["habit_id"] as? String, habit.id)
+            XCTAssertTrue(ui.path.isEmpty)
+            XCTAssertTrue(ui.deletingBadHabitIDs.contains(habit.id))
+            // A second tap while the first command is pending must not send another request.
+            if requests == 1 { await ui.deleteBadHabit(habit.id) }
+            return false
+        }
+        await ui.deleteBadHabit(habit.id)
+        XCTAssertEqual(requests, 1)
+        XCTAssertTrue(ui.deletingBadHabitIDs.isEmpty)
+        XCTAssertEqual(ui.badHabits, [habit])
+
+        runtime.command = { _, _ in
+            requests += 1
+            ui.badHabits = [] // The runtime publishes the acknowledged deletion.
+            return true
+        }
+        ui.path = [.badHabit(id: habit.id)]
+        await ui.deleteBadHabit(habit.id)
+        XCTAssertEqual(requests, 2)
+        XCTAssertTrue(ui.path.isEmpty)
+        XCTAssertTrue(ui.deletingBadHabitIDs.isEmpty)
+        XCTAssertTrue(ui.badHabits.isEmpty)
+    }
+
+    @MainActor
     func testHabitHistoryIncludesUntrackedSessionsWithoutSavingCheckIns() {
         let ui = AppModel(live: false)
         let start = date("2026-12-01T12:00:00Z")

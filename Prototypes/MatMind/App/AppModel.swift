@@ -523,6 +523,7 @@ final class AppModel {
     @ObservationIgnored private(set) var focusCheckSaves: [String: Task<Void, Never>] = [:]
 
     func resetTrainingActions() {
+        deletingBadHabitIDs.removeAll()
         for task in focusCheckSaves.values { task.cancel() }
         focusCheckSaves = [:]; pendingFocusChecks = [:]
         quickLogTechniques = QuickLogTechnique.defaults
@@ -560,6 +561,7 @@ final class AppModel {
     /// Private reflection data. Live accounts receive only their own rows through RLS.
     var privateReflectionsAvailable = false
     var badHabitRemovalAvailable = false
+    private(set) var deletingBadHabitIDs: Set<String> = []
     var badHabits: [BadHabit] = []
     var privateReflections: [PrivateReflection] = []
     /// Session id → goal id for sessions you've attached a goal to.
@@ -667,18 +669,26 @@ final class AppModel {
         return true
     }
 
-    func deleteBadHabit(_ id: String) async -> Bool {
-        guard badHabitRemovalAvailable, !busy else { return false }
+    func deleteBadHabit(_ id: String) async {
+        guard badHabitRemovalAvailable, deletingBadHabitIDs.insert(id).inserted else { return }
+        let generation = trainingGeneration
+        if path.last == .badHabit(id: id) { back() }
+        let saved: Bool
         if let runtime {
-            return await runtime.perform("delete_bad_habit", ["habit_id": id])
+            saved = await runtime.perform("delete_bad_habit", ["habit_id": id])
+        } else {
+            saved = !isLive
+            if saved {
+                badHabits.removeAll { $0.id == id }
+                for index in privateReflections.indices {
+                    privateReflections[index].checkIns.removeAll { $0.habitID == id }
+                }
+                privateReflections.removeAll { $0.note.isEmpty && $0.checkIns.isEmpty }
+            }
         }
-        guard !isLive else { return false }
-        badHabits.removeAll { $0.id == id }
-        for index in privateReflections.indices {
-            privateReflections[index].checkIns.removeAll { $0.habitID == id }
-        }
-        privateReflections.removeAll { $0.note.isEmpty && $0.checkIns.isEmpty }
-        return true
+        guard generation == trainingGeneration else { return }
+        deletingBadHabitIDs.remove(id)
+        showToast(saved ? "Bad habit deleted" : "Couldn’t delete the habit. Try again.", saved ? .success : .danger)
     }
 
     func canReflect(on session: Session) -> Bool {
@@ -2812,6 +2822,7 @@ extension AppModel {
             activityLogHistory = []
             trainingUndoQuickLogID = nil
             trainingGeneration = UUID()
+            deletingBadHabitIDs.removeAll()
             savingTraining = false
             trainingUndo = nil; trainingUndoToastID = nil; trainingUndoSessionID = nil
             deletedQuickLogIDs = []; quickLogDeletes = [:]; removingQuickLogDays = []

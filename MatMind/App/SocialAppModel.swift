@@ -314,6 +314,16 @@ import SwiftData
         } catch { if generation == epoch { fail(error) }; return nil }
         guard generation == epoch else { return nil }
         if operation == "delete_bad_habit", let id = payload["habit_id"] as? String {
+            // A read started before the delete can still contain the habit. Replace
+            // only that in-flight read; the command already confirms the local change.
+            if let staleRead = refreshRequest {
+                staleRead.task.cancel()
+                refreshRequest = nil
+                Task {
+                    guard generation == epoch else { return }
+                    await refresh()
+                }
+            }
             let checks = snapshot.bad_habit_check_ins ?? []
             let affected = Set(checks.filter { $0.text("habit_id") == id }.map { $0.text("session_id") })
             let remaining = checks.filter { $0.text("habit_id") != id }
