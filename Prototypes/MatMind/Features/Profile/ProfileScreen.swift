@@ -596,12 +596,35 @@ private struct ProfileProgressSection: View {
 private struct PatternStatsSection: View {
     @Environment(AppModel.self) private var mm
 
+    @State private var addingHabit = false
+    @State private var title = ""
+    @State private var saving = false
+    @State private var saveError: String?
+
+    private var name: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var tooLong: Bool { name.unicodeScalars.count > 80 }
+
     var body: some View {
-        if !mm.badHabits.isEmpty {
-            VStack(alignment: .leading, spacing: MMSpace.s5) {
-                Text("Bad habits")
-                    .mmFont(.display, 18)
-                    .foregroundStyle(MMColor.textPrimary)
+        VStack(alignment: .leading, spacing: MMSpace.s5) {
+            Text("Bad habits")
+                .mmFont(.display, 18)
+                .foregroundStyle(MMColor.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            if mm.badHabits.isEmpty && !addingHabit {
+                HStack(spacing: MMSpace.s5) {
+                    PeekABooCardArtwork(techniques: true)
+                        .scaleEffect(0.4)
+                        .frame(width: 112, height: 66)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: MMSpace.s2) {
+                        Text("Pick a habit to work on in training.")
+                            .mmFont(.body, 15)
+                            .foregroundStyle(MMColor.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        addButton
+                    }
+                }
+            } else if !mm.badHabits.isEmpty {
                 MMFlowLayout(spacing: MMSpace.s6, lineSpacing: MMSpace.s3) {
                     ForEach(BadHabitOutcome.allCases, id: \.self) { outcome in
                         HStack(spacing: MMSpace.s3) {
@@ -620,9 +643,48 @@ private struct PatternStatsSection: View {
                     }
                 }
             }
-            .padding(.horizontal, MMSpace.s6)
-            .padding(.top, MMSpace.s6)
-            .animation(MMMotion.easeOut(), value: mm.badHabits.map(\.id))
+            if addingHabit {
+                HStack(alignment: .top, spacing: MMSpace.s3) {
+                    MMTextField(placeholder: "Habit you want to fix", text: $title,
+                                error: tooLong ? "Use 80 characters or fewer." : saveError,
+                                autoFocus: true, onSubmit: submit)
+                    MMButton("Add", size: .md, action: submit)
+                        .disabled(name.isEmpty || tooLong || mm.busy)
+                    MMIconButton("x", label: "Cancel adding habit") { closeEditor() }
+                }
+                .disabled(saving)
+                .onChange(of: title) { _, _ in saveError = nil }
+            } else if !mm.badHabits.isEmpty {
+                addButton
+            }
+        }
+        .padding(.horizontal, MMSpace.s6)
+        .padding(.top, MMSpace.s6)
+    }
+
+    private var addButton: some View {
+        MMButton("Add a bad habit", variant: .ghost, size: .sm, iconLeft: "plus") {
+            addingHabit = true
+        }
+    }
+
+    private func closeEditor() {
+        title = ""
+        saveError = nil
+        addingHabit = false
+    }
+
+    private func submit() {
+        guard !saving, !mm.busy, !name.isEmpty, !tooLong else { return }
+        saving = true
+        let habitName = name
+        Task { @MainActor in
+            defer { saving = false }
+            if await mm.addBadHabit(habitName) {
+                closeEditor()
+            } else {
+                saveError = "Couldn’t add this habit. Try again."
+            }
         }
     }
 }
