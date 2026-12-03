@@ -43,6 +43,27 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(summary.daysThisMonth, 0)
     }
 
+    @MainActor
+    func testDecemberSnapshotTracksLocalAddAndUndoAcrossMonthBoundary() {
+        let ui = AppModel(live: true)
+        ui.isSignedIn = true
+        ui.quickTrainingLogBackendAvailable = true
+        let now = TrainingCalendar.calendar.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 12))!
+        ui.quickLogs = ["2026-11-30", "2026-12-01"].map {
+            QuickLog(id: $0, loggedOn: $0, loggedAt: now, timezone: TimeZone.current.identifier)
+        }
+        func days() -> Int {
+            RhythmSummary(entries: ui.widgetSnapshot(now: now).rhythm?.entries ?? [:],
+                          now: now, calendar: TrainingCalendar.calendar).daysThisMonth
+        }
+        XCTAssertEqual(days(), 1)
+        ui.quickLogs.append(QuickLog(id: "second", loggedOn: "2026-12-02", loggedAt: now,
+                                    timezone: TimeZone.current.identifier))
+        XCTAssertEqual(days(), 2)
+        ui.quickLogs.removeAll { $0.id == "second" }
+        XCTAssertEqual(days(), 1)
+    }
+
     func testWeeksRunMondayToSundayEndingThisWeek() {
         let weeks = WidgetCalendar.weeks(5, endingAt: date(6), calendar: calendar)
         XCTAssertEqual(weeks.count, 5)

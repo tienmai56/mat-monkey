@@ -105,6 +105,9 @@ struct MatMindRoot: View {
                 }
             }
             .onChange(of: model.userID) { _, _ in runtime?.sync() }
+            // Quick logs update locally before the delayed server refresh. Publish
+            // additions, Undo and failed-save rollbacks while the app is still active.
+            .onChange(of: ui.quickLogs) { _, _ in runtime?.publishWidgets() }
             .onChange(of: model.accountEmail) { _, _ in runtime?.sync() }
             .onChange(of: model.accountCreatedAt) { _, _ in runtime?.sync(); openNotification() }
             .onReceive(NotificationCenter.default.publisher(for: WidgetLaunchRequest.notification)) { _ in
