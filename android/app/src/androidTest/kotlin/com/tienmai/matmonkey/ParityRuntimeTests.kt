@@ -5,6 +5,12 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.test.InstrumentationTestCase
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.ContextThemeWrapper
+import android.view.LayoutInflater
+import android.widget.NumberPicker
+import android.widget.TextView
+import android.widget.TimePicker
+import androidx.core.view.descendants
 import java.io.File
 
 @Suppress("DEPRECATION")
@@ -203,6 +209,22 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("Choose one day.")
         screenshot("open-mat-form-ios-parity")
     }
+    @android.test.UiThreadTest
+    fun testTimeWheelUsesInkOnWhiteInLightAndDarkHosts() {
+        val context = instrumentation.targetContext
+        for (theme in listOf(android.R.style.Theme_Material_Light, android.R.style.Theme_Material)) {
+            val host = ContextThemeWrapper(context, theme)
+            val picker = LayoutInflater.from(host).inflate(R.layout.session_time_wheel, null) as TimePicker
+            picker.setIs24HourView(false)
+            val wheels = picker.descendants.filterIsInstance<NumberPicker>().toList()
+            assertTrue("Expected hour and minute wheels", wheels.size >= 2)
+            val ink = context.getColor(R.color.mm_ink)
+            wheels.forEach { assertEquals("Scrolling wheel labels", ink, it.textColor) }
+            picker.descendants.filterIsInstance<TextView>().forEach { assertEquals("Selected time and separator", ink, it.currentTextColor) }
+            assertFalse(picker.isForceDarkAllowed)
+        }
+    }
+
     fun testCustomTimeOpensWheelAndCommitsOnlyOnUse() {
         launch("session-time-wheel", 1.2f)
         tap("Other")

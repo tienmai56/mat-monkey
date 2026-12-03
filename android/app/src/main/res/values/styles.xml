@@ -1,4 +1,11 @@
 <resources>
 <style name="Theme.MatMonkey" parent="android:style/Theme.Material.Light.NoActionBar"><item name="android:fontFamily">sans</item><item name="android:windowLightStatusBar">true</item><item name="android:windowActionModeOverlay">true</item><item name="android:windowBackground">@color/mm_paper</item></style>
 <style name="Theme.MatMonkey.Starting" parent="Theme.SplashScreen"><item name="windowSplashScreenBackground">@color/mm_paper</item><item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item><item name="postSplashScreenTheme">@style/Theme.MatMonkey</item></style>
+    <!-- The Compose sheet stays white regardless of the host window's night mode. -->
+    <style name="Theme.MatMonkey.TimeWheel" parent="@android:style/Theme.Material.Light">
+        <item name="android:textColorPrimary">@color/mm_ink</item>
+        <item name="android:textColorSecondary">@color/mm_ink</item>
+        <item name="android:colorControlNormal">@color/mm_ink_400</item>
+        <item name="android:colorAccent">@color/mm_coral</item>
+    </style>
 </resources>

@@ -1,1 +1,5 @@
-<resources><color name="mm_paper">#FAF6EF</color><color name="mm_sun">#FFC93C</color></resources>
+<resources>
+    <color name="mm_paper">#FAF6EF</color>
+    <color name="mm_sun">#FFC93C</color>
+    <color name="mm_ink_400">#9A9284</color>
+</resources>
