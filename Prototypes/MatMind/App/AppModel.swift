@@ -655,6 +655,18 @@ final class AppModel {
         return entries.values.sorted { $0.date == $1.date ? $0.id > $1.id : $0.date > $1.date }
     }
 
+    func addBadHabit(_ title: String) async -> Bool {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !busy, (1...80).contains(name.unicodeScalars.count) else { return false }
+        if badHabits.contains(where: { $0.title.caseInsensitiveCompare(name) == .orderedSame }) { return true }
+        if let runtime {
+            return await runtime.perform("add_bad_habit", ["title": name])
+        }
+        guard !isLive, badHabits.count < 100 else { return false }
+        badHabits.append(BadHabit(id: UUID().uuidString.lowercased(), title: name, createdAt: Date()))
+        return true
+    }
+
     func deleteBadHabit(_ id: String) async -> Bool {
         guard badHabitRemovalAvailable, !busy else { return false }
         if let runtime {

@@ -8,6 +8,28 @@ insert into public.profiles(id,name) values
 insert into public.account_settings(user_id,timezone) values
  ('81000000-0000-0000-0000-000000000001','UTC'),
  ('81000000-0000-0000-0000-000000000002','UTC');
+-- Add directly from Stats with no attendance or session to reflect on.
+select set_config('request.jwt.claim.sub','81000000-0000-0000-0000-000000000001',true);
+set local role authenticated;
+do $$
+declare habit uuid; retry uuid;
+begin
+ habit := (public.command('add_bad_habit','{"title":"  Late frames  "}',gen_random_uuid())->>'id')::uuid;
+ retry := (public.command('add_bad_habit','{"title":"late frames"}',gen_random_uuid())->>'id')::uuid;
+ if habit is null or retry is distinct from habit or (select count(*) from public.bad_habits)<>1
+ or (public.snapshot()#>>'{bad_habits,0,title}') is distinct from 'Late frames'
+ or exists(select 1 from public.private_reflections) or exists(select 1 from public.bad_habit_check_ins) then
+  raise exception 'Standalone habit creation or retry failed';
+ end if;
+end $$;
+select set_config('request.jwt.claim.sub','81000000-0000-0000-0000-000000000002',true);
+do $$begin
+ if exists(select 1 from public.bad_habits) then raise exception 'Standalone habit leaked'; end if;
+end$$;
+select set_config('request.jwt.claim.sub','81000000-0000-0000-0000-000000000001',true);
+select public.command('delete_bad_habit',jsonb_build_object('habit_id',id),gen_random_uuid()) from public.bad_habits;
+reset role;
+
 insert into public.sessions(id,organizer,title,starts_at,timezone,venue,status) values
  ('82000000-0000-0000-0000-000000000001','81000000-0000-0000-0000-000000000001','Half guard',now()-interval '1 hour','UTC','Gym','completed');
 insert into public.session_participants(session_id,user_id,rsvp,attended) values
