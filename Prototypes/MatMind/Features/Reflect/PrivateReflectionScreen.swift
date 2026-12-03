@@ -8,6 +8,7 @@ struct PrivateReflectionScreen: View {
     let afterCompletion: Bool
 
     @State private var outcomes: [String: BadHabitOutcome] = [:]
+    @State private var originalOutcomes: [String: BadHabitOutcome] = [:]
     @State private var newHabits: [BadHabit] = []
     @State private var addingHabit = false
     @State private var habitTitle = ""
@@ -44,7 +45,13 @@ struct PrivateReflectionScreen: View {
     }
 
     private var primaryTitle: String {
-        afterCompletion ? "Save session without sharing" : "Save check-in"
+        guard afterCompletion else { return "Save check-in" }
+        return hasCheckInChanges ? "Save & continue" : "Skip habit tracking"
+    }
+
+    private var hasCheckInChanges: Bool {
+        outcomes != originalOutcomes
+            || !newHabits.isEmpty || !habitTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func sessionHeading(_ session: Session) -> some View {
@@ -58,7 +65,7 @@ struct PrivateReflectionScreen: View {
                 .foregroundStyle(MMColor.textPrimary)
             HStack(spacing: MMSpace.s3) {
                 MMIcon("lock", size: 14, color: MMColor.textTertiary)
-                Text("Only you")
+                Text(afterCompletion ? "Only you · Optional" : "Only you")
                     .mmFont(.body, 13, .medium, lineHeight: 1)
                     .foregroundStyle(MMColor.textTertiary)
             }
@@ -144,6 +151,7 @@ struct PrivateReflectionScreen: View {
         loaded = true
         guard let reflection = mm.reflection(forSession: id) else { return }
         outcomes = Dictionary(uniqueKeysWithValues: reflection.checkIns.map { ($0.habitID, $0.outcome) })
+        originalOutcomes = outcomes
     }
 
     private func commitHabit() {
@@ -157,6 +165,11 @@ struct PrivateReflectionScreen: View {
 
     @MainActor
     private func save() async {
+        guard !saving else { return }
+        guard hasCheckInChanges else {
+            mm.finishHabitCheckIn(id, afterCompletion: afterCompletion)
+            return
+        }
         var pendingHabits = newHabits
         let pendingTitle = habitTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         if !pendingTitle.isEmpty,
@@ -180,8 +193,7 @@ struct PrivateReflectionScreen: View {
             mm.showToast("Couldn't save reflection. Try again.", .danger)
             return
         }
-        if afterCompletion { mm.replace(.session(id: id)) }
-        else { mm.back() }
+        mm.finishHabitCheckIn(id, afterCompletion: afterCompletion)
     }
 }
 

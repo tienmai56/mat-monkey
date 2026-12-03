@@ -1497,8 +1497,42 @@ final class AppModel {
 
     private func presentCreatedSession(_ id: String, past: Bool) {
         replace(.session(id: id))
-        if past, let session = findSession(id), canReflect(on: session) {
-            go(.reflection(id: id, afterCompletion: false))
+        if past, let session = findSession(id) { openPostTrainingSteps(for: session) }
+    }
+
+    func canShareMemory(for session: Session) -> Bool {
+        session.organizer == "me" && trainingCompletionStatus(session) != nil
+            && quickTrainingLogEnabled && !sharedSessionIDs.contains(session.id)
+    }
+
+    func completeTrainingAndContinue(_ session: Session) async {
+        guard !busy else { return }
+        guard quickTrainingLogEnabled else {
+            go(.complete(id: session.id))
+            return
+        }
+        let startingPath = path
+        let startingTab = tab
+        guard await markTrainingDone(session), path == startingPath, tab == startingTab,
+              let completed = findSession(session.id) else { return }
+        if path.last != .session(id: session.id) { go(.session(id: session.id)) }
+        openPostTrainingSteps(for: completed)
+    }
+
+    private func openPostTrainingSteps(for session: Session) {
+        if canReflect(on: session) {
+            go(.reflection(id: session.id, afterCompletion: true))
+        } else if canShareMemory(for: session) {
+            go(.complete(id: session.id))
+        }
+    }
+
+    func finishHabitCheckIn(_ id: String, afterCompletion: Bool) {
+        guard path.last == .reflection(id: id, afterCompletion: afterCompletion) else { return }
+        if afterCompletion, let session = findSession(id), canShareMemory(for: session) {
+            replace(.complete(id: id))
+        } else {
+            back()
         }
     }
 
