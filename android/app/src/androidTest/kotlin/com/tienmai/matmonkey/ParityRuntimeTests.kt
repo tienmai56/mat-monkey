@@ -65,6 +65,46 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         try { File(directory, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         finally { image.recycle() }
     }
+    fun testCreateGoalFromEmptyAndPopulatedGoalsTab() {
+        fun saveButton() = generateSequence(waitFor("Add goal")) { it.parent }
+            .first { it.className == "android.widget.Button" || it.isClickable }
+        fun enter(field: String, value: String) {
+            waitForVisible(field)
+            instrumentation.waitForIdleSync()
+            instrumentation.sendStringSync(value)
+            waitFor(value)
+        }
+        launch("goal-creation")
+        tap("Add a goal")
+        waitForVisible("Close")
+        assertFalse(saveButton().isEnabled)
+        enter("Goal", "Single leg finish")
+        waitForVisible("Add goal")
+        screenshot("goal-create-name")
+        tap("Add a part")
+        enter("Objective", "Finish on top")
+        waitForVisible("Add goal")
+        screenshot("goal-create-objective")
+        tap("Note 1")
+        enter("Note 1", "Keep the knee close")
+        tap("Add goal")
+        waitFor("Single leg finish")
+        waitFor("1 part")
+        waitFor("Keep the knee close")
+
+        tap("Add a goal")
+        enter("Goal", "Discard this draft")
+        tap("Close")
+        waitFor("Working on")
+        assertNull(find("Discard this draft"))
+        tap("Add a goal")
+        assertFalse(saveButton().isEnabled)
+        enter("Goal", "Guard recovery")
+        tap("Add goal")
+        waitFor("Guard recovery")
+        waitFor("0 parts")
+        waitFor("Single leg finish")
+    }
     fun testContactSuggestionsSurviveSignOutButNotAccountDeletion() = kotlinx.coroutines.runBlocking {
         val app = instrumentation.targetContext.applicationContext as MatMonkeyApplication
         val dao = app.database.dao()

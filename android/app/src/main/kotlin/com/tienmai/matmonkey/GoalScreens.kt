@@ -1,5 +1,6 @@
 package com.tienmai.matmonkey
 
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -7,15 +8,23 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
@@ -34,9 +43,25 @@ import java.io.File
 @Composable fun GoalsScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, nav: NavHostController) {
     val goals by model.goals.collectAsStateWithLifecycle()
     val sessionGoals by model.sessionGoals.collectAsStateWithLifecycle()
-    var shared by rememberSaveable { mutableStateOf(false) }
-    var adding by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(owner) { model.loadGoals() }
+    GoalsTab(model, snapshot, owner, nav, goals, sessionGoals) { saved ->
+        check(model.owner.value == owner) { "Sign-in changed. Try again." }
+        model.saveGoals(upsertGoal(model.goals.value, saved))
+    }
+}
+
+@Composable
+internal fun GoalsTab(
+    model: MatMonkeyViewModel,
+    snapshot: SocialSnapshot,
+    owner: String,
+    nav: NavHostController,
+    goals: List<LocalGoal>,
+    sessionGoals: Map<String, String>,
+    saveNewGoal: suspend (LocalGoal) -> Unit,
+) {
+    var shared by rememberSaveable(owner) { mutableStateOf(false) }
+    var adding by rememberSaveable(owner) { mutableStateOf(false) }
     ScreenContent(
         title = "Goals",
         action = { MainHeaderActions(snapshot, nav) },
@@ -110,10 +135,13 @@ import java.io.File
             }
         }
     }
-    if (adding) MMSheet(onDismissRequest = { adding = false }) {
-        Box(Modifier.fillMaxWidth().fillMaxHeight(0.92f)) {
-            GoalEditorRouteScreen(model, snapshot, owner, null, back = { adding = false })
-        }
+    if (adding) MMSheet(
+        onDismissRequest = { adding = false },
+        modifier = Modifier.statusBarsPadding(),
+        skipPartiallyExpanded = true,
+        containerColor = MMColor.bgApp,
+    ) {
+        GoalDraftEditor(model, snapshot, owner, original = null, save = saveNewGoal, back = { adding = false })
     }
 }
 
@@ -125,7 +153,23 @@ fun GoalEditorRouteScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, o
         ScreenContent("Edit goal", back) { Text("This goal is unavailable. Go back and try again.") }
         return
     }
-    var raw by rememberSaveable(id) {
+    GoalDraftEditor(model, snapshot, owner, original, save = { saved ->
+        model.saveGoals(upsertGoal(model.goals.value, saved))
+        if (saved.sharedID != null) model.publishGoal(saved)
+    }, onPlan = onPlan, back = back)
+}
+
+@Composable
+private fun GoalDraftEditor(
+    model: MatMonkeyViewModel,
+    snapshot: SocialSnapshot,
+    owner: String,
+    original: LocalGoal?,
+    save: suspend (LocalGoal) -> Unit,
+    onPlan: (() -> Unit)? = null,
+    back: () -> Unit,
+) {
+    var raw by rememberSaveable(owner, original?.id) {
         mutableStateOf(wireJson.encodeToString(LocalGoal.serializer(), original ?: LocalGoal()))
     }
     val goal = remember(raw) { wireJson.decodeFromString<LocalGoal>(raw) }
@@ -135,17 +179,18 @@ fun GoalEditorRouteScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, o
         snapshot = snapshot,
         goal = goal,
         originalGoal = original,
-        isNew = id == null,
+        isNew = original == null,
         update = { raw = wireJson.encodeToString(LocalGoal.serializer(), it) },
         save = { saved, imported ->
-            model.saveGoals(upsertGoal(model.goals.value, saved))
-            if (saved.sharedID != null) model.publishGoal(saved)
+            save(saved)
             model.discardGoalDraftMedia(owner, imported)
         },
         onPlan = onPlan,
         back = back,
     )
 }
+
+private val goalStringSetSaver = listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() })
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun GoalEditor(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, goal: LocalGoal, originalGoal: LocalGoal?, isNew: Boolean, update: (LocalGoal) -> Unit, save: suspend (LocalGoal, Set<String>) -> Unit, onPlan: (() -> Unit)?, back: () -> Unit) {
@@ -158,25 +203,33 @@ fun GoalEditorRouteScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, o
     var sharing by remember { mutableStateOf(false) }
     var discard by remember { mutableStateOf(false) }
     var committed by remember { mutableStateOf(false) }
-    var importedMedia by remember(goal.id) { mutableStateOf(emptySet<String>()) }
-    var editingParts by remember(goal.id) { mutableStateOf(goal.parts.filter { it.title.isBlank() }.mapTo(mutableSetOf()) { it.id }.toSet()) }
-    var collapsedParts by remember(goal.id) { mutableStateOf(emptySet<String>()) }
+    var importedMedia by rememberSaveable(goal.id, stateSaver = goalStringSetSaver) { mutableStateOf(emptySet<String>()) }
+    var editingParts by rememberSaveable(goal.id, stateSaver = goalStringSetSaver) { mutableStateOf(goal.parts.filter { it.title.isBlank() }.mapTo(mutableSetOf()) { it.id }.toSet()) }
+    var collapsedParts by rememberSaveable(goal.id, stateSaver = goalStringSetSaver) { mutableStateOf(emptySet<String>()) }
     fun changePart(part: GoalPart) = update(goal.copy(parts = goal.parts.map { if (it.id == part.id) part else it }))
+    var focusPart by remember { mutableStateOf<String?>(null) }
+    val focusManager = LocalFocusManager.current
+    val busy by model.busy.collectAsStateWithLifecycle()
     val dirty = originalGoal != null && goal != originalGoal
-    val canSave = (isNew || dirty) && goal.title.isNotBlank() && goal.title.length <= 160 && goal.parts.all {
+    val canSave = !busy && (isNew || dirty) && goal.title.isNotBlank() && goal.title.length <= 160 && goal.parts.all {
         it.title.length <= 160 && it.noteItems.all { note -> note.text.length <= 4000 && note.links.all { link -> normalizeGoalLink(link) != null } }
     }
+    val activity = LocalActivity.current
     val latestImported by rememberUpdatedState(importedMedia)
     val latestCommitted by rememberUpdatedState(committed)
     DisposableEffect(owner, goal.id) {
-        onDispose { if (!latestCommitted) model.discardGoalDraftMedia(owner, latestImported) }
+        onDispose {
+            if (!latestCommitted && activity?.isChangingConfigurations != true) {
+                model.discardGoalDraftMedia(owner, latestImported)
+            }
+        }
     }
     val sessionGoals by model.sessionGoals.collectAsStateWithLifecycle()
     val nextSession = if (isNew) null else snapshot.nextSessionForGoal(owner, goal.id, sessionGoals)
     val close = { if (!isNew && dirty) discard = true else back() }
     BackHandler(enabled = !isNew && dirty) { discard = true }
-    ScreenContent(
-        title = if (isNew) "Add a goal" else "Goal",
+    GoalEditorLayout(
+        isNew = isNew,
         back = close,
         action = if (isNew) null else ({
             Box {
@@ -207,25 +260,25 @@ fun GoalEditorRouteScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, o
                 }
             }
         },
-        horizontalPadding = MMSpacing.space7,
     ) {
         if (isNew) {
-            Text("Goal", style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(
-                value = goal.title,
-                onValueChange = { update(goal.copy(title = it.take(160))) },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Single leg from standing", color = MMColor.textTertiary) },
-                singleLine = true,
-                shape = RoundedCornerShape(MMRadius.radiusMd),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MMColor.borderFocus,
-                    unfocusedBorderColor = MMColor.controlBorder,
-                    cursorColor = MMColor.accent,
-                    focusedContainerColor = MMColor.surfaceInput,
-                    unfocusedContainerColor = MMColor.surfaceInput,
-                ),
-            )
+            val nameFocus = remember { FocusRequester() }
+            var opened by rememberSaveable { mutableStateOf(false) }
+            val windowFocused = LocalWindowInfo.current.isWindowFocused
+            val keyboard = LocalSoftwareKeyboardController.current
+            LaunchedEffect(windowFocused) {
+                if (windowFocused && !opened) {
+                    nameFocus.requestFocus()
+                    withFrameNanos { }
+                    keyboard?.show()
+                    opened = true
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(MMSpacing.space4)) {
+                Text("Goal", style = MaterialTheme.typography.titleMedium)
+                MMFormInput(goal.title, { update(goal.copy(title = it.take(160))) }, "Single leg from standing",
+                    modifier = Modifier.focusRequester(nameFocus), accessibilityLabel = "Goal")
+            }
         } else GoalInlineField(
             value = goal.title,
             onValueChange = { update(goal.copy(title = it.take(160))) },
@@ -236,25 +289,50 @@ fun GoalEditorRouteScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, o
         nextSession?.let { session ->
             Text("Next: ${displayDate(session.text("starts_at"))}", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
         }
-        if (goal.parts.isEmpty()) Text("Break it down", style = MaterialTheme.typography.titleMedium)
-        Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (goal.parts.isEmpty()) Text("Break it down", style = MaterialTheme.typography.titleMedium)
+            else Text(
+                if (goal.parts.size == 1) "1 part" else "${goal.parts.size} parts",
+                Modifier.align(Alignment.End), style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary,
+            )
             goal.parts.forEach { part -> key(part.id) {
                 val editing = part.id in editingParts
                 val collapsed = part.id in collapsedParts
                 var menu by remember(part.id) { mutableStateOf(false) }
+                val linkDrafts = remember(part.id) { mutableStateMapOf<String, String>() }
+                val linkErrors = remember(part.id) { mutableStateMapOf<String, String>() }
+                fun commitLink(note: GoalNote): GoalNote {
+                    val link = normalizeGoalLink(linkDrafts[note.id].orEmpty())
+                    if (link == null) {
+                        linkErrors[note.id] = "That doesn't look like a link"
+                        return note
+                    }
+                    linkDrafts.remove(note.id)
+                    linkErrors.remove(note.id)
+                    return note.copy(links = (note.links + link).distinct())
+                }
                 MMCard(modifier = Modifier.animateContentSize()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (editing && !collapsed) GoalInlineField(part.title, { changePart(part.copy(title = it.take(160))) }, "Objective", Modifier.weight(1f), strong = true)
-                        else Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(MMSpacing.space2)) {
+                        if (editing && !collapsed) {
+                            val objectiveFocus = remember { FocusRequester() }
+                            GoalInlineField(part.title, { changePart(part.copy(title = it.take(160))) }, "Objective",
+                                Modifier.weight(1f).focusRequester(objectiveFocus).semantics { contentDescription = "Objective" }, strong = true)
+                            LaunchedEffect(focusPart) {
+                                if (focusPart == part.id) {
+                                    objectiveFocus.requestFocus()
+                                    focusPart = null
+                                }
+                            }
+                        } else Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(MMSpacing.space2)) {
                             Text(part.title.ifBlank { "Unnamed part" }, style = MaterialTheme.typography.titleSmall, color = MMColor.textPrimary)
                             if (collapsed) Text(
-                                "${part.noteItems.count { it.text.isNotBlank() || it.links.isNotEmpty() || it.photos.isNotEmpty() || it.videos.isNotEmpty() }} notes · ${part.noteItems.sumOf { it.links.size }} links · ${part.noteItems.sumOf { it.photos.size }} photos",
+                                part.contentsSummary(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MMColor.textTertiary,
                             )
                         }
                         IconButton({ collapsedParts = if (collapsed) collapsedParts - part.id else collapsedParts + part.id }) {
-                            MMIcon("chevron-down", if (collapsed) "Open ${part.title.ifBlank { "part" }}" else "Close ${part.title.ifBlank { "part" }}", Modifier.size(20.dp), MMColor.textTertiary)
+                            MMIcon("chevron-down", if (collapsed) "Open ${part.title.ifBlank { "part" }}" else "Close ${part.title.ifBlank { "part" }}", Modifier.size(20.dp).rotate(if (collapsed) 0f else 180f), MMColor.textTertiary)
                         }
                         Box {
                             IconButton({ menu = true }) { MMIcon("ellipsis", "Options for ${part.title.ifBlank { "part" }}", Modifier.size(18.dp), MMColor.textTertiary) }
@@ -266,7 +344,9 @@ fun GoalEditorRouteScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, o
                                 }, icon = "pencil")
                                 MMMenuItem("Delete note", {
                                     menu = false
-                                    removePart = part.id
+                                    if (part.title.isBlank() && part.noteItems.none(GoalNote::hasContent)) {
+                                        update(goal.copy(parts = goal.parts.filterNot { it.id == part.id }))
+                                    } else removePart = part.id
                                 }, icon = "trash-2", destructive = true)
                             }
                         }
@@ -275,18 +355,21 @@ fun GoalEditorRouteScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, o
                         part.noteItems.forEachIndexed { index, note -> key(note.id) {
                             val requester = remember { FocusRequester() }
                             var mediaError by remember(note.id) { mutableStateOf<String?>(null) }
-                            var addingLink by remember(note.id) { mutableStateOf(false) }
-                            var linkDraft by remember(note.id) { mutableStateOf("") }
-                            var linkError by remember(note.id) { mutableStateOf<String?>(null) }
+                            val addingLink = note.id in linkDrafts
+                            val linkError = linkErrors[note.id]
+                            fun closeLink() {
+                                linkDrafts.remove(note.id)
+                                linkErrors.remove(note.id)
+                            }
                             LaunchedEffect(focusNote == note.id) { if (focusNote == note.id) { delay(220); requester.requestFocus(); focusNote = null } }
                             fun change(value: GoalNote) = changePart(part.copy(noteItems = part.noteItems.map { if (it.id == value.id) value else it }))
-                            val hasSavedContent = note.text.isNotBlank() || note.links.any(String::isNotBlank) || note.photos.isNotEmpty() || note.videos.isNotEmpty()
+                            val hasSavedContent = note.hasContent()
                             if (editing || hasSavedContent) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(MMSpacing.space4), verticalAlignment = Alignment.Top) {
                                     Box(Modifier.padding(top = 12.dp).size(20.dp).background(MMColor.ink900, CircleShape), contentAlignment = Alignment.Center) {
                                         Text("${index + 1}", style = MaterialTheme.typography.labelMedium, color = MMColor.white)
                                     }
-                                    if (editing) GoalInlineField(note.text, { change(note.copy(text = it.take(4000))) }, "What detail do you want to remember?", Modifier.weight(1f).focusRequester(requester))
+                                    if (editing) GoalInlineField(note.text, { change(note.copy(text = it.take(4000))) }, "What detail do you want to remember?", Modifier.weight(1f).focusRequester(requester).semantics { contentDescription = "Note ${index + 1}" })
                                     else Text(note.text, Modifier.weight(1f).padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium)
                                     if (editing) IconButton(
                                         {
@@ -301,13 +384,13 @@ fun GoalEditorRouteScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, o
                                         Row(Modifier.padding(start = 28.dp), verticalAlignment = Alignment.CenterVertically) {
                                             MMIcon("link", null, Modifier.size(14.dp), MMColor.textTertiary)
                                             Spacer(Modifier.width(MMSpacing.space3))
-                                            Text(link, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary, maxLines = 1)
+                                            Text(link, Modifier.weight(1f).clickable { runCatching { uriHandler.openUri(link) } }, style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary, maxLines = 1)
                                             IconButton({ change(note.copy(links = note.links.filterIndexed { i, _ -> i != linkIndex })) }) { MMIcon("x", "Remove reference link") }
                                         }
                                     }
                                     Row(Modifier.padding(start = 28.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(MMSpacing.space6)) {
                                         TextButton(
-                                            { addingLink = !addingLink; linkDraft = ""; linkError = null },
+                                            { if (addingLink) closeLink() else linkDrafts[note.id] = "" },
                                             modifier = Modifier.heightIn(min = MMSpacing.tapTarget),
                                             colors = ButtonDefaults.textButtonColors(contentColor = MMColor.textTertiary),
                                         ) {
@@ -331,16 +414,17 @@ fun GoalEditorRouteScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, o
                                     }
                                     if (addingLink) Column(Modifier.padding(start = 28.dp), verticalArrangement = Arrangement.spacedBy(MMSpacing.space2)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            GoalInlineField(linkDraft, { linkDraft = it; linkError = null }, "Paste a link", Modifier.weight(1f))
-                                            TextButton({
-                                                val normalized = normalizeGoalLink(linkDraft)
-                                                if (normalized == null) linkError = "That doesn't look like a link"
-                                                else {
-                                                    if (normalized !in note.links) change(note.copy(links = note.links + normalized))
-                                                    addingLink = false; linkDraft = ""; linkError = null
-                                                }
-                                            }) { Text("Add", style = MaterialTheme.typography.labelLarge, color = MMColor.textAccent) }
-                                            IconButton({ addingLink = false; linkDraft = ""; linkError = null }) { MMIcon("x", "Cancel adding link") }
+                                            val linkFocus = remember { FocusRequester() }
+                                            GoalInlineField(linkDrafts[note.id].orEmpty(), {
+                                                linkDrafts[note.id] = it
+                                                linkErrors.remove(note.id)
+                                            }, "Paste a link", Modifier.weight(1f).focusRequester(linkFocus)
+                                                .semantics { contentDescription = "Link for note ${index + 1}" })
+                                            LaunchedEffect(Unit) { linkFocus.requestFocus() }
+                                            TextButton({ change(commitLink(note)) }) {
+                                                Text("Add", style = MaterialTheme.typography.labelLarge, color = MMColor.textAccent)
+                                            }
+                                            IconButton(::closeLink) { MMIcon("x", "Cancel adding link") }
                                         }
                                         HorizontalDivider(color = if (linkError == null) MMColor.controlBorder else MMColor.danger500)
                                         linkError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MMColor.danger500) }
@@ -361,7 +445,18 @@ fun GoalEditorRouteScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, o
                                 Spacer(Modifier.width(MMSpacing.space2))
                                 Text("Add a note", style = MaterialTheme.typography.labelLarge, color = MMColor.textAccent)
                             }
-                            TextButton({ editingParts = editingParts - part.id }) {
+                            Spacer(Modifier.weight(1f))
+                            TextButton({
+                                val notes = part.noteItems.map { note ->
+                                    if (!linkDrafts[note.id].isNullOrBlank()) commitLink(note) else note
+                                }
+                                changePart(part.copy(noteItems = notes))
+                                if (notes.none { it.id in linkErrors }) {
+                                    linkDrafts.clear()
+                                    focusManager.clearFocus()
+                                    editingParts = editingParts - part.id
+                                }
+                            }, enabled = !busy) {
                                 MMIcon("check", null, Modifier.size(16.dp), MMColor.accent)
                                 Spacer(Modifier.width(MMSpacing.space2))
                                 Text("Done", style = MaterialTheme.typography.labelLarge, color = MMColor.textAccent)
@@ -370,21 +465,22 @@ fun GoalEditorRouteScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, o
                     }
                 }
             } }
-        }
-        Surface(
-            onClick = {
-                val part = GoalPart(noteItems = listOf(GoalNote()))
-                update(goal.copy(parts = goal.parts + part))
-                editingParts = editingParts + part.id
-            },
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = CircleShape,
-            color = MMColor.paper2,
-        ) {
-            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                MMIcon("plus", null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(if (goal.parts.isEmpty()) "Add a part" else "Add another part", style = MaterialTheme.typography.titleSmall)
+            Surface(
+                onClick = {
+                    val part = GoalPart(noteItems = listOf(GoalNote()))
+                    update(goal.copy(parts = goal.parts + part))
+                    editingParts = editingParts + part.id
+                    focusPart = part.id
+                },
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = CircleShape,
+                color = MMColor.paper2,
+            ) {
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    MMIcon("plus", null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (goal.parts.isEmpty()) "Add a part" else "Add another part", style = MaterialTheme.typography.titleSmall)
+                }
             }
         }
     }
@@ -434,6 +530,40 @@ fun GoalEditorRouteScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, o
         onDismissRequest = { discard = false },
     )
     if (sharing) GoalSharingSheet(model, snapshot, owner, goal) { sharing = false }
+}
+
+private fun GoalPart.contentsSummary(): String = listOf(
+    noteItems.count(GoalNote::hasContent) to "note",
+    noteItems.sumOf { it.links.size } to "link",
+    noteItems.sumOf { it.photos.size } to "photo",
+    noteItems.sumOf { it.videos.size } to "video",
+).mapNotNull { (count, label) ->
+    when (count) {
+        0 -> null
+        1 -> "1 $label"
+        else -> "$count ${label}s"
+    }
+}.joinToString(" · ").ifEmpty { "Nothing added yet" }
+
+@Composable
+private fun GoalEditorLayout(
+    isNew: Boolean,
+    back: () -> Unit,
+    action: (@Composable () -> Unit)?,
+    footer: @Composable () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (isNew) {
+        Column(Modifier.fillMaxSize().background(MMColor.bgApp).imePadding()) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = MMSpacing.space7)
+                .padding(bottom = MMSpacing.space7)) {
+                MMDialogHeader("Add a goal", onClose = back)
+                Spacer(Modifier.height(MMSpacing.space6))
+                Column(verticalArrangement = Arrangement.spacedBy(MMSpacing.sectionGap), content = content)
+            }
+            footer()
+        }
+    } else ScreenContent("Goal", back, action, footer, horizontalPadding = MMSpacing.space7, content = content)
 }
 
 @Composable
