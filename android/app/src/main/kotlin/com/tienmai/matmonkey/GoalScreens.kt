@@ -1,5 +1,6 @@
 package com.tienmai.matmonkey
 
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -11,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -18,6 +20,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -133,6 +137,7 @@ internal fun GoalsTab(
     }
     if (adding) MMSheet(
         onDismissRequest = { adding = false },
+        modifier = Modifier.statusBarsPadding(),
         skipPartiallyExpanded = true,
         containerColor = MMColor.bgApp,
     ) {
@@ -185,6 +190,8 @@ private fun GoalDraftEditor(
     )
 }
 
+private val goalStringSetSaver = listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() })
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun GoalEditor(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, goal: LocalGoal, originalGoal: LocalGoal?, isNew: Boolean, update: (LocalGoal) -> Unit, save: suspend (LocalGoal, Set<String>) -> Unit, onPlan: (() -> Unit)?, back: () -> Unit) {
     val uriHandler = LocalUriHandler.current
@@ -196,9 +203,9 @@ private fun GoalDraftEditor(
     var sharing by remember { mutableStateOf(false) }
     var discard by remember { mutableStateOf(false) }
     var committed by remember { mutableStateOf(false) }
-    var importedMedia by remember(goal.id) { mutableStateOf(emptySet<String>()) }
-    var editingParts by remember(goal.id) { mutableStateOf(goal.parts.filter { it.title.isBlank() }.mapTo(mutableSetOf()) { it.id }.toSet()) }
-    var collapsedParts by remember(goal.id) { mutableStateOf(emptySet<String>()) }
+    var importedMedia by rememberSaveable(goal.id, stateSaver = goalStringSetSaver) { mutableStateOf(emptySet<String>()) }
+    var editingParts by rememberSaveable(goal.id, stateSaver = goalStringSetSaver) { mutableStateOf(goal.parts.filter { it.title.isBlank() }.mapTo(mutableSetOf()) { it.id }.toSet()) }
+    var collapsedParts by rememberSaveable(goal.id, stateSaver = goalStringSetSaver) { mutableStateOf(emptySet<String>()) }
     fun changePart(part: GoalPart) = update(goal.copy(parts = goal.parts.map { if (it.id == part.id) part else it }))
     var focusPart by remember { mutableStateOf<String?>(null) }
     val focusManager = LocalFocusManager.current
@@ -207,10 +214,15 @@ private fun GoalDraftEditor(
     val canSave = !busy && (isNew || dirty) && goal.title.isNotBlank() && goal.title.length <= 160 && goal.parts.all {
         it.title.length <= 160 && it.noteItems.all { note -> note.text.length <= 4000 && note.links.all { link -> normalizeGoalLink(link) != null } }
     }
+    val activity = LocalActivity.current
     val latestImported by rememberUpdatedState(importedMedia)
     val latestCommitted by rememberUpdatedState(committed)
     DisposableEffect(owner, goal.id) {
-        onDispose { if (!latestCommitted) model.discardGoalDraftMedia(owner, latestImported) }
+        onDispose {
+            if (!latestCommitted && activity?.isChangingConfigurations != true) {
+                model.discardGoalDraftMedia(owner, latestImported)
+            }
+        }
     }
     val sessionGoals by model.sessionGoals.collectAsStateWithLifecycle()
     val nextSession = if (isNew) null else snapshot.nextSessionForGoal(owner, goal.id, sessionGoals)
@@ -252,9 +264,13 @@ private fun GoalDraftEditor(
         if (isNew) {
             val nameFocus = remember { FocusRequester() }
             var opened by rememberSaveable { mutableStateOf(false) }
-            LaunchedEffect(Unit) {
-                if (!opened) {
+            val windowFocused = LocalWindowInfo.current.isWindowFocused
+            val keyboard = LocalSoftwareKeyboardController.current
+            LaunchedEffect(windowFocused) {
+                if (windowFocused && !opened) {
                     nameFocus.requestFocus()
+                    withFrameNanos { }
+                    keyboard?.show()
                     opened = true
                 }
             }
@@ -283,6 +299,18 @@ private fun GoalDraftEditor(
                 val editing = part.id in editingParts
                 val collapsed = part.id in collapsedParts
                 var menu by remember(part.id) { mutableStateOf(false) }
+                val linkDrafts = remember(part.id) { mutableStateMapOf<String, String>() }
+                val linkErrors = remember(part.id) { mutableStateMapOf<String, String>() }
+                fun commitLink(note: GoalNote): GoalNote {
+                    val link = normalizeGoalLink(linkDrafts[note.id].orEmpty())
+                    if (link == null) {
+                        linkErrors[note.id] = "That doesn't look like a link"
+                        return note
+                    }
+                    linkDrafts.remove(note.id)
+                    linkErrors.remove(note.id)
+                    return note.copy(links = (note.links + link).distinct())
+                }
                 MMCard(modifier = Modifier.animateContentSize()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (editing && !collapsed) {
@@ -327,9 +355,12 @@ private fun GoalDraftEditor(
                         part.noteItems.forEachIndexed { index, note -> key(note.id) {
                             val requester = remember { FocusRequester() }
                             var mediaError by remember(note.id) { mutableStateOf<String?>(null) }
-                            var addingLink by remember(note.id) { mutableStateOf(false) }
-                            var linkDraft by remember(note.id) { mutableStateOf("") }
-                            var linkError by remember(note.id) { mutableStateOf<String?>(null) }
+                            val addingLink = note.id in linkDrafts
+                            val linkError = linkErrors[note.id]
+                            fun closeLink() {
+                                linkDrafts.remove(note.id)
+                                linkErrors.remove(note.id)
+                            }
                             LaunchedEffect(focusNote == note.id) { if (focusNote == note.id) { delay(220); requester.requestFocus(); focusNote = null } }
                             fun change(value: GoalNote) = changePart(part.copy(noteItems = part.noteItems.map { if (it.id == value.id) value else it }))
                             val hasSavedContent = note.hasContent()
@@ -353,13 +384,13 @@ private fun GoalDraftEditor(
                                         Row(Modifier.padding(start = 28.dp), verticalAlignment = Alignment.CenterVertically) {
                                             MMIcon("link", null, Modifier.size(14.dp), MMColor.textTertiary)
                                             Spacer(Modifier.width(MMSpacing.space3))
-                                            Text(link, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary, maxLines = 1)
+                                            Text(link, Modifier.weight(1f).clickable { runCatching { uriHandler.openUri(link) } }, style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary, maxLines = 1)
                                             IconButton({ change(note.copy(links = note.links.filterIndexed { i, _ -> i != linkIndex })) }) { MMIcon("x", "Remove reference link") }
                                         }
                                     }
                                     Row(Modifier.padding(start = 28.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(MMSpacing.space6)) {
                                         TextButton(
-                                            { addingLink = !addingLink; linkDraft = ""; linkError = null },
+                                            { if (addingLink) closeLink() else linkDrafts[note.id] = "" },
                                             modifier = Modifier.heightIn(min = MMSpacing.tapTarget),
                                             colors = ButtonDefaults.textButtonColors(contentColor = MMColor.textTertiary),
                                         ) {
@@ -383,16 +414,17 @@ private fun GoalDraftEditor(
                                     }
                                     if (addingLink) Column(Modifier.padding(start = 28.dp), verticalArrangement = Arrangement.spacedBy(MMSpacing.space2)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            GoalInlineField(linkDraft, { linkDraft = it; linkError = null }, "Paste a link", Modifier.weight(1f))
-                                            TextButton({
-                                                val normalized = normalizeGoalLink(linkDraft)
-                                                if (normalized == null) linkError = "That doesn't look like a link"
-                                                else {
-                                                    if (normalized !in note.links) change(note.copy(links = note.links + normalized))
-                                                    addingLink = false; linkDraft = ""; linkError = null
-                                                }
-                                            }) { Text("Add", style = MaterialTheme.typography.labelLarge, color = MMColor.textAccent) }
-                                            IconButton({ addingLink = false; linkDraft = ""; linkError = null }) { MMIcon("x", "Cancel adding link") }
+                                            val linkFocus = remember { FocusRequester() }
+                                            GoalInlineField(linkDrafts[note.id].orEmpty(), {
+                                                linkDrafts[note.id] = it
+                                                linkErrors.remove(note.id)
+                                            }, "Paste a link", Modifier.weight(1f).focusRequester(linkFocus)
+                                                .semantics { contentDescription = "Link for note ${index + 1}" })
+                                            LaunchedEffect(Unit) { linkFocus.requestFocus() }
+                                            TextButton({ change(commitLink(note)) }) {
+                                                Text("Add", style = MaterialTheme.typography.labelLarge, color = MMColor.textAccent)
+                                            }
+                                            IconButton(::closeLink) { MMIcon("x", "Cancel adding link") }
                                         }
                                         HorizontalDivider(color = if (linkError == null) MMColor.controlBorder else MMColor.danger500)
                                         linkError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MMColor.danger500) }
@@ -415,8 +447,15 @@ private fun GoalDraftEditor(
                             }
                             Spacer(Modifier.weight(1f))
                             TextButton({
-                                focusManager.clearFocus()
-                                editingParts = editingParts - part.id
+                                val notes = part.noteItems.map { note ->
+                                    if (!linkDrafts[note.id].isNullOrBlank()) commitLink(note) else note
+                                }
+                                changePart(part.copy(noteItems = notes))
+                                if (notes.none { it.id in linkErrors }) {
+                                    linkDrafts.clear()
+                                    focusManager.clearFocus()
+                                    editingParts = editingParts - part.id
+                                }
                             }, enabled = !busy) {
                                 MMIcon("check", null, Modifier.size(16.dp), MMColor.accent)
                                 Spacer(Modifier.width(MMSpacing.space2))

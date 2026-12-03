@@ -1,5 +1,11 @@
 # Android synchronization with main
 
+## December 2 — Add a goal from the Goals tab
+
+At iOS source `6ca58f3fd14ce00738eae1484d40f7ad7ff3fe3a`, the production Goals tab presents `MatGoalEditorSheet` from both the empty state and **Working on**. Android previously embedded a navigation header in a sheet that could open halfway, and adding a part left keyboard focus behind.
+
+Both Android entry points now open the expanded paper-colored sheet with a close control, focused goal name, scrollable parts and a pinned **Add goal** action. Adding a part focuses its objective and offers a numbered note. **Done** commits a pending valid reference link and keeps an invalid link editable. Empty parts can be removed immediately. Closing drops the draft, while saving a named goal returns to **Mine**. The existing account-local goal store and sharing contracts are reused.
+
 ## Session photo reminder parity
 
 Source cutoff `d41c0e58e03543c441eca2ebe877f72083422005`. Production SwiftUI's `SessionPhotoReminderArtwork` appears under **Photos & videos** whenever the session has no media, including before training starts; pending invitees do not see it. Android previously gated the whole photo section on the session being past and had no empty artwork.

@@ -66,6 +66,8 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         finally { image.recycle() }
     }
     fun testCreateGoalFromEmptyAndPopulatedGoalsTab() {
+        fun saveButton() = generateSequence(waitFor("Add goal")) { it.parent }
+            .first { it.className == "android.widget.Button" || it.isClickable }
         fun enter(field: String, value: String) {
             val deadline = System.currentTimeMillis() + 15_000
             var focused: AccessibilityNodeInfo?
@@ -84,7 +86,7 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         launch("goal-creation")
         tap("Add a goal")
         waitForVisible("Close")
-        assertFalse(waitFor("Add goal").isEnabled)
+        assertFalse(saveButton().isEnabled)
         enter("Goal", "Single leg finish")
         waitForVisible("Add goal")
         screenshot("goal-create-name")
@@ -92,9 +94,12 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         enter("Objective", "Finish on top")
         waitForVisible("Add goal")
         screenshot("goal-create-objective")
+        tap("Note 1")
+        enter("Note 1", "Keep the knee close")
         tap("Add goal")
         waitFor("Single leg finish")
         waitFor("1 part")
+        waitFor("Keep the knee close")
 
         tap("Add a goal")
         enter("Goal", "Discard this draft")
@@ -102,7 +107,7 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("Working on")
         assertNull(find("Discard this draft"))
         tap("Add a goal")
-        assertFalse(waitFor("Add goal").isEnabled)
+        assertFalse(saveButton().isEnabled)
         enter("Goal", "Guard recovery")
         tap("Add goal")
         waitFor("Guard recovery")
