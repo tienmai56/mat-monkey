@@ -5859,6 +5859,23 @@ final class TechniqueTrendTests: XCTestCase {
         QuickLog(id: id, loggedOn: day, loggedAt: date(day), timezone: calendar.timeZone.identifier)
     }
 
+    func testTechniqueDisclosureStartsCollapsedAndKeepsOnlyOneChartOpen() {
+        var disclosure = TechniqueTrendDisclosure()
+
+        XCTAssertNil(disclosure.expandedID)
+        XCTAssertFalse(disclosure.isExpanded("ankle-lock"))
+
+        disclosure.toggle("ankle-lock")
+        XCTAssertTrue(disclosure.isExpanded("ankle-lock"))
+
+        disclosure.toggle("arm-drag")
+        XCTAssertFalse(disclosure.isExpanded("ankle-lock"))
+        XCTAssertTrue(disclosure.isExpanded("arm-drag"))
+
+        disclosure.toggle("arm-drag")
+        XCTAssertNil(disclosure.expandedID)
+    }
+
     func testFirstLogCreatesOnlyItsTechniqueAndNoDefaults() throws {
         let entry = log("a", "2026-11-05")
         let history = TechniqueTrendHistory(logs: [entry], hitsByID: ["a": [QuickLogHit(id: "heel-hook", name: "Heel hook", count: 2)]],

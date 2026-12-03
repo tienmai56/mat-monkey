@@ -1,11 +1,23 @@
 import SwiftUI
 import Charts
 
+/// Technique trends use an accordion so the Stats tab stays scannable even with a long preset list.
+struct TechniqueTrendDisclosure: Equatable {
+    private(set) var expandedID: String?
+
+    func isExpanded(_ id: String) -> Bool { expandedID == id }
+
+    mutating func toggle(_ id: String) {
+        expandedID = expandedID == id ? nil : id
+    }
+}
+
 /// Invites the first technique log, then shows personal hit counts.
 /// The same cards work below the interactive and read-only rhythm heatmaps.
 struct TechniqueStatsSection: View {
     @Environment(AppModel.self) private var mm
     @State private var loggingDate: Date?
+    @State private var disclosure = TechniqueTrendDisclosure()
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -25,7 +37,10 @@ struct TechniqueStatsSection: View {
                     } else {
                         ForEach(history.trends) { trend in
                             TechniqueTrendCard(trend: trend, currentDayIndex: history.currentDayIndex,
-                                               currentMonthDayIndex: history.currentMonthDayIndex)
+                                               currentMonthDayIndex: history.currentMonthDayIndex,
+                                               isExpanded: disclosure.isExpanded(trend.id)) {
+                                disclosure.toggle(trend.id)
+                            }
                         }
                     }
                 }
@@ -45,7 +60,10 @@ private struct TechniqueTrendCard: View {
     let trend: TechniqueTrend
     let currentDayIndex: Int
     let currentMonthDayIndex: Int
+    let isExpanded: Bool
+    let onToggle: () -> Void
     @State private var period = "Weekly"
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isMonthly: Bool { period == "Monthly" }
     private var current: [Int] { isMonthly ? trend.thisMonth : trend.thisWeek }
@@ -86,28 +104,50 @@ private struct TechniqueTrendCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: MMSpace.s6) {
-            HStack(alignment: .top, spacing: MMSpace.s5) {
-                Text(trend.name)
-                    .mmFont(.display, 18)
-                    .foregroundStyle(MMColor.textPrimary)
+        VStack(alignment: .leading, spacing: isExpanded ? MMSpace.s6 : 0) {
+            Button {
+                withAnimation(reduceMotion ? nil : MMMotion.easeOut()) { onToggle() }
+            } label: {
+                HStack(alignment: .top, spacing: MMSpace.s5) {
+                    Text(trend.name)
+                        .mmFont(.display, 18)
+                        .foregroundStyle(MMColor.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .trailing, spacing: MMSpace.s2) {
+                        Text("\(currentTotal) \(currentTotal == 1 ? "hit" : "hits") this \(periodName)")
+                            .mmFont(.body, 13, .semibold).foregroundStyle(MMColor.textPrimary)
+                        Text("\(previousTotal) last \(periodName)")
+                            .mmFont(.body, 12).foregroundStyle(MMColor.textTertiary)
+                    }
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .trailing, spacing: MMSpace.s2) {
-                    Text("\(currentTotal) \(currentTotal == 1 ? "hit" : "hits") this \(periodName)")
-                        .mmFont(.body, 13, .semibold).foregroundStyle(MMColor.textPrimary)
-                    Text("\(previousTotal) last \(periodName)")
-                        .mmFont(.body, 12).foregroundStyle(MMColor.textTertiary)
+                    MMIcon("chevron-down", size: 18, color: MMColor.textTertiary)
+                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                        .padding(.top, MMSpace.s1)
                 }
-                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: MMLayout.tapTarget, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            MMTabs(["Weekly", "Monthly"], selection: $period)
-                .accessibilityLabel("\(trend.name) chart period")
-            legend
-            chart
-                .frame(height: MMLayout.tapTarget * 3)
-                .accessibilityLabel("\(trend.name), daily hits, \(isMonthly ? "by day of month" : "Monday to Sunday")")
-                .accessibilityValue("\(currentTotal) hits so far this \(periodName); \(previousTotal) last \(periodName). This \(periodName) stops at today.")
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(trend.name), \(currentTotal) \(currentTotal == 1 ? "hit" : "hits") this \(periodName), \(previousTotal) last \(periodName)")
+            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+            .accessibilityHint(isExpanded ? "Hides the technique chart" : "Shows the technique chart")
+            .accessibilityIdentifier("technique-trend-toggle-\(trend.id)")
+
+            if isExpanded {
+                Group {
+                    MMTabs(["Weekly", "Monthly"], selection: $period)
+                        .accessibilityLabel("\(trend.name) chart period")
+                    legend
+                    chart
+                        .frame(height: MMLayout.tapTarget * 3)
+                        .accessibilityLabel("\(trend.name), daily hits, \(isMonthly ? "by day of month" : "Monday to Sunday")")
+                        .accessibilityValue("\(currentTotal) hits so far this \(periodName); \(previousTotal) last \(periodName). This \(periodName) stops at today.")
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+                .accessibilityIdentifier("technique-trend-details-\(trend.id)")
+            }
         }
         .padding(MMSpace.s6)
         .mmCardSurface()
