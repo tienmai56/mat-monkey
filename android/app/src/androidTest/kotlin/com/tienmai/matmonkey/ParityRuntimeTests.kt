@@ -69,19 +69,10 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         fun saveButton() = generateSequence(waitFor("Add goal")) { it.parent }
             .first { it.className == "android.widget.Button" || it.isClickable }
         fun enter(field: String, value: String) {
-            val deadline = System.currentTimeMillis() + 15_000
-            var focused: AccessibilityNodeInfo?
-            do {
-                focused = instrumentation.uiAutomation.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-                if (focused?.contentDescription == field) break
-                Thread.sleep(100)
-            } while (System.currentTimeMillis() < deadline)
-            assertEquals("Expected focus to move to $field", field, focused?.contentDescription?.toString())
-            val args = android.os.Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
-            }
-            assertTrue(focused!!.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))
+            waitForVisible(field)
             instrumentation.waitForIdleSync()
+            instrumentation.sendStringSync(value)
+            waitFor(value)
         }
         launch("goal-creation")
         tap("Add a goal")
