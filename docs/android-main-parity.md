@@ -6,6 +6,8 @@ At iOS source `6ca58f3fd14ce00738eae1484d40f7ad7ff3fe3a`, the production Goals t
 
 Both Android entry points now open the expanded paper-colored sheet with a close control, focused goal name, scrollable parts and a pinned **Add goal** action. Adding a part focuses its objective and offers a numbered note. **Done** commits a pending valid reference link and keeps an invalid link editable. Empty parts can be removed immediately. Closing drops the draft, while saving a named goal returns to **Mine**. The existing account-local goal store and sharing contracts are reused.
 
+On an Android 10 emulator at 392 × 820, the production tab and editor passed the empty-list, populated-list, keyboard focus, objective, numbered note, cancel and save scenarios with an isolated in-memory goal list. Staging lint reported zero errors and 24 warnings. Gradle retained passing results for 144 JVM tests. A subsequent iOS change at `aa99d675` moved habit patterns out of Goals and preserved the creation sheet and both entry points.
+
 ## Session photo reminder parity
 
 Source cutoff `d41c0e58e03543c441eca2ebe877f72083422005`. Production SwiftUI's `SessionPhotoReminderArtwork` appears under **Photos & videos** whenever the session has no media, including before training starts; pending invitees do not see it. Android previously gated the whole photo section on the session being past and had no empty artwork.
