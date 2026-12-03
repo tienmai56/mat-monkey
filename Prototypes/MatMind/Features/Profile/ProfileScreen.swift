@@ -599,7 +599,7 @@ private struct PatternStatsSection: View {
     var body: some View {
         if !mm.badHabits.isEmpty {
             VStack(alignment: .leading, spacing: MMSpace.s5) {
-                Text("Patterns")
+                Text("Bad habits")
                     .mmFont(.display, 18)
                     .foregroundStyle(MMColor.textPrimary)
                 MMFlowLayout(spacing: MMSpace.s6, lineSpacing: MMSpace.s3) {
