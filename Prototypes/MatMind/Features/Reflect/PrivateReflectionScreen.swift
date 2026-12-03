@@ -19,7 +19,7 @@ struct PrivateReflectionScreen: View {
     var body: some View {
         if let session = mm.findSession(id) {
             MMScreen {
-                MMHeader(title: "Private reflection", leading: {
+                MMHeader(title: "Bad habits", leading: {
                     MMIconButton("x", label: "Close") { mm.back() }
                         .disabled(saving)
                 })
@@ -44,7 +44,7 @@ struct PrivateReflectionScreen: View {
     }
 
     private var primaryTitle: String {
-        afterCompletion ? "Save session without sharing" : "Save reflection"
+        afterCompletion ? "Save session without sharing" : "Save check-in"
     }
 
     private func sessionHeading(_ session: Session) -> some View {
@@ -91,7 +91,6 @@ struct PrivateReflectionScreen: View {
                 }
                 .frame(maxWidth: .infinity)
             } else {
-                Text("Bad habits").mmFont(.display, 18)
                 ForEach(habits) { habit in
                     habitRow(habit)
                 }

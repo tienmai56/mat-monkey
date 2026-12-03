@@ -971,29 +971,25 @@ struct SessionDetailScreen: View {
         } label: {
             VStack(alignment: .leading, spacing: MMSpace.s5) {
                 HStack {
-                    Text(reflection == nil ? "Add private reflection" : "Private reflection")
+                    Text("Bad habits")
                         .mmFont(.display, 18)
                         .foregroundStyle(MMColor.textPrimary)
                     Spacer()
+                    if reflection == nil { MMMeta("Check in") }
                     MMIcon("chevron-right", size: 17, color: MMColor.textTertiary)
                 }
                 if let reflection {
-                    ForEach(BadHabitOutcome.allCases, id: \.self) { outcome in
-                        let checks = reflection.checkIns.filter { $0.outcome == outcome }
-                        if !checks.isEmpty {
-                            VStack(alignment: .leading, spacing: MMSpace.s3) {
-                                HStack(spacing: MMSpace.s3) {
-                                    outcome.mark(Circle()).frame(width: 7, height: 7)
-                                    MMMeta(outcome.title)
-                                }
-                                ForEach(checks) { check in
-                                    Text(mm.badHabits.first { $0.id == check.habitID }?.title ?? "Bad habit")
-                                        .mmFont(.body, 15, .medium, lineHeight: 1.2)
-                                        .foregroundStyle(MMColor.textPrimary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
+                    ForEach(reflection.checkIns) { check in
+                        HStack(spacing: MMSpace.s5) {
+                            Text(mm.badHabits.first { $0.id == check.habitID }?.title ?? "Bad habit")
+                                .mmFont(.body, 15, .medium, lineHeight: 1.2)
+                                .foregroundStyle(MMColor.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            MMTag(check.outcome.title, size: .sm, fill: check.outcome.chipFill)
+                                .fixedSize()
                         }
+                        .accessibilityElement(children: .combine)
                     }
                     if !reflection.note.isEmpty {
                         Text(reflection.note)
