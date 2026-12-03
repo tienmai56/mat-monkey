@@ -335,6 +335,7 @@ import SwiftData
             let remaining = checks.filter { $0.text("habit_id") != id }
             let emptied = affected.subtracting(remaining.map { $0.text("session_id") })
             snapshot.bad_habits?.removeAll { $0.id == id }
+            snapshot.quick_log_habit_check_ins?.removeAll { $0.text("habit_id") == id }
             snapshot.bad_habit_check_ins = remaining
             snapshot.private_reflections?.removeAll { emptied.contains($0.text("session_id")) && $0.text("note").isEmpty }
             persistCache()

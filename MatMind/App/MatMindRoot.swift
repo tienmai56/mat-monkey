@@ -502,10 +502,20 @@ final class LiveMatMindRuntime: AppRuntime {
             let id = row.text("id"), name = row.text("name")
             return id.isEmpty || name.isEmpty ? nil : QuickLogTechnique(id: id, name: name)
         }
+        ui.quickLogHabitsAvailable = hasProfile && model.snapshot.quick_log_habit_check_ins != nil
+        var quickMarks: [String: [String: BadHabitOutcome]] = [:]
+        var matchedMarks: [String: [String: BadHabitOutcome]] = [:]
+        for row in model.snapshot.quick_log_habit_check_ins ?? [] {
+            guard let outcome = BadHabitOutcome(rawValue: row.text("outcome")) else { continue }
+            let habit = row.text("habit_id"), log = row.text("quick_log_id")
+            if log.isEmpty { matchedMarks[row.text("session_id"), default: [:]][habit] = outcome }
+            else { quickMarks[log, default: [:]][habit] = outcome }
+        }
+        ui.matchedHabitOutcomes = matchedMarks
         ui.applyServerQuickLogs((model.snapshot.quick_logs ?? []).compactMap { row in
             guard let at = row.date("logged_at") else { return nil }
             return QuickLog(id: row.id, loggedOn: row.text("logged_on"), loggedAt: at,
-                            timezone: row.text("timezone"), hits: quickLogHits(row))
+                            timezone: row.text("timezone"), hits: quickLogHits(row), habitOutcomes: quickMarks[row.id] ?? [:])
         }, serverDetailsAuthoritative: quickLogDetailsAvailable && model.snapshot.quick_log_techniques != nil
             && !ui.preservingLegacyQuickLogDetails)
         if hasProfile {

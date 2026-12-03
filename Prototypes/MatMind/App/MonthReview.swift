@@ -410,7 +410,7 @@ enum MonthReviewQuotes {
     ]
 
     static let techniqueNone = [
-        "I know you landed something. In Activity, log the day and tap Log techniques. Let me brag.",
+        "No techniques on the record this month. Your training days still count.",
     ]
     static let techniqueOnce = [
         "One {move} on the record. Everybody's highlight reel starts with one clip.",

@@ -786,6 +786,7 @@ struct QuickLog: Identifiable, Hashable {
     var timezone: String
     /// Server-backed private details. Older snapshots decode as an empty list.
     var hits: [QuickLogHit] = []
+    var habitOutcomes: [String: BadHabitOutcome] = [:]
 
     /// Postgres serializes UUIDs in lowercase; local details use the same key.
     /// Keep non-UUID preview identifiers unchanged.
@@ -799,6 +800,14 @@ enum TrainingCalendar {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = .current; c.firstWeekday = 2; c.minimumDaysInFirstWeek = 4
         return c
+    }
+    static func dayFormatter(calendar: Calendar) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
     }
     static func key(_ date: Date, timezone: TimeZone = .current) -> String {
         let f = DateFormatter(); f.calendar = calendar; f.timeZone = timezone

@@ -268,6 +268,8 @@ final class AppModel {
         photoCommentsAvailable = false
         participantPhotoCommentsAvailable = false
         privateReflectionsAvailable = false
+        quickLogHabitsAvailable = false
+        matchedHabitOutcomes = [:]
         badHabitRemovalAvailable = false
         fullyLoadedPhotoComments = []
         resetTrainingActions()
@@ -559,6 +561,8 @@ final class AppModel {
     var goals: [MatGoal] = []
     /// Private reflection data. Live accounts receive only their own rows through RLS.
     var privateReflectionsAvailable = false
+    var quickLogHabitsAvailable = false
+    var matchedHabitOutcomes: [String: [String: BadHabitOutcome]] = [:]
     var badHabitRemovalAvailable = false
     var badHabits: [BadHabit] = []
     var privateReflections: [PrivateReflection] = []
@@ -642,8 +646,17 @@ final class AppModel {
         let firstDay = calendar.startOfDay(for: habit.createdAt)
         for session in sessions where session.people.contains(where: { $0.id == "me" && $0.attended }) {
             let date = startDate(of: session)
-            guard date >= firstDay else { continue }
-            entries[session.id] = HabitSessionEntry(id: session.id, title: session.title, date: date, outcome: .untracked)
+            let matched = matchedHabitOutcomes[session.id]?[habit.id]
+            guard matched != nil || date >= firstDay else { continue }
+            entries[session.id] = HabitSessionEntry(id: session.id, title: session.title, date: date, outcome: matched ?? .untracked)
+        }
+        if quickLogHabitsAvailable {
+            let formatter = TrainingCalendar.dayFormatter(calendar: calendar)
+            for log in quickLogs {
+                let outcome = log.habitOutcomes[habit.id]
+                guard let date = formatter.date(from: log.loggedOn), outcome != nil || date >= firstDay else { continue }
+                entries[log.id] = HabitSessionEntry(id: log.id, title: "Quick training log", date: date, outcome: outcome ?? .untracked)
+            }
         }
         for reflection in privateReflections {
             guard let check = reflection.checkIns.first(where: { $0.habitID == habit.id }) else { continue }
@@ -653,6 +666,29 @@ final class AppModel {
                                                          outcome: check.outcome)
         }
         return entries.values.sorted { $0.date == $1.date ? $0.id > $1.id : $0.date > $1.date }
+    }
+
+    func saveQuickLogHabits(_ logID: String, original: [String: BadHabitOutcome],
+                           outcomes: [String: BadHabitOutcome], newHabit: BadHabit?) async -> Bool {
+        let generation = trainingGeneration
+        guard quickLogHabitsAvailable, await quickLogSaves[logID]?.value != false,
+              generation == trainingGeneration, let index = quickLogs.firstIndex(where: { $0.id == logID }),
+              !outcomes.values.contains(.untracked) else { return false }
+        let edited = Set(original.keys).union(outcomes.keys).filter { original[$0] != outcomes[$0] }
+        if let runtime {
+            var changes: [String: Any] = [:]
+            for id in edited {
+                if let outcome = outcomes[id] { changes[id] = outcome.rawValue }
+                else { changes[id] = NSNull() }
+            }
+            var payload: [String: Any] = ["id": logID, "changes": changes]
+            if let newHabit { payload["new_habit"] = ["id": newHabit.id, "title": newHabit.title] }
+            return await runtime.perform("save_quick_log_habits", payload)
+        }
+        guard !isLive else { return false }
+        if let newHabit { badHabits.append(newHabit) }
+        for id in edited { quickLogs[index].habitOutcomes[id] = outcomes[id] }
+        return true
     }
 
     func addBadHabit(_ title: String) async -> Bool {
@@ -674,6 +710,7 @@ final class AppModel {
         }
         guard !isLive else { return false }
         badHabits.removeAll { $0.id == id }
+        for index in quickLogs.indices { quickLogs[index].habitOutcomes[id] = nil }
         for index in privateReflections.indices {
             privateReflections[index].checkIns.removeAll { $0.habitID == id }
         }
@@ -2498,6 +2535,8 @@ final class AppModel {
         goals = SeedData.goals
         sessionGoals = SeedData.sessionGoals
         privateReflectionsAvailable = true
+        quickLogHabitsAvailable = true
+        matchedHabitOutcomes = [:]
         badHabitRemovalAvailable = true
         badHabits = []
         privateReflections = []

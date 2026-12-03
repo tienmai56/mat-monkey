@@ -105,6 +105,7 @@ struct SocialSnapshot: Codable, Equatable {
     var bad_habits: [SocialRow]? = nil
     var private_reflections: [SocialRow]? = nil
     var bad_habit_check_ins: [SocialRow]? = nil
+    var quick_log_habit_check_ins: [SocialRow]? = nil
     var quick_logs: [SocialRow]? = nil
     /// Optional rollout fields. A present `available` flag with nil techniques means
     /// this account has not migrated its device cache to the server yet.

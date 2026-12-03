@@ -21,6 +21,28 @@ select public.command('create_quick_log',jsonb_build_object('id','30000000-0000-
 do $$begin
  if exists(select 1 from public.quick_log_settings) then raise exception 'Legacy quick log blocked device-cache migration'; end if;
 end$$;
+-- A private follow-up is optional, and creating a habit and its first mark is atomic.
+do $$
+declare
+ log_id uuid:='30000000-0000-0000-0000-000000000001';
+ habit uuid:=gen_random_uuid();
+ request jsonb:=jsonb_build_object('id',log_id,'new_habit',jsonb_build_object('id',habit,'title','Late frames'),
+                                   'changes',jsonb_build_object(habit,'caught_myself'));
+begin
+ if public.snapshot()->'quick_log_habit_check_ins' is distinct from '[]'::jsonb then raise exception 'Quick tap recorded a habit'; end if;
+ begin
+  perform public.command('save_quick_log_habits',request || jsonb_build_object('changes',jsonb_build_object(habit,'didnt_come_up')),gen_random_uuid());
+  raise exception 'Untracked outcome accepted';
+ exception when check_violation then null;
+ end;
+ if exists(select 1 from public.bad_habits where id=habit) then raise exception 'Failed check-in left a habit'; end if;
+ perform public.command('save_quick_log_habits',request,gen_random_uuid());
+ perform public.command('save_quick_log_habits',request,gen_random_uuid());
+ if public.snapshot()#>>'{quick_log_habit_check_ins,0,outcome}' is distinct from 'caught_myself' then raise exception 'Check-in missing from snapshot'; end if;
+ perform public.command('save_quick_log_habits',jsonb_build_object('id',log_id,'changes',jsonb_build_object(habit,null)),gen_random_uuid());
+ if exists(select 1 from public.quick_log_habit_check_ins) then raise exception 'Clearing a choice persisted a mark'; end if;
+ perform public.command('save_quick_log_habits',request,gen_random_uuid());
+end $$;
 select public.command('save_quick_log_techniques','{"techniques":[{"id":"guillotine","name":"Guillotine"}]}',gen_random_uuid());
 select public.command('save_quick_log_hits','{"id":"30000000-0000-0000-0000-000000000001","hits":[{"id":"guillotine","name":"Guillotine","count":2}]}',gen_random_uuid());
 do $$declare snap jsonb:=public.snapshot(); begin
@@ -99,6 +121,11 @@ insert into public.quick_logs(id,user_id,logged_on,logged_at,timezone) values
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',true);
 set local role authenticated;
 do $$begin
+ if public.snapshot()->'quick_log_habit_check_ins' is distinct from '[]'::jsonb then raise exception 'Another account can read check-ins'; end if;
+ begin
+  perform public.command('save_quick_log_habits','{"id":"30000000-0000-0000-0000-000000000001","changes":{}}',gen_random_uuid());
+  raise exception 'Another account can edit this log';
+ exception when others then if sqlerrm<>'Quick log unavailable' then raise; end if; end;
  if exists(select 1 from public.quick_logs) then raise exception 'Quick logs leaked to host'; end if;
  if exists(select 1 from public.quick_log_settings) then raise exception 'Quick log settings leaked to host'; end if;
 end$$;
@@ -111,6 +138,7 @@ end$$;
 reset role;
 do $$begin
  if exists(select 1 from public.quick_logs where id='30000000-0000-0000-0000-000000000001') then raise exception 'Near log not merged'; end if;
+ if not exists(select 1 from public.quick_log_habit_check_ins where match_id='30000000-0000-0000-0000-000000000001' and outcome='caught_myself') then raise exception 'Matching lost habit outcome'; end if;
  if not exists(select 1 from public.quick_logs where id='30000000-0000-0000-0000-000000000002') then raise exception 'Distant log merged'; end if;
 end$$;
 set local role authenticated;
@@ -118,6 +146,7 @@ select public.command('undo_training_done','{"action_id":"40000000-0000-0000-000
 reset role;
 do $$begin
  if (select count(*) from public.quick_logs)<>2 then raise exception 'Undo lost merged log'; end if;
+ if not exists(select 1 from public.quick_log_habit_check_ins where quick_log_id='30000000-0000-0000-0000-000000000001' and outcome='caught_myself') then raise exception 'Undo lost habit outcome'; end if;
  if (select hits#>>'{0,count}' from public.quick_logs where id='30000000-0000-0000-0000-000000000001')<>'2' then raise exception 'Undo lost quick log hits'; end if;
  if (select hits_updated_at from public.quick_logs where id='30000000-0000-0000-0000-000000000001') is null then raise exception 'Undo lost quick log detail ownership'; end if;
  if exists(select 1 from public.session_participants where attended) then raise exception 'Undo retained attendance'; end if;

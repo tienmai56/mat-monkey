@@ -190,7 +190,7 @@ final class MonthReviewTests: XCTestCase {
         XCTAssertEqual(MonthReviewQuotes.action(for: .days, review: empty), .logToday)
         XCTAssertNil(MonthReviewQuotes.action(for: .technique, review: empty))
         XCTAssertEqual(MonthReviewQuotes.lines(for: .technique, review: empty), [
-            "I know you landed something. In Activity, log the day and tap Log techniques. Let me brag."
+            "No techniques on the record this month. Your training days still count."
         ])
         XCTAssertEqual(MonthReviewQuotes.action(for: .photos, review: empty), .planTraining)
         XCTAssertEqual(MonthReviewQuotes.action(for: .topic, review: empty), .addGoal)

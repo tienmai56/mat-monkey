@@ -1787,7 +1787,7 @@ struct MentionText: View {
 }
 
 // MARK: - Private training calendar
-/// The quick log a tap just made on Activity, offered for optional technique counting.
+/// The quick log a tap just made on Activity, offered for an optional private habit check-in.
 private struct QuickLogFollowUp: Equatable {
     var logID: String
     var date: Date
@@ -1883,8 +1883,8 @@ struct TrainingWeekCard: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("The calendar icon means you have a planned session")
                 }
-                if let followUp, mm.quickLogs.contains(where: { $0.id == followUp.logID }) {
-                    QuickLogFollowUpRow(followUp: followUp) {
+                if let followUp, mm.quickLogHabitsAvailable, let log = mm.quickLogs.first(where: { $0.id == followUp.logID }) {
+                    QuickLogFollowUpRow(log: log, date: followUp.date) {
                         withAnimation(reduceMotion ? nil : MMMotion.easeOut()) { self.followUp = nil }
                     }
                     .id(followUp.logID)
@@ -2291,24 +2291,22 @@ private struct DayPressStyle: ButtonStyle {
     }
 }
 
-/// After a one-tap log: two quiet options, or a summary of what was counted.
-/// Nothing is listed or expanded until "Log techniques" opens the counter sheet.
 private struct QuickLogFollowUpRow: View {
     @Environment(AppModel.self) private var mm
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let followUp: QuickLogFollowUp
+    let log: QuickLog
+    let date: Date
     var onDismiss: () -> Void
-    @State private var counting = false
+    @State private var tracking = false
     @State private var nudged = false
 
     var body: some View {
-        let hits = mm.quickLogHitsByID[followUp.logID] ?? []
         VStack(spacing: MMSpace.s3) {
             Rectangle().fill(MMColor.paper.opacity(0.14)).frame(height: 1)
-            if hits.isEmpty { options } else { summary(hits) }
+            if log.habitOutcomes.isEmpty { options } else { summary }
         }
-        .sheet(isPresented: $counting) {
-            QuickLogSheet(date: followUp.date, logID: followUp.logID) { counting = false }
+        .sheet(isPresented: $tracking) {
+            QuickLogHabitSheet(log: log, date: date) { tracking = false }
         }
     }
 
@@ -2322,10 +2320,10 @@ private struct QuickLogFollowUpRow: View {
                     .contentShape(Capsule())
             }
             .buttonStyle(MMPressStyle())
-            Button { counting = true } label: {
+            Button { tracking = true } label: {
                 HStack(spacing: MMSpace.s3) {
                     MMIcon("plus", size: 15, weight: .bold, color: MMColor.paper)
-                    Text("Log techniques").mmFont(.display, 14, .bold, lineHeight: 1)
+                    Text("Track a bad habit").mmFont(.display, 14, .bold, lineHeight: 1)
                 }
                 .foregroundStyle(MMColor.paper)
                 .frame(maxWidth: .infinity, minHeight: MMLayout.tapTarget)
@@ -2342,8 +2340,8 @@ private struct QuickLogFollowUpRow: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(MMPressStyle())
-            .accessibilityHint("Optional. Count the techniques you hit.")
-            .accessibilityIdentifier("quick-log-log-techniques")
+            .accessibilityHint("Optional private check-in for this log.")
+            .accessibilityIdentifier("quick-log-track-habit")
         }
         .onAppear {
             guard !reduceMotion else { return }
@@ -2351,15 +2349,17 @@ private struct QuickLogFollowUpRow: View {
         }
     }
 
-    private func summary(_ hits: [QuickLogHit]) -> some View {
+    private var summary: some View {
         HStack(spacing: MMSpace.s3) {
             MMIcon("check", size: 15, color: MMColor.coral300)
-            Text(hits.map { $0.count > 1 ? "\($0.name) ×\($0.count)" : $0.name }.joined(separator: " · "))
+            Text(mm.badHabits.compactMap { habit in
+                log.habitOutcomes[habit.id].map { "\(habit.title) · \($0.title)" }
+            }.joined(separator: "\n"))
                 .mmFont(.body, 13, .semibold)
                 .foregroundStyle(MMColor.ink200)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button { counting = true } label: {
+            Button { tracking = true } label: {
                 HStack(spacing: MMSpace.s2) {
                     MMIcon("pencil", size: 14, color: MMColor.paper)
                     Text("Edit").mmFont(.display, 13, .bold, lineHeight: 1)
@@ -2372,7 +2372,7 @@ private struct QuickLogFollowUpRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(MMPressStyle())
-            .accessibilityLabel("Edit techniques")
+            .accessibilityLabel("Edit check-in")
             MMIconButton("x", active: true, activeColor: MMColor.ink300, label: "Hide", action: onDismiss)
         }
         .padding(.leading, MMSpace.s2)
