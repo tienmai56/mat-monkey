@@ -617,7 +617,7 @@ private struct PatternStatsSection: View {
                         .frame(width: 112, height: 66)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: MMSpace.s2) {
-                        Text("Pick a habit to work on in training.")
+                        Text("Track bad habits and observe your progress over time")
                             .mmFont(.body, 15)
                             .foregroundStyle(MMColor.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -648,9 +648,12 @@ private struct PatternStatsSection: View {
                     MMTextField(placeholder: "Habit you want to fix", text: $title,
                                 error: tooLong ? "Use 80 characters or fewer." : saveError,
                                 autoFocus: true, onSubmit: submit)
-                    MMButton("Add", size: .md, action: submit)
-                        .disabled(name.isEmpty || tooLong || mm.busy)
-                    MMIconButton("x", label: "Cancel adding habit") { closeEditor() }
+                    if name.isEmpty {
+                        MMButton("Cancel", variant: .ghost, action: closeEditor)
+                    } else {
+                        MMButton(saving ? "Adding…" : "Add", action: submit)
+                            .disabled(tooLong || mm.busy)
+                    }
                 }
                 .disabled(saving)
                 .onChange(of: title) { _, _ in saveError = nil }
