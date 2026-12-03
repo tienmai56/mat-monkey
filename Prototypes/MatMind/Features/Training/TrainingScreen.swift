@@ -556,6 +556,10 @@ enum SessionDetailSectionVisibility {
     static func showsFocus(hasFocus: Bool, isOrganizer: Bool, isCompleted: Bool) -> Bool {
         hasFocus || (isOrganizer && !isCompleted)
     }
+
+    static func showsMedia(for session: Session, isCompleted: Bool) -> Bool {
+        !isCompleted || !session.sessionPhotos.isEmpty
+    }
 }
 
 struct SessionDetailScreen: View {
@@ -741,7 +745,7 @@ struct SessionDetailScreen: View {
                     privateReflection(s)
                         .padding(.top, MMLayout.sectionGap)
                 }
-                if mine != .invited {
+                if mine != .invited && SessionDetailSectionVisibility.showsMedia(for: s, isCompleted: completed) {
                     sessionPhotos(s)
                         .padding(.top, MMLayout.sectionGap)
                 }

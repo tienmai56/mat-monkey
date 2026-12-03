@@ -6,6 +6,32 @@ import AuthenticationServices
 @testable import IntentionalTrainingNotes
 
 final class IntentionalTrainingNotesTests: XCTestCase {
+    func testCompletedSessionMediaVisibilityUsesSavedContributionsIncludingLoadingAndLegacyMedia() {
+        var session = Session(id: "media-visibility", title: "Training", day: "Tue", date: 1,
+                              month: "Dec", time: "12:15 PM", gym: "Academy", organizer: "me", people: [])
+        XCTAssertFalse(SessionDetailSectionVisibility.showsMedia(for: session, isCompleted: true))
+        XCTAssertTrue(SessionDetailSectionVisibility.showsMedia(for: session, isCompleted: false))
+
+        session.photos = ["legacy-photo"]
+        XCTAssertTrue(SessionDetailSectionVisibility.showsMedia(for: session, isCompleted: true))
+
+        // The server's empty contribution list takes precedence over an older cached photo.
+        session.photoContributions = []
+        XCTAssertFalse(SessionDetailSectionVisibility.showsMedia(for: session, isCompleted: true))
+
+        for author in ["me", "guest"] {
+            for source in [nil, "saved-photo.jpg", "saved-video.mp4"] as [String?] {
+                session.photoContributions = [SessionPhoto(id: "saved-media", author: author, source: source)]
+                XCTAssertTrue(SessionDetailSectionVisibility.showsMedia(for: session, isCompleted: true),
+                              "Saved media stays visible for either author, including during download")
+            }
+        }
+
+        session.photoContributions = []
+        XCTAssertFalse(SessionDetailSectionVisibility.showsMedia(for: session, isCompleted: true),
+                       "Removing the last contribution hides the completed session's section")
+    }
+
     func testCompletedSessionFocusSectionOnlyAppearsForSavedContent() {
         let cases = [
             ("empty completed organizer", false, true, true, false),
