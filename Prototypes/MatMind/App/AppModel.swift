@@ -265,6 +265,7 @@ final class AppModel {
         photoCommentsAvailable = false
         participantPhotoCommentsAvailable = false
         privateReflectionsAvailable = false
+        badHabitRemovalAvailable = false
         fullyLoadedPhotoComments = []
         resetTrainingActions()
         accountCreatedAt = nil
@@ -555,6 +556,7 @@ final class AppModel {
     var goals: [MatGoal] = []
     /// Private reflection data. Live accounts receive only their own rows through RLS.
     var privateReflectionsAvailable = false
+    var badHabitRemovalAvailable = false
     var badHabits: [BadHabit] = []
     var privateReflections: [PrivateReflection] = []
     /// Session id → goal id for sessions you've attached a goal to.
@@ -632,6 +634,20 @@ final class AppModel {
             let second = findSession($1.sessionID).map { startDate(of: $0) } ?? $1.createdAt
             return first == second ? $0.id > $1.id : first > second
         }
+    }
+
+    func deleteBadHabit(_ id: String) async -> Bool {
+        guard badHabitRemovalAvailable, !busy else { return false }
+        if let runtime {
+            return await runtime.perform("delete_bad_habit", ["habit_id": id])
+        }
+        guard !isLive else { return false }
+        badHabits.removeAll { $0.id == id }
+        for index in privateReflections.indices {
+            privateReflections[index].checkIns.removeAll { $0.habitID == id }
+        }
+        privateReflections.removeAll { $0.note.isEmpty && $0.checkIns.isEmpty }
+        return true
     }
 
     func canReflect(on session: Session) -> Bool {
@@ -2402,6 +2418,7 @@ final class AppModel {
         goals = SeedData.goals
         sessionGoals = SeedData.sessionGoals
         privateReflectionsAvailable = true
+        badHabitRemovalAvailable = true
         badHabits = []
         privateReflections = []
         sharedGoals = SeedData.sharedGoals

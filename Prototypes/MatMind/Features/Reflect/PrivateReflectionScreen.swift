@@ -188,6 +188,8 @@ struct PrivateReflectionScreen: View {
 
 /// Chronological history only: no scores or performance analytics.
 struct BadHabitDetailScreen: View {
+    @State private var confirmingDeletion = false
+    @State private var deleting = false
     @Environment(AppModel.self) private var mm
     let id: String
 
@@ -195,8 +197,13 @@ struct BadHabitDetailScreen: View {
         if let habit = mm.badHabits.first(where: { $0.id == id }) {
             let entries = mm.checkIns(forHabit: id)
             MMScreen {
-                MMHeader(title: "Pattern", leading: {
+                MMHeader(title: "Bad habit", leading: {
                     MMIconButton("chevron-left", label: "Back") { mm.back() }
+                }, trailing: {
+                    if mm.badHabitRemovalAvailable {
+                        MMIconButton("trash-2", label: "Delete bad habit") { confirmingDeletion = true }
+                            .disabled(deleting || mm.busy)
+                    }
                 })
             } content: {
                 VStack(alignment: .leading, spacing: 0) {
@@ -224,9 +231,30 @@ struct BadHabitDetailScreen: View {
                 }
                 .padding(.horizontal, MMLayout.gutter)
             }
+            .confirmationDialog("Delete “\(habit.title)”?", isPresented: $confirmingDeletion, titleVisibility: .visible) {
+                Button("Delete bad habit", role: .destructive) {
+                    Task { await removeHabit() }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This permanently deletes the habit and all its check-ins.")
+            }
         } else {
             MMColor.bgApp.ignoresSafeArea().toolbar(.hidden, for: .navigationBar)
         }
+    }
+
+    @MainActor
+    private func removeHabit() async {
+        guard !deleting else { return }
+        deleting = true
+        defer { deleting = false }
+        guard await mm.deleteBadHabit(id) else {
+            mm.showToast("Couldn’t delete the habit. Try again.", .danger)
+            return
+        }
+        if mm.path.last == .badHabit(id: id) { mm.back() }
+        mm.showToast("Bad habit deleted", .success)
     }
 
     private func pattern(_ entries: [BadHabitCheckIn]) -> some View {

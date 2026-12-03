@@ -405,6 +405,7 @@ final class LiveMatMindRuntime: AppRuntime {
         ui.participantPhotosAvailable = model.snapshot.participant_photos_available == true
         ui.photoCommentsAvailable = model.snapshot.session_photo_comments_available == true
         ui.participantPhotoCommentsAvailable = model.snapshot.participant_photo_comments_available == true
+        ui.badHabitRemovalAvailable = hasProfile && model.snapshot.bad_habit_removal_available == true
         ui.privateReflectionsAvailable = hasProfile && model.snapshot.private_reflections_available == true
             && model.snapshot.bad_habits != nil && model.snapshot.private_reflections != nil
             && model.snapshot.bad_habit_check_ins != nil

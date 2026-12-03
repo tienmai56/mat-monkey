@@ -101,6 +101,7 @@ struct SocialSnapshot: Codable, Equatable {
     var decline_notes: [SocialRow]? = nil
     /// Owner-only post-training reflections. Optional so pre-migration caches decode.
     var private_reflections_available: Bool? = nil
+    var bad_habit_removal_available: Bool? = nil
     var bad_habits: [SocialRow]? = nil
     var private_reflections: [SocialRow]? = nil
     var bad_habit_check_ins: [SocialRow]? = nil

@@ -289,6 +289,16 @@ import SwiftData
             result = try await backend.command(operation,payload:payload,key:key)
         } catch { if generation == epoch { fail(error) }; return nil }
         guard generation == epoch else { return nil }
+        if operation == "delete_bad_habit", let id = payload["habit_id"] as? String {
+            let checks = snapshot.bad_habit_check_ins ?? []
+            let affected = Set(checks.filter { $0.text("habit_id") == id }.map { $0.text("session_id") })
+            let remaining = checks.filter { $0.text("habit_id") != id }
+            let emptied = affected.subtracting(remaining.map { $0.text("session_id") })
+            snapshot.bad_habits?.removeAll { $0.id == id }
+            snapshot.bad_habit_check_ins = remaining
+            snapshot.private_reflections?.removeAll { emptied.contains($0.text("session_id")) && $0.text("note").isEmpty }
+            persistCache()
+        }
         if operation == "delete_completed_session", let id = payload["session_id"] as? String {
             // Persist the removal even if the subsequent snapshot request fails.
             let posts = Set(snapshot.posts.filter { $0.text("session_id") == id }.map(\.id))
