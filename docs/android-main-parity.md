@@ -1,5 +1,15 @@
 # Android synchronization with main
 
+## Let your crew find you — phone discovery introduction
+
+Source cutoff `76c44d27c56bbb51bc22a0c2efe3807413770eb5`; Android implementation `6f21755cde1151b475501f615e228dda2da74079`. Production `AppShell` presents `PhoneDiscoveryPromptSheet` from `Prototypes/MatMind/Features/Friends/RollCallScreen.swift`, which is included in the production Xcode target. Android had reused the Account discovery settings form inside the announcement, producing the switch, white card, international-number placeholder and outlined buttons shown in the report.
+
+The announcement now presents a dedicated expanded paper sheet: the original Silverback with five animated crew bubbles, centered **One quick thing** / **Let your crew find you.** copy, a combined country picker and mobile-number field, privacy hint, fixed 56dp primary action and ghost secondary action. SMS entry switches to **Check your texts.**, a masked destination, focused six-digit code field and **Use a different number**. Country coverage, regional number normalization, spacing, typography, colors, radii and animation timing follow the iOS source. Disabled system animations show the final illustration immediately.
+
+Errors stay inline and scroll into view above the keyboard and fixed actions; pending requests disable editing and dismissal. State is scoped to the account. Successful confirmation enables discovery and dismisses the one-time announcement. If SMS confirmation succeeds but enabling discovery fails, retry checks the confirmed number and avoids reusing the consumed code. Existing Account settings and backend contracts are retained; no backend deployment.
+
+Validation: generated tokens and whitespace pass; 152 JVM tests pass (106 model, 29 network, 17 data), zero failures/errors/skips; app JVM is `NO-SOURCE`. Lint has zero errors and 24 existing warnings. Staging app and instrumentation APKs assemble; signing, 16 KB ZIP alignment and both 64-bit native ELF alignments pass. Both targeted runtime tests pass on Android 10/API 29 at 392×820: keyboard entry, visible input/verification errors, retry, changing numbers, success and postponement at 1.5× system text size. The introduction, code-error and enlarged-text screenshots were inspected. Android CI also passes; its setup now requests supported `platform-tools` instead of the retired `tools` package. Live SMS delivery and a recent-API device still need acceptance; the API 35 software image did not finish startup. See [verification](android-sync-verification.md) for the artifact, screenshots and remaining checks.
+
 ## December 2 — Add a goal from the Goals tab
 
 At iOS source `6ca58f3fd14ce00738eae1484d40f7ad7ff3fe3a`, the production Goals tab presents `MatGoalEditorSheet` from both the empty state and **Working on**. Android previously embedded a navigation header in a sheet that could open halfway, and adding a part left keyboard focus behind.

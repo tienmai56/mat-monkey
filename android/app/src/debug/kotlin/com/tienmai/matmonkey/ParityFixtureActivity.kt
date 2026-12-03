@@ -33,6 +33,18 @@ class ParityFixtureActivity : ComponentActivity() {
                     androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MMColor.bgApp) {
                     val fixture = intent.getStringExtra("fixture")
                     when (fixture) {
+                        "phone-discovery" -> {
+                            var outcome by remember { mutableStateOf<String?>(null) }
+                            if (outcome == null) PhoneDiscoverySheet(
+                                onLater = { outcome = "Phone introduction postponed" },
+                                sendCode = { kotlinx.coroutines.delay(350) },
+                                confirmNumber = { _, code ->
+                                    kotlinx.coroutines.delay(350)
+                                    if (code != "123456") throw com.tienmai.matmonkey.network.CloudError("That code didn't work. Try again.")
+                                },
+                                onDone = { outcome = "Number confirmed. Teammates can find you" },
+                            ) else Text(outcome!!)
+                        }
                         "session-photo-reminder" -> {
                             var count by remember { mutableIntStateOf(0) }
                             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
