@@ -917,6 +917,18 @@ final class AppModel {
         return trainingSessions(past: true, relativeTo: now).contains { $0.id == current.id }
     }
 
+    /// Completion and sharing are separate: a checked-in session can still need a memory.
+    /// Hosts publish the session; attended guests contribute through their photo composer.
+    func canShareTrainingMemory(_ session: Session, now: Date = Date()) -> Bool {
+        guard let current = findSession(session.id), current.status(of: "me") == .going,
+              trainingCompletionStatus(current) == .completed,
+              trainingSessions(past: true, relativeTo: now).contains(where: { $0.id == current.id }) else { return false }
+        if current.organizer == "me" {
+            return quickTrainingLogEnabled && !sharedSessionIDs.contains(current.id)
+        }
+        return canPostParticipantPhoto(current, now: now) && !current.sessionPhotos.contains { $0.author == "me" }
+    }
+
     /// Coming up includes only future personal plans whose attendance is not yet confirmed.
     func activityPlans(at now: Date = Date()) -> [Session] {
         var seen: Set<String> = []
