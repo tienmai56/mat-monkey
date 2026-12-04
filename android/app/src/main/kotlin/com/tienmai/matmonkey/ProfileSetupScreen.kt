@@ -1187,7 +1187,12 @@ internal fun SetupButton(
         )
         Text(
             text,
-            style = MaterialTheme.typography.labelLarge.copy(fontSize = if (height >= 56.dp) 17.sp else 16.sp),
+            modifier = if (variant == SetupButtonVariant.Secondary) Modifier.padding(horizontal = if (height == 36.dp) 14.dp else 20.dp) else Modifier,
+            style = MaterialTheme.typography.labelLarge.copy(fontSize = when (height) {
+                36.dp -> 14.sp
+                56.dp -> 17.sp
+                else -> 16.sp
+            }),
             color = if (enabled) foreground else MMColor.textDisabled,
             maxLines = 1,
         )

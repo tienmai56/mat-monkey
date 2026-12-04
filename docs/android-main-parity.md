@@ -1,5 +1,18 @@
 # Android synchronization with main
 
+## Account settings and Find me by number
+
+Compared with production iOS at `f64045c37d6ccdfa8b54b50c69c3828d0b26e3b6`. The Account entry is in `ProfileScreen.swift`, phone discovery and verification are in `RollCallScreen.swift`, and calendar choices are in `CalendarSyncSection.swift`.
+
+| User action | Android behavior |
+| --- | --- |
+| Turn on discovery without a confirmed number | Opens a compact sheet with a focused Mobile number field, a regional dialing hint, Send code, and a neutral Cancel. The switch stays off until confirmation succeeds. |
+| Enter a code or correct a number | Shows the destination and enables Confirm my number for six digits. A rejected code leaves the form open. Use a different number returns to the previous number and clears the code. |
+| Change a confirmed number | Shows the masked suffix and a secondary Change button. Cancel preserves the existing confirmation and discoverability. A confirmed member can switch discovery on or off immediately. |
+| Open Account controls | Both switches use the shared palette and white thumb. Email includes its mail icon and privacy hint. Enabled calendar choices use a grouped card. The delete confirmation presents Delete account and Cancel. |
+
+Android uses installed writable calendars and system permissions. Notification availability follows the build's Firebase configuration. Runtime evidence and remaining limits are in [Android sync verification](android-sync-verification.md#account-settings-verification).
+
 ## Retire the monkey extras announcement
 
 Source cutoff `2537d9a059537e03b89a0fdc32d5414b8afa87ed`; Android implementation `1b4fd34bff619ef45ab1781e9d4b241d6c7667c8`. The iOS parity audit traced `MatMindRoot` → production `MMAppShell` → `shouldAnnounceExtras` / `MonkeyExtrasSheet`. The Xcode production target includes these shared files. That source still schedules the promotion for a monkey with no accessories and has no release-expiry gate; this change intentionally retires the Android promotion under the owner's explicit instruction, rather than claiming that iOS already removed it.

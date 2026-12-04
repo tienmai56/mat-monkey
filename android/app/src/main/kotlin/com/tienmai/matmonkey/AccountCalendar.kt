@@ -17,8 +17,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.tienmai.matmonkey.design.MMColor
+import com.tienmai.matmonkey.design.MMRadius
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -147,28 +149,39 @@ internal class AccountCalendar(private val context: Context) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Add to my calendar", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            Switch(choosing, { on ->
+            AccountSwitch("Add to my calendar", choosing) { on ->
                 choosing = on
                 if (on && !access) request.launch(calendarPermissions)
                 if (!on) { target = -1; calendar.select(owner, -1); model.syncAccountCalendar(owner) }
-            }, modifier = Modifier.semantics { contentDescription = "Add to my calendar" })
+            }
         }
         AccountHint("Sessions you plan or join go on your calendar, and move when plans change.")
-        if (choosing && !access) {
-            AccountAction("Turn on in Settings", "calendar") {
-                model.app.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${model.app.packageName}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
-        } else if (choosing) {
-            if (calendars.isEmpty()) AccountHint("Add a writable calendar to this device, then try again.")
-            else calendars.forEach { (id, label) ->
-                AccountAction(label, if (target == id) "circle-check" else "circle") {
-                    target = id; calendar.select(owner, id); model.syncAccountCalendar(owner)
+        val note = status?.takeIf { it.first == owner }?.second.orEmpty()
+        if (choosing) {
+            Column(Modifier.fillMaxWidth().background(MMColor.paper2, RoundedCornerShape(MMRadius.radiusLg)).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (!access) {
+                    AccountHint("Calendar access is off for Mat Monkey, so your sessions can't be added.")
+                    AccountAction("Turn on in Settings", "calendar") {
+                        model.app.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${model.app.packageName}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                } else {
+                    if (calendars.isEmpty()) AccountHint("Add a writable calendar to this device, then try again.")
+                    for ((id, label) in calendars) {
+                        AccountAction(label, if (target == id) "circle-check" else "circle") {
+                            target = id; calendar.select(owner, id); model.syncAccountCalendar(owner)
+                        }
+                    }
+                }
+                if (access && target >= 0 && note.isNotBlank()) {
+                    HorizontalDivider(color = MMColor.ink200)
+                    AccountHint(note)
+                    if (note.contains("failed")) AccountAction("Try again", "calendar") { revision++ }
                 }
             }
-        }
-        status?.takeIf { it.first == owner && it.second.isNotBlank() && (target >= 0 || it.second.contains("failed") || !access) }?.let {
-            AccountHint(it.second)
-            if (it.second.contains("failed")) AccountAction("Try again", "calendar") { revision++ }
+        } else if (note.contains("failed") || !access && note.isNotBlank()) {
+            AccountHint(note)
+            if (note.contains("failed")) AccountAction("Try again", "calendar") { revision++ }
         }
     }
 }

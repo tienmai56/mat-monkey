@@ -407,6 +407,7 @@ fun MMMenuItem(
     singleLine: Boolean = true,
     rows: Int = 3,
     accessibilityLabel: String? = null,
+    leadingIcon: String? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(MMRadius.radiusMd)
@@ -432,6 +433,10 @@ fun MMMenuItem(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (singleLine) 0.dp else 14.dp),
                 verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
             ) {
+                if (leadingIcon != null) {
+                    MMIcon(leadingIcon, null, Modifier.size(18.dp), if (enabled) MMColor.textTertiary else MMColor.textDisabled)
+                    Spacer(Modifier.width(8.dp))
+                }
                 Box(Modifier.weight(1f), contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart) {
                     if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = MMColor.textTertiary)
                     field()

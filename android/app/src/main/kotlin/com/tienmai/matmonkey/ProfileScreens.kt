@@ -1,5 +1,9 @@
 package com.tienmai.matmonkey
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.Role
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -23,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -57,7 +62,6 @@ import java.util.UUID
     var stripes by rememberSaveable(owner) { mutableIntStateOf(me.number("stripes")) }
     var more by rememberSaveable(owner) { mutableStateOf(false) }
     var delete by rememberSaveable(owner) { mutableStateOf(false) }
-    var confirm by rememberSaveable(owner) { mutableStateOf("") }
     val effectiveName = name.trim().ifBlank { me.text("name") }
     val dirty = effectiveName != me.text("name") || gym.trim() != me.text("gym") || belt != me.text("belt") || stripes != me.number("stripes")
     suspend fun saveProfile(avatar: String?) {
@@ -111,7 +115,7 @@ import java.util.UUID
             context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Export local training"))
         } }
         AccountNotifications()
-        AccountAction("Delete account", "trash-2", !busy) { confirm = ""; delete = true }
+        AccountAction("Delete account", "trash-2", !busy) { delete = true }
         AccountAction("Sign out", "log-out", !busy) { model.run {
             if (dirty) saveProfile(me.text("avatar_key").ifBlank { null })
             if (model.owner.value == owner) model.signOutSession()
@@ -131,13 +135,12 @@ import java.util.UUID
     if (delete) MMSheet(onDismissRequest = { if (!busy) delete = false }, dismissEnabled = !busy) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 34.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             MMDialogHeader(
-                title = "Delete your account?",
-                description = "This permanently deletes your cloud account, shared training data and media. Local training archives stay on this device. Type DELETE to continue.",
+                title = "Delete account?",
+                description = "Your cloud account and shared training data will be deleted. This cannot be undone.",
                 onClose = { if (!busy) delete = false },
             )
-            MMInput(confirm, { confirm = it }, "Type DELETE")
-            MMDialogAction("Delete account", { model.deleteAccount { delete = false } }, Modifier.fillMaxWidth(), MMDialogActionStyle.Danger, confirm == "DELETE" && !busy)
-            MMDialogAction("Keep account", { delete = false }, Modifier.fillMaxWidth(), enabled = !busy)
+            MMDialogAction("Delete account", { model.deleteAccount { delete = false } }, Modifier.fillMaxWidth(), MMDialogActionStyle.Danger, !busy, iconLeft = "trash-2")
+            MMDialogAction("Cancel", { delete = false }, Modifier.fillMaxWidth(), enabled = !busy)
         }
     }
 }
@@ -177,10 +180,16 @@ import java.util.UUID
     AccountField("Name") { MMFormInput(name, onName, "", enabled = !busy, accessibilityLabel = "Name") }
     AccountField("Username") { MMFormInput(username, onUsername, "hippo", enabled = !busy, accessibilityLabel = "Username") }
     AccountHint("Use 3–40 letters, numbers or underscores. Friends can tag you with @username.")
-    MMButton("Save username", saveUsername, enabled = !busy && username != me.text("username") && Regex("[A-Za-z0-9_]{3,40}").matches(username), primary = false)
+    SetupButton("Save username", saveUsername, variant = SetupButtonVariant.Secondary,
+        enabled = !busy && username != me.text("username") && Regex("[A-Za-z0-9_]{3,40}").matches(username))
     AccountField("Home gym") { GymSearchField(gym, onGym, knownGyms, "Search for your academy", formStyle = true, enabled = !busy) }
-    AccountField("Email") { MMFormInput(email, {}, "", enabled = false, accessibilityLabel = "Email") }
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { MMIcon("lock", null, Modifier.size(14.dp)); AccountHint("Private. Only you can see this.") }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        AccountField("Email") { MMFormInput(email, {}, "", enabled = false, accessibilityLabel = "Email", leadingIcon = "mail") }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            MMIcon("lock", null, Modifier.size(14.dp), MMColor.textTertiary)
+            AccountHint("Private. Only you can see this.")
+        }
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         AccountSelect("Belt", belt, (listOf("white", "blue", "purple", "brown", "black") + belt).distinct(), Modifier.weight(1f), !busy, onBelt)
         AccountSelect("Stripes", stripes.toString(), (0..4).map(Int::toString), Modifier.width(110.dp), !busy) { onStripes(it.toInt()) }
@@ -188,7 +197,7 @@ import java.util.UUID
 }
 
 @Composable internal fun AccountModal(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    MMSheet(onDismissRequest = onClose, skipPartiallyExpanded = true) {
+    MMSheet(onDismissRequest = onClose, modifier = Modifier.statusBarsPadding(), skipPartiallyExpanded = true) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             MMDialogHeader("Account", onClose = onClose)
             content()
@@ -207,11 +216,25 @@ import java.util.UUID
     Text(text, style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
 }
 
+@Composable internal fun AccountSwitch(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    val offset by animateDpAsState(if (checked) 20.dp else 0.dp, label = "Switch thumb")
+    Box(
+        Modifier.size(52.dp, 48.dp).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(52.dp, 32.dp).background(if (checked) MMColor.accent else MMColor.controlOff, CircleShape).padding(3.dp)) {
+            Box(Modifier.offset { IntOffset(offset.roundToPx(), 0) }.size(26.dp).shadow(2.dp, CircleShape).background(MMColor.white, CircleShape))
+        }
+    }
+}
+
 @Composable internal fun AccountAction(label: String, icon: String, enabled: Boolean = true, action: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = action),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        MMIcon(icon, null, Modifier.size(18.dp))
-        Text(label, style = MaterialTheme.typography.titleSmall, color = if (enabled) MMColor.textPrimary else MMColor.textDisabled)
+        val color = if (enabled) MMColor.textPrimary else MMColor.textDisabled
+        MMIcon(icon, null, Modifier.size(18.dp), color)
+        Text(label, style = MaterialTheme.typography.titleSmall, color = color)
     }
 }
 

@@ -111,6 +111,20 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Optional on legacy/offline backends. */ }
     }
+    private fun requireDiscoveryOwner(expected: String) {
+        if (owner.value != expected || repository.backend.identity != expected) throw CancellationException("Account changed")
+    }
+    suspend fun sendDiscoveryCode(expected: String, phone: String) {
+        requireDiscoveryOwner(expected)
+        repository.backend.sendPhoneCode(phone)
+        requireDiscoveryOwner(expected)
+    }
+    suspend fun verifyDiscoveryNumber(expected: String, phone: String, code: String) {
+        requireDiscoveryOwner(expected)
+        val status = repository.backend.confirmPhoneDiscovery(phone, code, expected)
+        requireDiscoveryOwner(expected)
+        contactDiscovery.value = status
+    }
     suspend fun loadContactDiscovery(force: Boolean = false) {
         val uid = owner.value ?: return
         if (contactDiscoveryLoaded.value && !force) return

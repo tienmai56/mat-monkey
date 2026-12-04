@@ -33,6 +33,23 @@ class ParityFixtureActivity : ComponentActivity() {
                     androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MMColor.bgApp) {
                     val fixture = intent.getStringExtra("fixture")
                     when (fixture) {
+                        "account-discovery" -> {
+                            var confirmed by remember { mutableStateOf(false) }
+                            var discoverable by remember { mutableStateOf(false) }
+                            AccountModal(onClose = {}) {
+                                AccountDiscoverySection(
+                                    jsonObject("phone_confirmed" to confirmed, "discoverable" to discoverable, "phone_hint" to "2671"),
+                                    busy = false, toggle = { discoverable = it },
+                                    sendCode = { check(it == "+14155552671") },
+                                    confirmNumber = { _, code ->
+                                        if (code != "123456") throw com.tienmai.matmonkey.network.CloudError("That code didn't work. Try again.")
+                                        confirmed = true
+                                        discoverable = true
+                                    },
+                                    onConfirmed = {},
+                                )
+                            }
+                        }
                         "retired-extras" -> {
                             val model = viewModel<MatMonkeyViewModel> { MatMonkeyViewModel(application as MatMonkeyApplication) }
                             val announcement by model.announcement.collectAsState()

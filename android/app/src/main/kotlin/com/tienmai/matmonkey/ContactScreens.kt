@@ -15,8 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -160,61 +159,60 @@ internal suspend fun readRollCallContacts(context: Context): List<RollCallContac
     }
 }
 
-@Composable fun ContactDiscoverySetting(model: MatMonkeyViewModel, prompt: Boolean = false) {
-    val owner by model.owner.collectAsStateWithLifecycle()
-    val sharedState by model.contactDiscovery.collectAsStateWithLifecycle()
-    var state by remember(owner) { mutableStateOf<JsonObject?>(sharedState) }
-    var phone by rememberSaveable { mutableStateOf("") }
-    var code by rememberSaveable { mutableStateOf("") }
-    var sent by rememberSaveable { mutableStateOf(false) }
-    var editing by rememberSaveable { mutableStateOf(false) }
-    var unavailable by remember(owner) { mutableStateOf(false) }
-    LaunchedEffect(owner) { model.loadContactDiscovery(force = true); state = model.contactDiscovery.value; unavailable = model.contactDiscovery.value == null }
-    LaunchedEffect(sharedState) { if (sharedState != null) { state = sharedState; unavailable = false } }
-    LaunchedEffect(state, prompt) { if (prompt && state?.flag("phone_confirmed") == false) editing = true }
-    var privacy by rememberSaveable(owner) { mutableStateOf(false) }
+@Composable fun ContactDiscoverySetting(model: MatMonkeyViewModel) {
+    val owner = model.owner.collectAsStateWithLifecycle().value ?: return
+    val state by model.contactDiscovery.collectAsStateWithLifecycle()
+    val loaded by model.contactDiscoveryLoaded.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth()) {
-            Text("Find me by number", Modifier.align(androidx.compose.ui.Alignment.CenterVertically), style = MaterialTheme.typography.titleSmall)
-            IconButton({ privacy = true }) { MMIcon("info", "About number discovery", Modifier.size(16.dp)) }
-            Spacer(Modifier.weight(1f))
-            Switch(state?.flag("discoverable") == true, { enabled ->
-                if (enabled && state?.flag("phone_confirmed") != true) editing = true
-                else model.run {
-                    val uid = owner ?: return@run
-                    state = model.repository.backend.rpc("set_contact_discovery", jsonObject("enabled" to enabled), uid).jsonObject
-                    if (model.owner.value == uid) model.contactDiscovery.value = state
+    key(owner) {
+        LaunchedEffect(owner) { if (state == null) model.loadContactDiscovery(force = true) }
+        AccountDiscoverySection(state, busy,
+            toggle = { enabled -> model.run {
+                val updated = model.repository.backend.rpc("set_contact_discovery", jsonObject("enabled" to enabled), owner).jsonObject
+                if (model.owner.value == owner) {
+                    model.contactDiscovery.value = updated
+                    model.message.value = if (enabled) "Teammates can find you by number" else "You're out of contact suggestions"
                 }
-            }, enabled = !busy && !unavailable && state != null, modifier = Modifier.semantics { contentDescription = "Find me by number" })
+            } },
+            sendCode = { model.sendDiscoveryCode(owner, it) },
+            confirmNumber = { phone, code -> model.verifyDiscoveryNumber(owner, phone, code) },
+            onConfirmed = { model.message.value = "Number confirmed. Teammates can find you" },
+        )
+        if (loaded && state == null) {
+            AccountHint("Couldn't load number discovery.")
+            AccountAction("Try again", "repeat-2", !busy) { model.run { model.loadContactDiscovery(force = true) } }
+        }
+    }
+}
+
+@Composable internal fun AccountDiscoverySection(
+    state: JsonObject?, busy: Boolean, toggle: (Boolean) -> Unit, sendCode: suspend (String) -> Unit,
+    confirmNumber: suspend (String, String) -> Unit, onConfirmed: () -> Unit,
+) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var privacy by rememberSaveable { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text("Find me by number", Modifier.weight(1f).clearAndSetSemantics {}, style = MaterialTheme.typography.titleSmall)
+            IconButton({ privacy = true }) { MMIcon("info", "About finding you by number", Modifier.size(16.dp)) }
+            AccountSwitch("Find me by number", state?.flag("discoverable") == true, enabled = !busy && state != null) { enabled ->
+                if (enabled && state?.flag("phone_confirmed") != true) editing = true else toggle(enabled)
+            }
         }
         AccountHint("Teammates with your number can see you in suggestions. Your number stays private.")
-        if (state?.flag("phone_confirmed") == true && !editing) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            MMIcon("circle-check", null, Modifier.size(16.dp), MMColor.mint700)
-            Text("Number ending ${state?.text("phone_hint")}", Modifier.weight(1f).padding(start = 6.dp))
-            TextButton({ editing = true }, enabled = !busy) { Text("Change") }
-        }
-        if (unavailable) Text("Contact matching isn't available on this backend yet.", style = MaterialTheme.typography.bodySmall)
-        if (editing) {
-            TextButton({ editing = false; phone = ""; code = ""; sent = false }, enabled = !busy) { Text("Cancel") }
-            MMInput(phone, { phone = it }, "Phone number, including country code")
-            MMButton(if (sent) "Resend code" else "Send code", { model.run {
-                require(Regex("\\+[1-9][0-9]{6,14}").matches(phone)) { "Use a full international number, such as +14155552671." }
-                model.repository.backend.sendPhoneCode(phone); sent = true
-            } }, primary = false)
-            if (sent) {
-                MMInput(code, { code = it }, "SMS verification code")
-                MMButton("Confirm & let partners find me", { model.run {
-                    val uid = owner ?: return@run
-                    model.repository.backend.confirmPhoneCode(phone, code)
-                    state = model.repository.backend.rpc("set_contact_discovery", jsonObject("enabled" to true), uid).jsonObject
-                    if (model.owner.value != uid) return@run
-                    model.contactDiscovery.value = state; model.answerAnnouncement("phone")
-                    editing = false; phone = ""; code = ""
-                } }, enabled = code.length >= 6)
+        if (state?.flag("phone_confirmed") == true) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            MMIcon("circle-check", null, Modifier.size(14.dp), MMColor.mint700)
+            Text("Number ending ${state.text("phone_hint")}", Modifier.weight(1f).padding(start = 6.dp),
+                style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+            Box(Modifier.heightIn(min = 48.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                SetupButton("Change", { editing = true }, variant = SetupButtonVariant.Secondary, height = 36.dp, enabled = !busy)
             }
         }
     }
+    if (editing) PhoneDiscoverySheet(
+        onLater = { editing = false }, sendCode = sendCode, confirmNumber = confirmNumber,
+        onDone = { editing = false; onConfirmed() }, account = true,
+    )
     if (privacy) MMSheet(onDismissRequest = { privacy = false }) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 34.dp),
