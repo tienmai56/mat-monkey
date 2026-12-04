@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
@@ -75,8 +76,15 @@ import java.time.format.DateTimeFormatter
                                 .clickable(enabled = !removing) { onRemove(logs.maxBy { it.text("logged_at") }.id) },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Surface(Modifier.size(24.dp), shape = CircleShape, color = if (removing) MMColor.ink500 else MMColor.ink900) {
-                                Box(contentAlignment = Alignment.Center) { Text(logs.size.toString(), color = MMColor.paper, style = MaterialTheme.typography.labelSmall) }
+                            Surface(Modifier.height(24.dp).widthIn(min = 24.dp), shape = CircleShape, color = if (removing) MMColor.ink500 else MMColor.ink900) {
+                                Box(Modifier.padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = if (logs.size > 1) "x${logs.size}" else "1",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                         if (planned) MMIcon("calendar", null, Modifier.size(12.dp).align(Alignment.BottomEnd), tint = MMColor.paper)

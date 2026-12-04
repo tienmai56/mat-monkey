@@ -2085,7 +2085,7 @@ struct TrainingWeekCard: View {
                     .mmFont(.display, 16)
                     .fixedSize(horizontal: false, vertical: true)
                 Group {
-                    if count > 1 { Text("×\(count)").mmFont(.body, 10, .bold).padding(.horizontal, 4).background(.white, in: Capsule()).foregroundStyle(MMColor.accent) }
+                    if count > 1 { TrainingCountBadge(count: count) }
                     else if trained { MMIcon("check", size: 12, color: .white) }
                     else if planned { MMIcon("calendar", size: 12, color: MMColor.textTertiary) }
                     else { Circle().fill(today ? MMColor.accent : .clear).frame(width: 4, height: 4) }
@@ -2291,14 +2291,14 @@ struct TrainingCountBadge: View {
     let count: Int
 
     var body: some View {
-        Text("×\(count)")
-            .mmFont(.body, 9, .bold, lineHeight: 1)
-            .foregroundStyle(MMColor.ink900)
+        Text("x\(count)")
+            .mmFont(.body, 11, .bold, lineHeight: 1)
+            .foregroundStyle(.white)
             .lineLimit(1).minimumScaleFactor(0.5)
             .contentTransition(.numericText())
-            .frame(width: 18, height: 18)
-            .background(MMColor.paper, in: Circle())
-            .background { Circle().fill(MMColor.ink900).padding(-2) }
+            .padding(.horizontal, 3)
+            .frame(minWidth: 18, minHeight: 18)
+            .background(MMColor.ink900, in: Capsule())
     }
 }
 
