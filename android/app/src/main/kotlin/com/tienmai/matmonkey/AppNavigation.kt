@@ -44,7 +44,7 @@ import java.time.ZoneId
 @Serializable data class GoalDetail(val id: String)
 @Serializable data object Notifications
 @Serializable data object BlockedPeople
-@Serializable data object EditMonkey
+@Serializable data class EditMonkey(val startsOnExtras: Boolean = false)
 @Serializable data class OpenMatDetail(val id: String)
 @Serializable data object OpenMats
 @Serializable data class OpenMatForm(val id: String? = null)
@@ -174,8 +174,29 @@ import java.time.ZoneId
         composable<OpenMats> { OpenMatsBoardScreen(model, owner, nav) }
         composable<OpenMatForm> { entry -> OpenMatEditor(model, owner, entry.toRoute<OpenMatForm>().id, nav) }
         composable<OpenMatReview> { OpenMatReviewScreen(model, nav) }
-        composable<EditMonkey> { ProfileEditor(model, snapshot, { nav.popBackStack() }, monkeyOnly = true) }
-        composable<EditProfile> { ProfileEditor(model, snapshot, onDone = { nav.popBackStack() }) }
+        composable<EditMonkey> { entry ->
+            val person = snapshot.person(owner) ?: return@composable
+            val busy by model.busy.collectAsStateWithLifecycle()
+            MonkeyEditScreen(person.text("name"), person.text("monkey"), person.text("monkey_extras"),
+                entry.toRoute<EditMonkey>().startsOnExtras, busy, onCancel = { nav.popBackStack() }) { monkey, extras ->
+                model.run {
+                    require(model.owner.value == owner) { "Sign-in changed. Try again." }
+                    model.command("set_monkey", jsonObject("monkey" to monkey, "extras" to extras))
+                    if (model.owner.value == owner) {
+                        model.answerAnnouncement("monkey")
+                        model.answerAnnouncement("extras")
+                        model.message.value = "Fresh monkey on the mat"
+                        nav.popBackStack()
+                    }
+                }
+            }
+        }
+        // Older saved navigation stacks can still point at the profile editor.
+        composable<EditProfile> {
+            AccountSheet(model, snapshot, owner, dismiss = { nav.popBackStack() },
+                editMonkey = { nav.navigate(EditMonkey()) }, review = { nav.navigate(OpenMatReview) },
+                blocked = { nav.navigate(BlockedPeople) })
+        }
         composable<MonthReviewStory> { entry ->
             val key = entry.toRoute<MonthReviewStory>().period
             val period = MonthReviewPeriod.parse(key, ZoneId.systemDefault())
@@ -293,7 +314,7 @@ import java.time.ZoneId
             when (tab) {
                 0 -> {
                     ActivityFeedScreen(model, snapshot, owner, jobs, nav)
-                    AnnouncementSheet(model) { nav.navigate(EditProfile) }
+                    AnnouncementSheet(model) { extras -> nav.navigate(EditMonkey(startsOnExtras = extras)) }
                 }
                 1 -> TrainingScreen(model, snapshot, owner, nav)
                 2 -> GoalsScreen(model, snapshot, owner, nav)

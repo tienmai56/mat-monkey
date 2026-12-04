@@ -30,7 +30,7 @@ import com.tienmai.matmonkey.model.*
 import java.time.*
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun AnnouncementSheet(model: MatMonkeyViewModel, editMonkey: () -> Unit) {
+@Composable fun AnnouncementSheet(model: MatMonkeyViewModel, editMonkey: (startsOnExtras: Boolean) -> Unit) {
     val kind by model.announcement.collectAsStateWithLifecycle()
     val snapshot by model.snapshot.collectAsStateWithLifecycle()
     val owner by model.owner.collectAsStateWithLifecycle()
@@ -54,7 +54,7 @@ import java.time.*
                         })
                         MMButton(if (current == "monkey") "Build my monkey" else "Try on extras", {
                             model.answerAnnouncement(current)
-                            editMonkey()
+                            editMonkey(current == "extras")
                         }, Modifier.fillMaxWidth())
                         MMButton("Maybe later", { model.answerAnnouncement(current) }, Modifier.fillMaxWidth(), primary = false)
                     }

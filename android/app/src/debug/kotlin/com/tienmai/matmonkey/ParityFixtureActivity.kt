@@ -76,6 +76,23 @@ class ParityFixtureActivity : ComponentActivity() {
                         }
                         "welcome" -> WelcomeContent(busy = false, onContinue = {})
                         "widget-prompt" -> WidgetIntroduction(onDone = {})
+                        "monkey-editor" -> {
+                            var editing by remember { mutableStateOf(false) }
+                            var extrasFirst by remember { mutableStateOf(false) }
+                            var code by remember { mutableStateOf("tapped.sky-700.clean") }
+                            var extras by remember { mutableStateOf("none.shades.none") }
+                            if (editing) MonkeyEditScreen("Sam", code, extras, extrasFirst, false,
+                                onCancel = { editing = false }) { monkey, gear ->
+                                code = monkey
+                                extras = gear
+                                editing = false
+                            } else Column {
+                                MemberName(jsonObject("name" to "Sam", "monkey" to code, "monkey_extras" to extras),
+                                    editMonkey = { extrasFirst = false; editing = true })
+                                MMButton("Try on extras", { extrasFirst = true; editing = true })
+                                Text("Saved $code / ${extras.ifEmpty { "bare" }}")
+                            }
+                        }
                         "profile-setup" -> ProfileSetupParityFixture()
                         "activity-empty" -> ActivityMemoryEmptyState(false, {}, {}, {})
                         "training-empty" -> EmptyTabFixture("Training", 1) {

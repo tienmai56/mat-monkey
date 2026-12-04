@@ -61,7 +61,7 @@ fun StatsScreen(
 ) {
     var accountOpen by rememberSaveable(owner) { mutableStateOf(false) }
     if (accountOpen) AccountSheet(model, snapshot, owner, dismiss = { accountOpen = false },
-        editMonkey = { nav.navigate(EditMonkey) }, review = { nav.navigate(OpenMatReview) },
+        editMonkey = { nav.navigate(EditMonkey()) }, review = { nav.navigate(OpenMatReview) },
         blocked = { nav.navigate(BlockedPeople) })
     ScreenContent(
         title = "Stats",
@@ -74,7 +74,7 @@ fun StatsScreen(
         StatsProfileHeader(
             snapshot = snapshot,
             owner = owner,
-            onEditMonkey = { nav.navigate(EditMonkey) },
+            onEditMonkey = { nav.navigate(EditMonkey()) },
             onFriends = { nav.navigate(Friends) },
         )
         MMSectionTabs(
