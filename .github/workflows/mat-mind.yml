@@ -186,6 +186,10 @@ jobs:
         env:
           PGPASSWORD: local-test-password
         run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f supabase/tests/delete_completed_session.sql
+      - name: Preserve retired training history
+        env:
+          PGPASSWORD: local-test-password
+        run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f supabase/tests/retired_training_history.sql
       - name: Validate decline notes and organizer-only access
         env:
           PGPASSWORD: local-test-password

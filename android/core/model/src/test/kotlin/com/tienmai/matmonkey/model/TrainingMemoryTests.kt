@@ -27,9 +27,10 @@ class TrainingMemoryTests {
         }
         assertNull(s.copy(shared_session_ids = listOf("training"), posts = emptyList()).action())
     }
-    @Test fun checkedInGuestSharesTheirOwnPhotoEvenAfterHostPublishes() {
-        val s = snapshot(host = "host").copy(shared_session_ids = listOf("training"))
+    @Test fun guestSharingPromptEndsWhenSessionIsPublishedOrTheirPhotoIsSaved() {
+        val s = snapshot(host = "host")
         assertEquals(TrainingMemoryAction.ParticipantPhoto, s.action())
+        assertNull(s.copy(shared_session_ids = listOf("training")).action())
         val photo = jsonObject("session_id" to "training", "owner" to "me", "session_photo" to true, "state" to "ready")
         assertNull(s.copy(media = listOf(photo)).action())
         assertEquals(TrainingMemoryAction.ParticipantPhoto, s.copy(media = listOf(JsonObject(photo + ("owner" to JsonPrimitive("other"))))).action())
@@ -45,5 +46,51 @@ class TrainingMemoryTests {
         assertNull(snapshot(status = "planned", start = now.plusSeconds(60)).action())
         assertNull(snapshot(status = "cancelled").action())
         assertNull(SocialSnapshot().action())
+    }
+
+    private fun SocialSnapshot.withHabitTracking() = copy(
+        private_reflections_available = true, bad_habits = emptyList(), private_reflections = emptyList(), bad_habit_check_ins = emptyList(),
+    )
+    @Test fun sharingAndHabitCheckInResolveIndependently() {
+        val s = snapshot().withHabitTracking()
+        assertTrue(s.canCheckInTraining("training", "me", now))
+        val shared = s.copy(shared_session_ids = listOf("training"))
+        assertNull(shared.action())
+        assertTrue(shared.canCheckInTraining("training", "me", now))
+        val checked = s.copy(
+            private_reflections = listOf(jsonObject("id" to "reflection", "session_id" to "training")),
+            bad_habit_check_ins = listOf(jsonObject("id" to "check", "session_id" to "training", "habit_id" to "habit", "outcome" to "caught_myself")),
+        )
+        assertFalse(checked.canCheckInTraining("training", "me", now))
+        assertEquals(TrainingMemoryAction.Publish, checked.action())
+    }
+    @Test fun noteOnlyAndLegacyUntrackedEntriesStillNeedHabitCheckIn() {
+        val s = snapshot().withHabitTracking().copy(private_reflections = listOf(jsonObject("session_id" to "training", "note" to "Private note")))
+        assertTrue(s.canCheckInTraining("training", "me", now))
+        val untracked = s.copy(bad_habit_check_ins = listOf(jsonObject("session_id" to "training", "habit_id" to "habit", "outcome" to "didnt_come_up")))
+        assertTrue(untracked.canCheckInTraining("training", "me", now))
+    }
+    @Test fun habitCheckInRequiresCurrentAttendanceAndFeatureSupport() {
+        assertFalse(snapshot().canCheckInTraining("training", "me", now))
+        assertFalse(snapshot(attended = false).withHabitTracking().canCheckInTraining("training", "me", now))
+        assertFalse(snapshot(rsvp = "invited").withHabitTracking().canCheckInTraining("training", "me", now))
+        assertFalse(snapshot(status = "planned", start = now.plusSeconds(60)).withHabitTracking().canCheckInTraining("training", "me", now))
+    }
+    @Test fun retirementAt72HoursOnlyHidesCardsAndPreservesRhythm() {
+        val s = snapshot(start = now.minusSeconds(3 * 86_400L)).withHabitTracking()
+        assertTrue(s.isRetiredTrainingCard("training", now))
+        assertFalse(s.isRetiredTrainingCard("training", now.minusSeconds(1)))
+        assertNotNull(s.session("training"))
+        assertEquals(1, s.sessions.size)
+        assertFalse(s.copy(shared_session_ids = listOf("training")).isRetiredTrainingCard("training", now))
+        val tracked = s.copy(
+            private_reflections = listOf(jsonObject("session_id" to "training")),
+            bad_habit_check_ins = listOf(jsonObject("session_id" to "training", "habit_id" to "habit", "outcome" to "did_again")),
+        )
+        assertFalse(tracked.isRetiredTrainingCard("training", now))
+        assertTrue(s.copy(private_reflections = listOf(jsonObject("session_id" to "training", "note" to "Note only"))).isRetiredTrainingCard("training", now))
+        val rhythm = s.copy(rhythm_sessions = listOf(JsonObject(s.sessions.single() + ("session_participants" to kotlinx.serialization.json.JsonArray(s.participants)))))
+        assertTrue(rhythm.isRetiredTrainingCard("training", now))
+        assertTrue(rhythm.trainedDays("me", java.time.ZoneOffset.UTC, now).isNotEmpty())
     }
 }

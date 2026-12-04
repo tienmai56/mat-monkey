@@ -24,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -70,6 +71,31 @@ private fun sessionTicketHue(session: JsonObject, snapshot: SocialSnapshot, owne
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun SessionCardActions(title: String, share: (() -> Unit)?, checkIn: (() -> Unit)?, enabled: Boolean) {
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+    ) {
+        if (share != null) SessionCardAction("Share a memory", "Share a memory from $title", MMColor.coral100, MMColor.coral700, enabled, share)
+        if (checkIn != null) SessionCardAction("Check in", "Check in on bad habits for $title", MMColor.paper2, MMColor.textSecondary, enabled, checkIn)
+    }
+}
+
+/** A badge-sized visible pill with a full touch target around it. */
+@Composable private fun SessionCardAction(title: String, label: String, background: Color, foreground: Color, enabled: Boolean, action: () -> Unit) {
+    Box(
+        Modifier.heightIn(min = MMSpacing.tapTarget)
+            .clickable(enabled = enabled, role = Role.Button, onClick = action)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.heightIn(min = 24.dp).background(background, CircleShape).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+            Text(title, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold), color = foreground.copy(alpha = if (enabled) 1f else .5f))
+        }
+    }
+}
+
 @Composable fun SessionTicket(
     session: JsonObject,
     snapshot: SocialSnapshot,
@@ -79,6 +105,7 @@ private fun sessionTicketHue(session: JsonObject, snapshot: SocialSnapshot, owne
     completionStatus: String? = null,
     onComplete: (() -> Unit)? = null,
     onShareMemory: (() -> Unit)? = null,
+    onCheckIn: (() -> Unit)? = null,
     actionsEnabled: Boolean = true,
     onClick: (() -> Unit)? = null,
 ) {
@@ -159,7 +186,7 @@ private fun sessionTicketHue(session: JsonObject, snapshot: SocialSnapshot, owne
                         SessionTicketAvatars(avatarIDs, snapshot, organizerID, organizerName)
                         Spacer(Modifier.weight(1f))
                         when {
-                            completionStatus != null -> SessionStatusPill(completionStatus.lowercase())
+                            completionStatus != null -> Unit
                             onComplete != null -> Button(
                                 onClick = onComplete,
                                 enabled = actionsEnabled,
@@ -176,16 +203,8 @@ private fun sessionTicketHue(session: JsonObject, snapshot: SocialSnapshot, owne
                             )
                         }
                     }
-                    if (onShareMemory != null) {
-                        Button(
-                            onClick = onShareMemory,
-                            enabled = actionsEnabled,
-                            modifier = Modifier.align(Alignment.End).heightIn(min = MMSpacing.tapTarget)
-                                .semantics { contentDescription = "Share a memory from ${session.text("title")}" },
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = MMColor.accent, contentColor = MMColor.white),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        ) { Text("Share a memory", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)) }
+                    if (onShareMemory != null || onCheckIn != null) {
+                        SessionCardActions(session.text("title"), onShareMemory, onCheckIn, actionsEnabled)
                     }
                 }
             }
@@ -239,7 +258,8 @@ private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, or
             session.text("status") != "cancelled" && participant?.text("rsvp") != "declined" && participant?.text("rsvp") != "invited" &&
                 if (past) session.text("status") == "completed" || (session.instant("starts_at")?.isBefore(Instant.now()) == true)
                 else session.text("status") == "planned" && session.instant("starts_at")?.isBefore(Instant.now()) != true
-        }.sortedBy { it.text("starts_at") }.let { if (past) it.reversed() else it }
+        }.filter { !past || !snapshot.isRetiredTrainingCard(it.id) }
+            .sortedBy { it.text("starts_at") }.let { if (past) it.reversed() else it }
         if (mine.isEmpty()) {
             if (past) {
                 MMIllustratedEmptyState(
@@ -279,6 +299,7 @@ private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, or
             val canComplete = past && session.text("organizer") == owner && ownerRow?.text("rsvp") == "going" &&
                 ownerRow?.flag("attended") != true && completionStatus == null
             val memoryAction = if (past) snapshot.trainingMemoryAction(session.id, owner) else null
+            val canCheckIn = past && snapshot.canCheckInTraining(session.id, owner)
             Box(Modifier.padding(horizontal = MMSpacing.gutterScreen)) {
                 SessionTicket(
                     session,
@@ -297,6 +318,7 @@ private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, or
                         if (action == TrainingMemoryAction.Publish) nav.navigate(Complete(session.id))
                         else nav.navigate(ParticipantMemory(session.id))
                     } },
+                    onCheckIn = if (canCheckIn) ({ nav.navigate(PrivateReflectionRoute(session.id)) }) else null,
                 ) { nav.navigate(TrainingDetail(session.id)) }
                 if (showsMenu) {
                     var menu by remember(session.id) { mutableStateOf(false) }
