@@ -78,6 +78,8 @@ private fun sessionTicketHue(session: JsonObject, snapshot: SocialSnapshot, owne
     big: Boolean = false,
     completionStatus: String? = null,
     onComplete: (() -> Unit)? = null,
+    onShareMemory: (() -> Unit)? = null,
+    actionsEnabled: Boolean = true,
     onClick: (() -> Unit)? = null,
 ) {
     val date = session.instant("starts_at")?.atZone(ZoneId.systemDefault())
@@ -160,6 +162,7 @@ private fun sessionTicketHue(session: JsonObject, snapshot: SocialSnapshot, owne
                             completionStatus != null -> SessionStatusPill(completionStatus.lowercase())
                             onComplete != null -> Button(
                                 onClick = onComplete,
+                                enabled = actionsEnabled,
                                 modifier = Modifier.heightIn(min = 36.dp),
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(containerColor = MMColor.accent, contentColor = MMColor.white),
@@ -172,6 +175,17 @@ private fun sessionTicketHue(session: JsonObject, snapshot: SocialSnapshot, owne
                                 maxLines = 1,
                             )
                         }
+                    }
+                    if (onShareMemory != null) {
+                        Button(
+                            onClick = onShareMemory,
+                            enabled = actionsEnabled,
+                            modifier = Modifier.align(Alignment.End).heightIn(min = MMSpacing.tapTarget)
+                                .semantics { contentDescription = "Share a memory from ${session.text("title")}" },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = MMColor.accent, contentColor = MMColor.white),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        ) { Text("Share a memory", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)) }
                     }
                 }
             }
@@ -264,6 +278,7 @@ private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, or
             val completionStatus = if (past && (session.text("status") == "completed" || ownerRow?.flag("attended") == true || session.id in snapshot.shared_session_ids.orEmpty())) "Completed" else null
             val canComplete = past && session.text("organizer") == owner && ownerRow?.text("rsvp") == "going" &&
                 ownerRow?.flag("attended") != true && completionStatus == null
+            val memoryAction = if (past) snapshot.trainingMemoryAction(session.id, owner) else null
             Box(Modifier.padding(horizontal = MMSpacing.gutterScreen)) {
                 SessionTicket(
                     session,
@@ -271,12 +286,17 @@ private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, or
                     owner = owner,
                     reserveMenuSpace = showsMenu,
                     completionStatus = completionStatus,
+                    actionsEnabled = !busy,
                     onComplete = if (canComplete) ({
                         model.run(onSuccess = {
                             if (model.snapshot.value?.canReflect(owner, session.id) == true) nav.navigate(PrivateReflectionRoute(session.id, true))
                             else nav.navigate(Complete(session.id))
                         }) { check(model.completeTrainingSession(session.id)) { "Couldn’t mark training done. Try again." } }
                     }) else null,
+                    onShareMemory = memoryAction?.let { action -> {
+                        if (action == TrainingMemoryAction.Publish) nav.navigate(Complete(session.id))
+                        else nav.navigate(ParticipantMemory(session.id))
+                    } },
                 ) { nav.navigate(TrainingDetail(session.id)) }
                 if (showsMenu) {
                     var menu by remember(session.id) { mutableStateOf(false) }

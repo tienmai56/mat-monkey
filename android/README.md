@@ -1,5 +1,7 @@
 # Mat Monkey for Android
 
+Past training cards keep **Completed** and show **Share a memory** until the host publishes or an eligible checked-in guest contributes their own photo. Hosts open the existing session composer; guests open their photo editor directly, with existing draft and retry handling. Posting hides the CTA without changing the Completed tag. No backend changes; requires a new Android build. `TrainingMemoryTests` covers publication, saved unpublished media, guest contributions, attendance, permissions and feed pagination.
+
 Native Kotlin / Jetpack Compose client alongside the existing iOS app. Android 10+ (API 29), target/compile API 36, JDK 21. Staging builds load the checked-in public Supabase URL, publishable key, Google Web client ID and privacy URL from `config/staging.properties.example`. Hosted provider settings and Android OAuth registration still need device verification. The repository contains no service-role keys, sample users or fake network actions.
 
 ## Run
