@@ -17,8 +17,15 @@ xcodebuild -scheme IntentionalTrainingNotes -destination 'platform=iOS Simulator
 
 - The complete quick-log UI is available in **QuickTrainingLogMock** without sign-in or network writes.
 - Live quick logging enables when all feature snapshot fields are present; the deployed snapshot provides them. Refresh or restart the regular app to fetch the new snapshot.
-- Training cards show the smaller right-aligned **Complete & Share** or **Completed**, with avatars and no going-count label. These styling changes use the current backend and existing composer.
+- Training cards show the smaller right-aligned **Complete & Share** or **Completed**, with avatars and no going-count label. Completed, unshared training also offers **Share a memory**, using the current backend and existing composers.
 - Run `sh scripts/test-database.sh` on the disposable local PostgreSQL container to validate the full chain, baseline authorization, quick logs, completion/Undo, photo saving after completion and username concurrency.
+
+## Past training memory CTA checks
+
+- In **QuickTrainingLogMock → Host plan → Training → Past**, the privately completed session keeps **Completed** and offers **Share a memory**. The published session keeps **Completed** without a CTA; the open past plan still uses **Complete & Share**.
+- Tap **Share a memory**: open that session's existing composer directly. Close without publishing: Completed and the CTA remain. Saved but unpublished media still leaves the CTA available. Publish a photo or a note-only memory: the CTA disappears and Completed stays. Refresh and paginate the post out of Activity: the CTA stays hidden.
+- A checked-in guest with participant-photo support and no photo of their own gets **Share a memory**, opening the participant photo composer directly. The host's published memory does not hide this guest action. Posting their own photo hides it; replacing a photo remains available in details. Guests without attendance, invited/declined guests and backends without contribution support get no guest CTA.
+- Tapping the card outside its CTA still opens details. Check narrow screens, large text and VoiceOver: both the Completed badge and the session-specific share action remain accessible, and the footer wraps below the avatars when necessary. Opening and canceling a composer never changes attendance, quick logs or publication state.
 
 ## Week browsing acceptance checks
 

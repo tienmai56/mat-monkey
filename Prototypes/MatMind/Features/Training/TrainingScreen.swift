@@ -122,6 +122,7 @@ struct TrainingScreen: View {
     @State private var preparingShareID: String?
     @State private var shareTask: Task<Void, Never>?
     @State private var invitationShare: TrainingInvitationShare?
+    @State private var memoryPhotoDraft: ParticipantPhotoDraft?
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -129,6 +130,9 @@ struct TrainingScreen: View {
         }
         .sheet(item: $editingSession) { s in
             MatSessionEditorSheet(session: s, startsAt: mm.startDate(of: s))
+        }
+        .sheet(item: $memoryPhotoDraft) { draft in
+            ParticipantPhotoComposer(draft: draft)
         }
         .onDisappear { shareTask?.cancel(); preparingShareID = nil }
         .sheet(item: $invitationShare, onDismiss: { preparingShareID = nil }) { share in
@@ -196,11 +200,16 @@ struct TrainingScreen: View {
     private func sessionCard(_ s: Session, now: Date) -> some View {
         let showsMenu = s.organizer == "me" && !mm.isCompleted(s)
         let canComplete = section == "past" && mm.canCompleteTraining(s, now: now)
+        let canShareMemory = section == "past" && mm.canShareTrainingMemory(s, now: now)
         return VStack(alignment: .leading, spacing: 8) {
             SessionTicket(session: s, reservesMenuSpace: showsMenu,
                           completionStatus: section == "past" ? mm.trainingCompletionStatus(s) : nil,
                           onComplete: canComplete ? {
                               Task { await mm.completeTrainingAndContinue(s) }
+                          } : nil,
+                          onShareMemory: canShareMemory ? {
+                              if s.organizer == "me" { mm.go(.complete(id: s.id)) }
+                              else { memoryPhotoDraft = ParticipantPhotoDraft(sessionID: s.id, replacingPhotoID: nil) }
                           } : nil,
                           onTap: { mm.go(.session(id: s.id)) })
                 .overlay(alignment: .topTrailing) {

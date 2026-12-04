@@ -23,6 +23,8 @@ struct SessionTicket: View {
     var completionStatus: TrainingCompletionStatus? = nil
     /// Training can replace the host label with a session-specific completion action.
     var onComplete: (() -> Void)? = nil
+    /// Completed training keeps its badge while offering any missing memory contribution.
+    var onShareMemory: (() -> Void)? = nil
     /// Crew tickets use only the host name, matching the minimal Activity layout.
     var showsHostNameOnly = false
     var onTap: (() -> Void)?
@@ -85,7 +87,7 @@ struct SessionTicket: View {
                         .truncationMode(.tail)
                 }
                 Group {
-                    if onComplete != nil || completionStatus != nil {
+                    if onComplete != nil || onShareMemory != nil || completionStatus != nil {
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: MMSpace.s4) {
                                 MMAvatarStack(people: going, size: 28, ring: .white)
@@ -131,18 +133,29 @@ struct SessionTicket: View {
 
     @ViewBuilder
     private var completionAccessory: some View {
-        if let completionStatus {
-            MMBadge(completionStatus.rawValue, variant: .success)
-                .fixedSize()
-        } else if let onComplete {
-            Button(action: onComplete) {
-                Text("Complete & Share")
-                    .mmFont(.display, 12, .bold, tracking: -0.01, lineHeight: 1)
+        VStack(alignment: .trailing, spacing: MMSpace.s4) {
+            if let completionStatus {
+                MMBadge(completionStatus.rawValue, variant: .success)
+                    .fixedSize()
             }
-            .buttonStyle(MMButtonStyle(variant: .primary, size: .sm, fullWidth: false))
-            .fixedSize(horizontal: true, vertical: false)
-            .disabled(mm.busy)
-            .accessibilityLabel("Complete and share \(session.title)")
+            if let onShareMemory {
+                completionButton("Share a memory", label: "Share a memory from \(session.title)", action: onShareMemory)
+            } else if completionStatus == nil, let onComplete {
+                completionButton("Complete & Share", label: "Complete and share \(session.title)", action: onComplete)
+            }
         }
+    }
+
+    private func completionButton(_ title: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .mmFont(.display, 12, .bold, tracking: -0.01, lineHeight: 1)
+        }
+        .buttonStyle(MMButtonStyle(variant: .primary, size: .sm, fullWidth: false))
+        .frame(minHeight: MMLayout.tapTarget)
+        .contentShape(Rectangle())
+        .fixedSize(horizontal: true, vertical: false)
+        .disabled(mm.busy)
+        .accessibilityLabel(label)
     }
 }
