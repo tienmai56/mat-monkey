@@ -13,10 +13,15 @@ class MainParityTests {
         assertTrue(ShareRule.canPublish(true, "@tien"))
     }
     private val me = jsonObject("id" to "me", "name" to "Mina", "monkey" to "happy.ink-900.clean")
-    @Test fun extrasIntroductionUsesRecoveryKeyWithoutReadingThePrematureLegacyAnswer() {
-        assertEquals("me:extras:v2", AnnouncementPolicy.preferenceKey("me", "extras"))
-        assertNotEquals("me:extras", AnnouncementPolicy.preferenceKey("me", "extras"))
-        assertEquals("other:extras:v2", AnnouncementPolicy.preferenceKey("other", "extras"))
+    @Test fun retiringExtrasDoesNotDependOnOldDismissalPreferencesOrAccessoryChoices() {
+        for (extras in listOf(null, "", "none.none.none", "earguards.none.none")) {
+            val profile = if (extras == null) me else JsonObject(me + ("monkey_extras" to JsonPrimitive(extras)))
+            for (oldAnswer in listOf(emptySet(), setOf("extras"), setOf("extras:v2"))) {
+                assertEquals("widget", AnnouncementPolicy.next("me", "me", profile, oldAnswer + "stamps", true, false, false))
+                assertNull(AnnouncementPolicy.next("me", "me", profile, oldAnswer + setOf("stamps", "widget"), true, false, false))
+                assertNull(AnnouncementPolicy.next("me", "me", profile, oldAnswer + "stamps", false, false, false))
+            }
+        }
     }
     @Test fun launchPlaceholderCannotReadOrConsumeAnnouncements() {
         assertNull(AnnouncementPolicy.next("me", null, me, emptySet(), true, false, false))
@@ -24,14 +29,13 @@ class MainParityTests {
         assertNull(AnnouncementPolicy.next("me", "me", null, emptySet(), true, false, false))
         assertNull(AnnouncementPolicy.next("me", "me", me, emptySet(), true, false, true))
     }
-    @Test fun monkeyAndExtrasPrecedeWidgetAndUnknownWidgetMeansNoSheet() {
+    @Test fun monkeyPrecedesWidgetAndUnknownWidgetMeansNoSheet() {
         val noMonkey = jsonObject("id" to "me", "name" to "Mina")
         assertEquals("monkey", AnnouncementPolicy.next("me", "me", noMonkey, setOf("stamps"), true, false, false))
-        assertEquals("extras", AnnouncementPolicy.next("me", "me", me, setOf("stamps"), true, false, false))
-        assertEquals("widget", AnnouncementPolicy.next("me", "me", me, setOf("stamps", "extras"), true, false, false))
-        assertNull(AnnouncementPolicy.next("me", "me", me, setOf("stamps", "extras"), true, null, false))
-        assertNull(AnnouncementPolicy.next("me", "me", me, setOf("stamps", "extras"), true, true, false))
-        assertNull(AnnouncementPolicy.next("me", "me", me, setOf("stamps", "extras", "widget"), true, false, false))
+        assertEquals("widget", AnnouncementPolicy.next("me", "me", me, setOf("stamps"), true, false, false))
+        assertNull(AnnouncementPolicy.next("me", "me", me, setOf("stamps"), true, null, false))
+        assertNull(AnnouncementPolicy.next("me", "me", me, setOf("stamps"), true, true, false))
+        assertNull(AnnouncementPolicy.next("me", "me", me, setOf("stamps", "widget"), true, false, false))
     }
     @Test fun pastCalendarIncludesEarlierTodayAndOpensOnLastTwoWeeks() {
         val window = CalendarWindow(LocalDate.of(2026, 11, 8), true)

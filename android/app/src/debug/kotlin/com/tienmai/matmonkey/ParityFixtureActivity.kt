@@ -33,6 +33,16 @@ class ParityFixtureActivity : ComponentActivity() {
                     androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MMColor.bgApp) {
                     val fixture = intent.getStringExtra("fixture")
                     when (fixture) {
+                        "retired-extras" -> {
+                            val model = viewModel<MatMonkeyViewModel> { MatMonkeyViewModel(application as MatMonkeyApplication) }
+                            val announcement by model.announcement.collectAsState()
+                            LaunchedEffect(Unit) { model.announcement.value = "extras" }
+                            Column {
+                                if (announcement == "extras") Text("Retired announcement loaded")
+                                ProfileEditor(model, SocialSnapshot(), {}, monkeyOnly = true)
+                            }
+                            AnnouncementSheet(model, {})
+                        }
                         "phone-discovery" -> {
                             var outcome by remember { mutableStateOf<String?>(null) }
                             if (outcome == null) PhoneDiscoverySheet(

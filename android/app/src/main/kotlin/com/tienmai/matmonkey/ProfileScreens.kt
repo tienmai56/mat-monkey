@@ -101,7 +101,6 @@ import java.util.UUID
             }
             model.command("set_monkey", jsonObject("monkey" to "$mood.$fur.$hair", "extras" to "$head.$eyes.$mouth"))
             model.answerAnnouncement("monkey")
-            model.answerAnnouncement("extras")
             onDone()
         } }, Modifier.fillMaxWidth(), enabled = !busy && name.isNotBlank() && name.length <= 120)
     }

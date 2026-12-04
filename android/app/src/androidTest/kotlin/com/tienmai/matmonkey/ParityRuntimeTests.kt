@@ -65,6 +65,20 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         try { File(directory, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         finally { image.recycle() }
     }
+    fun testRetiredExtrasAnnouncementLeavesMonkeyEditorAvailable() {
+        launch("retired-extras")
+        waitForVisible("Retired announcement loaded")
+        waitForVisible("Your monkey")
+        assertNull(find("Your monkey got new gear"))
+        assertNull(find("Try on extras"))
+        reveal("Save monkey")
+        waitForVisible("Extras")
+        tap("Earguards")
+        tap("Shades")
+        tap("Mouthguard")
+        screenshot("extras-editor-without-announcement")
+    }
+
     fun testPhoneDiscoveryIntroVerificationRetryAndCompletion() {
         fun enter(field: String, value: String) {
             tap(field)
