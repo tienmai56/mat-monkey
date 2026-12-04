@@ -178,7 +178,8 @@ object InvitationLinks {
                 kind = parts[0]; token = parts[1]
                 if (uri.rawPath != "/$kind/$token") return null
             }
-            "matmind" -> {
+            "matmind", "matmonkey" -> {
+                if (uri.scheme.equals("matmonkey", ignoreCase = true) && uri.host != "goal") return null
                 if (parts.size != 1) return null
                 kind = uri.host ?: return null; token = parts[0]
                 if (uri.rawPath != "/$token") return null
@@ -187,7 +188,11 @@ object InvitationLinks {
         }
         if (kind !in setOf("friend", "session", "goal") || !Regex("[A-Fa-f0-9]{64}").matches(token)) null else Invitation(kind, token.lowercase())
     }.getOrNull()
-    fun make(invitation: Invitation, host: String, httpsEnabled: Boolean): String = if (httpsEnabled) "https://$host/${invitation.kind}/${invitation.token}" else "matmind://${invitation.kind}/${invitation.token}"
+    fun make(invitation: Invitation, host: String, httpsEnabled: Boolean): String {
+        if (httpsEnabled) return "https://$host/${invitation.kind}/${invitation.token}"
+        val scheme = if (invitation.kind == "goal") "matmonkey" else "matmind"
+        return "$scheme://${invitation.kind}/${invitation.token}"
+    }
 }
 object StreakCalculator {
     data class Result(val current: Int, val best: Int, val weeks: Int)

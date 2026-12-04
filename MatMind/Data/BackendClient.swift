@@ -681,7 +681,8 @@ enum InvitationLinks {
                     (productionHosts.contains(configuredHost) && productionHosts.contains(incomingHost)) else { return nil }
             kind = parts[0]; token = parts[1]
             guard url.path == "/\(kind)/\(token)" else { return nil }
-        case "matmind":
+        case "matmind", "matmonkey":
+            guard components.scheme?.lowercased() != "matmonkey" || components.host == "goal" else { return nil }
             guard parts.count == 1, let route = components.host else { return nil }
             kind = route; token = parts[0]
             guard url.path == "/\(token)" else { return nil }
@@ -699,7 +700,7 @@ enum InvitationLinks {
             components.host = host
             components.path = "/" + kind + "/" + token
         } else {
-            components.scheme = "matmind"
+            components.scheme = kind == "goal" ? "matmonkey" : "matmind"
             components.host = kind
             components.path = "/" + token
         }

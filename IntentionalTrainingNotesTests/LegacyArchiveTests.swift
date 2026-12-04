@@ -211,7 +211,8 @@ final class InvitationLinkTests: XCTestCase {
         let token = String(repeating: "a", count: 64)
         for kind in ["friend", "session", "goal"] {
             let development = InvitationLinks.make(kind: kind, token: token, host: "mymatmonkey.com", httpsEnabled: false)
-            XCTAssertEqual(development.absoluteString, "matmind://" + kind + "/" + token)
+            let scheme = kind == "goal" ? "matmonkey" : "matmind"
+            XCTAssertEqual(development.absoluteString, scheme + "://" + kind + "/" + token)
             let published = InvitationLinks.make(kind: kind, token: token, host: "mymatmonkey.com", httpsEnabled: true)
             XCTAssertEqual(published.absoluteString, "https://mymatmonkey.com/" + kind + "/" + token)
         }

@@ -36,6 +36,7 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>matmind</string>
+				<string>matmonkey</string>
 			</array>
 		</dict>
 	</array>
