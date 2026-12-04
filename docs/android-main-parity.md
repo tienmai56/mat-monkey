@@ -1,5 +1,11 @@
 # Android synchronization with main
 
+## Edit my monkey
+
+At iOS revision `2537d9a059537e03b89a0fdc32d5414b8afa87ed`, Account, Stats and the new-gear invitation use the illustrated builder in edit mode. Android previously opened a chip-based form or the profile editor. These entry points now use the shared onboarding builder with a centered title, cancel control, live face and name preview, four category tabs and a fixed **Save my monkey** button. The gear invitation opens Extras. Removing every accessory sends an empty extras value through the existing authenticated `set_monkey` command.
+
+API 29 emulator checks covered editing a saved look, canceling, removing individual accessories, clearing all gear, saving and reopening. The existing four-step onboarding regression also passed. The runtime fixtures use local state for persistence. See [the verification report](android-sync-verification.md).
+
 ## Let your crew find you — phone discovery introduction
 
 Source cutoff `76c44d27c56bbb51bc22a0c2efe3807413770eb5`; Android implementation `6f21755cde1151b475501f615e228dda2da74079`. Production `AppShell` presents `PhoneDiscoveryPromptSheet` from `Prototypes/MatMind/Features/Friends/RollCallScreen.swift`, which is included in the production Xcode target. Android had reused the Account discovery settings form inside the announcement, producing the switch, white card, international-number placeholder and outlined buttons shown in the report.

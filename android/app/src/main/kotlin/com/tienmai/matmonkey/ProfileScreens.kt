@@ -7,7 +7,6 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
@@ -43,72 +42,6 @@ import java.util.UUID
                 IconButton(editMonkey, Modifier.semantics { contentDescription = "Edit my monkey" }) { MMMonkey(person.text("monkey"), 28.dp, person.text("monkey_extras")) }
             } else MMMonkey(person.text("monkey"), if (large) 28.dp else 20.dp, person.text("monkey_extras"))
         }
-    }
-}
-@Composable fun ProfileEditor(model: MatMonkeyViewModel, snapshot: SocialSnapshot, onDone: () -> Unit, monkeyOnly: Boolean = false) {
-    val owner = model.owner.collectAsStateWithLifecycle().value.orEmpty()
-    val me = snapshot.person(owner)
-    val context = LocalContext.current
-    var name by rememberSaveable { mutableStateOf(me?.text("name").orEmpty()) }
-    var gym by rememberSaveable { mutableStateOf(me?.text("gym").orEmpty()) }
-    var belt by rememberSaveable { mutableStateOf(me?.text("belt") ?: "white") }
-    var stripes by rememberSaveable { mutableIntStateOf(me?.number("stripes") ?: 0) }
-    var mood by rememberSaveable { mutableStateOf(me?.text("monkey")?.split('.')?.getOrNull(0)?.ifBlank { null } ?: "happy") }
-    var fur by rememberSaveable { mutableStateOf(me?.text("monkey")?.split('.')?.getOrNull(1) ?: "ink-900") }
-    var hair by rememberSaveable { mutableStateOf(me?.text("monkey")?.split('.')?.getOrNull(2) ?: "tuft") }
-    val initialExtras = me?.text("monkey_extras").orEmpty().split('.')
-    var head by rememberSaveable { mutableStateOf(initialExtras.getOrNull(0)?.ifBlank { null } ?: "none") }
-    var eyes by rememberSaveable { mutableStateOf(initialExtras.getOrNull(1)?.ifBlank { null } ?: "none") }
-    var mouth by rememberSaveable { mutableStateOf(initialExtras.getOrNull(2)?.ifBlank { null } ?: "none") }
-    var photo by rememberSaveable { mutableStateOf<String?>(null) }
-    val busy by model.busy.collectAsStateWithLifecycle()
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) model.run { photo = PhotoPipeline.import(context, uri, owner, square = true).absolutePath } }
-    ScreenContent(if (monkeyOnly) "Your monkey" else "Edit profile", onDone) {
-        if (!monkeyOnly) {
-            Text("A face your partners know.", style = MaterialTheme.typography.headlineMedium)
-            photo?.let { LocalPhoto(it) }
-            MMButton("Choose a profile photo", { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, primary = false)
-            MMInput(name, { name = it }, "Your name")
-            GymSearchField(gym, { gym = it }, snapshot.profiles.map { it.text("gym") }.filter { it.isNotBlank() }.distinct())
-            Text("Your belt", style = MaterialTheme.typography.titleMedium)
-            ChipChoices(listOf("white", "blue", "purple", "brown", "black", "coral", "red", "grey", "yellow", "orange", "green"), belt) { belt = it }
-            Text("Stripes", style = MaterialTheme.typography.titleMedium)
-            ChipChoices((0..4).map(Int::toString), stripes.toString()) { stripes = it.toInt() }
-        }
-        Text("A little you. A little monkey.", style = MaterialTheme.typography.headlineMedium)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { MMMonkey("$mood.$fur.$hair", 160.dp, "$head.$eyes.$mouth") }
-        Text("Mood", style = MaterialTheme.typography.titleMedium)
-        ChipChoices(listOf("happy", "grin", "focused", "tired", "side", "tapped"), mood) { mood = it }
-        Text("Fur", style = MaterialTheme.typography.titleMedium)
-        ChipChoices(listOf("ink-900", "ink-700", "ink-500", "coral-700", "sky-700", "plum-700", "mint-700"), fur) { fur = it }
-        Text("Haircut", style = MaterialTheme.typography.titleMedium)
-        ChipChoices(listOf("clean", "tuft", "fringe", "mohawk", "topknot", "curls"), hair) { hair = it }
-        Text("Extras", style = MaterialTheme.typography.titleLarge)
-        Text("Up to three, one per spot.", color = MMColor.textTertiary)
-        ChipChoices(MonkeyExtras.heads, head) { head = it }
-        ChipChoices(MonkeyExtras.eyes, eyes) { eyes = it }
-        ChipChoices(MonkeyExtras.mouths, mouth) { mouth = it }
-        MMButton(if (monkeyOnly) "Save monkey" else "Save profile", { model.run {
-            if (!monkeyOnly) {
-                var avatar = me?.text("avatar_key")
-                photo?.let { path ->
-                    val bytes = withContext(Dispatchers.IO) { java.io.File(path).readBytes() }
-                    avatar = "$owner/${UUID.randomUUID()}.jpg"
-                    model.repository.backend.upload(bytes, avatar!!, "avatars")
-                }
-                val profile = jsonObject("name" to name.trim(), "gym" to gym.trim(), "belt" to belt, "stripes" to stripes, "timezone" to model.timezone, "avatar_key" to avatar)
-                model.command("save_profile", profile, refresh = false)
-            }
-            model.command("set_monkey", jsonObject("monkey" to "$mood.$fur.$hair", "extras" to "$head.$eyes.$mouth"))
-            model.answerAnnouncement("monkey")
-            model.answerAnnouncement("extras")
-            onDone()
-        } }, Modifier.fillMaxWidth(), enabled = !busy && name.isNotBlank() && name.length <= 120)
-    }
-}
-@Composable fun ChipChoices(values: List<String>, selected: String, onSelect: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        values.forEach { value -> MMChoiceChip(value == selected, { onSelect(value) }, value.replaceFirstChar { it.uppercase() }) }
     }
 }
 @Composable internal fun AccountSheet(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, dismiss: () -> Unit, editMonkey: () -> Unit, review: () -> Unit, blocked: () -> Unit) {

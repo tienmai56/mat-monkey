@@ -1,5 +1,14 @@
 # Android sync verification
 
+## Member monkey editor
+
+The iOS source cutoff was `2537d9a059537e03b89a0fdc32d5414b8afa87ed`. The Android implementation and tested APK came from `b97671a12d1018bb9f9cdfeefc05a14f3919eb18`.
+
+- Generated design tokens, whitespace checks, staging APK assembly and test APK assembly passed. All 152 JVM tests passed (106 model, 29 network, 17 data), with zero failures, errors or skips. App JVM tests had no sources. Staging lint reported zero errors and 24 warnings.
+- Two targeted instrumentation tests passed on Android 10 (API 29) at 392 × 820. The member test opened the editor from the profile monkey, canceled a mood change, entered on Extras, checked the saved eyewear, added a headband, removed eyewear, changed the mood, fur and haircut, saved, reopened, and cleared all gear. The onboarding test reached the profile reveal through the shared builder. Mood and Extras screenshots were inspected with the fixed footer visible.
+- The device fixture captured the existing command payload in memory. Signed-in server persistence and side-by-side iPhone rendering were not exercised. The change requires no database migration or deployment.
+- Staging APK SHA-256 `059d7e862c2ce6f031d4c76784be00ce1b17b5d1d3aa62ba309cf3f883dee978`. APK v2 signing, 16 KB ZIP alignment and both packaged 64-bit ELF libraries passed. Certificate SHA-1 `ca538a8b2b3eddf77770f1acbef2f0c43b1efcc6`, SHA-256 `9e8ab06ea8215f902837eabeeee8d5a7f13396424f895cef6be52ef57749a6f4`.
+
 ## Phone discovery introduction parity
 
 - iOS/main cutoff: `76c44d27c56bbb51bc22a0c2efe3807413770eb5`.
