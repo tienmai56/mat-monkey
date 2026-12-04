@@ -17,6 +17,19 @@ Runtime: both the stale-announcement regression and the existing editor cancel/s
 At iOS revision `2537d9a059537e03b89a0fdc32d5414b8afa87ed`, Account, Stats and the new-gear invitation use the illustrated builder in edit mode. Android previously opened a chip-based form or the profile editor. These entry points now use the shared onboarding builder with a centered title, cancel control, live face and name preview, four category tabs and a fixed **Save my monkey** button. The gear invitation initially opened Extras; that invitation is now retired as described above. Removing every accessory sends an empty extras value through the existing authenticated `set_monkey` command.
 
 API 29 emulator checks covered editing a saved look, canceling, removing individual accessories, clearing all gear, saving and reopening. The existing four-step onboarding regression also passed. The runtime fixtures use local state for persistence. See [the verification report](android-sync-verification.md).
+## December 3 — private bad-habit check-ins and optional session sharing
+
+The iOS production audit is pinned to main `2537d9a059537e03b89a0fdc32d5414b8afa87ed`, with the three-day window from November 30 at 5:01 PM through December 3 at 5:01 PM Pacific. The new production behavior comes from `PrivateReflectionScreen`, `ProfileScreen`, `QuickLogSheet`, `ActivityScreen`, `TrainingScreen`, `CompleteScreen`, `AppModel` and `Models`, plus the five private-reflection and quick-log migrations already on main.
+
+Android now records attendance before presenting the private **Bad habits** check-in and the optional public memory composer. The reflection screen, outcome tags, peek-a-boo artwork, add-habit editor and copy follow iOS. Completed sessions expose the owner-only reflection, omit empty focus and media sections, and offer **Skip sharing**; incomplete composer flows offer **Save session without sharing**. Past-session creation saves and completes the session before reflection. Host-only completion eligibility matches iOS.
+
+Stats → Progress replaces the retired technique charts with the iOS chronological habit pattern, legend, untracked sessions, detail history and permanent deletion confirmation. Quick logs show the private follow-up, summary/edit state and full habit sheet, including atomic habit creation. Capability gates keep older snapshots safe. Android main already contained the new monkey date stamps and widget refresh, so those were verified rather than reimplemented.
+
+This is an Android client implementation of backend contracts already present on the pinned main. It adds no migration, schema change, command change or backend deployment.
+
+Validation: generated tokens and whitespace pass. Model, network and data JVM suites pass 111 / 29 / 18 tests (**158 total**) with zero failures, errors or skips; the app JVM target is `NO-SOURCE`. Lint reports zero errors and 25 warnings. The staging app and instrumentation APKs assemble, APK Signature Scheme v2 verifies, 16 KB ZIP alignment passes, and both packaged 64-bit native libraries have 16 KB `PT_LOAD` alignment. Three focused runtime tests cover the private reflection, chronological Progress history/deletion affordance and optional sharing exit; they compile into the instrumentation APK but could not execute because managed ADB insists on creating `/home/agent/.android` on this host's read-only filesystem.
+
+Artifact after integration with main `ae0d2c8f`: `android/app/build/outputs/apk/staging/debug/app-staging-debug.apk`, 62,835,101 bytes, package `com.tienmai.matmonkey.staging.debug`, SHA-256 `62e1f68116e8e37309f89a602028cdbcaebc84bd538964d1e67c3f45b6bc3f7e`. See [verification](android-sync-verification.md) for the source map, test evidence and remaining device acceptance.
 
 ## Let your crew find you — phone discovery introduction
 

@@ -303,6 +303,47 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         assertNull(find("Mat Monkey"))
         screenshot("stats-ios-profile-layout")
     }
+    fun testPrivateBadHabitReflectionMatchesIOSCompletionFlow() {
+        launch("bad-habit-reflection")
+        waitFor("Bad habits")
+        waitFor("Session complete")
+        waitFor("Evening rounds")
+        waitFor("Only you · Optional")
+        waitFor("Looking away")
+        waitFor("Repeated it")
+        waitFor("Corrected it")
+        waitFor("Add a bad habit")
+        waitFor("Skip habit tracking")
+        tap("Repeated it")
+        waitFor("Save & continue")
+        screenshot("bad-habit-private-reflection")
+        tap("Add a bad habit")
+        waitForVisible("Habit you want to fix")
+    }
+    fun testBadHabitProgressIsChronologicalAndPrivate() {
+        launch("bad-habit-progress")
+        waitFor("Bad habits")
+        waitFor("Looking away")
+        waitFor("1 of 1 session tracked")
+        waitFor("Repeated it")
+        waitFor("Corrected it")
+        waitFor("Not tracked")
+        screenshot("bad-habit-stats-progress")
+        tap("Looking away")
+        waitFor("Bad habit")
+        waitFor("SESSION HISTORY")
+        waitFor("Open mat")
+        waitFor("Corrected it")
+        waitFor("Delete bad habit")
+    }
+    fun testCompletedComposerOffersOptionalSharingExit() {
+        launch("completed-sharing")
+        waitFor("Share a memory")
+        waitFor("How was Evening rounds?")
+        waitFor("Skip sharing")
+        assertNull(find("Complete & Share"))
+        screenshot("completed-session-skip-sharing")
+    }
     fun testSavedDateIsRevealedAndCannotBeDeselected() {
         launch("calendar")
         waitFor("Selected: 2028-02-29")

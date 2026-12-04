@@ -44,6 +44,7 @@ import com.tienmai.matmonkey.model.gallery
 import com.tienmai.matmonkey.model.id
 import com.tienmai.matmonkey.model.number
 import com.tienmai.matmonkey.model.profileHistory
+import com.tienmai.matmonkey.model.quickLogHabitsAvailable
 import com.tienmai.matmonkey.model.text
 import com.tienmai.matmonkey.model.trainedDays
 import java.time.LocalDate
@@ -90,7 +91,7 @@ fun StatsScreen(
             1 -> Column(Modifier.padding(horizontal = MMSpacing.gutterScreen).padding(top = 2.dp)) {
                 ProfileActivityCalendar(snapshot, owner,
                     showTitle = false,
-                    openQuickLog = { model.techniqueLog.value = it },
+                    openQuickLog = { if (snapshot.quickLogHabitsAvailable) model.habitLog.value = it },
                     openSession = { nav.navigate(TrainingDetail(it)) },
                 ) { nav.navigate(PostDetail(it)) }
             }
@@ -100,7 +101,7 @@ fun StatsScreen(
                 verticalArrangement = Arrangement.spacedBy(MMSpacing.space8),
             ) {
                 ProfileRhythm(snapshot, owner)
-                TechniqueStats(model, snapshot)
+                BadHabitStatsSection(model, snapshot, owner) { nav.navigate(BadHabitDetail(it)) }
             }
         }
     }

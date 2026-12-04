@@ -212,6 +212,65 @@ class ParityFixtureActivity : ComponentActivity() {
                                 }
                             }
                         }
+                        "bad-habit-reflection" -> {
+                            val model = viewModel<MatMonkeyViewModel> { MatMonkeyViewModel(application as MatMonkeyApplication) }
+                            val nav = rememberNavController()
+                            val session = jsonObject(
+                                "id" to "reflection-session", "organizer" to "me", "status" to "completed",
+                                "title" to "Evening rounds", "starts_at" to "2026-12-03T18:00:00Z",
+                            )
+                            val snapshot = SocialSnapshot(
+                                sessions = listOf(session),
+                                participants = listOf(jsonObject("session_id" to session.id, "user_id" to "me", "rsvp" to "going", "attended" to true)),
+                                private_reflections_available = true,
+                                bad_habits = listOf(jsonObject("id" to "habit", "title" to "Looking away", "created_at" to "2026-12-01T18:00:00Z")),
+                                private_reflections = emptyList(),
+                                bad_habit_check_ins = emptyList(),
+                            )
+                            PrivateReflectionScreen(model, snapshot, "me", session.id, true, nav)
+                        }
+                        "bad-habit-progress" -> {
+                            val model = viewModel<MatMonkeyViewModel> { MatMonkeyViewModel(application as MatMonkeyApplication) }
+                            val nav = rememberNavController()
+                            val session = jsonObject(
+                                "id" to "habit-session", "organizer" to "me", "status" to "completed",
+                                "title" to "Open mat", "starts_at" to "2026-12-03T18:00:00Z",
+                            )
+                            val snapshot = SocialSnapshot(
+                                profiles = listOf(jsonObject("id" to "me", "name" to "Test member")),
+                                sessions = listOf(session),
+                                participants = listOf(jsonObject("session_id" to session.id, "user_id" to "me", "rsvp" to "going", "attended" to true)),
+                                private_reflections_available = true,
+                                bad_habit_removal_available = true,
+                                bad_habits = listOf(jsonObject("id" to "habit", "title" to "Looking away", "created_at" to "2026-12-01T18:00:00Z")),
+                                private_reflections = listOf(jsonObject("id" to "reflection", "session_id" to session.id, "note" to "", "updated_at" to "2026-12-03T19:00:00Z")),
+                                bad_habit_check_ins = listOf(jsonObject("id" to "check", "habit_id" to "habit", "session_id" to session.id, "outcome" to "caught_myself", "created_at" to "2026-12-03T19:00:00Z")),
+                            )
+                            NavHost(nav, startDestination = Home) {
+                                composable<Home> {
+                                    ScreenContent("Stats") {
+                                        ProfileRhythm(snapshot, "me")
+                                        BadHabitStatsSection(model, snapshot, "me") { nav.navigate(BadHabitDetail(it)) }
+                                    }
+                                }
+                                composable<BadHabitDetail> { entry ->
+                                    BadHabitDetailScreen(model, snapshot, "me", entry.toRoute<BadHabitDetail>().id, nav)
+                                }
+                            }
+                        }
+                        "completed-sharing" -> {
+                            val model = viewModel<MatMonkeyViewModel> { MatMonkeyViewModel(application as MatMonkeyApplication) }
+                            val nav = rememberNavController()
+                            val session = jsonObject(
+                                "id" to "completed-session", "organizer" to "me", "status" to "completed", "title" to "Evening rounds",
+                                "venue" to "Test academy", "starts_at" to "2026-12-03T18:00:00Z", "join_mode" to "friends",
+                            )
+                            CompleteScreen(
+                                model,
+                                SocialSnapshot(sessions = listOf(session), participants = listOf(jsonObject("session_id" to session.id, "user_id" to "me", "rsvp" to "going", "attended" to true))),
+                                "me", session.id, nav,
+                            )
+                        }
                         "stats-design" -> {
                             val snapshot = SocialSnapshot(
                                 profiles = listOf(
@@ -327,7 +386,7 @@ class ParityFixtureActivity : ComponentActivity() {
                                 var undo by remember { mutableStateOf<String?>(null) }
                                 QuickLogWeekContent(SocialSnapshot(quick_logs = rows), "me", undo,
                                     onLog = { day -> val id = java.util.UUID.randomUUID().toString(); rows = rows + jsonObject("id" to id, "logged_on" to day.toString()); undo = id; id },
-                                    onRemove = { id -> rows = rows.filterNot { it.id == id }; undo = rows.lastOrNull()?.id }, onTechniques = {})
+                                    onRemove = { id -> rows = rows.filterNot { it.id == id }; undo = rows.lastOrNull()?.id }, onHabits = {})
                                 Text("Private logs: ${rows.size}")
                             }
                             "technique-sheet" -> {

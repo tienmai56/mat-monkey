@@ -199,6 +199,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     }
     val techniques = MutableStateFlow(PrivateTechniques())
     val techniqueLog = MutableStateFlow<String?>(null)
+    val habitLog = MutableStateFlow<String?>(null)
     private val techniqueListLock = Mutex()
     private val techniqueHitLocks = mutableMapOf<String, Mutex>()
     private var techniqueListVersion = 0
@@ -473,6 +474,133 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         undoLog.value = null; undoTraining.value = action; expireActivityUndo(action)
         TrainingWidgets.update(app)
     }
+
+    /** Complete attendance before offering the private reflection or public share flow. */
+    suspend fun completeTrainingSession(id: String): Boolean {
+        val uid = owner.value ?: return false
+        val current = snapshot.value ?: return false
+        val session = current.session(id) ?: return false
+        val embedded = (session["session_participants"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        val eligible = (current.participants.filter { it.text("session_id") == id } + embedded).any {
+            it.text("user_id") == uid && it.text("rsvp") == "going" && !it.flag("attended")
+        }
+        if (!eligible && session.text("status") == "completed") return true
+        val action = UUID.randomUUID().toString()
+        repository.command(
+            "mark_training_done",
+            jsonObject("session_id" to id, "action_id" to action, "timezone" to timezone),
+            "done:$action",
+        )
+        if (owner.value != uid) return false
+        repository.confirmTrainingDone(id, uid)
+        refreshConfirmed(uid)
+        undoLog.value = null
+        undoTraining.value = action
+        expireActivityUndo(action)
+        TrainingWidgets.update(app)
+        return true
+    }
+
+    suspend fun addBadHabit(title: String): Boolean {
+        val uid = owner.value ?: return false
+        val clean = title.trim()
+        if (clean.codePointCount(0, clean.length) !in 1..80) return false
+        val value = snapshot.value ?: return false
+        if (!value.privateReflectionsAvailable) return false
+        if (value.badHabits().any { it.title.equals(clean, ignoreCase = true) }) return true
+        val result = repository.command("add_bad_habit", jsonObject("title" to clean))
+        if (owner.value != uid) return false
+        val id = result.text("id")
+        if (id.isBlank()) return false
+        repository.confirmBadHabit(jsonObject("id" to id, "title" to clean, "created_at" to Instant.now().toString()))
+        refreshConfirmed(uid)
+        return true
+    }
+
+    suspend fun deleteBadHabit(id: String): Boolean {
+        val uid = owner.value ?: return false
+        if (snapshot.value?.bad_habit_removal_available != true) return false
+        repository.command("delete_bad_habit", jsonObject("habit_id" to id), "delete-bad-habit:$id")
+        if (owner.value != uid) return false
+        repository.confirmDeletedBadHabit(id)
+        refreshConfirmed(uid)
+        return true
+    }
+
+    suspend fun saveQuickLogHabits(
+        logID: String,
+        original: Map<String, BadHabitOutcome>,
+        outcomes: Map<String, BadHabitOutcome>,
+        newHabit: BadHabit?,
+    ): Boolean {
+        val uid = owner.value ?: return false
+        if (snapshot.value?.quickLogHabitsAvailable != true || outcomes.values.any { it == BadHabitOutcome.Untracked }) return false
+        logSaves[logID]?.join()
+        if (owner.value != uid || snapshot.value?.quick_logs.orEmpty().none { it.id == logID }) return false
+        val edited = (original.keys + outcomes.keys).filter { original[it] != outcomes[it] }
+        val changes = JsonObject(edited.associateWith { id ->
+            outcomes[id]?.let { JsonPrimitive(it.wireName) } ?: JsonNull
+        })
+        val payload = buildMap<String, JsonElement> {
+            put("id", JsonPrimitive(logID))
+            put("changes", changes)
+            newHabit?.let { put("new_habit", jsonObject("id" to it.id, "title" to it.title)) }
+        }
+        val result = repository.command("save_quick_log_habits", JsonObject(payload))
+        if (owner.value != uid) return false
+        newHabit?.let {
+            repository.confirmBadHabit(jsonObject("id" to it.id, "title" to it.title, "created_at" to it.createdAt.toString()))
+        }
+        repository.confirmQuickLogHabits(logID, result["log"] as? JsonObject, result["outcomes"] as? JsonObject ?: JsonObject(emptyMap()))
+        refreshConfirmed(uid)
+        return true
+    }
+
+    suspend fun savePrivateReflection(
+        sessionID: String,
+        note: String,
+        outcomes: Map<String, BadHabitOutcome>,
+        newHabits: List<BadHabit>,
+    ): Boolean {
+        val uid = owner.value ?: return false
+        val clean = note.trim()
+        val value = snapshot.value ?: return false
+        if (!value.canReflect(uid, sessionID) || clean.length > 4_000 || newHabits.size > 20 ||
+            outcomes.values.any { it == BadHabitOutcome.Untracked }
+        ) return false
+        val payload = jsonObject(
+            "session_id" to sessionID,
+            "note" to clean,
+            "new_habits" to JsonArray(newHabits.map { jsonObject("id" to it.id, "title" to it.title) }),
+            "check_ins" to JsonArray(outcomes.map { (habitID, outcome) ->
+                jsonObject("habit_id" to habitID, "outcome" to outcome.wireName)
+            }),
+        )
+        val result = repository.command("save_private_reflection", payload)
+        if (owner.value != uid) return false
+        repository.confirmPrivateReflection(
+            sessionID = sessionID,
+            reflectionID = result.text("id").ifBlank { sessionID },
+            note = clean,
+            outcomes = outcomes.mapValues { it.value.wireName },
+            newHabits = newHabits.map { jsonObject("id" to it.id, "title" to it.title) },
+        )
+        refreshConfirmed(uid)
+        return true
+    }
+
+    /** Accepted commands stay visible offline; a later normal refresh reconciles them. */
+    private suspend fun refreshConfirmed(uid: String) {
+        try {
+            repository.refresh()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: CloudError) {
+            if (error.sessionExpired) throw error
+        } catch (_: Exception) {
+            // The repository's confirmed overlay is the acknowledged state until reconnect.
+        }
+    }
     fun undoTrainingDone() {
         val id = undoTraining.value ?: return
         undoTraining.value = null
@@ -484,7 +612,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         val hasWidget = runCatching { TrainingWidgets.hasRhythm(app) }.getOrNull()
         val needsPhone = contactDiscovery.value?.flag("phone_confirmed") == false && !announcements.getBoolean("$uid:phone", false)
         val next = if (needsPhone && !announcementShown) "phone" else AnnouncementPolicy.next(uid, repository.snapshotOwner.value, snapshot.person(uid), answered, snapshot.quick_logs != null, hasWidget, announcementShown)
-        if (showOnboardingContacts.value || busy.value || techniqueLog.value != null || announcement.value != null) return
+        if (showOnboardingContacts.value || busy.value || techniqueLog.value != null || habitLog.value != null || announcement.value != null) return
         if (next != null) { announcementShown = true; announcement.value = next }
         else if (contactDiscovery.value?.flag("phone_confirmed") == true && !announcements.getBoolean("$uid:contacts-permission", false)) requestContactPermission.value = true
     }
@@ -664,7 +792,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             openMatRequest++; openMatBoard.value = null; openMatError.value = null; openMatGym = null; openMatCity = null; clearActivityUndo(); removingQuickLogDays.value = emptySet()
             techniqueListVersion++; techniqueHitVersions.clear(); techniqueHitLocks.clear()
             onboardingIntroductions = false; gymMates.value = emptyList(); contactSuggestions.value = emptyList(); suggestionsLoaded = null
-            announcementShown = false; announcement.value = null; showStatsActivity.value = false; showStatsProgress.value = false
+            announcementShown = false; announcement.value = null; habitLog.value = null; showStatsActivity.value = false; showStatsProgress.value = false
             contactDiscovery.value = null; contactDiscoveryLoaded.value = false; requestContactPermission.value = false
             monthReviewTopics.value = emptyMap(); monthReviewTopicRequests.clear()
             quickDetailsSync?.cancel(); quickDetailsMigrationRevision = null; invitationLinks.reset(uid)
@@ -777,7 +905,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     }
     fun signOut() = run { signOutSession() }
     suspend fun signOutSession() {
-        backgroundJobs.toList().forEach { it.cancel() }; goals.value = emptyList(); sessionGoals.value = emptyMap(); techniques.value = PrivateTechniques(); techniqueLog.value = null; undoLog.value = null; undoTraining.value = null; announcement.value = null
+        backgroundJobs.toList().forEach { it.cancel() }; goals.value = emptyList(); sessionGoals.value = emptyMap(); techniques.value = PrivateTechniques(); techniqueLog.value = null; habitLog.value = null; undoLog.value = null; undoTraining.value = null; announcement.value = null
         val previous = owner.value
         if (previous != null) WorkManager.getInstance(app).cancelAllWorkByTag("account:$previous")
         repository.clearSession { PushCoordinator.unregister(app) }
@@ -787,7 +915,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         runCatching { CredentialManager.create(app).clearCredentialState(ClearCredentialStateRequest()) }
     }
     fun deleteAccount(onSuccess: () -> Unit = {}) = run(onSuccess) {
-        backgroundJobs.toList().forEach { it.cancel() }; goals.value = emptyList(); sessionGoals.value = emptyMap(); techniques.value = PrivateTechniques(); techniqueLog.value = null; undoLog.value = null; undoTraining.value = null; announcement.value = null
+        backgroundJobs.toList().forEach { it.cancel() }; goals.value = emptyList(); sessionGoals.value = emptyMap(); techniques.value = PrivateTechniques(); techniqueLog.value = null; habitLog.value = null; undoLog.value = null; undoTraining.value = null; announcement.value = null
         val previous = owner.value
         repository.clearSession(delete = true) { PushCoordinator.unregister(app) }
         accountCalendar.cleanupInactive(null)
