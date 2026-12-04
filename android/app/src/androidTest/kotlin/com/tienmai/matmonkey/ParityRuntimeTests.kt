@@ -93,6 +93,7 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitForSwitch(false)
         tap("About finding you by number")
         tap("Done")
+        waitForSwitch(false)
         tap(switch)
         waitForVisible("Step 1 of 2")
         assertFalse(buttonEnabled("Send code"))
