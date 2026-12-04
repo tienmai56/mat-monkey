@@ -6,6 +6,7 @@ import SwiftUI
 struct TrainingMonkeyStamp: View {
     let monkey: MMMonkeyLook?
     let day: Int
+    var onAccent = false
     private static let tilts: [Double] = [-8, 5, -3, 9, -6, 3, -10, 7]
 
     var body: some View {
@@ -13,7 +14,7 @@ struct TrainingMonkeyStamp: View {
             if let monkey {
                 MMMonkey(look: monkey, size: 32)
             } else {
-                Image("SilverbackMark")
+                Image(onAccent ? "SilverbackMono" : "SilverbackMark")
                     .renderingMode(.original)
                     .resizable()
                     .scaledToFit()
