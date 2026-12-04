@@ -12,7 +12,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.semantics.*
@@ -73,15 +72,36 @@ import java.time.format.DateTimeFormatter
                         val day = if (number in 1..calendar.month.lengthOfMonth()) calendar.month.atDay(number) else null
                         val sessions = calendar.byDay[day].orEmpty()
                         val selected = day == calendar.selected
-                        Box(Modifier.weight(1f).height(46.dp), contentAlignment = Alignment.Center) {
-                            if (day != null && sessions.isNotEmpty()) Box(Modifier.size(44.dp)
-                                .clip(CircleShape).background(if (selected) MMColor.sun400 else MMColor.sun100)
-                                .then(if (selected) Modifier.border(2.dp, MMColor.ink900, CircleShape) else Modifier)
-                                .semantics { contentDescription = "Trained ${day.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))}, ${sessions.size} ${if (sessions.size == 1) "session" else "sessions"}"; this.selected = selected }
-                                .clickable { picked = day.toString() }, contentAlignment = Alignment.Center) {
-                                if (person?.text("monkey").isNullOrBlank()) MMLogo(Modifier.size(28.dp).clearAndSetSemantics {})
-                                else MMMonkey(person!!.text("monkey"), 32.dp, person.text("monkey_extras"))
-                                Text(sessions.size.toString(), Modifier.align(Alignment.BottomEnd).background(MMColor.paper, CircleShape).padding(horizontal = 4.dp), style = MaterialTheme.typography.labelSmall)
+                        Box(Modifier.weight(1f).heightIn(min = 46.dp), contentAlignment = Alignment.Center) {
+                            if (day != null && sessions.isNotEmpty()) {
+                                Column(
+                                    Modifier.fillMaxWidth()
+                                        .clickable { picked = day.toString() }
+                                        .clearAndSetSemantics {
+                                            contentDescription = "Trained ${day.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))}, ${sessions.size} ${if (sessions.size == 1) "session" else "sessions"}"
+                                            this.selected = selected
+                                        },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                        Box(
+                                            Modifier.size(32.dp)
+                                                .background(if (selected) MMColor.sun400 else MMColor.sun100, CircleShape)
+                                                .then(if (selected) Modifier.border(2.dp, MMColor.ink900, CircleShape) else Modifier),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (person?.text("monkey").isNullOrBlank()) MMLogo(Modifier.size(24.dp))
+                                            else MMMonkey(person!!.text("monkey"), 26.dp, person.text("monkey_extras"))
+                                        }
+                                        if (sessions.size > 1) Text(
+                                            "x${sessions.size}",
+                                            Modifier.align(Alignment.TopEnd).background(MMColor.ink900, CircleShape).padding(horizontal = 3.dp),
+                                            color = MMColor.surfaceCard,
+                                            style = MaterialTheme.typography.labelSmall,
+                                        )
+                                    }
+                                    Text(number.toString(), style = MaterialTheme.typography.bodySmall, color = MMColor.textPrimary)
+                                }
                             } else if (day != null) Text(number.toString(), color = if (day > LocalDate.now()) MMColor.textDisabled else MMColor.textTertiary, style = MaterialTheme.typography.bodySmall)
                         }
                     }
