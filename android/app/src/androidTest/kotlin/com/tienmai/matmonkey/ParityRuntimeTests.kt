@@ -461,9 +461,9 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("Username")
         assertNull(find("Edit profile & monkey"))
         screenshot("stats-account-sheet")
-        tap("Close account")
+        tap("Close")
         waitFor("Settings")
-        assertNull(find("Close account"))
+        assertNull(find("Account"))
     }
     fun testComingUpTicketOpensFocusSheetAndSeparateSessionEditor() {
         launch("coming-up-focus")
