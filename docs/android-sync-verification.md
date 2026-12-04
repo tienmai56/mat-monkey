@@ -1,5 +1,16 @@
 # Android sync verification
 
+## Account settings verification
+
+Compared the live iOS Account entry and phone verification with revision `f64045c37d6ccdfa8b54b50c69c3828d0b26e3b6`. The tested Android source was `dcb389ecb6f331c724487da395c4f023f36719f9`, including main through `ae0d2c8f8ca1c6f9150e9c3303071fbb4927458a`.
+
+- The generated-token check, whitespace check, staging app build and instrumentation build passed. The JVM reports contain 106 model, 29 network and 17 data tests, all passing with zero skips. App JVM tests had no source. Lint reported zero errors and 24 warnings.
+- Four targeted instrumentation tests passed on Android 10 (API 29) at 392 × 820. They covered the Account entry and dismissal, the two-step Account verification sheet, the separate onboarding prompt, and device-calendar create/update/cleanup using an isolated calendar. The Account fixture exercised cancel, regional phone parsing, incomplete and rejected codes, retry, confirmation, toggling a verified number, and canceling Change. The Account verification test also passed with system font scale set to 1.35.
+- SMS responses came from a fixture. Live SMS delivery, physical iPhone comparison, external calendar accounts, push delivery and destructive account deletion were outside this verification. The existing backend endpoints were reused. No database migration or deployment was needed.
+- The staging APK has SHA-256 `44c2e0dfc7301aca85dea1b9b617667e39fe7f27fc22579f4fa7c7f1fb7a3d27`. APK v2 signing, 16 KB ZIP alignment and both 64-bit ELF libraries passed. Signing certificate SHA-1 `ca538a8b2b3eddf77770f1acbef2f0c43b1efcc6` and SHA-256 `9e8ab06ea8215f902837eabeeee8d5a7f13396424f895cef6be52ef57749a6f4`.
+
+[Mobile number](images/android-account-discovery/account-discovery-phone.png) · [Code and keyboard](images/android-account-discovery/account-discovery-code.png) · [Confirmed number](images/android-account-discovery/account-discovery-confirmed.png) · [Larger text](images/android-account-discovery/account-discovery-code-large.png)
+
 ## Monkey extras announcement retirement
 
 - iOS/main cutoff: `2537d9a059537e03b89a0fdc32d5414b8afa87ed`.
