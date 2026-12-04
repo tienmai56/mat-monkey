@@ -1,5 +1,16 @@
 # Android sync verification
 
+## Past training memory composer
+
+Production iOS source `06d3b2365ea2764dd5667960341716175558aa26`. Android implementation `e40e2104817a5c328833e2e42893b4992372e0a1`.
+
+- The instrumentation test ran on an Android 10/API 29 emulator at 392 × 820. It opened a completed training through Training → Past, selected Share a memory, checked the empty media actions and public caption, opened and dismissed the audience menu, entered a caption, and returned to the same session using Skip. The screenshot shows the empty composer before editing.
+- Unit reports cover 111 model, 29 network, and 18 data tests with zero failures, errors or skips. App JVM tests had no sources. Staging lint reported zero errors and 25 warnings. Generated tokens and whitespace checks passed.
+- Staging APK SHA-256 `0f710eb00c31b439eb19396434bb435f894ee8c66e21f07545fcda2c2919a60c`. APK v2 signing, 16 KB ZIP alignment, and both packaged 64-bit ELF libraries passed. Certificate SHA-256 `9e8ab06ea8215f902837eabeeee8d5a7f13396424f895cef6be52ef57749a6f4`, Certificate SHA-1 `ca538a8b2b3eddf77770f1acbef2f0c43b1efcc6`.
+- Verification used an isolated completed-session fixture. Live camera capture, media upload, publishing, and server-side audience changes were untested. Android uses the existing publishing worker and its saved-gallery replacement behavior. No database or deployment changes were needed.
+
+[Emulator screenshot](images/android-share-memory/share-a-memory.png)
+
 ## Your rhythm calendar verification
 
 Production iOS reference `6d4ec1146d614dc23602223f3599e61b3ead03c9`. Android source `5b8df4fce8afdcf0f894ac81079b672bd2310f60`.

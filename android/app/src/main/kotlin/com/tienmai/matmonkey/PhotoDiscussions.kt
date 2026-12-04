@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -19,15 +21,42 @@ import java.util.UUID
     if (snapshot.session_photo_comments_available != true || session.text("organizer") != owner) return
     val current = session.text("post_audience").ifBlank { "friends" }
     val busy by model.busy.collectAsStateWithLifecycle()
-    Text("Post audience", style = MaterialTheme.typography.titleMedium)
-    Text("Friends: tagged partners and their friends. Everyone: all signed-in members, after you publish. Invitations stay separate.", style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("friends", "everyone").forEach { audience ->
-            MMChoiceChip(current == audience, { model.run {
-                model.command("set_session_post_audience", jsonObject("session_id" to session.id, "audience" to audience, "expected_audience" to current))
-                snapshot.posts.firstOrNull { it.text("session_id") == session.id }?.let { model.repository.hydratePost(it.id) }
-            } }, audience.replaceFirstChar { it.uppercase() }, enabled = !busy)
+    var expanded by rememberSaveable(session.id) { mutableStateOf(false) }
+    var saving by remember(session.id) { mutableStateOf(false) }
+    val everyone = current == "everyone"
+    val label = if (everyone) "Everyone" else "Friends"
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text("Post audience", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
+            Box {
+                TextButton(onClick = { expanded = true }, enabled = !busy && !saving,
+                    modifier = Modifier.semantics { contentDescription = "Post audience: $label" },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MMColor.accent)) {
+                    MMIcon(if (everyone) "globe" else "users", null, Modifier.size(16.dp), MMColor.accent)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (saving) "Saving…" else label)
+                    Spacer(Modifier.width(6.dp))
+                    MMIcon("chevron-down", null, Modifier.size(14.dp), MMColor.accent)
+                }
+                MMDropdownMenu(expanded, { expanded = false }) {
+                    for (audience in listOf("friends", "everyone")) {
+                        MMMenuItem(audience.replaceFirstChar { it.uppercase() }, {
+                            expanded = false
+                            if (audience != current) model.run {
+                                saving = true
+                                try {
+                                    model.command("set_session_post_audience", jsonObject("session_id" to session.id, "audience" to audience, "expected_audience" to current))
+                                    snapshot.posts.firstOrNull { it.text("session_id") == session.id }?.let { model.repository.hydratePost(it.id) }
+                                } finally { saving = false }
+                            }
+                        })
+                    }
+                }
+            }
         }
+        Text(if (everyone) "Everyone on Mat Monkey can see the photos and comments."
+            else "Session participants and their friends can see the published photos and comments.",
+            style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
     }
 }
 

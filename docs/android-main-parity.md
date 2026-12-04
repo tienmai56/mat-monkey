@@ -1,5 +1,11 @@
 # Android synchronization with main
 
+## Share a memory from past training
+
+At iOS main revision `06d3b236`, the completed-session composer in `CompleteScreen.swift` presents a centered title, a session summary, a striped optional media panel, a public caption, and a host-controlled audience menu. Android now uses the same layout in the composer reached from Training → Past. An empty memory offers Skip sharing. A caption or media enables sharing and moves Skip to the header. The selected-media view provides a preview, thumbnail selection, and removal of draft media.
+
+[Verification and emulator screenshot](android-sync-verification.md#past-training-memory-composer)
+
 ## Your rhythm calendar annotations
 
 Stats → Progress now uses the 17-week, Monday-first heatmap from the production iOS `TrainingRhythm` and `ProfileTrainingHeatmap` views at `6d4ec114`. The header shows the first Monday as a localized date. The first visible week and each change of month are labeled above their columns. A fixed weekday axis, compact cells, future-day outlines and a legend keep the chart readable. Quick-log availability controls the explanatory copy. The chart uses existing private training history and remains read-only.
