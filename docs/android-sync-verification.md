@@ -1,5 +1,32 @@
 # Android sync verification
 
+## Monkey extras announcement retirement
+
+- iOS/main cutoff: `2537d9a059537e03b89a0fdc32d5414b8afa87ed`.
+- Android source: `1b4fd34bff619ef45ab1781e9d4b241d6c7667c8`; [PR #240](https://github.com/tienmai56/mat-monkey/pull/240).
+- Production source audit: `MatMindRoot` instantiates `MMAppShell`; the production Xcode target includes `Prototypes/MatMind/App/AppShell.swift` and `AppModel.swift`. `shouldAnnounceExtras` still gates on absent accessories and a per-account v2 dismissal flag, with no expiry. Android deliberately retires this promotion per the owner's instruction. This is source inspection, not verification of an installed App Store binary.
+- Removed Android scheduling, obsolete preference reads/writes and promotional presentation. The sheet rejects stale retired kinds. Existing preference entries need no migration. The permanent editor and accessory command payload remain available.
+- Generated-token and whitespace checks passed. Full baseline and instrumentation APK build passed: 106 model + 29 network + 17 data = **152 passing JVM tests**, zero failures/errors/skips. App JVM: `NO-SOURCE`. Gradle: 18 executed and 152 up-to-date tasks.
+- The updated regression covers missing/empty/default/chosen accessories, both legacy dismissal flags, widget eligibility and existing account/launch guards. Existing accessory validation tests still pass.
+- Lint: zero errors, 24 existing warnings (15 UseKtx, 3 HardcodedText; one each UnusedAttribute, InflateParams, GradleDependency, ModifierParameter, ObsoleteSdkInt, IconLauncherShape). Four existing instrumentation deprecation warnings remain.
+- No backend deployment, schema/API change, production data write or iOS source modification.
+
+Artifact: `android/app/build/outputs/apk/staging/debug/app-staging-debug.apk`, **61,847,821 bytes**; package `com.tienmai.matmonkey.staging.debug`.
+
+- APK SHA-256: `2feedcd295a3f241fc80a3278f75e2924fb872aed97fb89f18b475ef99a09ad7`.
+- Signature verification and 16 KB ZIP alignment passed. Both arm64-v8a and x86_64 ELF libraries have all `PT_LOAD` alignments at 16,384 bytes.
+- Preserved signing certificate SHA-1: `1c6856c931c66711f4df1fec3ce03ad41162a55e`; SHA-256: `a5f323f866ff53fa4d8a3d740ee21fb2af3302e91fcff345b66c70990665a587`.
+- Local evidence: `/tmp/retire-extras-integrated-build.log`, `/tmp/retire-extras-integrated-signing.txt`, module XML results and `android/app/build/reports/lint-results-stagingDebug.xml`.
+- Android CI passed: [branch](https://github.com/tienmai56/mat-monkey/actions/runs/47281783229/job/144868904402), [pull request](https://github.com/tienmai56/mat-monkey/actions/runs/47281792571/job/144868930120).
+
+Integration: the monkey-editor redesign landed separately as [PR #241](https://github.com/tienmai56/mat-monkey/pull/241), main `f64045c37d6ccdfa8b54b50c69c3828d0b26e3b6`, during validation. This branch incorporates it, preserves the new editor and removes its obsolete extras-announcement navigation and answer write. The integrated baseline retained passing JVM results and rebuilt/linted both APKs.
+
+CI exception: the iOS test job on the earlier implementation failed at `BackendSessionTests.testPastSessionAddsPartnersWithoutReloadingBetweenCommands` (session versus reflection route), with unowned-reference crashes. The [pinned main job](https://github.com/tienmai56/mat-monkey/actions/runs/47241960186/job/144735384224) has the same assertion and crashes, establishing that this failure predates the Android-only change. The iOS release archive passed; no iOS fix is claimed here.
+
+Runtime: **2 targeted instrumentation tests passed** on Android 10/API 29 x86_64, 392×820 at density 160. The retirement fixture injects a stale `extras` announcement into the production sheet, confirms the editor remains visible without the promotion, selects a headband and saves its payload in memory. The existing editor regression covers profile entry, cancel, saved accessory restoration, adding/removing gear, mood/fur/haircut changes, save/reopen and clearing all accessories. These isolated fixtures do not bypass authentication or write to a server. The [retirement screenshot](images/android-extras-retirement/extras-editor-without-announcement.png) was inspected; the selected headband and fixed save action are visible, with no nudge overlay. Runtime log: `/tmp/retire-extras-integrated-runtime.log` (`OK (2 tests)`).
+
+Earlier attempts encountered emulator system-service restarts, a sleeping screen/System UI dialog, and an unsuitable scroll locator in the now-replaced legacy-editor fixture. The final run uses the integrated tabbed editor and passes after the emulator recovered. Signed-in server persistence and a recent-API device were not exercised; account/network contracts are unchanged. Pull main, run the Android app, reopen Activity with a monkey that has no extras, and confirm the old promotion stays absent; Extras remain available through the monkey editor.
+
 ## Member monkey editor
 
 The iOS source cutoff was `2537d9a059537e03b89a0fdc32d5414b8afa87ed`. The Android implementation and tested APK came from `b97671a12d1018bb9f9cdfeefc05a14f3919eb18`.
