@@ -9,8 +9,8 @@ import UserNotifications
     static var pending: [AnyHashable:Any]?
     /// The account the current token was last sent for, so launches don't resend it.
     private static var uploaded: (user: String, token: String)?
-    /// True while a registration the person asked for (the Enable notifications button)
-    /// is waiting on APNs, so a late failure can be shown to them instead of only logged.
+    /// True while an explicit registration attempt is waiting on APNs, so a late
+    /// failure can be shown to the person instead of only logged.
     private static var userRequested = false
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "MatMind", category: "push")
 
@@ -61,7 +61,7 @@ import UserNotifications
 
     /// APNs refused to register this device (no network, missing push entitlement,
     /// or a provisioning profile without Push Notifications). Always logged; shown
-    /// to the person only when they asked to enable notifications.
+    /// to the person only during an explicit registration attempt.
     static func registrationFailed(_ message: String, in app: SocialAppModel) {
         log.error("APNs registration failed: \(message, privacy: .public)")
         guard userRequested else { return }

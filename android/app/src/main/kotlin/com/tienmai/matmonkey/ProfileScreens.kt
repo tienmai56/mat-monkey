@@ -110,7 +110,6 @@ import java.util.UUID
             val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
             context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Export local training"))
         } }
-        AccountNotifications()
         AccountAction("Delete account", "trash-2", !busy) { confirm = ""; delete = true }
         AccountAction("Sign out", "log-out", !busy) { model.run {
             if (dirty) saveProfile(me.text("avatar_key").ifBlank { null })
@@ -230,31 +229,6 @@ import java.util.UUID
             }
         }
     }
-}
-
-@Composable private fun AccountNotifications() {
-    val context = LocalContext.current
-    val manager = context.getSystemService(android.app.NotificationManager::class.java)
-    var allowed by remember { mutableStateOf(manager.areNotificationsEnabled()) }
-    var asked by rememberSaveable { mutableStateOf(false) }
-    val configured = PushCoordinator.configured()
-    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        asked = true
-        allowed = manager.areNotificationsEnabled()
-        if (granted) PushCoordinator.register(context)
-    }
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-        allowed = manager.areNotificationsEnabled()
-        if (allowed && configured) PushCoordinator.register(context)
-    }
-    val settings = !allowed && (asked || android.os.Build.VERSION.SDK_INT < 33 || PushCoordinator.allowed(context))
-    AccountAction(if (settings) "Turn on in Settings" else "Enable notifications", "bell", configured) {
-        if (settings) context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
-        else if (!allowed) request.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-        else PushCoordinator.register(context)
-    }
-    if (!configured) AccountHint("Push notifications are unavailable in this build. Your invitations and updates are in the app.")
-    else if (settings) AccountHint("Notifications are off for Mat Monkey, so you could miss an invite to train.")
 }
 
 @Composable fun BlockedPeopleScreen(model: MatMonkeyViewModel, back: () -> Unit) {

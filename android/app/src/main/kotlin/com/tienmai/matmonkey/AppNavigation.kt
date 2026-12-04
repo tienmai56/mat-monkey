@@ -2,6 +2,8 @@ package com.tienmai.matmonkey
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -100,8 +102,20 @@ import java.time.ZoneId
     val tap by model.notificationTap.collectAsStateWithLifecycle()
     val accountCreatedAt by model.accountCreatedAt.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) PushCoordinator.register(context)
+    }
     val widget by model.widgetRequest.collectAsStateWithLifecycle()
-    LaunchedEffect(owner) { PushCoordinator.register(context); model.loadGoals() }
+    LaunchedEffect(owner) {
+        if (PushCoordinator.configured()) {
+            if (android.os.Build.VERSION.SDK_INT >= 33 && !PushCoordinator.allowed(context)) {
+                notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                PushCoordinator.register(context)
+            }
+        }
+        model.loadGoals()
+    }
     LaunchedEffect(widget, owner) {
         widget?.let { (action, id, requestedOwner) ->
             model.widgetRequest.value = null
