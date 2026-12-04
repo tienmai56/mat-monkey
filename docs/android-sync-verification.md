@@ -1,5 +1,24 @@
 # Android sync verification
 
+## Monkey extras announcement retirement
+
+- iOS/main cutoff: `2537d9a059537e03b89a0fdc32d5414b8afa87ed`.
+- Android source: `82c489fd1e9636a012f4166753de418adbc0c742`; [PR #240](https://github.com/tienmai56/mat-monkey/pull/240).
+- Production source audit: `MatMindRoot` instantiates `MMAppShell`; the production Xcode target includes `Prototypes/MatMind/App/AppShell.swift` and `AppModel.swift`. `shouldAnnounceExtras` still gates on absent accessories and a per-account v2 dismissal flag, with no expiry. Android deliberately retires this promotion per the owner's instruction. This is source inspection, not verification of an installed App Store binary.
+- Removed Android scheduling, obsolete preference reads/writes and promotional presentation. The sheet rejects stale retired kinds. Existing preference entries need no migration. The permanent editor and accessory command payload remain available.
+- Generated-token and whitespace checks passed. Full baseline and instrumentation APK build passed: 106 model + 29 network + 17 data = **152 passing JVM tests**, zero failures/errors/skips. App JVM: `NO-SOURCE`. Gradle: 39 executed and 131 up-to-date tasks.
+- The updated regression covers missing/empty/default/chosen accessories, both legacy dismissal flags, widget eligibility and existing account/launch guards. Existing accessory validation tests still pass.
+- Lint: zero errors, 24 existing warnings (15 UseKtx, 3 HardcodedText; one each UnusedAttribute, InflateParams, GradleDependency, ModifierParameter, ObsoleteSdkInt, IconLauncherShape). Four existing instrumentation deprecation warnings remain.
+- No backend deployment, schema/API change, production data write or iOS source modification.
+
+Artifact: `android/app/build/outputs/apk/staging/debug/app-staging-debug.apk`, **61,842,777 bytes**; package `com.tienmai.matmonkey.staging.debug`.
+
+- APK SHA-256: `f6d234c7331d3e398018fd383fc98d5e3d9479b77d1c51bd959a06260edeae24`.
+- Signature verification and 16 KB ZIP alignment passed. Both arm64-v8a and x86_64 ELF libraries have all `PT_LOAD` alignments at 16,384 bytes.
+- Preserved signing certificate SHA-1: `1c6856c931c66711f4df1fec3ce03ad41162a55e`; SHA-256: `a5f323f866ff53fa4d8a3d740ee21fb2af3302e91fcff345b66c70990665a587`.
+- Local evidence: `/tmp/retire-extras-build.log`, `/tmp/retire-extras-signing.txt`, module XML results and `android/app/build/reports/lint-results-stagingDebug.xml`.
+- Android CI passed: [branch](https://github.com/tienmai56/mat-monkey/actions/runs/47278536236/job/144858149197), [pull request](https://github.com/tienmai56/mat-monkey/actions/runs/47278626929/job/144858442645).
+
 ## Phone discovery introduction parity
 
 - iOS/main cutoff: `76c44d27c56bbb51bc22a0c2efe3807413770eb5`.

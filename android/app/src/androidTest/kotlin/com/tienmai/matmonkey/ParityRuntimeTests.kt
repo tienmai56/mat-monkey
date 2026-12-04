@@ -71,7 +71,7 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitForVisible("Your monkey")
         assertNull(find("Your monkey got new gear"))
         assertNull(find("Try on extras"))
-        reveal("Save monkey")
+        reveal("Mouthguard")
         waitForVisible("Extras")
         tap("Earguards")
         tap("Shades")

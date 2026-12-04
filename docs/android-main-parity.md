@@ -1,5 +1,13 @@
 # Android synchronization with main
 
+## Retire the monkey extras announcement
+
+Source cutoff `2537d9a059537e03b89a0fdc32d5414b8afa87ed`; Android implementation `82c489fd1e9636a012f4166753de418adbc0c742`. The iOS parity audit traced `MatMindRoot` → production `MMAppShell` → `shouldAnnounceExtras` / `MonkeyExtrasSheet`. The Xcode production target includes these shared files. That source still schedules the promotion for a monkey with no accessories and has no release-expiry gate; this change intentionally retires the Android promotion under the owner's explicit instruction, rather than claiming that iOS already removed it.
+
+Android no longer selects the extras announcement, reads or writes its obsolete dismissal preference, or renders its title/body/action. Stale or unknown announcement kinds cannot open a fallback sheet. Existing stored preference entries are harmless and do not need migration. Account isolation, stamps/monkey/widget ordering and phone discovery remain intact. Permanent Extras selection, rendering and the `set_monkey` payload are unchanged; no iOS or backend changes.
+
+Validation: generated tokens and whitespace pass; the full Android baseline plus instrumentation APK build passes. Actual reports contain 152 passing JVM tests (106 model, 29 network, 17 data), zero failures/errors/skips; app JVM is `NO-SOURCE`. Lint has zero errors and 24 existing warnings. Signing, 16 KB ZIP alignment and both 64-bit native ELF alignments pass. Runtime evidence and artifact details are recorded in [verification](android-sync-verification.md).
+
 ## Let your crew find you — phone discovery introduction
 
 Source cutoff `76c44d27c56bbb51bc22a0c2efe3807413770eb5`; Android implementation `6f21755cde1151b475501f615e228dda2da74079`. Production `AppShell` presents `PhoneDiscoveryPromptSheet` from `Prototypes/MatMind/Features/Friends/RollCallScreen.swift`, which is included in the production Xcode target. Android had reused the Account discovery settings form inside the announcement, producing the switch, white card, international-number placeholder and outlined buttons shown in the report.
