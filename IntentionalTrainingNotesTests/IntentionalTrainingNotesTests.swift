@@ -5857,7 +5857,9 @@ final class TrainingCalendarTests: XCTestCase {
         var guestSession = session
         guestSession.organizer = "kenji"
         ui.completedSessions = [guestSession]
-        XCTAssertTrue(ui.canShareTrainingMemory(guestSession, now: now), "The host's post does not replace a guest's own contribution")
+        XCTAssertFalse(ui.canShareTrainingMemory(guestSession, now: now), "A published session has no sharing prompt")
+        ui.sharedSessionIDs = []
+        XCTAssertTrue(ui.canShareTrainingMemory(guestSession, now: now))
         let posted = await ui.postParticipantPhoto(session.id, photo: "guest-photo", replacing: nil)
         XCTAssertTrue(posted)
         XCTAssertFalse(ui.canShareTrainingMemory(guestSession, now: now), "Use the latest contribution even when the card is stale")
@@ -5877,6 +5879,57 @@ final class TrainingCalendarTests: XCTestCase {
         XCTAssertFalse(ui.canShareTrainingMemory(session, now: now), "An edited future session has no past-memory action")
         ui.clearLiveData()
         XCTAssertFalse(ui.canShareTrainingMemory(session, now: now), "Account clearing removes stale card eligibility")
+    }
+
+    @MainActor func testTrainingCardSharingAndHabitCheckInResolveIndependently() async throws {
+        let ui = AppModel(live: false), now = Date()
+        let session = Session(id: "actions", title: "Past rolls", day: "Wed", date: 4, month: "Nov", time: "19:00", gym: "Gym", organizer: "me",
+                              people: [Attendee(id: "me", status: .going, attended: true)], startsAt: now.addingTimeInterval(-60))
+        ui.upcoming = []; ui.drafts = []; ui.toComplete = nil
+        ui.completedSessions = [session]; ui.sharedSessionIDs = []; ui.posts = []
+        ui.privateReflectionsAvailable = true; ui.privateReflections = []; ui.badHabits = []
+        XCTAssertTrue(ui.canShareTrainingMemory(session, now: now))
+        XCTAssertTrue(ui.canCheckInTraining(session, now: now))
+        ui.sharedSessionIDs = [session.id]
+        XCTAssertFalse(ui.canShareTrainingMemory(session, now: now))
+        XCTAssertTrue(ui.canCheckInTraining(session, now: now), "Publishing does not resolve a private habit check-in")
+        let noteSaved = await ui.savePrivateReflection(sessionID: session.id, note: "Private note only", outcomes: [:], newHabits: [])
+        XCTAssertTrue(noteSaved)
+        XCTAssertTrue(ui.canCheckInTraining(session, now: now), "A private note is not a habit outcome")
+        let habit = BadHabit(id: "frames", title: "Late frames", createdAt: now)
+        let checkedIn = await ui.savePrivateReflection(sessionID: session.id, note: "", outcomes: [habit.id: .caughtMyself], newHabits: [habit])
+        XCTAssertTrue(checkedIn)
+        XCTAssertFalse(ui.canCheckInTraining(session, now: now))
+        ui.sharedSessionIDs = []
+        XCTAssertTrue(ui.canShareTrainingMemory(session, now: now), "A habit check-in does not publish a memory")
+        ui.privateReflections = []
+        ui.completedSessions[0].people[0].attended = false
+        XCTAssertFalse(ui.canCheckInTraining(session, now: now), "Use current attendance even with a stale card")
+        ui.completedSessions = [session]
+        ui.privateReflectionsAvailable = false
+        XCTAssertFalse(ui.canCheckInTraining(session, now: now))
+    }
+
+    @MainActor func testPastCardRetirementKeepsRhythmAndSessionHistory() throws {
+        let ui = AppModel(live: false), now = Date()
+        let session = Session(id: "retired", title: "Older rolls", day: "Mon", date: 1, month: "Dec", time: "19:00", gym: "Gym", organizer: "me",
+                              people: [Attendee(id: "me", status: .going, attended: true)], startsAt: now.addingTimeInterval(-3 * 86_400))
+        ui.upcoming = []; ui.drafts = []; ui.toComplete = nil
+        ui.completedSessions = [session]; ui.sharedSessionIDs = []; ui.privateReflections = []
+        XCTAssertTrue(ui.isRetiredTrainingCard(session, now: now))
+        XCTAssertFalse(ui.isRetiredTrainingCard(session, now: now.addingTimeInterval(-1)), "Keep the card until the full 72-hour window passes")
+        XCTAssertEqual(ui.trainingSessions(past: true, relativeTo: now).map(\.id), [session.id], "Retirement never filters underlying training history")
+        XCTAssertNotNil(ui.findSession(session.id))
+        XCTAssertTrue(ui.calendarSessions.contains { $0.id == session.id }, "Rhythm retains the session")
+        ui.sharedSessionIDs = [session.id]
+        XCTAssertFalse(ui.isRetiredTrainingCard(session, now: now), "Published memories keep their card")
+        ui.sharedSessionIDs = []
+        ui.privateReflections = [PrivateReflection(id: "check", sessionID: session.id, note: "", updatedAt: now,
+                                                  checkIns: [BadHabitCheckIn(id: "outcome", habitID: "habit", sessionID: session.id, outcome: .didAgain, createdAt: now)])]
+        XCTAssertFalse(ui.isRetiredTrainingCard(session, now: now), "A habit outcome keeps the card even without a memory")
+        ui.privateReflections[0].checkIns = []
+        ui.privateReflections[0].note = "Private note"
+        XCTAssertTrue(ui.isRetiredTrainingCard(session, now: now), "A note alone is not a habit check-in")
     }
 
     func testMergeWindowIncludesExactlyThreeHoursAndRequiresSameLocalDay() {

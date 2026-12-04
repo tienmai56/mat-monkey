@@ -918,15 +918,31 @@ final class AppModel {
     }
 
     /// Completion and sharing are separate: a checked-in session can still need a memory.
-    /// Hosts publish the session; attended guests contribute through their photo composer.
+    /// Once a session has a published memory, its card no longer prompts for sharing.
     func canShareTrainingMemory(_ session: Session, now: Date = Date()) -> Bool {
         guard let current = findSession(session.id), current.status(of: "me") == .going,
               trainingCompletionStatus(current) == .completed,
+              !sharedSessionIDs.contains(current.id),
               trainingSessions(past: true, relativeTo: now).contains(where: { $0.id == current.id }) else { return false }
         if current.organizer == "me" {
-            return quickTrainingLogEnabled && !sharedSessionIDs.contains(current.id)
+            return quickTrainingLogEnabled
         }
         return canPostParticipantPhoto(current, now: now) && !current.sessionPhotos.contains { $0.author == "me" }
+    }
+
+    /// Only a recorded habit outcome resolves this action; a private note alone does not.
+    func canCheckInTraining(_ session: Session, now: Date = Date()) -> Bool {
+        guard let current = findSession(session.id), canReflect(on: current),
+              current.people.contains(where: { $0.id == "me" && $0.attended }),
+              trainingSessions(past: true, relativeTo: now).contains(where: { $0.id == current.id }) else { return false }
+        return reflection(forSession: current.id)?.checkIns.isEmpty != false
+    }
+
+    /// Retirement only affects the Past list, never the sessions behind rhythm or history.
+    func isRetiredTrainingCard(_ session: Session, now: Date = Date()) -> Bool {
+        let current = findSession(session.id) ?? session
+        guard let start = current.startsAt, start <= now.addingTimeInterval(-3 * 86_400) else { return false }
+        return !sharedSessionIDs.contains(current.id) && reflection(forSession: current.id)?.checkIns.isEmpty != false
     }
 
     /// Coming up includes only future personal plans whose attendance is not yet confirmed.
