@@ -68,12 +68,11 @@ object SessionMedia {
 
 /** No prompt is read against an empty launch placeholder (main #140). */
 object AnnouncementPolicy {
-    fun preferenceKey(owner: String, kind: String): String = if (kind == "extras") "$owner:extras:v2" else "$owner:$kind"
+    fun preferenceKey(owner: String, kind: String): String = "$owner:$kind"
     fun next(owner: String?, snapshotOwner: String?, profile: JsonObject?, answered: Set<String>, quickLog: Boolean, hasWidget: Boolean?, shown: Boolean): String? {
         if (owner == null || owner != snapshotOwner || profile == null || profile.text("name").isBlank() || shown) return null
         if ("stamps" !in answered) return "stamps"
         if (profile.text("monkey").isBlank() && "monkey" !in answered) return "monkey"
-        if (profile.text("monkey").isNotBlank() && profile.text("monkey_extras").let { it.isBlank() || it == "none.none.none" } && "extras" !in answered) return "extras"
         if (quickLog && hasWidget == false && "widget" !in answered) return "widget"
         return null
     }

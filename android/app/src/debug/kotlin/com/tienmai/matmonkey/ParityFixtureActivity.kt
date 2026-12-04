@@ -50,6 +50,20 @@ class ParityFixtureActivity : ComponentActivity() {
                                 )
                             }
                         }
+                        "retired-extras" -> {
+                            val model = viewModel<MatMonkeyViewModel> { MatMonkeyViewModel(application as MatMonkeyApplication) }
+                            val announcement by model.announcement.collectAsState()
+                            var saved by remember { mutableStateOf<String?>(null) }
+                            LaunchedEffect(Unit) { model.announcement.value = "extras" }
+                            Column(Modifier.fillMaxSize()) {
+                                if (announcement == "extras") Text("Retired announcement loaded")
+                                if (saved != null) Text("Accessories saved: $saved")
+                                else Box(Modifier.weight(1f)) {
+                                    MonkeyEditScreen("Sam", "happy.ink-900.tuft", "", false, false, {}) { _, gear -> saved = gear }
+                                }
+                            }
+                            AnnouncementSheet(model, {})
+                        }
                         "phone-discovery" -> {
                             var outcome by remember { mutableStateOf<String?>(null) }
                             if (outcome == null) PhoneDiscoverySheet(

@@ -184,7 +184,6 @@ import java.time.ZoneId
                     model.command("set_monkey", jsonObject("monkey" to monkey, "extras" to extras))
                     if (model.owner.value == owner) {
                         model.answerAnnouncement("monkey")
-                        model.answerAnnouncement("extras")
                         model.message.value = "Fresh monkey on the mat"
                         nav.popBackStack()
                     }
@@ -314,7 +313,7 @@ import java.time.ZoneId
             when (tab) {
                 0 -> {
                     ActivityFeedScreen(model, snapshot, owner, jobs, nav)
-                    AnnouncementSheet(model) { extras -> nav.navigate(EditMonkey(startsOnExtras = extras)) }
+                    AnnouncementSheet(model) { nav.navigate(EditMonkey()) }
                 }
                 1 -> TrainingScreen(model, snapshot, owner, nav)
                 2 -> GoalsScreen(model, snapshot, owner, nav)

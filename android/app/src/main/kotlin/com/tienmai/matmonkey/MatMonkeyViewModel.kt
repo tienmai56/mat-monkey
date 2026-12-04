@@ -494,7 +494,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     }
     fun checkAnnouncement(snapshot: SocialSnapshot, uid: String) {
         if (!contactDiscoveryLoaded.value) return
-        val answered = listOf("stamps", "monkey", "extras", "widget").filter { announcements.getBoolean(AnnouncementPolicy.preferenceKey(uid, it), false) }.toSet()
+        val answered = listOf("stamps", "monkey", "widget").filter { announcements.getBoolean(AnnouncementPolicy.preferenceKey(uid, it), false) }.toSet()
         val hasWidget = runCatching { TrainingWidgets.hasRhythm(app) }.getOrNull()
         val needsPhone = contactDiscovery.value?.flag("phone_confirmed") == false && !announcements.getBoolean("$uid:phone", false)
         val next = if (needsPhone && !announcementShown) "phone" else AnnouncementPolicy.next(uid, repository.snapshotOwner.value, snapshot.person(uid), answered, snapshot.quick_logs != null, hasWidget, announcementShown)
@@ -511,7 +511,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         announcement.value = if (onboardingIntroductions && kind == "widget") "stamps" else null
         if (kind == "stamps") { onboardingIntroductions = false; requestContactPermission.value = true }
     }
-    fun completedProfileSetup() { showOnboardingContacts.value = false; announcementShown = true; answerAnnouncement("monkey"); answerAnnouncement("extras"); onboardingIntroductions = true; announcement.value = "widget" }
+    fun completedProfileSetup() { showOnboardingContacts.value = false; announcementShown = true; answerAnnouncement("monkey"); onboardingIntroductions = true; announcement.value = "widget" }
     fun finishContactOnboarding() { showOnboardingContacts.value = false; onboardingIntroductions = true; announcement.value = "widget" }
     fun finishContactPermissionPrompt() {
         owner.value?.let { announcements.edit().putBoolean("$it:contacts-permission", true).apply() }

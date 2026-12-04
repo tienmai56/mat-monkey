@@ -13,9 +13,21 @@ Compared with production iOS at `f64045c37d6ccdfa8b54b50c69c3828d0b26e3b6`. The 
 
 Android uses installed writable calendars and system permissions. Notification availability follows the build's Firebase configuration. Runtime evidence and remaining limits are in [Android sync verification](android-sync-verification.md#account-settings-verification).
 
+## Retire the monkey extras announcement
+
+Source cutoff `2537d9a059537e03b89a0fdc32d5414b8afa87ed`; Android implementation `1b4fd34bff619ef45ab1781e9d4b241d6c7667c8`. The iOS parity audit traced `MatMindRoot` → production `MMAppShell` → `shouldAnnounceExtras` / `MonkeyExtrasSheet`. The Xcode production target includes these shared files. That source still schedules the promotion for a monkey with no accessories and has no release-expiry gate; this change intentionally retires the Android promotion under the owner's explicit instruction, rather than claiming that iOS already removed it.
+
+Android no longer selects the extras announcement, reads or writes its obsolete dismissal preference, or renders its title/body/action. Stale or unknown announcement kinds cannot open a fallback sheet. Existing stored preference entries are harmless and do not need migration. Account isolation, stamps/monkey/widget ordering and phone discovery remain intact. Permanent Extras selection, rendering and the `set_monkey` payload are unchanged; no iOS or backend changes.
+
+Validation: generated tokens and whitespace pass; the full Android baseline plus instrumentation APK build passes. Actual reports contain 152 passing JVM tests (106 model, 29 network, 17 data), zero failures/errors/skips; app JVM is `NO-SOURCE`. Lint has zero errors and 24 existing warnings. Signing, 16 KB ZIP alignment and both 64-bit native ELF alignments pass. Runtime evidence and artifact details are recorded in [verification](android-sync-verification.md).
+
+The separate monkey-editor redesign from main `f64045c3` was integrated before delivery. Its tabbed editor, account navigation and save behavior are preserved; its old extras-announcement route and answer write are removed. The existing iOS CI failure is documented separately in the verification report.
+
+Runtime: both the stale-announcement regression and the existing editor cancel/save/reopen regression passed on API 29. The screenshot confirms the new Extras editor remains usable without a promotional overlay.
+
 ## Edit my monkey
 
-At iOS revision `2537d9a059537e03b89a0fdc32d5414b8afa87ed`, Account, Stats and the new-gear invitation use the illustrated builder in edit mode. Android previously opened a chip-based form or the profile editor. These entry points now use the shared onboarding builder with a centered title, cancel control, live face and name preview, four category tabs and a fixed **Save my monkey** button. The gear invitation opens Extras. Removing every accessory sends an empty extras value through the existing authenticated `set_monkey` command.
+At iOS revision `2537d9a059537e03b89a0fdc32d5414b8afa87ed`, Account, Stats and the new-gear invitation use the illustrated builder in edit mode. Android previously opened a chip-based form or the profile editor. These entry points now use the shared onboarding builder with a centered title, cancel control, live face and name preview, four category tabs and a fixed **Save my monkey** button. The gear invitation initially opened Extras; that invitation is now retired as described above. Removing every accessory sends an empty extras value through the existing authenticated `set_monkey` command.
 
 API 29 emulator checks covered editing a saved look, canceling, removing individual accessories, clearing all gear, saving and reopening. The existing four-step onboarding regression also passed. The runtime fixtures use local state for persistence. See [the verification report](android-sync-verification.md).
 

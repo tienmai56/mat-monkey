@@ -122,6 +122,21 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         screenshot("account-discovery-confirmed")
     }
 
+    fun testRetiredExtrasAnnouncementLeavesMonkeyEditorAvailable() {
+        launch("retired-extras")
+        waitForVisible("Retired announcement loaded")
+        waitForVisible("Your monkey")
+        assertNull(find("Your monkey got new gear"))
+        assertNull(find("Try on extras"))
+        tap("Extras")
+        waitForVisible("Mix up to three: one per spot.")
+        tap("Headband")
+        waitForVisible("Take off Headband")
+        screenshot("extras-editor-without-announcement")
+        tap("Save my monkey")
+        waitFor("Accessories saved: headband.none.none")
+    }
+
     fun testPhoneDiscoveryIntroVerificationRetryAndCompletion() {
         launch("phone-discovery")
         waitForVisible("Let your crew find you.")
