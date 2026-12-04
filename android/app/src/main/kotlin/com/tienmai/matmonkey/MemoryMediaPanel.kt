@@ -67,7 +67,7 @@ internal fun MemoryMediaPanel(
             if (!local) PrivateMedia(model, saved[index], owner)
             else if (SessionMedia.isVideo(paths[index])) LocalVideoAttachment(paths[index])
             else LocalPhoto(paths[index], Modifier.fillMaxSize())
-            Surface(Modifier.align(Alignment.TopStart).padding(12.dp), shape = RoundedCornerShape(50), color = MMColor.ink900.copy(alpha = .75f)) {
+            Surface(Modifier.align(Alignment.TopEnd).padding(12.dp), shape = RoundedCornerShape(50), color = MMColor.ink900.copy(alpha = .55f)) {
                 Text("${index + 1}/$count", Modifier.padding(horizontal = 10.dp, vertical = 4.dp), color = MMColor.white, style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -83,6 +83,14 @@ internal fun MemoryMediaPanel(
                     if (SessionMedia.isVideo(path)) MMIcon("play", null)
                     else if (local) LocalPhoto(path, Modifier.fillMaxSize())
                     else PrivatePhoto(model, path, owner = owner, modifier = Modifier.fillMaxSize())
+                    if (local) IconButton({
+                        onChange(paths.filterIndexed { item, _ -> item != i })
+                        selection = if (i < index) index - 1 else index.coerceAtMost(count - 2).coerceAtLeast(0)
+                    }, Modifier.align(Alignment.TopEnd).size(44.dp), enabled = enabled) {
+                        Box(Modifier.size(26.dp).background(MMColor.ink900.copy(alpha = .6f), RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
+                            MMIcon("x", "Remove media ${i + 1}", Modifier.size(16.dp), MMColor.white)
+                        }
+                    }
                 }
             }
             if (!local || count < limit) {
@@ -100,10 +108,9 @@ internal fun MemoryMediaPanel(
                     onChange(paths.toMutableList().apply { add(index - 1, removeAt(index)) })
                     selection = index - 1
                 }, enabled = enabled) { Text("Move earlier") }
-                TextButton({ onChange(paths.filterIndexed { i, _ -> i != index }); selection = (index - 1).coerceAtLeast(0) }, enabled = enabled) { Text("Remove") }
             }
         }
-        Text(if (limit == 1) "One photo" else if (count >= limit) "Media limit reached" else "Up to $limit photos and videos total",
+        Text(if (limit == 1) "One photo" else if (count >= limit) "Limit reached · Remove an item to add another" else "Up to $limit photos and videos total",
             style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
     }
 }

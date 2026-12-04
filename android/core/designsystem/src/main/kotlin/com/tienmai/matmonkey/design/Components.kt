@@ -407,16 +407,20 @@ fun MMMenuItem(
     singleLine: Boolean = true,
     rows: Int = 3,
     accessibilityLabel: String? = null,
+    compact: Boolean = false,
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(MMRadius.radiusMd)
     val foreground = if (enabled) MMColor.textPrimary else MMColor.textDisabled
     val border = if (focused) MMColor.borderFocus else MMColor.ink900.copy(alpha = .12f)
+    val textStyle = if (compact) MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 20.sp) else MaterialTheme.typography.bodyLarge
+    val lineHeight = if (compact) 20 else 24
+    val verticalPadding = if (compact) 11 else 14
     BasicTextField(
         value = value,
         onValueChange = onChange,
         modifier = modifier.fillMaxWidth()
-            .defaultMinSize(minHeight = if (singleLine) 50.dp else (rows * 24 + 28).dp)
+            .defaultMinSize(minHeight = if (singleLine) 50.dp else (rows * lineHeight + 2 * verticalPadding).dp)
             .background(MMColor.surfaceInput, shape)
             .border(1.5.dp, border, shape)
             .onFocusChanged { focused = it.isFocused }
@@ -425,15 +429,15 @@ fun MMMenuItem(
         singleLine = singleLine,
         minLines = if (singleLine) 1 else rows,
         maxLines = if (singleLine) 1 else rows,
-        textStyle = MaterialTheme.typography.bodyLarge.copy(color = foreground),
+        textStyle = textStyle.copy(color = foreground),
         cursorBrush = SolidColor(MMColor.accent),
         decorationBox = { field ->
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (singleLine) 0.dp else 14.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (singleLine) 0.dp else verticalPadding.dp),
                 verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
             ) {
                 Box(Modifier.weight(1f), contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart) {
-                    if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = MMColor.textTertiary)
+                    if (value.isEmpty()) Text(placeholder, style = textStyle, color = if (compact) MMColor.ink900.copy(alpha = .35f) else MMColor.textTertiary)
                     field()
                 }
             }

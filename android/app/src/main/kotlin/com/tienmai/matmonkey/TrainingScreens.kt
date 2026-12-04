@@ -1161,7 +1161,7 @@ internal fun SessionDetailFocus(
             Text("Public caption", style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp))
             MMFormInput(draft.caption, { update(draft.copy(caption = it.take(4000))) },
                 if (media.isEmpty() && !savedMedia) "Share a moment with your crew" else "Add a few public words",
-                enabled = !busy && loaded, singleLine = false, rows = 2, accessibilityLabel = "Public caption")
+                enabled = !busy && loaded, singleLine = false, rows = 2, accessibilityLabel = "Public caption", compact = true)
         }
         PostAudience(model, snapshot, session, owner)
         MentionSuggestions(draft.caption, snapshot) { username -> update(draft.copy(caption = MentionParser.insert(draft.caption, username))) }
@@ -1232,9 +1232,11 @@ internal fun SessionDetailFocus(
         } else Text("Posting will be available when the terms and privacy policy are configured for this build.")
     }
 }
-@Composable fun LocalPhoto(path: String, modifier: Modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp)) {
-    val bitmap = remember(path) { android.graphics.BitmapFactory.decodeFile(path) }
-    bitmap?.let { androidx.compose.foundation.Image(it.asImageBitmap(), "Selected training photo", modifier, contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
+@Composable fun LocalPhoto(path: String, modifier: Modifier = Modifier) {
+    val bitmap by produceState<android.graphics.Bitmap?>(null, path) {
+        value = withContext(kotlinx.coroutines.Dispatchers.IO) { android.graphics.BitmapFactory.decodeFile(path) }
+    }
+    bitmap?.let { androidx.compose.foundation.Image(it.asImageBitmap(), "Selected training photo", modifier.fillMaxWidth().heightIn(max = 280.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
 }
 
 @Composable fun InvitationCard(model: MatMonkeyViewModel, invite: JsonObject, preview: JsonObject? = null, onDetails: () -> Unit = {}) {
