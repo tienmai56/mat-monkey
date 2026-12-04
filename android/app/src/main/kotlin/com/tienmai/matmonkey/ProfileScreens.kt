@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -179,7 +180,8 @@ import java.util.UUID
     AccountField("Name") { MMFormInput(name, onName, "", enabled = !busy, accessibilityLabel = "Name") }
     AccountField("Username") { MMFormInput(username, onUsername, "hippo", enabled = !busy, accessibilityLabel = "Username") }
     AccountHint("Use 3–40 letters, numbers or underscores. Friends can tag you with @username.")
-    MMButton("Save username", saveUsername, enabled = !busy && username != me.text("username") && Regex("[A-Za-z0-9_]{3,40}").matches(username), primary = false)
+    SetupButton("Save username", saveUsername, variant = SetupButtonVariant.Secondary,
+        enabled = !busy && username != me.text("username") && Regex("[A-Za-z0-9_]{3,40}").matches(username))
     AccountField("Home gym") { GymSearchField(gym, onGym, knownGyms, "Search for your academy", formStyle = true, enabled = !busy) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AccountField("Email") { MMFormInput(email, {}, "", enabled = false, accessibilityLabel = "Email", leadingIcon = "mail") }
@@ -222,7 +224,7 @@ import java.util.UUID
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(52.dp, 32.dp).background(if (checked) MMColor.accent else MMColor.controlOff, CircleShape).padding(3.dp)) {
-            Box(Modifier.offset(x = offset).size(26.dp).shadow(2.dp, CircleShape).background(MMColor.white, CircleShape))
+            Box(Modifier.offset { IntOffset(offset.roundToPx(), 0) }.size(26.dp).shadow(2.dp, CircleShape).background(MMColor.white, CircleShape))
         }
     }
 }

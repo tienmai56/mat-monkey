@@ -204,7 +204,9 @@ internal suspend fun readRollCallContacts(context: Context): List<RollCallContac
             MMIcon("circle-check", null, Modifier.size(14.dp), MMColor.mint700)
             Text("Number ending ${state.text("phone_hint")}", Modifier.weight(1f).padding(start = 6.dp),
                 style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
-            MMButton("Change", { editing = true }, primary = false, enabled = !busy)
+            Box(Modifier.heightIn(min = 48.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                SetupButton("Change", { editing = true }, variant = SetupButtonVariant.Secondary, height = 36.dp, enabled = !busy)
+            }
         }
     }
     if (editing) PhoneDiscoverySheet(
