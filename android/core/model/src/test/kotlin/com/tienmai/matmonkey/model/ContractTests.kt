@@ -13,6 +13,13 @@ class ContractTests {
         if (row["kind"] == JsonNull) assertNull(row.text("url"), parsed)
         else { assertEquals(row.text("url"), row.text("kind"), parsed?.kind); assertEquals(row.text("token"), parsed?.token) }
     } }
+    @Test fun sessionSharingUsesMatMonkeyWhenAppLinksAreDisabled() {
+        val token = "ab".repeat(32)
+        val session = Invitation("session", token)
+        val host = "mymatmonkey.com"
+        assertEquals("matmonkey://session/$token", InvitationLinks.make(session, host, false))
+        assertEquals("https://$host/session/$token", InvitationLinks.make(session, host, true))
+    }
     @Test fun focusCodecMatchesSwiftSortedJsonAndUtf8() { vectors("focus-codec").forEach { row ->
         val content = SessionNoteCodec.decode(row.text("encoded"))
         assertEquals(row.text("note"), content.note)
