@@ -51,19 +51,10 @@ import java.util.Locale
 @Composable
 internal fun PhoneDiscoveryIntroduction(model: MatMonkeyViewModel, owner: String?) {
     if (owner == null) return
-    val backend = model.repository.backend
-    fun requireOwner() {
-        if (model.owner.value != owner || backend.identity != owner) throw CancellationException("Account changed")
-    }
     PhoneDiscoverySheet(
         onLater = { if (model.owner.value == owner) model.answerAnnouncement("phone") },
-        sendCode = { number -> requireOwner(); backend.sendPhoneCode(number); requireOwner() },
-        confirmNumber = { number, code ->
-            requireOwner()
-            val state = backend.confirmPhoneDiscovery(number, code, owner)
-            requireOwner()
-            model.contactDiscovery.value = state
-        },
+        sendCode = { model.sendDiscoveryCode(owner, it) },
+        confirmNumber = { phone, code -> model.verifyDiscoveryNumber(owner, phone, code) },
         onDone = {
             if (model.owner.value == owner) {
                 model.message.value = "Number confirmed. Teammates can find you"
@@ -80,6 +71,7 @@ internal fun PhoneDiscoverySheet(
     sendCode: suspend (String) -> Unit,
     confirmNumber: suspend (String, String) -> Unit,
     onDone: () -> Unit,
+    account: Boolean = false,
 ) {
     var region by rememberSaveable { mutableStateOf(Locale.getDefault().country.takeIf { it in PhoneDiscoveryPolicy.callingCodes } ?: "US") }
     var phone by rememberSaveable { mutableStateOf("") }
@@ -111,6 +103,43 @@ internal fun PhoneDiscoverySheet(
             } finally { busy = false }
         }
     }
+    val verifying = sentTo != null
+    val canSubmit = !busy && if (verifying) code.length == 6 else PhoneDiscoveryPolicy.digits(phone).length >= 7
+    val secondaryAction = {
+        if (!verifying) onLater() else { sentTo = null; code = ""; problem = null }
+    }
+    val field: @Composable () -> Unit = {
+        key(verifying) {
+            DiscoveryNumberField(
+                verifying = verifying, value = if (verifying) code else phone,
+                onChange = { if (verifying) code = PhoneDiscoveryPolicy.digits(it) else phone = it; problem = null },
+                region = region, onRegion = { region = it; problem = null }, busy = busy,
+                problem = problem, onSubmit = ::submit, account = account,
+            )
+        }
+    }
+    if (account) {
+        val title = if (verifying) "Check your texts" else "Add your number"
+        MMSheet(onDismissRequest = onLater, dismissEnabled = !busy, skipPartiallyExpanded = true) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding()
+                    .padding(horizontal = 20.dp).padding(bottom = 24.dp).semantics { paneTitle = title },
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (verifying) "Step 2 of 2" else "Step 1 of 2", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = MMColor.textTertiary)
+                    Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp, lineHeight = 30.sp, letterSpacing = (-.84).sp))
+                    Text(sentTo?.let { "Enter the 6-digit code sent to $it." }
+                        ?: "Confirming proves the number is yours, so no one can pose as you in someone else's contacts.",
+                        style = MaterialTheme.typography.bodyMedium, color = MMColor.textSecondary)
+                }
+                field()
+                SetupButton(if (verifying) "Confirm my number" else "Send code", ::submit, Modifier.fillMaxWidth(), height = 56.dp, enabled = canSubmit)
+                SetupButton(if (verifying) "Use a different number" else "Cancel", secondaryAction, Modifier.fillMaxWidth(), SetupButtonVariant.Ghost, enabled = !busy)
+            }
+        }
+        return
+    }
     MMSheet(onDismissRequest = onLater, dismissEnabled = !busy, skipPartiallyExpanded = true, containerColor = MMColor.bgApp) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.95f).semantics { paneTitle = "Let your crew find you" }) {
             Column(
@@ -127,23 +156,17 @@ internal fun PhoneDiscoverySheet(
                         Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 24.65.sp), color = MMColor.textSecondary, textAlign = TextAlign.Center,
                     )
                 }
-                key(sentTo != null) {
-                    DiscoveryNumberField(
-                        verifying = sentTo != null, value = if (sentTo == null) phone else code,
-                        onChange = { if (sentTo == null) phone = it else code = PhoneDiscoveryPolicy.digits(it); problem = null },
-                        region = region, onRegion = { region = it; problem = null }, busy = busy, problem = problem, onSubmit = ::submit,
-                    )
-                }
+                field()
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 SetupButton(
                     if (sentTo == null) { if (busy) "Sending…" else "Text me a code" } else { if (busy) "Confirming…" else "Confirm my number" },
                     ::submit, Modifier.fillMaxWidth(),
                     height = 56.dp,
-                    enabled = !busy && if (sentTo == null) PhoneDiscoveryPolicy.digits(phone).length >= 7 else PhoneDiscoveryPolicy.digits(code).length == 6,
+                    enabled = canSubmit,
                 )
                 TextButton(
-                    onClick = { if (sentTo == null) onLater() else { sentTo = null; code = ""; problem = null } },
+                    onClick = secondaryAction,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy,
                     colors = ButtonDefaults.textButtonColors(contentColor = MMColor.textPrimary),
                 ) { Text(if (sentTo == null) "Maybe later" else "Use a different number", style = MaterialTheme.typography.labelLarge) }
@@ -155,7 +178,7 @@ internal fun PhoneDiscoverySheet(
 @Composable
 private fun DiscoveryNumberField(
     verifying: Boolean, value: String, onChange: (String) -> Unit, region: String, onRegion: (String) -> Unit,
-    busy: Boolean, problem: String?, onSubmit: () -> Unit,
+    busy: Boolean, problem: String?, onSubmit: () -> Unit, account: Boolean,
 ) {
     var menu by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
@@ -166,12 +189,12 @@ private fun DiscoveryNumberField(
         val collator = Collator.getInstance(locale)
         PhoneDiscoveryPolicy.callingCodes.keys.sortedWith { a, b -> collator.compare(Locale.Builder().setRegion(a).build().getDisplayCountry(locale), Locale.Builder().setRegion(b).build().getDisplayCountry(locale)) }
     }
-    val label = if (verifying) "Verification code" else "Mobile number"
+    val label = if (!verifying) "Mobile number" else if (account) "Code" else "Verification code"
     val shape = RoundedCornerShape(14.dp)
     Column(Modifier.bringIntoViewRequester(reveal), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(label, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 16.8.sp))
-            Text("*", style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 16.8.sp), color = MMColor.danger500, modifier = Modifier.clearAndSetSemantics {})
+            if (!account) Text("*", style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 16.8.sp), color = MMColor.danger500, modifier = Modifier.clearAndSetSemantics {})
         }
         Box {
             if (focused && problem == null) Box(Modifier.matchParentSize().graphicsLayer { scaleX = (size.width + 8.dp.toPx()) / size.width; scaleY = (size.height + 8.dp.toPx()) / size.height }.background(MMColor.accentTint, RoundedCornerShape(18.dp)))
@@ -180,7 +203,7 @@ private fun DiscoveryNumberField(
                     .border(1.5.dp, if (problem != null) MMColor.danger500 else if (focused) MMColor.borderFocus else MMColor.ink900.copy(alpha = .12f), shape),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!verifying) {
+                if (!verifying && !account) {
                     Box {
                         Row(
                             Modifier.widthIn(min = 68.dp).heightIn(min = 50.dp).clickable(enabled = !busy, role = Role.Button) { menu = true }
@@ -211,8 +234,8 @@ private fun DiscoveryNumberField(
                     keyboardOptions = KeyboardOptions(keyboardType = if (verifying) KeyboardType.Number else KeyboardType.Phone, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { onSubmit() }),
                     decorationBox = { field ->
-                        Box(Modifier.padding(horizontal = if (verifying) 16.dp else 8.dp), contentAlignment = Alignment.CenterStart) {
-                            if (value.isEmpty()) Text(if (verifying) "123456" else "(555) 123-4567", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 16.sp), color = MMColor.textTertiary)
+                        Box(Modifier.padding(horizontal = if (verifying || account) 16.dp else 8.dp), contentAlignment = Alignment.CenterStart) {
+                            if (value.isEmpty()) Text(if (verifying) "123456" else if (account) "+1 555 123 4567" else "(555) 123-4567", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 16.sp), color = MMColor.textTertiary)
                             field()
                         }
                     },
@@ -220,12 +243,14 @@ private fun DiscoveryNumberField(
             }
         }
         if (problem != null) Text(problem, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = MMColor.danger500)
-        else Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        else if (account) {
+            if (!verifying) AccountHint("Leave off the country code and your region's is used.")
+        } else Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (!verifying) MMIcon("lock", null, Modifier.size(14.dp), MMColor.textTertiary)
             Text(if (verifying) "You can turn this off anytime in Account." else "Private. Used only to match you with people who already have it.", style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 16.9.sp), color = MMColor.textTertiary)
         }
     }
-    LaunchedEffect(verifying) { if (verifying) requester.requestFocus() }
+    LaunchedEffect(verifying) { if (account || verifying) requester.requestFocus() }
     LaunchedEffect(problem) {
         if (problem != null) {
             withFrameNanos { }

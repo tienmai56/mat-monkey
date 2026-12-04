@@ -65,17 +65,64 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         try { File(directory, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         finally { image.recycle() }
     }
+    private fun enter(field: String, value: String) {
+        tap(field)
+        instrumentation.waitForIdleSync()
+        val now = android.os.SystemClock.uptimeMillis()
+        instrumentation.sendKeySync(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_A, 0, android.view.KeyEvent.META_CTRL_ON))
+        instrumentation.sendKeySync(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_A, 0, android.view.KeyEvent.META_CTRL_ON))
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DEL)
+        instrumentation.sendStringSync(value)
+        waitFor(value)
+    }
+
+    fun testAccountDiscoveryVerificationAndToggles() {
+        launch("account-discovery")
+        val switch = "Find me by number"
+        fun checked() = waitFor(switch).isChecked
+        fun buttonEnabled(label: String) = generateSequence(waitFor(label)) { it.parent }
+            .first { it.className == "android.widget.Button" || it.isClickable }.isEnabled
+        assertFalse(checked())
+        tap("About finding you by number")
+        tap("Done")
+        tap(switch)
+        waitForVisible("Step 1 of 2")
+        assertFalse(buttonEnabled("Send code"))
+        screenshot("account-discovery-phone")
+        enter("Mobile number", "4155552671")
+        tap("Cancel")
+        assertFalse(checked())
+        tap(switch)
+        assertFalse(buttonEnabled("Send code"))
+        enter("Mobile number", "4155552671")
+        tap("Send code")
+        waitForVisible("Enter the 6-digit code sent to +14155552671.")
+        enter("Code", "12345")
+        assertFalse(buttonEnabled("Confirm my number"))
+        enter("Code", "000000")
+        tap("Confirm my number")
+        waitForVisible("That code didn't work. Try again.")
+        tap("Use a different number")
+        waitFor("4155552671")
+        tap("Send code")
+        enter("Code", "123456")
+        screenshot("account-discovery-code")
+        tap("Confirm my number")
+        waitForVisible("Number ending 2671")
+        assertTrue(checked())
+        tap(switch)
+        assertFalse(checked())
+        tap(switch)
+        assertTrue(checked())
+        tap("Change")
+        waitForVisible("Step 1 of 2")
+        tap("Cancel")
+        waitForVisible("Number ending 2671")
+        assertTrue(checked())
+        screenshot("account-discovery-confirmed")
+    }
+
     fun testPhoneDiscoveryIntroVerificationRetryAndCompletion() {
-        fun enter(field: String, value: String) {
-            tap(field)
-            instrumentation.waitForIdleSync()
-            val now = android.os.SystemClock.uptimeMillis()
-            instrumentation.sendKeySync(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_A, 0, android.view.KeyEvent.META_CTRL_ON))
-            instrumentation.sendKeySync(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_A, 0, android.view.KeyEvent.META_CTRL_ON))
-            instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DEL)
-            instrumentation.sendStringSync(value)
-            waitFor(value)
-        }
         launch("phone-discovery")
         waitForVisible("Let your crew find you.")
         waitForVisible("Mobile number")
