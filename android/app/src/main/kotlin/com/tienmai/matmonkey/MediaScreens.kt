@@ -26,7 +26,9 @@ import kotlinx.serialization.json.*
 import java.io.File
 import java.util.UUID
 
-@Composable fun MediaPicker(model: MatMonkeyViewModel, owner: String, paths: List<String>, onChange: (List<String>) -> Unit, singlePhoto: Boolean = false, maxItems: Int = SessionMedia.maxItems, onMediaError: ((String?) -> Unit)? = null, prepareGoalVideo: Boolean = false, compactAction: Boolean = false, onImported: (List<String>) -> Unit = {}) {
+@Composable fun MediaPicker(model: MatMonkeyViewModel, owner: String, paths: List<String>, onChange: (List<String>) -> Unit, singlePhoto: Boolean = false, maxItems: Int = SessionMedia.maxItems, onMediaError: ((String?) -> Unit)? = null, prepareGoalVideo: Boolean = false, compactAction: Boolean = false, onImported: (List<String>) -> Unit = {},
+    pickerContent: (@Composable (takePhoto: () -> Unit, upload: () -> Unit) -> Unit)? = null,
+) {
     val context = LocalContext.current
     var importJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     DisposableEffect(owner) { onDispose { importJob?.cancel() } }
@@ -97,6 +99,20 @@ import java.util.UUID
             } finally { preparing = null; importJob = null }
         }
     }
+    fun takePhoto() {
+        val file = File(File(context.cacheDir, "camera").apply { mkdirs() }, "${UUID.randomUUID()}.jpg")
+        cameraPath = file.absolutePath
+        runCatching { camera.launch(androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)) }
+            .onFailure { file.delete(); cameraPath = null; model.error.value = "The camera couldn't open. Choose a photo from your library instead." }
+    }
+    fun upload() {
+        if (singlePhoto) single.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        else multiple.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+    }
+    if (pickerContent != null) {
+        pickerContent(::takePhoto, ::upload)
+        return
+    }
     preparing?.let { Text("Preparing video… $it%", style = MaterialTheme.typography.bodySmall) }
     if (compactAction && !singlePhoto) {
         Column(verticalArrangement = Arrangement.spacedBy(MMSpacing.space2)) {
@@ -127,16 +143,8 @@ import java.util.UUID
         }
         return
     } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        MMButton(if (singlePhoto) "Choose photo" else "Add photos or videos", {
-            if (singlePhoto) single.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            else multiple.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-        }, Modifier.weight(1f), enabled = singlePhoto || paths.size < maxItems, primary = false)
-        IconButton({
-            val file = File(File(context.cacheDir, "camera").apply { mkdirs() }, "${UUID.randomUUID()}.jpg")
-            cameraPath = file.absolutePath
-            runCatching { camera.launch(androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)) }
-                .onFailure { file.delete(); cameraPath = null; model.error.value = "The camera couldn't open. Choose a photo from your library instead." }
-        }, enabled = singlePhoto || paths.size < maxItems) { MMIcon("camera", "Take a photo") }
+        MMButton(if (singlePhoto) "Choose photo" else "Add photos or videos", ::upload, Modifier.weight(1f), enabled = singlePhoto || paths.size < maxItems, primary = false)
+        IconButton(::takePhoto, enabled = singlePhoto || paths.size < maxItems) { MMIcon("camera", "Take a photo") }
     }
     paths.forEachIndexed { index, path -> key(path) {
         MMCard {

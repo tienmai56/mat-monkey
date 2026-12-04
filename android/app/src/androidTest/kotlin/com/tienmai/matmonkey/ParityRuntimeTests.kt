@@ -338,11 +338,24 @@ class ParityRuntimeTests : InstrumentationTestCase() {
     }
     fun testCompletedComposerOffersOptionalSharingExit() {
         launch("completed-sharing")
+        tap("Past")
+        tap("Evening rounds")
+        tap("Share a memory")
         waitFor("Share a memory")
         waitFor("How was Evening rounds?")
         waitFor("Skip sharing")
         assertNull(find("Complete & Share"))
+        waitFor("Take photo")
+        waitFor("Upload")
+        waitFor("Optional")
+        waitFor("Share a moment with your crew")
         screenshot("completed-session-skip-sharing")
+        tap("Post audience: Friends")
+        waitFor("Everyone")
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        tap("Skip sharing")
+        waitFor("Share a memory")
+        assertNull(find("How was Evening rounds?"))
     }
     fun testSavedDateIsRevealedAndCannotBeDeselected() {
         launch("calendar")

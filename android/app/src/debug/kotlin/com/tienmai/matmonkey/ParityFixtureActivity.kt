@@ -265,11 +265,16 @@ class ParityFixtureActivity : ComponentActivity() {
                                 "id" to "completed-session", "organizer" to "me", "status" to "completed", "title" to "Evening rounds",
                                 "venue" to "Test academy", "starts_at" to "2026-12-03T18:00:00Z", "join_mode" to "friends",
                             )
-                            CompleteScreen(
-                                model,
-                                SocialSnapshot(sessions = listOf(session), participants = listOf(jsonObject("session_id" to session.id, "user_id" to "me", "rsvp" to "going", "attended" to true))),
-                                "me", session.id, nav,
+                            val snapshot = SocialSnapshot(
+                                sessions = listOf(session),
+                                participants = listOf(jsonObject("session_id" to session.id, "user_id" to "me", "rsvp" to "going", "attended" to true)),
+                                session_media_available = true, session_photo_comments_available = true,
                             )
+                            NavHost(nav, startDestination = Home) {
+                                composable<Home> { TrainingScreen(model, snapshot, "me", nav) }
+                                composable<TrainingDetail> { entry -> SessionScreen(model, snapshot, "me", entry.toRoute<TrainingDetail>().id, nav) }
+                                composable<Complete> { entry -> CompleteScreen(model, snapshot, "me", entry.toRoute<Complete>().id, nav) }
+                            }
                         }
                         "stats-design" -> {
                             val snapshot = SocialSnapshot(
