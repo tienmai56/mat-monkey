@@ -36,10 +36,14 @@ class ParityFixtureActivity : ComponentActivity() {
                         "retired-extras" -> {
                             val model = viewModel<MatMonkeyViewModel> { MatMonkeyViewModel(application as MatMonkeyApplication) }
                             val announcement by model.announcement.collectAsState()
+                            var saved by remember { mutableStateOf<String?>(null) }
                             LaunchedEffect(Unit) { model.announcement.value = "extras" }
-                            Column {
+                            Column(Modifier.fillMaxSize()) {
                                 if (announcement == "extras") Text("Retired announcement loaded")
-                                ProfileEditor(model, SocialSnapshot(), {}, monkeyOnly = true)
+                                if (saved != null) Text("Accessories saved: $saved")
+                                else Box(Modifier.weight(1f)) {
+                                    MonkeyEditScreen("Sam", "happy.ink-900.tuft", "", false, false, {}) { _, gear -> saved = gear }
+                                }
                             }
                             AnnouncementSheet(model, {})
                         }
@@ -86,6 +90,23 @@ class ParityFixtureActivity : ComponentActivity() {
                         }
                         "welcome" -> WelcomeContent(busy = false, onContinue = {})
                         "widget-prompt" -> WidgetIntroduction(onDone = {})
+                        "monkey-editor" -> {
+                            var editing by remember { mutableStateOf(false) }
+                            var extrasFirst by remember { mutableStateOf(false) }
+                            var code by remember { mutableStateOf("tapped.sky-700.clean") }
+                            var extras by remember { mutableStateOf("none.shades.none") }
+                            if (editing) MonkeyEditScreen("Sam", code, extras, extrasFirst, false,
+                                onCancel = { editing = false }) { monkey, gear ->
+                                code = monkey
+                                extras = gear
+                                editing = false
+                            } else Column {
+                                MemberName(jsonObject("name" to "Sam", "monkey" to code, "monkey_extras" to extras),
+                                    editMonkey = { extrasFirst = false; editing = true })
+                                MMButton("Try on extras", { extrasFirst = true; editing = true })
+                                Text("Saved $code / ${extras.ifEmpty { "bare" }}")
+                            }
+                        }
                         "profile-setup" -> ProfileSetupParityFixture()
                         "activity-empty" -> ActivityMemoryEmptyState(false, {}, {}, {})
                         "training-empty" -> EmptyTabFixture("Training", 1) {

@@ -71,12 +71,13 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitForVisible("Your monkey")
         assertNull(find("Your monkey got new gear"))
         assertNull(find("Try on extras"))
-        reveal("Mouthguard")
-        waitForVisible("Extras")
-        tap("Earguards")
-        tap("Shades")
-        tap("Mouthguard")
+        tap("Extras")
+        waitForVisible("Mix up to three: one per spot.")
+        tap("Headband")
+        waitForVisible("Take off Headband")
         screenshot("extras-editor-without-announcement")
+        tap("Save my monkey")
+        waitFor("Accessories saved: headband.none.none")
     }
 
     fun testPhoneDiscoveryIntroVerificationRetryAndCompletion() {
@@ -194,6 +195,39 @@ class ParityRuntimeTests : InstrumentationTestCase() {
             assertEquals("other contacts", dao.draft(other, "contact-suggestions")?.json)
         } finally { dao.clearAccount(uid); dao.clearPrivateData(uid); dao.clearAccount(other); dao.clearPrivateData(other) }
     }
+    fun testMemberMonkeyEditorPreviewsCancelsAndSaves() {
+        launch("monkey-editor")
+        tap("Edit my monkey")
+        waitForVisible("How do you show up to class?")
+        waitForVisible("Preview: Sam with your monkey after the name")
+        waitForVisible("Save my monkey")
+        assertNull(find("Step 3 of 4"))
+        screenshot("member-monkey-mood")
+        tap("Good rolls")
+        tap("Cancel")
+        waitFor("Saved tapped.sky-700.clean / none.shades.none")
+
+        tap("Try on extras")
+        waitForVisible("Take off Shades")
+        tap("Headband")
+        waitForVisible("Take off Headband")
+        screenshot("member-monkey-extras")
+        tap("Take off Shades")
+        tap("Mood")
+        tap("Good rolls")
+        tap("Fur")
+        tap("Smoke")
+        tap("Haircut")
+        tap("Fringe")
+        tap("Save my monkey")
+        waitFor("Saved grin.ink-500.fringe / headband.none.none")
+        tap("Try on extras")
+        tap("Clear all")
+        waitFor("Mix up to three: one per spot.")
+        tap("Save my monkey")
+        waitFor("Saved grin.ink-500.fringe / bare")
+    }
+
     fun testProfileSetupMatchesTheFourStepIOSFlow() {
         launch("profile-setup")
         waitFor("Step 1 of 4")
