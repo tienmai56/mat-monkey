@@ -33,16 +33,41 @@ import java.util.UUID
 
 @Serializable private data class ParticipantPhotoDraft(val intent: String = UUID.randomUUID().toString(), val path: String? = null, val comment: String = "", val expected: String? = null)
 
-@Composable fun ParticipantPhotos(model: MatMonkeyViewModel, snapshot: SocialSnapshot, session: kotlinx.serialization.json.JsonObject, owner: String, publishedPost: String? = null) {
+@Composable fun ParticipantMemoryScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, sessionID: String, back: () -> Unit) {
+    val busy by model.busy.collectAsStateWithLifecycle()
+    ScreenContent("Share a memory", { if (!busy) back() }) {
+        val session = snapshot.session(sessionID)
+        if (session == null || !PhotoDiscussion.canContribute(snapshot, session, owner)) {
+            Text("Photo sharing isn't available for this training.", style = MaterialTheme.typography.bodyMedium)
+            return@ScreenContent
+        }
+        Text(session.text("title"), style = MaterialTheme.typography.titleLarge)
+        Text(listOf(session.text("venue"), displayDate(session.text("starts_at"))).filter(String::isNotBlank).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+        ParticipantPhotos(model, snapshot, session, owner, composerOnly = true, onClose = back)
+    }
+}
+
+@Composable fun ParticipantPhotos(
+    model: MatMonkeyViewModel,
+    snapshot: SocialSnapshot,
+    session: kotlinx.serialization.json.JsonObject,
+    owner: String,
+    publishedPost: String? = null,
+    composerOnly: Boolean = false,
+    onClose: () -> Unit = {},
+) {
     val contributions = snapshot.media.filter { it.text("session_id") == session.id && it.flag("session_photo") && it.text("owner") != session.text("organizer") && it.text("state") == "ready" }
     val mine = contributions.firstOrNull { it.text("owner") == owner }
-    var editing by rememberSaveable(owner, session.id) { mutableStateOf(false) }
+    var editing by rememberSaveable(owner, session.id) { mutableStateOf(composerOnly) }
     val draftKey = "participant-photo:${session.id}"
     var stored by rememberSaveable(owner, session.id) { mutableStateOf<String?>(null) }
     var loaded by remember(owner, session.id) { mutableStateOf(false) }
     val draft = stored?.let { runCatching { wireJson.decodeFromString<ParticipantPhotoDraft>(it) }.getOrNull() }
     LaunchedEffect(owner, session.id) {
         if (stored == null) stored = model.repository.draft(draftKey)
+        if (composerOnly && stored == null && PhotoDiscussion.canContribute(snapshot, session, owner)) {
+            stored = wireJson.encodeToString(ParticipantPhotoDraft.serializer(), ParticipantPhotoDraft(expected = mine?.id))
+        }
         loaded = true
     }
     LaunchedEffect(stored, loaded) { if (loaded && stored != null && model.owner.value == owner) model.repository.saveDraft(draftKey, stored!!) }
@@ -50,7 +75,7 @@ import java.util.UUID
     val busy by model.busy.collectAsStateWithLifecycle()
     val commentsAvailable = snapshot.session_photo_comments_available == true
     val captionAvailable = commentsAvailable || snapshot.participant_photo_comments_available == true
-    contributions.forEach { photo -> key(photo.id) {
+    if (!composerOnly) contributions.forEach { photo -> key(photo.id) {
         PhotoContribution(
             author = { snapshot.person(photo.text("owner"))?.let { MemberName(it) } ?: Text(snapshot.name(photo.text("owner"))) },
             discussion = {
@@ -61,7 +86,7 @@ import java.util.UUID
         )
     } }
     if (!PhotoDiscussion.canContribute(snapshot, session, owner)) return
-    TextButton({
+    if (!composerOnly) TextButton({
         if (draft == null) update(ParticipantPhotoDraft(expected = mine?.id))
         editing = !editing
     }, enabled = loaded && !busy) { Text(if (draft?.path != null) "Continue your photo" else if (mine == null) "Add your session photo" else "Replace your session photo") }
@@ -71,7 +96,7 @@ import java.util.UUID
             MMInput(draft.comment, { update(draft.copy(comment = it)) }, "Add a comment (optional)", Modifier.heightIn(min = 120.dp), singleLine = false)
             Text("${draft.comment.codePointCount(0, draft.comment.length)} / 2000", style = MaterialTheme.typography.bodySmall)
         }
-        MMButton("Post your photo", { model.run {
+        MMButton("Post your photo", { model.run(onSuccess = { if (composerOnly) onClose() }) {
             require(captionAvailable || draft.comment.isBlank()) { "Comments aren't available yet. Keep your draft and try again later." }
             val path = requireNotNull(draft.path)
             val prepared = model.command("prepare_participant_photo", jsonObject("session_id" to session.id, "content_type" to "image/jpeg"), "photo-prepare:${draft.intent}:$path", refresh = false)
@@ -84,8 +109,8 @@ import java.util.UUID
             model.repository.refresh()
             publishedPost?.let { model.repository.hydratePost(it) }
         } }, enabled = !busy && draft.path != null && PhotoDiscussion.valid(draft.comment, optional = true))
-        TextButton({ editing = false }) { Text("Keep draft for later") }
-        TextButton({ model.run {
+        TextButton({ if (composerOnly) onClose() else editing = false }, enabled = !busy) { Text("Keep draft for later") }
+        TextButton({ model.run(onSuccess = { if (composerOnly) onClose() }) {
             model.repository.clearDraft(draftKey)
             stored = null; editing = false
             draft.path?.let { path -> withContext(Dispatchers.IO) { File(path).delete() } }
@@ -93,7 +118,7 @@ import java.util.UUID
             model.repository.refresh()
         } }, enabled = !busy) { Text("Discard draft") }
     }
-    if (mine != null) TextButton({ model.run {
+    if (!composerOnly && mine != null) TextButton({ model.run {
         model.command("remove_participant_photo", jsonObject("session_id" to session.id, "expected_media_id" to mine.id))
         publishedPost?.let { model.repository.hydratePost(it) }
     } }, enabled = !busy) { Text("Remove your session photo") }
