@@ -1,5 +1,16 @@
 # Android sync verification
 
+## Your rhythm calendar verification
+
+Production iOS reference `6d4ec1146d614dc23602223f3599e61b3ead03c9`. Android source `5b8df4fce8afdcf0f894ac81079b672bd2310f60`.
+
+- The read-only chart regression passed on an Android 10/API 29 emulator at 392 × 820. With the chart date fixed to December 3, 2026, it verified the August 10 start date, August through November headings, weekday axis, trained/no-entry legend and 28 trained days. December starts midweek in this fixture. Future cells, spacing and month alignment were reviewed in the emulator capture.
+- Generated tokens, whitespace, staging APK assembly and instrumentation APK assembly passed. The reports cover 111 model, 29 network and 18 data tests, all passing with zero skips. App JVM tests had no sources. Staging lint reported zero errors and 25 warnings.
+- Staging APK SHA-256 `1b6c1e98c16312d84565fc39d32ee42f551d258c86c7f9504e533a7280dc3921`. APK v2 signing, 16 KB ZIP alignment and both packaged 64-bit ELF libraries passed. Certificate SHA-256 `9e8ab06ea8215f902837eabeeee8d5a7f13396424f895cef6be52ef57749a6f4`, Certificate SHA-1 `ca538a8b2b3eddf77770f1acbef2f0c43b1efcc6`.
+- This display change uses the existing Android history model. Verification used synthetic training dates and the production Swift source. There was no backend change or deployment.
+
+[Emulator screenshot](images/android-rhythm-annotations/your-rhythm.png)
+
 ## Monkey extras announcement retirement
 
 - iOS/main cutoff: `2537d9a059537e03b89a0fdc32d5414b8afa87ed`.

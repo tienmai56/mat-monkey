@@ -1,5 +1,11 @@
 # Android synchronization with main
 
+## Your rhythm calendar annotations
+
+Stats → Progress now uses the 17-week, Monday-first heatmap from the production iOS `TrainingRhythm` and `ProfileTrainingHeatmap` views at `6d4ec114`. The header shows the first Monday as a localized date. The first visible week and each change of month are labeled above their columns. A fixed weekday axis, compact cells, future-day outlines and a legend keep the chart readable. Quick-log availability controls the explanatory copy. The chart uses existing private training history and remains read-only.
+
+[Android verification and emulator screenshot](android-sync-verification.md#your-rhythm-calendar-verification)
+
 ## Retire the monkey extras announcement
 
 Source cutoff `2537d9a059537e03b89a0fdc32d5414b8afa87ed`; Android implementation `1b4fd34bff619ef45ab1781e9d4b241d6c7667c8`. The iOS parity audit traced `MatMindRoot` → production `MMAppShell` → `shouldAnnounceExtras` / `MonkeyExtrasSheet`. The Xcode production target includes these shared files. That source still schedules the promotion for a monkey with no accessories and has no release-expiry gate; this change intentionally retires the Android promotion under the owner's explicit instruction, rather than claiming that iOS already removed it.

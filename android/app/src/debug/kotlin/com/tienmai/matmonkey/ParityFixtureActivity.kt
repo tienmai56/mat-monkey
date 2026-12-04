@@ -400,7 +400,13 @@ class ParityFixtureActivity : ComponentActivity() {
                             }
                             "photo" -> PhotoContribution({ Text("Test photo author") }, { Text("Great rounds together") }, { Text("Test photograph") })
                             "video" -> VideoThumbnail(intent.getStringExtra("videoPath").orEmpty())
-                            "rhythm" -> ProfileRhythm(SocialSnapshot(quick_logs = listOf(jsonObject("id" to "log", "logged_on" to LocalDate.now().toString()))), "me")
+                            "rhythm" -> {
+                                val today = LocalDate.of(2026, 12, 3)
+                                val logs = (0L..27L).map { day ->
+                                    jsonObject("id" to "log-$day", "logged_on" to today.minusDays(day).toString())
+                                }
+                                ProfileRhythm(SocialSnapshot(quick_logs = logs), "me", today)
+                            }
                             "suggestions" -> {
                                 var followed by remember { mutableStateOf(emptySet<String>()) }
                                 SuggestionRows(

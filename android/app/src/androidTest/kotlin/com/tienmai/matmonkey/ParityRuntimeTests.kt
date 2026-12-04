@@ -711,6 +711,13 @@ class ParityRuntimeTests : InstrumentationTestCase() {
     fun testRhythmIsReadOnly() {
         launch("rhythm")
         waitFor("Your rhythm")
+        waitForVisible("Since Aug 10")
+        for (label in listOf("Aug", "Sep", "Oct", "Nov", "M", "W", "F", "S", "Trained", "No entry")) {
+            waitForVisible(label)
+        }
+        // December starts mid-week. That column is still headed by its November Monday.
+        assertNull(find("Dec"))
+        waitFor("Your rhythm, last 17 weeks, 28 trained days. Monday to Sunday, oldest week first. Coral means trained; paper means no entry; outlines are future days.")
         assertNull(find("Log training on this day"))
         assertNull(find("Remove"))
         screenshot("read-only-rhythm")
