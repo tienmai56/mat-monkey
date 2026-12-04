@@ -2117,17 +2117,7 @@ struct TrainingWeekCard: View {
             Button { log(date) } label: {
                 VStack(spacing: 7) {
                     weekday
-                    Text(date.formatted(.dateTime.day()))
-                        .mmFont(.display, 16, lineHeight: 1)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .foregroundStyle(count > 0 ? MMColor.white : future ? MMColor.ink400 : MMColor.paper)
-                        .frame(width: 40, height: 40)
-                        .background(count > 0 ? MMColor.coral500 : future ? .clear : MMColor.paper.opacity(0.10), in: Circle())
-                        .overlay {
-                            Circle().strokeBorder(today ? MMColor.coral500 : future ? MMColor.paper.opacity(planned ? 0.50 : 0.14) : .clear,
-                                                  style: StrokeStyle(lineWidth: today ? 2 : 1.5, dash: future && planned ? [3, 3] : []))
-                        }
+                    activityDayMarker(date, logged: count > 0, today: today, future: future, planned: planned)
                 }
                 .frame(maxWidth: .infinity, minHeight: 66)
                 .contentShape(Rectangle())
@@ -2177,6 +2167,38 @@ struct TrainingWeekCard: View {
         }
         .disabled(mm.busy || mm.trainingTap(date, isActivity: true) == .disabled)
         .modifier(TrainingPop(trigger: count))
+    }
+
+    private func activityDayMarker(_ date: Date, logged: Bool, today: Bool, future: Bool, planned: Bool) -> some View {
+        let number = Text(date.formatted(.dateTime.day()))
+        return ZStack {
+            Circle().fill(logged ? MMColor.sun100 : future ? .clear : MMColor.paper.opacity(0.10))
+            if logged {
+                TrainingMonkeyStamp(monkey: mm.me.monkey, day: TrainingCalendar.calendar.component(.day, from: date))
+            } else {
+                number
+                    .mmFont(.display, 16, lineHeight: 1)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .foregroundStyle(future ? MMColor.ink400 : MMColor.paper)
+            }
+        }
+        .frame(width: 40, height: 40)
+        .overlay {
+            Circle().strokeBorder(today ? MMColor.coral500 : future ? MMColor.paper.opacity(planned ? 0.50 : 0.14) : .clear,
+                                  style: StrokeStyle(lineWidth: today ? 2 : 1.5, dash: future && planned ? [3, 3] : []))
+        }
+        .overlay(alignment: .bottomLeading) {
+            if logged {
+                // The count and planned-session badges use the two trailing corners.
+                number
+                    .mmFont(.body, 10, .bold, lineHeight: 1)
+                    .foregroundStyle(MMColor.paper)
+                    .padding(.horizontal, 2)
+                    .background(MMColor.ink900, in: Capsule())
+                    .offset(y: 2)
+            }
+        }
     }
 
     /// The log, its Undo and the follow-up land in the same frame as the tap; the save runs behind them.
