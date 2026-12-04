@@ -64,6 +64,88 @@ class SessionRepository(val backend: BackendClient, private val dao: LocalDao, p
     fun finishLog(id: String, clearDeletion: Boolean = true) { synchronized(localLogs) { localLogs.remove(id); if (clearDeletion) deletedLogs.remove(id) } }
     fun optimisticFocus(id: String, note: String) { synchronized(focusOverrides) { focusOverrides[id] = note }; state.value = state.value?.let(::reconcile) }
     fun finishFocus(id: String) { synchronized(focusOverrides) { focusOverrides.remove(id) } }
+    /** Install an acknowledged private habit when the follow-up snapshot is offline. */
+    fun confirmBadHabit(row: JsonObject) {
+        state.value = state.value?.let { old ->
+            old.copy(bad_habits = (old.bad_habits.orEmpty().filterNot { it.id == row.id } + row))
+        }
+    }
+    /** The command returns the authoritative log and its full outcome map. */
+    fun confirmQuickLogHabits(logID: String, log: JsonObject?, outcomes: JsonObject) {
+        state.value = state.value?.let { old ->
+            val logs = old.quick_logs?.let { rows ->
+                if (log == null) rows else rows.filterNot { it.id == logID } + log
+            }
+            val checks = old.quick_log_habit_check_ins.orEmpty().filterNot { it.text("quick_log_id") == logID } +
+                outcomes.mapNotNull { (habitID, value) ->
+                    value.jsonPrimitive.contentOrNull?.let { outcome ->
+                        jsonObject("quick_log_id" to logID, "session_id" to "", "habit_id" to habitID, "outcome" to outcome)
+                    }
+                }
+            old.copy(quick_logs = logs, quick_log_habit_check_ins = checks)
+        }
+    }
+    fun confirmPrivateReflection(
+        sessionID: String,
+        reflectionID: String,
+        note: String,
+        outcomes: Map<String, String>,
+        newHabits: List<JsonObject>,
+    ) {
+        state.value = state.value?.let { old ->
+            val now = Instant.now().toString()
+            val habits = (old.bad_habits.orEmpty().filterNot { row -> newHabits.any { it.id == row.id } } +
+                newHabits.map { JsonObject(it + jsonObject("created_at" to now)) })
+            val reflections = old.private_reflections.orEmpty().filterNot { it.text("session_id") == sessionID } +
+                listOfNotNull(if (note.isNotBlank() || outcomes.isNotEmpty()) jsonObject(
+                    "id" to reflectionID,
+                    "session_id" to sessionID,
+                    "note" to note,
+                    "created_at" to now,
+                    "updated_at" to now,
+                ) else null)
+            val checks = old.bad_habit_check_ins.orEmpty().filterNot { it.text("session_id") == sessionID } +
+                outcomes.map { (habitID, outcome) -> jsonObject(
+                    "id" to "$sessionID:$habitID",
+                    "habit_id" to habitID,
+                    "session_id" to sessionID,
+                    "outcome" to outcome,
+                    "created_at" to now,
+                    "updated_at" to now,
+                ) }
+            old.copy(bad_habits = habits, private_reflections = reflections, bad_habit_check_ins = checks)
+        }
+    }
+    fun confirmDeletedBadHabit(id: String) {
+        state.value = state.value?.let { old ->
+            val previousChecks = old.bad_habit_check_ins.orEmpty()
+            val affected = previousChecks.filter { it.text("habit_id") == id }.map { it.text("session_id") }.toSet()
+            val checks = previousChecks.filterNot { it.text("habit_id") == id }
+            val sessionsWithChecks = checks.map { it.text("session_id") }.toSet()
+            old.copy(
+                bad_habits = old.bad_habits?.filterNot { it.id == id },
+                bad_habit_check_ins = checks,
+                quick_log_habit_check_ins = old.quick_log_habit_check_ins?.filterNot { it.text("habit_id") == id },
+                private_reflections = old.private_reflections?.filterNot {
+                    it.text("session_id") in affected && it.text("session_id") !in sessionsWithChecks && it.text("note").isBlank()
+                },
+            )
+        }
+    }
+    fun confirmTrainingDone(sessionID: String, actor: String) {
+        state.value = state.value?.let { old ->
+            val session = old.session(sessionID)
+            val organizer = session?.text("organizer")
+            val changed = old.participants.map { row ->
+                if (row.text("session_id") == sessionID && row.text("rsvp") == "going" && !row.flag("attended") &&
+                    (organizer == actor || row.text("user_id") == actor)) JsonObject(row + jsonObject("attended" to true)) else row
+            }
+            val sessions = old.sessions.map { row ->
+                if (row.id == sessionID && organizer == actor) JsonObject(row + jsonObject("status" to "completed")) else row
+            }
+            old.copy(sessions = sessions, participants = changed)
+        }
+    }
     fun optimisticComment(row: JsonObject) {
         val clientID = row.text("client_id").ifBlank { row.id }
         synchronized(localComments) { localComments[clientID] = row }

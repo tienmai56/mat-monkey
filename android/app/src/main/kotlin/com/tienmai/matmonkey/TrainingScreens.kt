@@ -164,7 +164,7 @@ private fun sessionTicketHue(session: JsonObject, snapshot: SocialSnapshot, owne
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(containerColor = MMColor.accent, contentColor = MMColor.white),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            ) { Text("Complete & Share", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1) }
+                            ) { Text("Complete session", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1) }
                             else -> Text(
                                 if (owner != null && organizerID == owner) "You host" else "by ${organizerName.substringBefore(' ')}",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -262,7 +262,8 @@ private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, or
             val showsMenu = session.text("organizer") == owner && session.text("status") != "completed"
             val ownerRow = snapshot.participants.firstOrNull { it.text("session_id") == session.id && it.text("user_id") == owner }
             val completionStatus = if (past && (session.text("status") == "completed" || ownerRow?.flag("attended") == true || session.id in snapshot.shared_session_ids.orEmpty())) "Completed" else null
-            val canComplete = past && session.text("organizer") == owner && ownerRow?.text("rsvp") == "going" && completionStatus == null
+            val canComplete = past && session.text("organizer") == owner && ownerRow?.text("rsvp") == "going" &&
+                ownerRow?.flag("attended") != true && completionStatus == null
             Box(Modifier.padding(horizontal = MMSpacing.gutterScreen)) {
                 SessionTicket(
                     session,
@@ -270,7 +271,12 @@ private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, or
                     owner = owner,
                     reserveMenuSpace = showsMenu,
                     completionStatus = completionStatus,
-                    onComplete = if (canComplete) ({ nav.navigate(Complete(session.id)) }) else null,
+                    onComplete = if (canComplete) ({
+                        model.run(onSuccess = {
+                            if (model.snapshot.value?.canReflect(owner, session.id) == true) nav.navigate(PrivateReflectionRoute(session.id, true))
+                            else nav.navigate(Complete(session.id))
+                        }) { check(model.completeTrainingSession(session.id)) { "Couldn’t mark training done. Try again." } }
+                    }) else null,
                 ) { nav.navigate(TrainingDetail(session.id)) }
                 if (showsMenu) {
                     var menu by remember(session.id) { mutableStateOf(false) }
@@ -382,7 +388,7 @@ private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, or
     val createTitle = when {
         editing != null -> "Save training"
         draft.locked -> "Retry remaining sessions"
-        draft.past -> "Next: add a photo"
+        draft.past -> "Save session"
         draft.intervalWeeks > 0 -> if (draft.invited.isEmpty()) "Create recurring training" else "Send recurring invites to ${draft.invited.size}"
         draft.dates.size > 1 && draft.invited.isEmpty() -> "Create ${draft.dates.size} sessions"
         draft.invited.isNotEmpty() -> "Send invites to ${draft.invited.size}"
@@ -415,7 +421,15 @@ private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, or
                     progress = progress.copy(created = progress.created + (date to id))
                     model.repository.saveDraft(draftKey, wireJson.encodeToString(PlanDraft.serializer(), progress)); update(progress, force = true)
                 }
-                if (draft.past) for (guest in draft.invited) model.command("manage_participant", jsonObject("session_id" to id, "user_id" to guest, "remove" to false), "past:${draft.intent}:$guest:$date", refresh = false)
+                if (draft.past) {
+                    for (guest in draft.invited) model.command("manage_participant", jsonObject("session_id" to id, "user_id" to guest, "remove" to false), "past:${draft.intent}:$guest:$date", refresh = false)
+                    model.command(
+                        "mark_training_done",
+                        jsonObject("session_id" to id, "action_id" to id, "timezone" to model.timezone),
+                        "past-done:${draft.intent}:$date",
+                        refresh = false,
+                    )
+                }
             }
             model.repository.refresh(); model.repository.clearDraft(draftKey)
             if (!draft.past && goalID != null) model.attachGoalToSessions(goalID, progress.created.values)
@@ -713,7 +727,13 @@ private fun CompactFocusField(
                     rsvp = mine?.text("rsvp")?.ifBlank { null } ?: if (pending != null) "invited" else null,
                     preparingShare = preparingShare,
                     busy = busy,
-                    onComplete = { nav.navigate(Complete(id)) },
+                    onComplete = {
+                        if (completed) nav.navigate(Complete(id))
+                        else model.run(onSuccess = {
+                            if (model.snapshot.value?.canReflect(owner, id) == true) nav.navigate(PrivateReflectionRoute(id, true))
+                            else nav.navigate(Complete(id))
+                        }) { check(model.completeTrainingSession(id)) { "Couldn’t mark training done. Try again." } }
+                    },
                     onAddPeople = { picked = emptySet(); addPeople = true },
                     onCopyLink = { scope.launch { model.sessionInvitationURL(id, allowLegacy = true)?.let { url ->
                         val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
@@ -742,13 +762,19 @@ private fun CompactFocusField(
         SessionMetadataCard(displayed)
         val content = SessionNoteCodec.decode(displayed.text("note"))
         if (content.note.isNotBlank()) Text("“${content.note}”", color = MMColor.ink700, style = MaterialTheme.typography.bodyMedium)
-        key(owner, id) {
+        if (content.focus.isNotEmpty() || (isOrganizer && !completed)) key(owner, id) {
             val goals by model.goals.collectAsStateWithLifecycle()
             SessionDetailFocus(displayed, isOrganizer, completed || past, goals,
                 onToggle = { itemID, checked -> model.saveFocus(id, FocusTree.update(content.focus, itemID) { it.copy(isCompleted = checked) }) },
                 onSave = { plan -> model.saveDetailFocus(owner, id, plan) })
         }
-        if (mine?.text("rsvp") != "invited" && pending == null) SessionPhotos(
+        if (completed && snapshot.privateReflectionsAvailable && snapshot.canReflect(owner, id)) {
+            SessionPrivateReflectionCard(snapshot, id) { nav.navigate(PrivateReflectionRoute(id, false)) }
+        }
+        val hasSessionMedia = snapshot.gallery(displayed).isNotEmpty() || snapshot.media.any {
+            it.text("session_id") == id && it.flag("session_photo") && it.text("state") == "ready"
+        }
+        if (mine?.text("rsvp") != "invited" && pending == null && (!completed || hasSessionMedia)) SessionPhotos(
             model, snapshot, displayed, owner,
             allowEditing = past && displayed.text("status") != "cancelled",
         )
@@ -1032,7 +1058,7 @@ internal fun SessionDetailFocus(
             if (organizer && session.id !in snapshot.shared_session_ids.orEmpty()) MMButton("Share a memory", onComplete, Modifier.fillMaxWidth())
             else if (!organizer) MMButton("I didn't attend", onCorrectAttendance, Modifier.fillMaxWidth(), primary = false)
         } else if (organizer) {
-            MMButton("Take a photo", onComplete, Modifier.fillMaxWidth(), enabled = past, primary = false)
+            MMButton(if (past) "Complete session" else "Take a photo", onComplete, Modifier.fillMaxWidth(), enabled = past, primary = false)
             if (!past) Text("Available after your session", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MMButton("Add people", onAddPeople, Modifier.weight(1f), primary = false)
@@ -1061,6 +1087,9 @@ internal fun SessionDetailFocus(
     LaunchedEffect(id) { model.repository.draft("complete:$id")?.let { if (runCatching { wireJson.decodeFromString<CompletionDraft>(it) }.isSuccess) raw = it }; loaded = true }
     LaunchedEffect(raw, loaded) { if (loaded) { delay(350); model.repository.saveDraft("complete:$id", raw) } }
     val session = snapshot.session(id)
+    val completed = session?.text("status") == "completed" || snapshot.participants.any {
+        it.text("session_id") == id && it.text("user_id") == owner && it.flag("attended")
+    }
     val media = draft.media.ifEmpty { listOfNotNull(draft.photo) }
     val savedMedia = session?.let { snapshot.gallery(it).isNotEmpty() } == true
     val canPublish = ShareRule.canPublish(media.isNotEmpty() || savedMedia, draft.caption)
@@ -1072,22 +1101,32 @@ internal fun SessionDetailFocus(
         else -> Triple("circle-check", "Words are in. A photo's a bonus.", MMColor.mint700)
     }
     ScreenContent(
-        "Share the session",
+        if (completed) "Share a memory" else "Share the session",
         { nav.popBackStack() },
         footer = {
             Surface(color = MMColor.bgApp, shadowElevation = 6.dp) {
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = MMSpacing.gutterScreen, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        MMIcon(hint.first, null, Modifier.size(16.dp), hint.third)
-                        Text(hint.second, style = MaterialTheme.typography.bodySmall, color = hint.third)
-                    }
-                    MMButton(if (session?.text("status") == "completed") "Share a memory" else "Complete & Share", {
-                        model.run {
-                            model.enqueuePublish(id, draft.caption, draft.attendees + owner, SessionMedia.store(media), draft.job)
-                            model.message.value = "Sharing with the crew…"
-                            nav.popBackStack()
+                    if (!canPublish && completed) {
+                        MMButton("Skip sharing", { nav.popBackStack() }, Modifier.fillMaxWidth(), enabled = !busy && loaded)
+                    } else if (!canPublish && !completed && draft.attendees.containsAll(attendees)) {
+                        MMButton("Save session without sharing", {
+                            model.run(onSuccess = { nav.popBackStack() }) {
+                                check(model.completeTrainingSession(id)) { "Couldn’t mark training done. Try again." }
+                            }
+                        }, Modifier.fillMaxWidth(), enabled = !busy && loaded)
+                    } else {
+                        if (!completed) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            MMIcon(hint.first, null, Modifier.size(16.dp), hint.third)
+                            Text(hint.second, style = MaterialTheme.typography.bodySmall, color = hint.third)
                         }
-                    }, Modifier.fillMaxWidth(), enabled = !busy && loaded && canPublish)
+                        MMButton(if (completed) "Share a memory" else "Complete & Share", {
+                            model.run {
+                                model.enqueuePublish(id, draft.caption, draft.attendees + owner, SessionMedia.store(media), draft.job)
+                                model.message.value = "Sharing with the crew…"
+                                nav.popBackStack()
+                            }
+                        }, Modifier.fillMaxWidth(), enabled = !busy && loaded && canPublish)
+                    }
                 }
             }
         },

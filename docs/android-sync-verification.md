@@ -35,6 +35,30 @@ The iOS source cutoff was `2537d9a059537e03b89a0fdc32d5414b8afa87ed`. The Androi
 - Two targeted instrumentation tests passed on Android 10 (API 29) at 392 × 820. The member test opened the editor from the profile monkey, canceled a mood change, entered on Extras, checked the saved eyewear, added a headband, removed eyewear, changed the mood, fur and haircut, saved, reopened, and cleared all gear. The onboarding test reached the profile reveal through the shared builder. Mood and Extras screenshots were inspected with the fixed footer visible.
 - The device fixture captured the existing command payload in memory. Signed-in server persistence and side-by-side iPhone rendering were not exercised. The change requires no database migration or deployment.
 - Staging APK SHA-256 `059d7e862c2ce6f031d4c76784be00ce1b17b5d1d3aa62ba309cf3f883dee978`. APK v2 signing, 16 KB ZIP alignment and both packaged 64-bit ELF libraries passed. Certificate SHA-1 `ca538a8b2b3eddf77770f1acbef2f0c43b1efcc6`, SHA-256 `9e8ab06ea8215f902837eabeeee8d5a7f13396424f895cef6be52ef57749a6f4`.
+## December 3 — iOS three-day parity audit
+
+- Pinned production main: `2537d9a059537e03b89a0fdc32d5414b8afa87ed` at December 3, 2026 5:01 PM Pacific. Audit cutoff: November 30, 2026 5:01 PM Pacific. The ref was fetched and pinned once before implementation.
+- Production source map: iOS `PrivateReflectionScreen` / `AppModel` / `Models` → Android `BadHabitScreens` / `BadHabits` / `MatMonkeyViewModel`; iOS `ProfileScreen.PatternStatsSection` → Android `BadHabitStatsSection`; iOS `QuickLogHabitSheet` and `QuickLogFollowUpRow` → Android `QuickLogHabitSheet` and `QuickLogWeek`; iOS `TrainingScreen` / `CompleteScreen` → Android `TrainingScreens` and the new reflection route.
+- New behavior implemented: private post-training outcomes and atomic habit creation; chronological Progress history with untracked sessions and deletion; quick-log check-ins with matched-session reconciliation; attendance-first completion; optional private reflection and public share; **Save session without sharing** / **Skip sharing**; hidden empty completed focus/media; removal of technique charts from Progress.
+- Already matched on Android main: quick-log date monkey stamps and widget refresh. No duplicate implementation was added.
+- Backend: consumes `20261202185407_private_reflections.sql`, `20261202185908_index_private_reflection_foreign_keys.sql`, `20261203175310_delete_bad_habit.sql`, `20261203184309_add_bad_habit_from_stats.sql` and `20261203232839_quick_log_habit_check_ins.sql`, all already on pinned main. No backend deployment or live write was performed.
+
+Verification:
+
+- `python3 scripts/gen-android-tokens.py --check` and `git diff --check`: passed.
+- JVM XML totals: model 111, network 29 and data 18 = **158 passed**, zero failures/errors/skips. App JVM: `NO-SOURCE`.
+- Staging lint: zero errors, 25 warnings. App and instrumentation Kotlin compilation passed; the four legacy `InstrumentationTestCase` deprecation warnings remain.
+- `:app:assembleStagingDebug` and `:app:assembleStagingDebugAndroidTest`: passed.
+- Focused instrumentation coverage compiles for the exact iOS copy and outcome controls, chronological private pattern/detail/delete UI, and completed composer **Skip sharing** state. Execution is pending because ADB hard-codes `/home/agent/.android` and cannot create it on this managed read-only host; no device screenshots or runtime result are claimed.
+
+Staging app artifact after integration with main `ae0d2c8f`: `android/app/build/outputs/apk/staging/debug/app-staging-debug.apk`, 62,835,101 bytes, application ID `com.tienmai.matmonkey.staging.debug`.
+
+- App SHA-256: `62e1f68116e8e37309f89a602028cdbcaebc84bd538964d1e67c3f45b6bc3f7e`.
+- Instrumentation APK SHA-256: `0d929641b467e9fd60eef1291e717c155a9ce71939696856e897f2835a807422`.
+- APK Signature Scheme v2: passed. Debug signing certificate SHA-256: `a105680937ae8ab3c96a1bb399eb1f801cb5c40af0f74f576219f064cbe782a4`.
+- 16 KB ZIP alignment: passed. `libandroidx.graphics.path.so` for arm64-v8a and x86_64 has `0x4000` alignment on every `PT_LOAD` segment.
+
+Device acceptance: complete a hosted past session on staging and verify attendance appears before the optional private reflection; check both outcome toggles, add/duplicate/long habit names and offline retry; skip and publish the public memory separately. Repeat from a quick log and edit its check-in. In Stats, check empty/populated artwork, chronological untracked blocks, permanent deletion, normal/large text, TalkBack, reduced motion and process recreation. Confirm completed sessions with no focus/media omit those sections and sessions with content retain them.
 
 ## Phone discovery introduction parity
 

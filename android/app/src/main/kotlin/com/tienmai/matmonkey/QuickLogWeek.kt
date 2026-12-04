@@ -25,10 +25,13 @@ import java.time.format.DateTimeFormatter
     val removing by model.removingQuickLogDays.collectAsStateWithLifecycle()
     DisposableEffect(owner) { onDispose { model.clearActivityUndo() } }
     QuickLogWeekContent(snapshot, owner, undo, onLog = { day -> model.quickLog(day); model.undoLog.value },
-        onRemove = model::undoQuickLog, onTechniques = { model.techniqueLog.value = it }, removingDays = removing)
+        onRemove = model::undoQuickLog,
+        onHabits = { if (snapshot.quickLogHabitsAvailable) model.habitLog.value = it },
+        removingDays = removing,
+    )
 }
 
-@Composable fun QuickLogWeekContent(snapshot: SocialSnapshot, owner: String, undo: String?, onLog: (LocalDate) -> String?, onRemove: (String) -> Unit, onTechniques: (String) -> Unit, removingDays: Set<String> = emptySet()) {
+@Composable fun QuickLogWeekContent(snapshot: SocialSnapshot, owner: String, undo: String?, onLog: (LocalDate) -> String?, onRemove: (String) -> Unit, onHabits: (String) -> Unit, removingDays: Set<String> = emptySet()) {
     var week by rememberSaveable(owner) { mutableIntStateOf(0) }
     var followUp by rememberSaveable(owner) { mutableStateOf<String?>(null) }
     fun page(delta: Int) { week = (week + delta).coerceIn(-52, 0); followUp = null }
@@ -84,11 +87,41 @@ import java.time.format.DateTimeFormatter
                 }
             }
         }
-        followUp?.takeIf { id -> snapshot.quick_logs.orEmpty().any { it.id == id } }?.let { id ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Training logged", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MMColor.paper)
-                TextButton({ onTechniques(id) }) { Text("Log techniques", color = MMColor.coral300) }
-                IconButton({ followUp = null }) { MMIcon("x", "Dismiss log follow-up", tint = MMColor.paper) }
+        followUp?.takeIf { id -> snapshot.quickLogHabitsAvailable && snapshot.quick_logs.orEmpty().any { it.id == id } }?.let { id ->
+            val outcomes = snapshot.quickLogHabitOutcomes(id)
+            HorizontalDivider(color = MMColor.paper.copy(alpha = .14f))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MMSpacing.space3)) {
+                if (outcomes.isEmpty()) {
+                    TextButton({ followUp = null }, Modifier.widthIn(min = 96.dp).heightIn(min = MMSpacing.tapTarget)) {
+                        Text("Not now", color = MMColor.ink300, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        { onHabits(id) },
+                        Modifier.weight(1f).heightIn(min = MMSpacing.tapTarget),
+                        border = androidx.compose.foundation.BorderStroke(1.5.dp, MMColor.paper.copy(alpha = .35f)),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MMColor.paper),
+                    ) {
+                        MMIcon("plus", null, Modifier.size(15.dp), MMColor.paper)
+                        Spacer(Modifier.width(MMSpacing.space3))
+                        Text("Track a bad habit", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    }
+                } else {
+                    MMIcon("check", null, Modifier.size(15.dp), MMColor.coral300)
+                    Text(
+                        snapshot.badHabits().mapNotNull { habit -> outcomes[habit.id]?.let { "${habit.title} · ${it.title}" } }.joinToString("\n"),
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                        color = MMColor.ink200,
+                        maxLines = 2,
+                    )
+                    TextButton({ onHabits(id) }, Modifier.heightIn(min = MMSpacing.tapTarget)) {
+                        MMIcon("pencil", null, Modifier.size(14.dp), MMColor.paper)
+                        Spacer(Modifier.width(MMSpacing.space2))
+                        Text("Edit", color = MMColor.paper, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    }
+                    IconButton({ followUp = null }) { MMIcon("x", "Hide", tint = MMColor.ink300) }
+                }
             }
         }
     }

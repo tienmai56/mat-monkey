@@ -34,6 +34,8 @@ import java.time.ZoneId
 @Serializable data class SharedGoal(val id: String)
 @Serializable data class PostDetail(val id: String)
 @Serializable data class Complete(val id: String)
+@Serializable data class PrivateReflectionRoute(val id: String, val afterCompletion: Boolean = false)
+@Serializable data class BadHabitDetail(val id: String)
 @Serializable data object RollCall
 @Serializable data object Friends
 @Serializable data object PeopleSearch
@@ -129,7 +131,7 @@ import java.time.ZoneId
         model.notificationTap.value = null
     } }
 
-    TechniqueSheet(model)
+    QuickLogHabitSheet(model)
     NavHost(nav, startDestination = Home) {
         composable<Home> { HomeScreen(model, snapshot, owner, nav) }
         composable<Create> { entry ->
@@ -140,7 +142,10 @@ import java.time.ZoneId
                 owner,
                 { nav.popBackStack() },
                 { id, wasPast ->
-                    if (wasPast) nav.navigate(Complete(id)) { popUpTo<Create> { inclusive = true } }
+                    if (wasPast && model.snapshot.value?.canReflect(owner, id) == true) {
+                        nav.navigate(PrivateReflectionRoute(id, afterCompletion = true)) { popUpTo<Create> { inclusive = true } }
+                    }
+                    else if (wasPast) nav.navigate(Complete(id)) { popUpTo<Create> { inclusive = true } }
                     else nav.navigate(TrainingDetail(id)) { popUpTo<Create> { inclusive = true } }
                 },
                 initialPast = route.past,
@@ -157,6 +162,13 @@ import java.time.ZoneId
         composable<SharedGoal> { entry -> SharedGoalScreen(model, snapshot, owner, entry.toRoute<SharedGoal>().id) { nav.popBackStack() } }
         composable<PostDetail> { entry -> PostScreen(model, snapshot, owner, entry.toRoute<PostDetail>().id, nav) }
         composable<Complete> { entry -> CompleteScreen(model, snapshot, owner, entry.toRoute<Complete>().id, nav) }
+        composable<PrivateReflectionRoute> { entry ->
+            val route = entry.toRoute<PrivateReflectionRoute>()
+            PrivateReflectionScreen(model, snapshot, owner, route.id, route.afterCompletion, nav)
+        }
+        composable<BadHabitDetail> { entry ->
+            BadHabitDetailScreen(model, snapshot, owner, entry.toRoute<BadHabitDetail>().id, nav)
+        }
         composable<RollCall> { RollCallScreen(model, snapshot, owner, back = { nav.popBackStack() }) }
         composable<Friends> { FriendsScreen(model, snapshot, owner, nav) }
         composable<PeopleSearch> { PeopleSearchScreen(model, snapshot, owner, nav) }

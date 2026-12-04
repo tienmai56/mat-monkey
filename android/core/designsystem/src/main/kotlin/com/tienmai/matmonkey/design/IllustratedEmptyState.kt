@@ -90,7 +90,7 @@ fun MMIllustratedEmptyState(
             when (artwork) {
                 MMEmptyArtwork.Plan -> TiedInPlanArtwork()
                 MMEmptyArtwork.Goals -> GoalTapesArtwork()
-                MMEmptyArtwork.Techniques -> TechniqueCardArtwork()
+                MMEmptyArtwork.Techniques -> MMTechniqueCardArtwork()
             }
         }
         Text(
@@ -287,8 +287,9 @@ private class MMTapeShape : Shape {
         })
 }
 
+/** Shared counterpart of iOS `PeekABooCardArtwork(techniques: true)`. */
 @Composable
-private fun TechniqueCardArtwork() {
+fun MMTechniqueCardArtwork(modifier: Modifier = Modifier) {
     val elapsed = animatedElapsed("technique-card-empty", 5_000f, 2_700f)
     val enter = illustratedSegment(elapsed, 700f, 1_120f, IllustratedBounce)
     val leave = illustratedSegment(elapsed, 4_000f, 4_400f, IllustratedEaseOut)
@@ -297,7 +298,7 @@ private fun TechniqueCardArtwork() {
     val clickOut = illustratedSegment(elapsed, 1_980f, 2_060f, IllustratedEaseOut)
     val click = clickIn * (1f - clickOut)
 
-    Box(Modifier.width(280.dp).height(200.dp), contentAlignment = Alignment.TopCenter) {
+    Box(modifier.width(280.dp).height(200.dp), contentAlignment = Alignment.TopCenter) {
         Box(
             Modifier.align(Alignment.TopEnd).size(width = 64.dp, height = 72.dp).graphicsLayer {
                 translationX = lerpFloat(-52.dp.toPx(), 0f, revealed)
