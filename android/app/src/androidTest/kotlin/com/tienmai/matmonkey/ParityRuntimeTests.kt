@@ -79,10 +79,18 @@ class ParityRuntimeTests : InstrumentationTestCase() {
     fun testAccountDiscoveryVerificationAndToggles() {
         launch("account-discovery")
         val switch = "Find me by number"
-        fun checked() = waitFor(switch).isChecked
+        fun waitForSwitch(checked: Boolean) {
+            val deadline = android.os.SystemClock.uptimeMillis() + 15_000
+            do {
+                val node = find(switch)
+                if (node != null && node.isCheckable && node.isChecked == checked) return
+                Thread.sleep(100)
+            } while (android.os.SystemClock.uptimeMillis() < deadline)
+            fail("Expected Find me by number to be ${if (checked) "on" else "off"}")
+        }
         fun buttonEnabled(label: String) = generateSequence(waitFor(label)) { it.parent }
             .first { it.className == "android.widget.Button" || it.isClickable }.isEnabled
-        assertFalse(checked())
+        waitForSwitch(false)
         tap("About finding you by number")
         tap("Done")
         tap(switch)
@@ -91,7 +99,7 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         screenshot("account-discovery-phone")
         enter("Mobile number", "4155552671")
         tap("Cancel")
-        assertFalse(checked())
+        waitForSwitch(false)
         tap(switch)
         assertFalse(buttonEnabled("Send code"))
         enter("Mobile number", "4155552671")
@@ -109,16 +117,16 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         screenshot("account-discovery-code")
         tap("Confirm my number")
         waitForVisible("Number ending 2671")
-        assertTrue(checked())
+        waitForSwitch(true)
         tap(switch)
-        assertFalse(checked())
+        waitForSwitch(false)
         tap(switch)
-        assertTrue(checked())
+        waitForSwitch(true)
         tap("Change")
         waitForVisible("Step 1 of 2")
         tap("Cancel")
         waitForVisible("Number ending 2671")
-        assertTrue(checked())
+        waitForSwitch(true)
         screenshot("account-discovery-confirmed")
     }
 
