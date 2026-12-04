@@ -584,7 +584,6 @@ private struct ProfileProgressSection: View {
                     .padding(.top, MMSpace.s6)
             }
             PatternStatsSection()
-            TechniqueStatsSection()
         }
     }
 }
