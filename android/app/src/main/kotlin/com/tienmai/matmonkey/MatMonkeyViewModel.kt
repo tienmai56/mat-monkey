@@ -402,9 +402,9 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             if (undoTraining.value == id) undoTraining.value = null
         }
     }
-    fun quickLog(day: LocalDate = LocalDate.now()) {
-        val uid = owner.value ?: return
-        if (snapshot.value?.quick_logs == null || day > LocalDate.now() || day < LocalDate.now().minusYears(1)) return
+    fun quickLog(day: LocalDate = LocalDate.now()): String? {
+        val uid = owner.value ?: return null
+        if (snapshot.value?.quick_logs == null || day > LocalDate.now() || day < LocalDate.now().minusYears(1)) return null
         val id = UUID.randomUUID().toString()
         repository.optimisticLog(jsonObject("id" to id, "user_id" to uid, "logged_on" to day.toString(), "logged_at" to Instant.now().toString(), "timezone" to timezone))
         undoTraining.value = null; activityUndo.added(id, android.os.SystemClock.elapsedRealtime()); undoLog.value = id; expireActivityUndo(id)
@@ -440,6 +440,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
                 TrainingWidgets.update(app)
             }
         }
+        return id
     }
     fun undoQuickLog(id: String) {
         val uid = owner.value ?: return

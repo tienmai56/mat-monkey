@@ -443,7 +443,7 @@ fun QuickLogHabitSheet(model: MatMonkeyViewModel) {
     val snapshot by model.snapshot.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val log = snapshot?.quick_logs.orEmpty().firstOrNull { it.id == selected }
-    LaunchedEffect(selected, log?.id) { if (log == null) model.habitLog.value = null }
+    LaunchedEffect(selected, log?.id) { if (log == null) model.habitLog.compareAndSet(selected, null) }
     if (log == null || snapshot?.quickLogHabitsAvailable != true) return
     val habits = snapshot!!.badHabits()
     val stored = snapshot!!.quickLogHabitOutcomes(selected)
@@ -461,14 +461,18 @@ fun QuickLogHabitSheet(model: MatMonkeyViewModel) {
     val canSave = !busy && if (adding) title.isNotEmpty() && nameError == null else choices != stored
     val day = runCatching { LocalDate.parse(log.text("logged_on")) }.getOrNull()
     val date = day?.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())).orEmpty()
-    fun close() { if (!busy) model.habitLog.value = null }
+    fun close() { if (!busy) model.habitLog.compareAndSet(selected, null) }
     fun save() {
         if (!canSave) return
         failed = false
         val newHabit = if (adding) BadHabit(newID, title, Instant.now()) else null
-        model.run(onSuccess = { if (!failed) close() }) {
+        model.run {
             try {
-                failed = !model.saveQuickLogHabits(selected, stored, choices, newHabit)
+                if (model.saveQuickLogHabits(selected, stored, choices, newHabit)) {
+                    model.habitLog.compareAndSet(selected, null)
+                } else {
+                    failed = true
+                }
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: com.tienmai.matmonkey.network.CloudError) {

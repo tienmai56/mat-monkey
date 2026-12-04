@@ -25,7 +25,7 @@ import java.time.format.DateTimeFormatter
     val undo by model.undoLog.collectAsStateWithLifecycle()
     val removing by model.removingQuickLogDays.collectAsStateWithLifecycle()
     DisposableEffect(owner) { onDispose { model.clearActivityUndo() } }
-    QuickLogWeekContent(snapshot, owner, undo, onLog = { day -> model.quickLog(day); model.undoLog.value },
+    QuickLogWeekContent(snapshot, owner, undo, onLog = model::quickLog,
         onRemove = model::undoQuickLog,
         onHabits = { if (snapshot.quickLogHabitsAvailable) model.habitLog.value = it },
         removingDays = removing,
