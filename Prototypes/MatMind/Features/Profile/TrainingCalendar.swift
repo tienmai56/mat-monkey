@@ -91,7 +91,7 @@ struct TrainingStampCalendar: View {
 
             if !previewOnly, let selected, let items = byDay[selected] {
                 MMEyebrow(dayTitle(selected), topPadding: 18)
-                VStack(spacing: 12) {
+                LazyVStack(spacing: 12) {
                     ForEach(items) { item in
                         PastSessionTicket(item: item, owner: owner) {
                             if let logID = item.quickLogID {

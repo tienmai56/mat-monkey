@@ -482,11 +482,14 @@ extension AppModel {
     /// Quick logs use their selected calendar day, regardless of when they were saved.
     func trainingStampHistory(owner: String = "me", now: Date = Date()) -> ProfileHistory {
         let ownerPosts = posts.filter { $0.organizer == owner || $0.participants.contains(owner) }
+        let postsBySession = Dictionary(grouping: ownerPosts.compactMap { post in
+            post.sessionID.map { (id: $0, post: post) }
+        }, by: { $0.id })
         var items = calendarSessions.filter { session in
             session.people.contains { $0.id == owner && $0.attended }
         }.compactMap { session -> ProfileHistory.Item? in
             guard let day = session.startsAt else { return nil }
-            let post = ownerPosts.first { $0.sessionID == session.id }
+            let post = postsBySession[session.id]?.first?.post
             let ticket = post ?? Post(id: "session-\(session.id)", organizer: session.organizer,
                                      title: session.title, gym: session.gym, date: "", ago: "",
                                      participants: session.people.filter { $0.attended }.map(\.id),

@@ -40,6 +40,12 @@ import java.time.format.DateTimeFormatter
     val monday = CalendarWindow.monday(today).plusWeeks(week.toLong())
     val days = (0L..6L).map { monday.plusDays(it) }
     val me = snapshot.person(owner)
+    val logsByDay = remember(snapshot.quick_logs) {
+        snapshot.quick_logs.orEmpty().groupBy { it.text("logged_on") }
+    }
+    val trainedDays = remember(snapshot, owner, today) {
+        snapshot.trainingStampHistory(owner).mapTo(mutableSetOf()) { it.day }
+    }
     MMCard(color = MMColor.ink900) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(when (week) { 0 -> "This week"; -1 -> "Last week"; else -> "Earlier week" }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MMColor.paper)
@@ -49,13 +55,13 @@ import java.time.format.DateTimeFormatter
             IconButton({ page(1) }, enabled = week < 0) { MMIcon("chevron-right", "Next week", tint = if (week < 0) MMColor.paper else MMColor.ink400) }
         }
         Text(if (week == 0) "Tap a day you trained. It counts right away." else "${monday.format(DateTimeFormatter.ofPattern("MMM d"))} – ${days.last().format(DateTimeFormatter.ofPattern("MMM d, yyyy"))} · Tap a day you trained.", style = MaterialTheme.typography.bodySmall, color = MMColor.ink200)
-        var drag by remember { mutableFloatStateOf(0f) }
         Row(Modifier.fillMaxWidth().pointerInput(week) {
+            var drag = 0f
             detectHorizontalDragGestures(onDragStart = { drag = 0f }, onDragEnd = { if (kotlin.math.abs(drag) > 50.dp.toPx()) page(if (drag > 0) -1 else 1) }) { _, amount -> drag += amount }
         }, horizontalArrangement = Arrangement.SpaceBetween) {
             days.forEach { day ->
-                val logs = snapshot.quick_logs.orEmpty().filter { it.text("logged_on") == day.toString() }
-                val trained = snapshot.trainingStampHistory(owner).any { it.day == day }
+                val logs = logsByDay[day.toString()].orEmpty()
+                val trained = day in trainedDays
                 val removing = day.toString() in removingDays
                 val planned = snapshot.upcoming(owner, Instant.now()).any { it.instant("starts_at")?.atZone(ZoneId.systemDefault())?.toLocalDate() == day }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
