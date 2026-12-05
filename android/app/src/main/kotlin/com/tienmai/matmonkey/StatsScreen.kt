@@ -110,7 +110,7 @@ internal fun StatsProfileHeader(
         streak++
         cursor = cursor.minusWeeks(1)
     }
-    val sessions = snapshot.profileHistory(owner).size + snapshot.quick_logs.orEmpty().size
+    val sessions = snapshot.profileHistory(owner).size
     val partners = snapshot.connectionIDs(owner)
 
     Column(

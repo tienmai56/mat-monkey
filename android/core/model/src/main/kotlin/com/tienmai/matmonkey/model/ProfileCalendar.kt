@@ -1,18 +1,33 @@
 package com.tienmai.matmonkey.model
 
-import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.*
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
-/** Published memories only. Private quick logs never appear on a partner's profile. */
+/** Activity combines visible memories, attended sessions, and owner-scoped quick logs. */
 data class ProfileSession(val post: JsonObject, val day: LocalDate, val partners: List<String>)
-fun SocialSnapshot.profileHistory(owner: String, zone: ZoneId = ZoneId.systemDefault()): List<ProfileSession> = posts.mapNotNull { post ->
+fun SocialSnapshot.profileHistory(owner: String, zone: ZoneId = ZoneId.systemDefault()): List<ProfileSession> = buildList<ProfileSession> {
+addAll(posts.mapNotNull { post ->
     val people = (tags.filter { it.text("post_id") == post.id }.map { it.text("user_id") } + post.strings("participants") + post.text("author")).distinct()
     if (owner !in people) return@mapNotNull null
     val day = post.instant("occurred_at")?.atZone(zone)?.toLocalDate() ?: return@mapNotNull null
     ProfileSession(post, day, people.filter { it != owner && it.isNotBlank() })
-}.sortedByDescending { it.post.text("occurred_at") }
+})
+val represented = map { it.post.text("session_id") }.toSet()
+(sessions + activity_sessions.orEmpty()).distinctBy { it.id }.forEach { session ->
+    if (session.id in represented || session.text("status") == "cancelled") return@forEach
+    val people = participants.filter { it.text("session_id") == session.id && it.flag("attended") }.map { it.text("user_id") }
+    if (owner !in people) return@forEach
+    val day = session.instant("starts_at")?.atZone(zone)?.toLocalDate() ?: return@forEach
+    val ticket = JsonObject(session + mapOf("occurred_at" to JsonPrimitive(session.text("starts_at")), "activity_session_id" to JsonPrimitive(session.id)))
+    add(ProfileSession(ticket, day, people.filter { it != owner }))
+}
+quick_logs.orEmpty().filter { it.text("user_id") == owner }.forEach { log ->
+    val day = runCatching { LocalDate.parse(log.text("logged_on")) }.getOrNull() ?: return@forEach
+    add(ProfileSession(JsonObject(log + mapOf("title" to JsonPrimitive("Quick training log"), "quick_log_id" to JsonPrimitive(log.id))), day, emptyList()))
+}
+}.sortedByDescending { it.day }
 
 data class ProfileCalendar(val today: LocalDate, val history: List<ProfileSession>, val month: YearMonth = YearMonth.from(today), val picked: LocalDate? = null) {
     val firstMonth get() = minOf(YearMonth.from(today), history.minOfOrNull { YearMonth.from(it.day) } ?: YearMonth.from(today))

@@ -2079,8 +2079,7 @@ struct TrainingWeekCard: View {
                     .mmFont(.display, 16)
                     .fixedSize(horizontal: false, vertical: true)
                 Group {
-                    if count > 1 { Text("×\(count)").mmFont(.body, 10, .bold).padding(.horizontal, 4).background(.white, in: Capsule()).foregroundStyle(MMColor.accent) }
-                    else if trained { MMIcon("check", size: 12, color: .white) }
+                    if trained { MMIcon("check", size: 12, color: .white) }
                     else if planned { MMIcon("calendar", size: 12, color: MMColor.textTertiary) }
                     else { Circle().fill(today ? MMColor.accent : .clear).frame(width: 4, height: 4) }
                 }.frame(minHeight: 14)
@@ -2142,7 +2141,7 @@ struct TrainingWeekCard: View {
                     .overlay(alignment: .topTrailing) {
                         if count > 0 {
                             Button { Task { await mm.removeLatestQuickLog(on: date, inline: true) } } label: {
-                                TrainingCountBadge(count: count)
+                                MMIcon(removable ? "x" : "check", size: 14, color: MMColor.paper)
                                     .frame(width: 44, height: 44).contentShape(Circle())
                             }
                             .buttonStyle(.plain)

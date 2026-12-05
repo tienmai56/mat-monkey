@@ -51,6 +51,7 @@ import java.time.format.DateTimeFormatter
         }, horizontalArrangement = Arrangement.SpaceBetween) {
             days.forEach { day ->
                 val logs = snapshot.quick_logs.orEmpty().filter { it.text("logged_on") == day.toString() }
+                val trained = snapshot.profileHistory(owner).any { it.day == day }
                 val removing = day.toString() in removingDays
                 val planned = snapshot.upcoming(owner, Instant.now()).any { it.instant("starts_at")?.atZone(ZoneId.systemDefault())?.toLocalDate() == day }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -59,8 +60,8 @@ import java.time.format.DateTimeFormatter
                         contentDescription = "${day.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))}, ${logs.size} training logs"
                         if (logs.isNotEmpty() && !removing) customActions = listOf(CustomAccessibilityAction("Remove one quick log") { onRemove(logs.maxBy { it.text("logged_at") }.id); true })
                     }.clickable(enabled = day <= today && day >= today.minusYears(1)) { followUp = onLog(day) }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(40.dp).background(if (logs.isNotEmpty()) MMColor.accent else MMColor.ink700, CircleShape), contentAlignment = Alignment.Center) {
-                            if (logs.isNotEmpty() && !me?.text("monkey").isNullOrBlank()) MMMonkey(me!!.text("monkey"), 28.dp, me.text("monkey_extras"))
+                        Box(Modifier.size(40.dp).background(if (trained) MMColor.accent else MMColor.ink700, CircleShape), contentAlignment = Alignment.Center) {
+                            if (trained && !me?.text("monkey").isNullOrBlank()) MMMonkey(me!!.text("monkey"), 28.dp, me.text("monkey_extras"))
                             else Text(day.dayOfMonth.toString(), color = if (day > today) MMColor.ink400 else MMColor.paper)
                         }
                         if (logs.isNotEmpty()) Box(
@@ -76,7 +77,7 @@ import java.time.format.DateTimeFormatter
                             contentAlignment = Alignment.Center,
                         ) {
                             Surface(Modifier.size(24.dp), shape = CircleShape, color = if (removing) MMColor.ink500 else MMColor.ink900) {
-                                Box(contentAlignment = Alignment.Center) { Text(logs.size.toString(), color = MMColor.paper, style = MaterialTheme.typography.labelSmall) }
+                                Box(contentAlignment = Alignment.Center) { MMIcon("x", null, tint = MMColor.paper) }
                             }
                         }
                         if (planned) MMIcon("calendar", null, Modifier.size(12.dp).align(Alignment.BottomEnd), tint = MMColor.paper)

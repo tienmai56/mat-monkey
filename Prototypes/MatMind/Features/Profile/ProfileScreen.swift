@@ -539,13 +539,13 @@ struct ProfileHistory {
 extension AppModel {
     /// Posts decorate confirmed sessions; they never create another training entry.
     /// Quick logs use their selected calendar day, regardless of when they were saved.
-    func trainingStampHistory(now: Date = Date()) -> ProfileHistory {
-        guard quickTrainingLogEnabled else {
-            return ProfileHistory(posts: posts.filter { $0.participants.contains("me") }, now: now)
-        }
-        var items = confirmedTrainingSessions.compactMap { session -> ProfileHistory.Item? in
+    func trainingStampHistory(owner: String = "me", now: Date = Date()) -> ProfileHistory {
+        let ownerPosts = posts.filter { $0.organizer == owner || $0.participants.contains(owner) }
+        var items = calendarSessions.filter { session in
+            session.people.contains { $0.id == owner && $0.attended }
+        }.compactMap { session -> ProfileHistory.Item? in
             guard let day = session.startsAt else { return nil }
-            let post = posts.first { $0.sessionID == session.id && $0.participants.contains("me") }
+            let post = ownerPosts.first { $0.sessionID == session.id }
             let ticket = post ?? Post(id: "session-\(session.id)", organizer: session.organizer,
                                      title: session.title, gym: session.gym, date: "", ago: "",
                                      participants: session.people.filter { $0.attended }.map(\.id),
@@ -558,13 +558,17 @@ extension AppModel {
         formatter.timeZone = TrainingCalendar.calendar.timeZone
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
-        for log in quickLogs {
+        for log in (owner == "me" ? quickLogs : []) {
             guard let day = formatter.date(from: log.loggedOn) else { continue }
             let ticket = Post(id: "quick-log-\(log.id)", organizer: "me", title: "Quick training log",
                               gym: "", date: "", ago: "", participants: ["me"], caption: "",
                               likes: [], extraLikes: 0, comments: [], occurredAt: day)
             items.append(ProfileHistory.Item(post: ticket, day: day, quickLogID: log.id))
         }
+        let represented = Set(items.compactMap { $0.post.sessionID })
+        items += ProfileHistory(posts: ownerPosts.filter { post in
+            post.sessionID.map { !represented.contains($0) } ?? true
+        }, now: now).items
         return ProfileHistory(items: items, now: now)
     }
 }
@@ -1163,7 +1167,7 @@ struct PersonProfileScreen: View {
 
     var body: some View {
         let p = mm.person(id)
-        let history = ProfileHistory(posts: mm.posts.filter { $0.organizer == id || $0.participants.contains(id) })
+        let history = mm.trainingStampHistory(owner: id)
         MMScreen {
             HStack(spacing: 8) {
                 MMIconButton("chevron-left", label: "Back") { mm.back() }

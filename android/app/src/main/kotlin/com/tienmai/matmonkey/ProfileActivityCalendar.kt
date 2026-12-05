@@ -67,10 +67,10 @@ import java.time.format.DateTimeFormatter
     if (selected != null) {
         Text(selected.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")), style = MaterialTheme.typography.titleMedium)
         calendar.byDay[selected].orEmpty().forEach { item ->
-            MMCard(Modifier.clickable { open(item.post.id) }) {
+            MMCard(if (item.post.text("activity_session_id").isBlank() && item.post.text("quick_log_id").isBlank()) Modifier.clickable { open(item.post.id) } else Modifier) {
                 Text(item.post.text("title"), style = MaterialTheme.typography.titleMedium)
                 Text(item.post.text("venue")); Text(displayDate(item.post.text("occurred_at")), style = MaterialTheme.typography.bodySmall)
-                Text("View memory", color = MMColor.textSecondary)
+                if (item.post.text("activity_session_id").isBlank() && item.post.text("quick_log_id").isBlank()) Text("View memory", color = MMColor.textSecondary)
             }
         }
     } else if (!own) Text("Nothing logged in ${calendar.month.format(DateTimeFormatter.ofPattern("MMMM"))}.")
