@@ -1,6 +1,9 @@
 package com.tienmai.matmonkey
 
-import android.app.TimePickerDialog
+import android.view.LayoutInflater
+import android.widget.TimePicker
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
@@ -30,19 +33,43 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable fun SessionTimeChoices(time: String, enabled: Boolean, latest: LocalTime? = null, select: (String) -> Unit) {
-    val context = LocalContext.current
+@Composable fun SessionTimeChoices(
+    time: String,
+    enabled: Boolean,
+    latest: LocalTime? = null,
+    presets: List<String> = listOf("06:30", "12:15", "18:00", "19:30"),
+    select: (String) -> Unit,
+) {
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    var chosen by rememberSaveable { mutableStateOf(time) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        (listOf("06:30", "12:15", "18:00", "19:30") + time).distinct().forEach { value ->
+        (presets + time).distinct().forEach { value ->
             MMChoiceChip(time == value, { select(value) }, LocalTime.parse(value).format(DateTimeFormatter.ofPattern("h:mm a")), enabled = enabled && PlanTime.allowed(value, latest))
         }
         MMChoiceChip(false, {
-            val value = LocalTime.parse(time)
-            TimePickerDialog(context, { _, h, m ->
-                val picked = LocalTime.of(h, m)
-                select(if (latest != null && picked > latest) PlanTime.fit(picked.toString(), latest) else picked.toString())
-            }, value.hour, value.minute, false).show()
+            chosen = latest?.let { minOf(LocalTime.parse(time), it).toString() } ?: time
+            choosing = true
         }, "Other", enabled = enabled)
+    }
+    if (choosing) MMSheet(onDismissRequest = { choosing = false }, skipPartiallyExpanded = true) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 34.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            MMDialogHeader("Choose a time", onClose = { choosing = false })
+            AndroidView(
+                modifier = Modifier.fillMaxWidth(),
+                factory = { context ->
+                    (LayoutInflater.from(context).inflate(R.layout.session_time_wheel, null) as TimePicker).apply {
+                        setIs24HourView(false)
+                        hour = LocalTime.parse(chosen).hour
+                        minute = LocalTime.parse(chosen).minute
+                        setOnTimeChangedListener { _, h, m -> chosen = LocalTime.of(h, m).toString() }
+                    }
+                },
+            )
+            MMDialogAction("Use this time", {
+                select(latest?.let { minOf(LocalTime.parse(chosen), it).toString() } ?: chosen)
+                choosing = false
+            }, Modifier.fillMaxWidth(), MMDialogActionStyle.Primary, enabled)
+        }
     }
 }
 
@@ -90,11 +117,7 @@ import java.time.format.DateTimeFormatter
         }
         if (people.size > 8) InviteUtilityTile("plus", "+${people.size - 8}\nSee all") { focusSearch = false; expanded = true }
     }
-    if (expanded) ModalBottomSheet(
-        onDismissRequest = { expanded = false; query = "" },
-        containerColor = MMColor.surfaceCard,
-        shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl),
-    ) {
+    if (expanded) MMSheet(onDismissRequest = { expanded = false; query = "" }) {
         val requester = remember { FocusRequester() }
         LaunchedEffect(Unit) { if (focusSearch) requester.requestFocus() }
         val matches = ranked.filter { id ->
@@ -196,11 +219,7 @@ private fun lastTrainingWith(snapshot: SocialSnapshot, owner: String, id: String
             Text("${weekday}s at $clock · ${endsOn?.let { "Until $it" } ?: "No end date"}", Modifier.padding(start = 34.dp), style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
         }
     }
-    if (sheet) ModalBottomSheet(
-        onDismissRequest = { sheet = false },
-        containerColor = MMColor.surfaceCard,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl),
-    ) {
+    if (sheet) MMSheet(onDismissRequest = { sheet = false }) {
         Column(Modifier.fillMaxWidth().padding(horizontal = MMSpacing.space7, vertical = MMSpacing.space6), verticalArrangement = Arrangement.spacedBy(MMSpacing.space5)) {
             Text("Repeat training", style = MaterialTheme.typography.headlineMedium)
             listOf(0 to "Doesn't repeat", 1 to "Every week", 2 to "Every 2 weeks").forEach { (value, label) ->
@@ -248,8 +267,17 @@ private fun lastTrainingWith(snapshot: SocialSnapshot, owner: String, id: String
     var confirm by remember { mutableStateOf(false) }
     val busy by model.busy.collectAsStateWithLifecycle()
     TextButton({ confirm = true }, enabled = !busy) { Text("Stop all future repeats") }
-    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Stop all future repeats?") },
-        text = { Text("Future planned sessions in this series will be cancelled. Past sessions and completed memories stay.") },
-        confirmButton = { TextButton({ model.run { model.command("stop_recurring_session", jsonObject("series_id" to series)); confirm = false; model.message.value = "Future repeats stopped." } }, enabled = !busy) { Text("Stop repeats") } },
-        dismissButton = { TextButton({ confirm = false }) { Text("Keep repeating") } })
+    if (confirm) MMConfirmationSheet(
+        title = "Stop all future repeats?",
+        message = "Future planned sessions in this series will be cancelled. Past sessions and completed memories stay.",
+        confirmTitle = "Stop repeats",
+        dismissTitle = "Keep repeating",
+        onConfirm = {
+            model.run(onSuccess = { confirm = false; model.message.value = "Future repeats stopped." }) {
+                model.command("stop_recurring_session", jsonObject("series_id" to series))
+            }
+        },
+        onDismissRequest = { if (!busy) confirm = false },
+        confirmEnabled = !busy,
+    )
 }

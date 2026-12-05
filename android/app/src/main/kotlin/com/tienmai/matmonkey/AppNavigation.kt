@@ -2,6 +2,8 @@ package com.tienmai.matmonkey
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -28,23 +30,26 @@ import kotlinx.serialization.Serializable
 import java.time.ZoneId
 
 @Serializable data object Home
-@Serializable data class Create(val past: Boolean = false, val goalID: String? = null)
+@Serializable data class Create(val past: Boolean = false, val goalID: String? = null, val friendID: String? = null)
 @Serializable data class EditTraining(val id: String)
 @Serializable data class TrainingDetail(val id: String)
 @Serializable data class SharedGoal(val id: String)
 @Serializable data class PostDetail(val id: String)
 @Serializable data class Complete(val id: String)
+@Serializable data class ParticipantMemory(val id: String)
+@Serializable data class PrivateReflectionRoute(val id: String, val afterCompletion: Boolean = false)
+@Serializable data class BadHabitDetail(val id: String)
 @Serializable data object RollCall
 @Serializable data object Friends
 @Serializable data object PeopleSearch
 @Serializable data class AddFriends(val scan: Boolean = false)
 @Serializable data class FriendDetail(val id: String)
+@Serializable data class PartnerList(val id: String)
 @Serializable data class GoalEditorRoute(val id: String? = null)
 @Serializable data class GoalDetail(val id: String)
 @Serializable data object Notifications
 @Serializable data object BlockedPeople
-@Serializable data object Settings
-@Serializable data object EditMonkey
+@Serializable data class EditMonkey(val startsOnExtras: Boolean = false)
 @Serializable data class OpenMatDetail(val id: String)
 @Serializable data object OpenMats
 @Serializable data class OpenMatForm(val id: String? = null)
@@ -85,14 +90,35 @@ import java.time.ZoneId
             }
         }
     }
-    error?.let { text -> AlertDialog(onDismissRequest = { model.error.value = null }, title = { Text("Couldn't finish that") }, text = { Text(text) }, confirmButton = { TextButton({ model.error.value = null }) { Text("Got it") } }) }
+    error?.let { text ->
+        MMModalDialog(
+            title = "Couldn't finish that",
+            description = text,
+            onDismissRequest = { model.error.value = null },
+        ) {
+            MMDialogAction("Got it", { model.error.value = null }, Modifier.weight(1f), MMDialogActionStyle.Primary)
+        }
+    }
 }
 @Composable private fun SignedInNavigation(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String) {
     val nav = rememberNavController()
     val tap by model.notificationTap.collectAsStateWithLifecycle()
+    val accountCreatedAt by model.accountCreatedAt.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) PushCoordinator.register(context)
+    }
     val widget by model.widgetRequest.collectAsStateWithLifecycle()
-    LaunchedEffect(owner) { PushCoordinator.register(context); model.loadGoals() }
+    LaunchedEffect(owner) {
+        if (PushCoordinator.configured()) {
+            if (android.os.Build.VERSION.SDK_INT >= 33 && !PushCoordinator.allowed(context)) {
+                notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                PushCoordinator.register(context)
+            }
+        }
+        model.loadGoals()
+    }
     LaunchedEffect(widget, owner) {
         widget?.let { (action, id, requestedOwner) ->
             model.widgetRequest.value = null
@@ -103,10 +129,13 @@ import java.time.ZoneId
             else if (id != null) nav.navigate(TrainingDetail(id))
         }
     }
-    LaunchedEffect(tap) { tap?.let { (kind,id) ->
+    LaunchedEffect(tap, accountCreatedAt) { tap?.let { (kind,id) ->
         when (kind) {
-            "month_review" -> MonthReviewPeriod.current()?.let { nav.navigate(MonthReviewStory(it.key)) }
+            "month_review" -> {
+                val joinedAt = accountCreatedAt ?: return@let
+                MonthReviewPeriod.current()?.takeIf { it.isAvailableTo(joinedAt) }?.let { nav.navigate(MonthReviewStory(it.key)) }
                 ?: run { nav.navigate(Home) { popUpTo<Home>() }; model.message.value = "That review has rolled off. The next one lands on the 1st." }
+            }
             in NotificationPolicy.trainingKinds -> nav.navigate(TrainingDetail(id))
             "open_mat_review" -> nav.navigate(OpenMatReview)
             "open_mat_live", "open_mat_sent_back", "open_mat_nearby", "open_mat_cancelled" -> nav.navigate(OpenMatDetail(id))
@@ -117,7 +146,7 @@ import java.time.ZoneId
         model.notificationTap.value = null
     } }
 
-    TechniqueSheet(model)
+    QuickLogHabitSheet(model)
     NavHost(nav, startDestination = Home) {
         composable<Home> { HomeScreen(model, snapshot, owner, nav) }
         composable<Create> { entry ->
@@ -127,25 +156,43 @@ import java.time.ZoneId
                 snapshot,
                 owner,
                 { nav.popBackStack() },
-                { id -> nav.navigate(TrainingDetail(id)) { popUpTo<Create> { inclusive = true } } },
+                { id, wasPast ->
+                    if (wasPast && model.snapshot.value?.canReflect(owner, id) == true) {
+                        nav.navigate(PrivateReflectionRoute(id, afterCompletion = true)) { popUpTo<Create> { inclusive = true } }
+                    }
+                    else if (wasPast) nav.navigate(Complete(id)) { popUpTo<Create> { inclusive = true } }
+                    else nav.navigate(TrainingDetail(id)) { popUpTo<Create> { inclusive = true } }
+                },
                 initialPast = route.past,
                 goalID = route.goalID,
+                initialFriendID = route.friendID,
             )
         }
         composable<EditTraining> { entry ->
             val session = snapshot.session(entry.toRoute<EditTraining>().id)
             if (session == null) ScreenContent("Edit training", { nav.popBackStack() }) { Text("Training unavailable. Refresh and try again.") }
-            else CreateScreen(model, snapshot, owner, { nav.popBackStack() }, { nav.popBackStack() }, editing = session)
+            else CreateScreen(model, snapshot, owner, { nav.popBackStack() }, { _, _ -> nav.popBackStack() }, editing = session)
         }
         composable<TrainingDetail> { entry -> SessionScreen(model, snapshot, owner, entry.toRoute<TrainingDetail>().id, nav) }
         composable<SharedGoal> { entry -> SharedGoalScreen(model, snapshot, owner, entry.toRoute<SharedGoal>().id) { nav.popBackStack() } }
         composable<PostDetail> { entry -> PostScreen(model, snapshot, owner, entry.toRoute<PostDetail>().id, nav) }
         composable<Complete> { entry -> CompleteScreen(model, snapshot, owner, entry.toRoute<Complete>().id, nav) }
+        composable<ParticipantMemory> { entry ->
+            ParticipantMemoryScreen(model, snapshot, owner, entry.toRoute<ParticipantMemory>().id) { nav.popBackStack() }
+        }
+        composable<PrivateReflectionRoute> { entry ->
+            val route = entry.toRoute<PrivateReflectionRoute>()
+            PrivateReflectionScreen(model, snapshot, owner, route.id, route.afterCompletion, nav)
+        }
+        composable<BadHabitDetail> { entry ->
+            BadHabitDetailScreen(model, snapshot, owner, entry.toRoute<BadHabitDetail>().id, nav)
+        }
         composable<RollCall> { RollCallScreen(model, snapshot, owner, back = { nav.popBackStack() }) }
         composable<Friends> { FriendsScreen(model, snapshot, owner, nav) }
         composable<PeopleSearch> { PeopleSearchScreen(model, snapshot, owner, nav) }
         composable<AddFriends> { entry -> AddFriendsScreen(model, snapshot, owner, nav, entry.toRoute<AddFriends>().scan) }
         composable<FriendDetail> { entry -> FriendScreen(model, snapshot, owner, entry.toRoute<FriendDetail>().id, nav) }
+        composable<PartnerList> { entry -> PartnerListScreen(model, snapshot, owner, entry.toRoute<PartnerList>().id, nav) }
         composable<GoalEditorRoute> { entry -> GoalEditorRouteScreen(model, snapshot, owner, entry.toRoute<GoalEditorRoute>().id, back = { nav.popBackStack() }) }
         composable<GoalDetail> { entry ->
             val id = entry.toRoute<GoalDetail>().id
@@ -157,9 +204,28 @@ import java.time.ZoneId
         composable<OpenMats> { OpenMatsBoardScreen(model, owner, nav) }
         composable<OpenMatForm> { entry -> OpenMatEditor(model, owner, entry.toRoute<OpenMatForm>().id, nav) }
         composable<OpenMatReview> { OpenMatReviewScreen(model, nav) }
-        composable<Settings> { SettingsScreen(model, nav) }
-        composable<EditMonkey> { ProfileEditor(model, snapshot, { nav.popBackStack() }, monkeyOnly = true) }
-        composable<EditProfile> { ProfileEditor(model, snapshot, onDone = { nav.popBackStack() }) }
+        composable<EditMonkey> { entry ->
+            val person = snapshot.person(owner) ?: return@composable
+            val busy by model.busy.collectAsStateWithLifecycle()
+            MonkeyEditScreen(person.text("name"), person.text("monkey"), person.text("monkey_extras"),
+                entry.toRoute<EditMonkey>().startsOnExtras, busy, onCancel = { nav.popBackStack() }) { monkey, extras ->
+                model.run {
+                    require(model.owner.value == owner) { "Sign-in changed. Try again." }
+                    model.command("set_monkey", jsonObject("monkey" to monkey, "extras" to extras))
+                    if (model.owner.value == owner) {
+                        model.answerAnnouncement("monkey")
+                        model.message.value = "Fresh monkey on the mat"
+                        nav.popBackStack()
+                    }
+                }
+            }
+        }
+        // Older saved navigation stacks can still point at the profile editor.
+        composable<EditProfile> {
+            AccountSheet(model, snapshot, owner, dismiss = { nav.popBackStack() },
+                editMonkey = { nav.navigate(EditMonkey()) }, review = { nav.navigate(OpenMatReview) },
+                blocked = { nav.navigate(BlockedPeople) })
+        }
         composable<MonthReviewStory> { entry ->
             val key = entry.toRoute<MonthReviewStory>().period
             val period = MonthReviewPeriod.parse(key, ZoneId.systemDefault())
@@ -175,6 +241,10 @@ import java.time.ZoneId
     footer: (@Composable () -> Unit)? = null,
     horizontalPadding: Dp = MMSpacing.gutterScreen,
     showMark: Boolean = back == null,
+    navigationIcon: String = "chevron-left",
+    navigationLabel: String = "Go back",
+    navigationEnabled: Boolean = true,
+    centerTitle: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
@@ -185,12 +255,13 @@ import java.time.ZoneId
                 Modifier.fillMaxWidth().heightIn(min = MMSpacing.headerHeight).padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(back) { MMIcon("chevron-left", "Go back") }
+                IconButton(back, enabled = navigationEnabled) { MMIcon(navigationIcon, navigationLabel) }
                 Text(
                     title,
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
+                    textAlign = if (centerTitle) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start,
                 )
                 action?.invoke() ?: Spacer(Modifier.size(MMSpacing.tapTarget))
             }
@@ -272,7 +343,7 @@ import java.time.ZoneId
             when (tab) {
                 0 -> {
                     ActivityFeedScreen(model, snapshot, owner, jobs, nav)
-                    AnnouncementSheet(model) { nav.navigate(EditProfile) }
+                    AnnouncementSheet(model) { nav.navigate(EditMonkey()) }
                 }
                 1 -> TrainingScreen(model, snapshot, owner, nav)
                 2 -> GoalsScreen(model, snapshot, owner, nav)

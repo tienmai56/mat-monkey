@@ -44,18 +44,25 @@ struct GoalsScreen: View {
                 MMEyebrow(title: "Working on", topPadding: 8, trailing: {
                     GoalTextAction(title: "Add a goal", icon: "plus") { editingGoal = .new() }
                 })
-                VStack(spacing: 10) {
-                    ForEach(goals) { g in
-                        WorkingOnGoalCard(goal: g) { mm.go(.goal(id: g.id)) }
-                    }
-                    if mm.canImportGoals {
-                        GoalTextAction(title: "Import goals from your old notebook", icon: "upload", color: MMColor.textTertiary) {
-                            showImportHelp = true
+                if goals.isEmpty {
+                    Text("No goals yet")
+                        .mmFont(.body, 15)
+                        .foregroundStyle(MMColor.textTertiary)
+                        .padding(.horizontal, 20)
+                } else {
+                    VStack(spacing: 10) {
+                        ForEach(goals) { g in
+                            WorkingOnGoalCard(goal: g) { mm.go(.goal(id: g.id)) }
                         }
-                        .padding(.top, 4)
+                        if mm.canImportGoals {
+                            GoalTextAction(title: "Import goals from your old notebook", icon: "upload", color: MMColor.textTertiary) {
+                                showImportHelp = true
+                            }
+                            .padding(.top, 4)
+                        }
                     }
+                    .padding(.horizontal, 16)
                 }
-                .padding(.horizontal, 16)
             }
         }
         .animation(MMMotion.easeOut(), value: goals.map(\.id))

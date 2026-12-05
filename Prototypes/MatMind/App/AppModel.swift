@@ -9,6 +9,7 @@ protocol AppRuntime: AnyObject {
     func setTelemetryConsent(_ enabled: Bool)
     func authenticate() async
     func signOut() async
+    func refreshActivity() async
     func perform(_ operation: String, _ payload: [String: Any]) async -> Bool
     func setLike(_ postID: String, liked: Bool)
     func submitComment(_ postID: String, text: String) -> CommentSubmission?
@@ -33,6 +34,8 @@ protocol AppRuntime: AnyObject {
     /// message to show, so a caller inside a sheet can display it (the app-level alert sits under sheets).
     func enableNotifications() async -> String?
     func create(_ draft: SessionDraft, key: UUID) async -> String?
+    /// Reconcile locally applied creations with the server after the complete batch has presented.
+    func reconcileCreatedSessions()
     func saveSessionMedia(_ sessionID: String, media: [String]) async -> Bool
     func publish(_ sessionID: String, media: [String], caption: String, people: [String]) async -> PublishResult?
     func saveSessionPhoto(_ sessionID: String, photo: String) async -> Bool
@@ -65,6 +68,8 @@ protocol AppRuntime: AnyObject {
 }
 
 extension AppRuntime {
+    func refreshActivity() async {}
+    func reconcileCreatedSessions() {}
     func prepareSessionInvitation(_ sessionID: String) async {}
     func refreshTrainingInvitation(_ sessionID: String) async {}
     func submitComment(_ postID: String, text: String) -> CommentSubmission? {
@@ -262,8 +267,13 @@ final class AppModel {
         participantPhotosAvailable = false
         photoCommentsAvailable = false
         participantPhotoCommentsAvailable = false
+        privateReflectionsAvailable = false
+        quickLogHabitsAvailable = false
+        matchedHabitOutcomes = [:]
+        badHabitRemovalAvailable = false
         fullyLoadedPhotoComments = []
         resetTrainingActions()
+        accountCreatedAt = nil
         quickLogs = []; sharedSessionIDs = []
 
         resetPeopleLookup()
@@ -282,6 +292,7 @@ final class AppModel {
         openMatsWaitlisted = false; savingOpenMatsWaitlist = false; openMatsConfirmationVisible = false
         openMatBoard = OpenMatBoard(); openMatCity = nil; openMatCityGym = nil; savingOpenMat = false; openMatPreviewSeeded = false
         goals = []; sessionGoals = [:]; goalAccount = nil
+        badHabits = []; privateReflections = []
         sharedGoals = []; sharedGoalIDs = [:]; goalRecipients = [:]; goalPublishes = [:]
         widgetQuickLogRequest = nil; widgetProfileSectionRequest = nil
         monthReviewOpen = nil; monthReviewTopics = [:]; monthReviewTopicRequests = []
@@ -471,6 +482,8 @@ final class AppModel {
     private(set) var quickLogTechniques = QuickLogTechnique.defaults
     private(set) var quickLogHitsByID: [String: [QuickLogHit]] = [:]
     private(set) var quickLogAccount: String?
+    /// Auth account creation time; live month reviews stay hidden until this is known.
+    var accountCreatedAt: Date?
     @ObservationIgnored private var quickLogDefaults = UserDefaults.standard
     /// Server detail saves are serialized so a slower earlier tap cannot overwrite a later count.
     @ObservationIgnored private var quickLogTechniqueSave: Task<Void, Never>?
@@ -546,6 +559,13 @@ final class AppModel {
     var cameraRoll: [String] = []
     /// What you're working on. Personal and local to this device.
     var goals: [MatGoal] = []
+    /// Private reflection data. Live accounts receive only their own rows through RLS.
+    var privateReflectionsAvailable = false
+    var quickLogHabitsAvailable = false
+    var matchedHabitOutcomes: [String: [String: BadHabitOutcome]] = [:]
+    var badHabitRemovalAvailable = false
+    var badHabits: [BadHabit] = []
+    var privateReflections: [PrivateReflection] = []
     /// Session id → goal id for sessions you've attached a goal to.
     var sessionGoals: [String: String] = [:]
     /// A goal waiting to be attached to the session being planned from its page.
@@ -609,6 +629,130 @@ final class AppModel {
         if let s = toComplete, s.id == id { return s }
         if let s = discoverableSessions.first(where: { $0.id == id }) { return s }
         return drafts.first(where: { $0.id == id }) ?? completedSessions.first(where: { $0.id == id })
+    }
+
+    func reflection(forSession id: String) -> PrivateReflection? {
+        guard var reflection = privateReflections.first(where: { $0.sessionID == id }) else { return nil }
+        reflection.checkIns.removeAll { $0.outcome == .untracked }
+        return reflection.checkIns.isEmpty && reflection.note.isEmpty ? nil : reflection
+    }
+
+    /// Plot one block per attended session from the day tracking started. Keep explicit
+    /// historical check-ins, including ones entered when logging a backdated session.
+    func habitSessionHistory(_ habit: BadHabit, calendar: Calendar = .current) -> [HabitSessionEntry] {
+        let sessions = calendarSessions
+        let byID = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
+        var entries: [String: HabitSessionEntry] = [:]
+        let firstDay = calendar.startOfDay(for: habit.createdAt)
+        for session in sessions where session.people.contains(where: { $0.id == "me" && $0.attended }) {
+            let date = startDate(of: session)
+            let matched = matchedHabitOutcomes[session.id]?[habit.id]
+            guard matched != nil || date >= firstDay else { continue }
+            entries[session.id] = HabitSessionEntry(id: session.id, title: session.title, date: date, outcome: matched ?? .untracked)
+        }
+        if quickLogHabitsAvailable {
+            let formatter = TrainingCalendar.dayFormatter(calendar: calendar)
+            for log in quickLogs {
+                let outcome = log.habitOutcomes[habit.id]
+                guard let date = formatter.date(from: log.loggedOn), outcome != nil || date >= firstDay else { continue }
+                entries[log.id] = HabitSessionEntry(id: log.id, title: "Quick training log", date: date, outcome: outcome ?? .untracked)
+            }
+        }
+        for reflection in privateReflections {
+            guard let check = reflection.checkIns.first(where: { $0.habitID == habit.id }) else { continue }
+            let session = byID[check.sessionID]
+            entries[check.sessionID] = HabitSessionEntry(id: check.sessionID, title: session?.title ?? "Training",
+                                                         date: session.map { startDate(of: $0) } ?? check.createdAt,
+                                                         outcome: check.outcome)
+        }
+        return entries.values.sorted { $0.date == $1.date ? $0.id > $1.id : $0.date > $1.date }
+    }
+
+    func saveQuickLogHabits(_ logID: String, original: [String: BadHabitOutcome],
+                           outcomes: [String: BadHabitOutcome], newHabit: BadHabit?) async -> Bool {
+        let generation = trainingGeneration
+        guard quickLogHabitsAvailable, await quickLogSaves[logID]?.value != false,
+              generation == trainingGeneration, let index = quickLogs.firstIndex(where: { $0.id == logID }),
+              !outcomes.values.contains(.untracked) else { return false }
+        let edited = Set(original.keys).union(outcomes.keys).filter { original[$0] != outcomes[$0] }
+        if let runtime {
+            var changes: [String: Any] = [:]
+            for id in edited {
+                if let outcome = outcomes[id] { changes[id] = outcome.rawValue }
+                else { changes[id] = NSNull() }
+            }
+            var payload: [String: Any] = ["id": logID, "changes": changes]
+            if let newHabit { payload["new_habit"] = ["id": newHabit.id, "title": newHabit.title] }
+            return await runtime.perform("save_quick_log_habits", payload)
+        }
+        guard !isLive else { return false }
+        if let newHabit { badHabits.append(newHabit) }
+        for id in edited { quickLogs[index].habitOutcomes[id] = outcomes[id] }
+        return true
+    }
+
+    func addBadHabit(_ title: String) async -> Bool {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !busy, (1...80).contains(name.unicodeScalars.count) else { return false }
+        if badHabits.contains(where: { $0.title.caseInsensitiveCompare(name) == .orderedSame }) { return true }
+        if let runtime {
+            return await runtime.perform("add_bad_habit", ["title": name])
+        }
+        guard !isLive, badHabits.count < 100 else { return false }
+        badHabits.append(BadHabit(id: UUID().uuidString.lowercased(), title: name, createdAt: Date()))
+        return true
+    }
+
+    func deleteBadHabit(_ id: String) async -> Bool {
+        guard badHabitRemovalAvailable, !busy else { return false }
+        if let runtime {
+            return await runtime.perform("delete_bad_habit", ["habit_id": id])
+        }
+        guard !isLive else { return false }
+        badHabits.removeAll { $0.id == id }
+        for index in quickLogs.indices { quickLogs[index].habitOutcomes[id] = nil }
+        for index in privateReflections.indices {
+            privateReflections[index].checkIns.removeAll { $0.habitID == id }
+        }
+        privateReflections.removeAll { $0.note.isEmpty && $0.checkIns.isEmpty }
+        return true
+    }
+
+    func canReflect(on session: Session) -> Bool {
+        privateReflectionsAvailable && session.status(of: "me") == .going
+            && trainingCompletionStatus(session) != nil
+    }
+
+    /// Saves the private note and the selected outcome for each habit. New habits
+    /// are created in the same command so the reflection never references a half-save.
+    @discardableResult
+    func savePrivateReflection(sessionID: String, note: String,
+                               outcomes: [String: BadHabitOutcome], newHabits: [BadHabit]) async -> Bool {
+        guard !busy, let session = findSession(sessionID), canReflect(on: session),
+              note.count <= 4_000, newHabits.count <= 20, !outcomes.values.contains(.untracked) else { return false }
+        let cleanNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let payload: [String: Any] = [
+            "session_id": sessionID,
+            "note": cleanNote,
+            "new_habits": newHabits.map { ["id": $0.id, "title": $0.title] },
+            "check_ins": outcomes.map { ["habit_id": $0.key, "outcome": $0.value.rawValue] }
+        ]
+        if let runtime {
+            return await runtime.perform("save_private_reflection", payload)
+        }
+        guard !isLive else { return false }
+        let existingIDs = Set(badHabits.map(\.id))
+        badHabits.append(contentsOf: newHabits.filter { !existingIDs.contains($0.id) })
+        privateReflections.removeAll { $0.sessionID == sessionID }
+        guard !cleanNote.isEmpty || !outcomes.isEmpty else { return true }
+        let now = Date()
+        let checks = outcomes.map { habitID, outcome in
+            BadHabitCheckIn(id: "\(sessionID):\(habitID)", habitID: habitID,
+                            sessionID: sessionID, outcome: outcome, createdAt: now)
+        }
+        privateReflections.append(PrivateReflection(id: sessionID, sessionID: sessionID,
+                                                     note: cleanNote, updatedAt: now, checkIns: checks))
+        return true
     }
 
     func friendship(_ id: String) -> Friendship? { friends.first { $0.id == id } }
@@ -771,6 +915,34 @@ final class AppModel {
         guard let current = findSession(session.id), current.organizer == "me",
               current.status(of: "me") == .going, trainingCompletionStatus(current) == nil else { return false }
         return trainingSessions(past: true, relativeTo: now).contains { $0.id == current.id }
+    }
+
+    /// Completion and sharing are separate: a checked-in session can still need a memory.
+    /// Once a session has a published memory, its card no longer prompts for sharing.
+    func canShareTrainingMemory(_ session: Session, now: Date = Date()) -> Bool {
+        guard let current = findSession(session.id), current.status(of: "me") == .going,
+              trainingCompletionStatus(current) == .completed,
+              !sharedSessionIDs.contains(current.id),
+              trainingSessions(past: true, relativeTo: now).contains(where: { $0.id == current.id }) else { return false }
+        if current.organizer == "me" {
+            return quickTrainingLogEnabled
+        }
+        return canPostParticipantPhoto(current, now: now) && !current.sessionPhotos.contains { $0.author == "me" }
+    }
+
+    /// Only a recorded habit outcome resolves this action; a private note alone does not.
+    func canCheckInTraining(_ session: Session, now: Date = Date()) -> Bool {
+        guard let current = findSession(session.id), canReflect(on: current),
+              current.people.contains(where: { $0.id == "me" && $0.attended }),
+              trainingSessions(past: true, relativeTo: now).contains(where: { $0.id == current.id }) else { return false }
+        return reflection(forSession: current.id)?.checkIns.isEmpty != false
+    }
+
+    /// Retirement only affects the Past list, never the sessions behind rhythm or history.
+    func isRetiredTrainingCard(_ session: Session, now: Date = Date()) -> Bool {
+        let current = findSession(session.id) ?? session
+        guard let start = current.startsAt, start <= now.addingTimeInterval(-3 * 86_400) else { return false }
+        return !sharedSessionIDs.contains(current.id) && reflection(forSession: current.id)?.checkIns.isEmpty != false
     }
 
     /// Coming up includes only future personal plans whose attendance is not yet confirmed.
@@ -1412,8 +1584,49 @@ final class AppModel {
         let id = createPreviewTraining(d)
         if !d.past, let goal = pendingPlanGoal { setGoal(goal, forSession: id) }
         pendingPlanGoal = nil
-        replace(d.past ? .complete(id: id) : .session(id: id))
+        presentCreatedSession(id, past: d.past)
         showToast(d.invited.isEmpty ? "Session created" : "Invites sent to \(d.invited.count)", .success)
+    }
+
+    private func presentCreatedSession(_ id: String, past: Bool) {
+        replace(.session(id: id))
+        if past, let session = findSession(id) { openPostTrainingSteps(for: session) }
+    }
+
+    func canShareMemory(for session: Session) -> Bool {
+        session.organizer == "me" && trainingCompletionStatus(session) != nil
+            && quickTrainingLogEnabled && !sharedSessionIDs.contains(session.id)
+    }
+
+    func completeTrainingAndContinue(_ session: Session) async {
+        guard !busy else { return }
+        guard quickTrainingLogEnabled else {
+            go(.complete(id: session.id))
+            return
+        }
+        let startingPath = path
+        let startingTab = tab
+        guard await markTrainingDone(session), path == startingPath, tab == startingTab,
+              let completed = findSession(session.id) else { return }
+        if path.last != .session(id: session.id) { go(.session(id: session.id)) }
+        openPostTrainingSteps(for: completed)
+    }
+
+    private func openPostTrainingSteps(for session: Session) {
+        if canReflect(on: session) {
+            go(.reflection(id: session.id, afterCompletion: true))
+        } else if canShareMemory(for: session) {
+            go(.complete(id: session.id))
+        }
+    }
+
+    func finishHabitCheckIn(_ id: String, afterCompletion: Bool) {
+        guard path.last == .reflection(id: id, afterCompletion: afterCompletion) else { return }
+        if afterCompletion, let session = findSession(id), canShareMemory(for: session) {
+            replace(.complete(id: id))
+        } else {
+            back()
+        }
     }
 
     func createdCount(for requests: [SessionCreationRequest]) -> Int {
@@ -1439,23 +1652,40 @@ final class AppModel {
         }
         let generation = creationGeneration
         let goalToAttach = !presentingResult || requests[0].draft.past ? nil : pendingPlanGoal
+        var needsReconciliation = false
+        var didReconcile = false
         creatingSessions = true
-        defer { if generation == creationGeneration { creatingSessions = false } }
+        defer {
+            if generation == creationGeneration {
+                creatingSessions = false
+                if needsReconciliation && !didReconcile { runtime?.reconcileCreatedSessions() }
+            }
+        }
         for request in requests {
             guard generation == creationGeneration, !Task.isCancelled else { return false }
             if createdSessions[request.id] != nil { continue }
             let id: String?
-            if let runtime { id = await runtime.create(request.draft, key: request.id) }
+            if let runtime {
+                needsReconciliation = true
+                id = await runtime.create(request.draft, key: request.id)
+            }
             else { id = createPreviewTraining(request.draft) }
             guard generation == creationGeneration, let id else { return false }
             createdSessions[request.id] = id
             if let goalToAttach { setGoal(goalToAttach, forSession: id) }
         }
+        if needsReconciliation {
+            runtime?.reconcileCreatedSessions()
+            didReconcile = true
+        }
+        guard generation == creationGeneration else { return false }
         guard presentingResult else { return true }
         pendingPlanGoal = nil
         if requests.count == 1, let request = requests.first, let id = createdSessions[request.id] {
-            replace(request.draft.past ? .complete(id: id) : .session(id: id))
-            if request.draft.recurrence != nil && !request.draft.past {
+            presentCreatedSession(id, past: request.draft.past)
+            if request.draft.past {
+                showToast("Session saved", .success)
+            } else if request.draft.recurrence != nil {
                 showToast(request.draft.invited.isEmpty ? "Recurring training created" : "Recurring invites sent", .success)
             } else {
                 showToast(request.draft.invited.isEmpty ? "Session created" : "Invites sent to \(request.draft.invited.count)", .success)
@@ -1479,12 +1709,12 @@ final class AppModel {
 
     private func createPreviewSession(_ d: SessionDraft, seriesID: String? = nil) -> String {
         let id = "n\(UUID().uuidString)"
-        var people = [Attendee(id: "me", status: .going)]
-        people += d.invited.map { Attendee(id: $0, status: d.past ? .going : .invited) }
+        var people = [Attendee(id: "me", status: .going, attended: d.past)]
+        people += d.invited.map { Attendee(id: $0, status: d.past ? .going : .invited, attended: d.past) }
         let session = Session(id: id, title: d.title, day: d.day, date: d.date, month: d.month, time: d.time, gym: d.gym,
                               organizer: "me", privacy: d.privacy, people: people, note: d.note.isEmpty ? nil : d.note,
                               focusItems: TrainingFocusTree.normalized(d.focusItems), startsAt: d.startsAt, seriesID: seriesID)
-        if d.past { drafts.append(session); return id }
+        if d.past { completedSessions.append(session); return id }
         upcoming.append(session)
         // The first two invitees accept live, so the plan-together journey feels real.
         for (i, pid) in d.invited.prefix(2).enumerated() {
@@ -2300,6 +2530,7 @@ final class AppModel {
 
     func reset() {
         if isLive { return }
+        accountCreatedAt = nil
         monthReviewOpen = nil; monthReviewPreview = false
         resetPeopleLookup()
         resetSessionCreation()
@@ -2331,6 +2562,12 @@ final class AppModel {
         cameraRoll = SeedData.cameraRoll
         goals = SeedData.goals
         sessionGoals = SeedData.sessionGoals
+        privateReflectionsAvailable = true
+        quickLogHabitsAvailable = true
+        matchedHabitOutcomes = [:]
+        badHabitRemovalAvailable = true
+        badHabits = []
+        privateReflections = []
         sharedGoals = SeedData.sharedGoals
         sharedGoalIDs = [:]
         goalRecipients = [:]

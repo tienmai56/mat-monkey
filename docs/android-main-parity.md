@@ -1,5 +1,132 @@
 # Android synchronization with main
 
+## Your rhythm calendar annotations
+
+Stats → Progress now uses the 17-week, Monday-first heatmap from the production iOS `TrainingRhythm` and `ProfileTrainingHeatmap` views at `6d4ec114`. The header shows the first Monday as a localized date. The first visible week and each change of month are labeled above their columns. A fixed weekday axis, compact cells, future-day outlines and a legend keep the chart readable. Quick-log availability controls the explanatory copy. The chart uses existing private training history and remains read-only.
+
+[Android verification and emulator screenshot](android-sync-verification.md#your-rhythm-calendar-verification)
+
+## Retire the monkey extras announcement
+
+Source cutoff `2537d9a059537e03b89a0fdc32d5414b8afa87ed`; Android implementation `1b4fd34bff619ef45ab1781e9d4b241d6c7667c8`. The iOS parity audit traced `MatMindRoot` → production `MMAppShell` → `shouldAnnounceExtras` / `MonkeyExtrasSheet`. The Xcode production target includes these shared files. That source still schedules the promotion for a monkey with no accessories and has no release-expiry gate; this change intentionally retires the Android promotion under the owner's explicit instruction, rather than claiming that iOS already removed it.
+
+Android no longer selects the extras announcement, reads or writes its obsolete dismissal preference, or renders its title/body/action. Stale or unknown announcement kinds cannot open a fallback sheet. Existing stored preference entries are harmless and do not need migration. Account isolation, stamps/monkey/widget ordering and phone discovery remain intact. Permanent Extras selection, rendering and the `set_monkey` payload are unchanged; no iOS or backend changes.
+
+Validation: generated tokens and whitespace pass; the full Android baseline plus instrumentation APK build passes. Actual reports contain 152 passing JVM tests (106 model, 29 network, 17 data), zero failures/errors/skips; app JVM is `NO-SOURCE`. Lint has zero errors and 24 existing warnings. Signing, 16 KB ZIP alignment and both 64-bit native ELF alignments pass. Runtime evidence and artifact details are recorded in [verification](android-sync-verification.md).
+
+The separate monkey-editor redesign from main `f64045c3` was integrated before delivery. Its tabbed editor, account navigation and save behavior are preserved; its old extras-announcement route and answer write are removed. The existing iOS CI failure is documented separately in the verification report.
+
+Runtime: both the stale-announcement regression and the existing editor cancel/save/reopen regression passed on API 29. The screenshot confirms the new Extras editor remains usable without a promotional overlay.
+
+## Edit my monkey
+
+At iOS revision `2537d9a059537e03b89a0fdc32d5414b8afa87ed`, Account, Stats and the new-gear invitation use the illustrated builder in edit mode. Android previously opened a chip-based form or the profile editor. These entry points now use the shared onboarding builder with a centered title, cancel control, live face and name preview, four category tabs and a fixed **Save my monkey** button. The gear invitation initially opened Extras; that invitation is now retired as described above. Removing every accessory sends an empty extras value through the existing authenticated `set_monkey` command.
+
+API 29 emulator checks covered editing a saved look, canceling, removing individual accessories, clearing all gear, saving and reopening. The existing four-step onboarding regression also passed. The runtime fixtures use local state for persistence. See [the verification report](android-sync-verification.md).
+## December 3 — private bad-habit check-ins and optional session sharing
+
+The iOS production audit is pinned to main `2537d9a059537e03b89a0fdc32d5414b8afa87ed`, with the three-day window from November 30 at 5:01 PM through December 3 at 5:01 PM Pacific. The new production behavior comes from `PrivateReflectionScreen`, `ProfileScreen`, `QuickLogSheet`, `ActivityScreen`, `TrainingScreen`, `CompleteScreen`, `AppModel` and `Models`, plus the five private-reflection and quick-log migrations already on main.
+
+Android now records attendance before presenting the private **Bad habits** check-in and the optional public memory composer. The reflection screen, outcome tags, peek-a-boo artwork, add-habit editor and copy follow iOS. Completed sessions expose the owner-only reflection, omit empty focus and media sections, and offer **Skip sharing**; incomplete composer flows offer **Save session without sharing**. Past-session creation saves and completes the session before reflection. Host-only completion eligibility matches iOS.
+
+Stats → Progress replaces the retired technique charts with the iOS chronological habit pattern, legend, untracked sessions, detail history and permanent deletion confirmation. Quick logs show the private follow-up, summary/edit state and full habit sheet, including atomic habit creation. Capability gates keep older snapshots safe. Android main already contained the new monkey date stamps and widget refresh, so those were verified rather than reimplemented.
+
+This is an Android client implementation of backend contracts already present on the pinned main. It adds no migration, schema change, command change or backend deployment.
+
+Validation: generated tokens and whitespace pass. Model, network and data JVM suites pass 111 / 29 / 18 tests (**158 total**) with zero failures, errors or skips; the app JVM target is `NO-SOURCE`. Lint reports zero errors and 25 warnings. The staging app and instrumentation APKs assemble, APK Signature Scheme v2 verifies, 16 KB ZIP alignment passes, and both packaged 64-bit native libraries have 16 KB `PT_LOAD` alignment. Three focused runtime tests cover the private reflection, chronological Progress history/deletion affordance and optional sharing exit; they compile into the instrumentation APK but could not execute because managed ADB insists on creating `/home/agent/.android` on this host's read-only filesystem.
+
+Artifact after integration with main `ae0d2c8f`: `android/app/build/outputs/apk/staging/debug/app-staging-debug.apk`, 62,835,101 bytes, package `com.tienmai.matmonkey.staging.debug`, SHA-256 `62e1f68116e8e37309f89a602028cdbcaebc84bd538964d1e67c3f45b6bc3f7e`. See [verification](android-sync-verification.md) for the source map, test evidence and remaining device acceptance.
+
+## Let your crew find you — phone discovery introduction
+
+Source cutoff `76c44d27c56bbb51bc22a0c2efe3807413770eb5`; Android implementation `6f21755cde1151b475501f615e228dda2da74079`. Production `AppShell` presents `PhoneDiscoveryPromptSheet` from `Prototypes/MatMind/Features/Friends/RollCallScreen.swift`, which is included in the production Xcode target. Android had reused the Account discovery settings form inside the announcement, producing the switch, white card, international-number placeholder and outlined buttons shown in the report.
+
+The announcement now presents a dedicated expanded paper sheet: the original Silverback with five animated crew bubbles, centered **One quick thing** / **Let your crew find you.** copy, a combined country picker and mobile-number field, privacy hint, fixed 56dp primary action and ghost secondary action. SMS entry switches to **Check your texts.**, a masked destination, focused six-digit code field and **Use a different number**. Country coverage, regional number normalization, spacing, typography, colors, radii and animation timing follow the iOS source. Disabled system animations show the final illustration immediately.
+
+Errors stay inline and scroll into view above the keyboard and fixed actions; pending requests disable editing and dismissal. State is scoped to the account. Successful confirmation enables discovery and dismisses the one-time announcement. If SMS confirmation succeeds but enabling discovery fails, retry checks the confirmed number and avoids reusing the consumed code. Existing Account settings and backend contracts are retained; no backend deployment.
+
+Validation: generated tokens and whitespace pass; 152 JVM tests pass (106 model, 29 network, 17 data), zero failures/errors/skips; app JVM is `NO-SOURCE`. Lint has zero errors and 24 existing warnings. Staging app and instrumentation APKs assemble; signing, 16 KB ZIP alignment and both 64-bit native ELF alignments pass. Both targeted runtime tests pass on Android 10/API 29 at 392×820: keyboard entry, visible input/verification errors, retry, changing numbers, success and postponement at 1.5× system text size. The introduction, code-error and enlarged-text screenshots were inspected. Android CI also passes; its setup now requests supported `platform-tools` instead of the retired `tools` package. Live SMS delivery and a recent-API device still need acceptance; the API 35 software image did not finish startup. See [verification](android-sync-verification.md) for the artifact, screenshots and remaining checks.
+
+## December 2 — Add a goal from the Goals tab
+
+At iOS source `6ca58f3fd14ce00738eae1484d40f7ad7ff3fe3a`, the production Goals tab presents `MatGoalEditorSheet` from both the empty state and **Working on**. Android previously embedded a navigation header in a sheet that could open halfway, and adding a part left keyboard focus behind.
+
+Both Android entry points now open the expanded paper-colored sheet with a close control, focused goal name, scrollable parts and a pinned **Add goal** action. Adding a part focuses its objective and offers a numbered note. **Done** commits a pending valid reference link and keeps an invalid link editable. Empty parts can be removed immediately. Closing drops the draft, while saving a named goal returns to **Mine**. The existing account-local goal store and sharing contracts are reused.
+
+On an Android 10 emulator at 392 × 820, the production tab and editor passed the empty-list, populated-list, keyboard focus, objective, numbered note, cancel and save scenarios with an isolated in-memory goal list. Staging lint reported zero errors and 24 warnings. Gradle retained passing results for 144 JVM tests. A subsequent iOS change at `aa99d675` moved habit patterns out of Goals and preserved the creation sheet and both entry points.
+
+## Session photo reminder parity
+
+Source cutoff `d41c0e58e03543c441eca2ebe877f72083422005`. Production SwiftUI's `SessionPhotoReminderArtwork` appears under **Photos & videos** whenever the session has no media, including before training starts; pending invitees do not see it. Android previously gated the whole photo section on the session being past and had no empty artwork.
+
+Android now shows **Photos & videos**, **None yet** and **Post-roll photos land here.** between focus and the crew, using the existing Silverback asset in the 104×112 reminder scene with a camera-card peek, flash and nod loop. Disabled system animations use a still peeking pose. The placeholder disappears when either selected organizer media or a ready participant photo exists. The count uses those same displayed sources. Organizer editing stays gated until training starts; participant upload permissions remain attendance-gated. The iOS parity skill guided placement, copy, visibility and reduced-motion behavior.
+
+Generated tokens and whitespace pass. The baseline passes with 144 JVM tests (101 model, 26 network, 17 data), no failures/errors/skips; app JVM is `NO-SOURCE`. Lint has zero errors and 24 existing warnings. Staging app and instrumentation APKs assemble; v2 signing and 16 KB ZIP alignment pass. The large-text empty-to-populated fixture compiled but was not run: this host lacks KVM and ADB cannot create `/home/agent/.android` on the read-only filesystem. On-device animation/layout acceptance remains pending. No backend changes.
+
+## December 2 — Coming up → Add a focus
+
+Production iOS at `8c573b411fc80878c96a678d7173638e9b91ccf3` opens a focus-only sheet from the session detail. Android previously sent both **Add a focus** and the pencil next to **What we're working on** to the full training editor.
+
+Both controls now open a draft over the current session. Organizers can enter a focus, add descriptions or details, or select a local goal. **Save focus plan** submits the existing versioned focus command and returns to the checklist. Dismissing discards the draft. A failed save leaves the entries available for retry. The top **Edit session** action still opens the scheduling form.
+
+## December 2 — training time, single-session editing and private stamps
+
+Source cutoff: `436601df57c7085eb7db54a1395c6d0478a406cf`. The production Xcode target includes `Features/Create/CreateScreen.swift`, `Features/Training/TrainingScreen.swift` and `Features/Profile/ProfileScreen.swift` under `Prototypes/MatMind`.
+
+- **Other time:** Android's system analog clock dialog is replaced by the shared white sheet with **Choose a time**, a native spinner/wheel and **Use this time**. Changes remain staged until confirmation; closing cancels them. Logging today caps the committed time at now. Planning, editing and open-mat forms share this control.
+- **Edit training:** removed **Add another time**, extra calendars and explanatory copy. The saver only updates the original session and guests. Legacy drafts discard unsubmitted additional times while retaining original edit receipts, frozen payloads and already-created session IDs, so retries cannot create hidden extra sessions. This is the user's explicit Android product requirement: the pinned iOS source still contains the additional-time feature.
+- **Stats → Activity:** Android previously supplied published memories only. Personal history now combines confirmed training with private quick logs, uses each log's `logged_on` civil day, counts separate same-day logs and decorates a confirmed session with its memory only once. Quick-log tickets open the existing technique logger; unshared training opens session details. Partner profiles and galleries retain their published-memory source.
+
+The iOS parity skill guided source tracing, draft compatibility and private/public history separation. Generated tokens and whitespace pass; 143 JVM tests pass (100 model, 26 network, 17 data), with no failures/errors/skips. App JVM is `NO-SOURCE`. Lint has zero errors and 24 warnings, including an `InflateParams` warning for the parentless wheel hosted by Compose. App and instrumentation APKs assemble; v2 signing and 16 KB ZIP alignment pass. Runtime fixtures compiled but were not executed: no KVM, and ADB cannot create `/home/agent/.android` on this read-only host. No backend change is needed. See `android-sync-verification.md` for the artifact and device checklist.
+
+## December 2 — Stats → Account
+
+Source cutoff `216abd25023c19910a444d44851e896f077819a5`. The production iOS target compiles `Prototypes/MatMind/Features/Profile/ProfileScreen.swift`. The previous Android Stats update changed the header and tabs while its gear still navigated to the legacy Settings form.
+
+The gear now presents a scrollable white Account sheet over Stats. From the same sheet members can build or edit their monkey, change their photo, edit their name and gym, save their username independently, see their private email, and choose belt and stripes. Closing saves changed profile fields. The sheet also exposes number discovery, admin review with the waiting count, calendar sync, local export, notifications, delete confirmation and sign-out. More settings holds the Android blocked list, configured policy links and diagnostic copy.
+
+Android uses the native Calendar Provider and lets members select a writable device calendar, including a configured Google calendar. Sync follows future hosted or accepted sessions, preserves past entries, and updates or removes account-tagged events. Android push availability follows the build configuration. The signed-in photo, SMS, push and destructive account flows still require acceptance with a configured staging account.
+
+![Android Account sheet on API 29 with isolated fixture data](images/android-account/stats-account-sheet.png)
+
+## December 2 pop-up and destructive-confirmation parity
+
+Android's production pop-ups were audited against SwiftUI and the Mat Monkey `Dialog` / `mmSheet` patterns at pinned main `e56b755099ab1376995451f9523a41513c9d08ce`. Raw Material alerts had been supplying the lavender surface, platform typography, oversized center frame and loose text actions visible in the reported session-deletion screenshot. The change was then rebased over Android main `8c573b411fc80878c96a678d7173638e9b91ccf3`; the newly landed Account and number-privacy presentations were included in the inventory. Production Android now has no raw `AlertDialog` call sites.
+
+| iOS presentation or behavior | Android implementation |
+| --- | --- |
+| Destructive choices use a compact confirmation sheet with a clear safe choice | Session/memory/goal/focus deletion, repeat cancellation, block/unfollow, open-mat unpublishing and discard confirmations now share the white 28 dp sheet, 48% ink overlay, danger-tint pill and secondary safe action. Series deletion also offers **Stop all future repeats**. |
+| Shared sheets are white with the display/body hierarchy, 28 dp top radius and one drag handle | Account, number privacy, add people, decline note, technique log, invite/repeat, goal editor/sharing, announcements, caption/report, account deletion, open-mat attendees/feedback and admin review now use the same sheet surface instead of individually colored Material sheets. |
+| Centered modals are compact white cards, max 340 dp, with float shadow and close control | Global errors and open-mat review confirmation use the shared modal rather than Material's default alert chrome. |
+| Joining an open mat updates the detail state inline | Android no longer adds a second **You're going** alert after the attendance action. |
+| A destructive request cannot disappear before its result is known | Actions disable repeat taps and swipe dismissal while saving. Session detail/list and other network-backed confirmations close only after success; failures leave the confirmation available to retry. Completed session deletion returns only after success and reports **Session deleted**. |
+
+Generated-token and whitespace checks pass. The Gradle baseline passes with **141 JVM tests** (98 model, 26 network, 17 data), zero failures/errors/skips; app JVM is `NO-SOURCE`. Staging lint has zero errors and 23 warnings. The staging app and isolated runtime-test APK assemble, and the app APK verifies with APK Signature Scheme v2 and 16 KB ZIP alignment. Its SHA-256 is `193814d9afb299502c21b3c90284f82eecf3beff51318662f02c863536c3055a`.
+
+Deterministic large-text fixtures cover the session-delete confirmation and the centered review modal, including bottom anchoring, action order, modal width, edge clearance and dismissal. They compiled but could not execute on this host: `/dev/kvm` is unavailable and ADB cannot create its required `/home/agent/.android` directory on the managed read-only filesystem.
+
+## December 2 follow-suggestion regression guard
+
+The reported Android screenshot was compared with active main `216abd25023c19910a444d44851e896f077819a5`. Its vertically stretched profile layout and exact `A familiar face makes a good training partner.` / `Trains at …` copy are not present in active source or the clean staging APK. The production card has now been extracted as one independently renderable composable shared by Activity and a deterministic fixture. A runtime regression enforces the current gym-based copy, rejects the retired copy, bounds the card height and locks compact tiles to the iOS 148 dp width.
+
+Generated-token and whitespace checks pass. The Gradle baseline passes with **140 JVM tests** (97 model, 26 network, 17 data), zero failures/errors/skips; app JVM remains `NO-SOURCE`. Staging lint has zero errors and 24 warnings, both app and runtime-test APKs assemble, and the staging APK verifies with APK Signature Scheme v2 and 16 KB ZIP alignment. Its SHA-256 is `13235cf75660c5390485f85c8f8bb645c443bc34d100470f3e3fffe366e43d18`. The compiled runtime regression could not execute on this host because KVM is unavailable, ADB's managed home is read-only, and the software-emulated API 35 guest did not reach a usable Activity service.
+
+The test artifact is **Mat Monkey Staging** (`com.tienmai.matmonkey.staging.debug`). It coexists with production (`com.tienmai.matmonkey`), so testing the production launcher would continue to show an independently installed older binary.
+
+## December 1 open-mat and training-session parity
+
+The production SwiftUI Activity suggestions, `SessionTicket`, training composer/detail, completion composer and open-mat editor were audited against pinned main `6bc76c8ddc199513b9550b03b80b6e0dab956b35`. This is an Android client correction; it reuses the existing follow, session, media and open-mat review contracts and requires no schema, migration, RPC, Storage policy, Auth setting or Edge Function change.
+
+| Current iOS behavior | Android implementation |
+| --- | --- |
+| **Train with people you know** is a compact sideways rail, not a vertically stretched profile card | Android now uses the 148 dp paper tiles, belt-ring avatars, source chips, inverse Follow state, timed Following removal, See all search tile, persistent dismiss and five-second Undo behavior. The contact, shared-partner and gym explanations use the same copy as iOS. |
+| Upcoming and past sessions share the perforated ticket visual language | Activity, Training and session detail now use the colored date stub, month label, dashed tear line, punched notches, friend/self hue, avatar stack, host/status treatment and contextual **Complete & Share** action. |
+| Creating an elapsed session continues into **Share the session** | Android routes a successfully created past session directly to the completion composer, removes the future-only join-mode control from past creation and retains focus, attendee, media/caption and audience context. Upcoming creation continues to session detail. |
+| Session detail uses one contextual sticky action area | The retired generic card/outline-button presentation is replaced by the iOS hierarchy: large ticket, metadata, note/focus, past media, crew/RVSP rows, organizer controls and completion/share state. |
+| Add/Fix open mat uses weekly/one-off tabs, weekday dots, current presets, compact amenities and review status | Android now follows the iOS editor hierarchy, resolves the gym city, validates in the sticky review footer, presents sent-back notes and uses the current review confirmation copy. |
+
+Generated-token and whitespace checks pass. The full Gradle baseline passes with **137 JVM tests** (95 model, 25 network, 17 data), zero failures/errors/skips; app JVM remains `NO-SOURCE`. Staging lint has zero errors and 24 warnings. Both the staging app and isolated UI-test APK assemble, the app APK verifies with APK Signature Scheme v2 and 16 KB ZIP alignment, and its SHA-256 is `aceeb5cb49cd46be8b3e362279617af3ef4334a0298eef4739c4a4c3408d3e81`. No Android device is attached to this Cloud workspace, so signed-in visual and interaction acceptance remains a device check.
+
 ## December 1 training workflow and dark-surface parity
 
 The production SwiftUI month review, training planner, session detail, invitation RSVP and **Share the session** composer were audited against pinned main `7b2013011e140799d5214b82c45a1d6232c39a6d`. This is an Android client correction; it consumes the decline-note snapshot contract already present on main and requires no schema, migration, RPC, Storage policy, Auth setting or Edge Function change.

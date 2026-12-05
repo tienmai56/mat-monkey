@@ -25,6 +25,9 @@ data class MonthReviewPeriod(
 
     fun contains(value: Instant): Boolean = value >= start && value < end
 
+    /** A member must have joined before the reviewed month ended. */
+    fun isAvailableTo(joinedAt: Instant): Boolean = joinedAt < end
+
     companion object {
         const val visibleDays = 2L
 

@@ -44,7 +44,7 @@ struct CreateScreen: View {
     private var buttonTitle: String {
         if submitting { return "Creating \(completedCount) of \(requests.count)…" }
         if completedCount > 0 { return "Retry remaining \(requests.count - completedCount)" }
-        if isPast { return "Next: add a photo" }
+        if isPast { return "Save session" }
         if recurrence != nil {
             return invited.isEmpty ? "Create recurring training" : "Send recurring invites to \(invited.count)"
         }
@@ -150,7 +150,7 @@ struct CreateScreen: View {
                     Text("\(completedCount) of \(requests.count) sessions created. Retry to create the rest, or close to keep the sessions already created.")
                         .mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
                 }
-                MMButton(buttonTitle, size: .lg, iconLeft: isPast ? "camera" : "send", fullWidth: true) { submit() }
+                MMButton(buttonTitle, size: .lg, iconLeft: isPast ? nil : "send", fullWidth: true) { submit() }
                     .disabled(!TrainingFocusTree.isValid(submittedFocusItems) || mm.busy || submitting || selectionCount == 0 || !timeIsLoggable || (mm.isLive && gym.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
             }
         }

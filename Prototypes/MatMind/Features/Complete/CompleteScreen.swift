@@ -3,8 +3,8 @@ import PhotosUI
 import UniformTypeIdentifiers
 import UIKit
 
-/// What a shared session needs before it can be published: a photo, a note, or both.
-/// The session focus is copied from the plan and never counts on its own, and a note
+/// What a shared session needs before it can be published: a photo, a public caption, or both.
+/// The session focus is copied from the plan and never counts on its own, and a caption
 /// made only of whitespace or @tags counts as empty. See DESIGN.md, "Share the session".
 enum ShareRule {
     static func hasWords(_ caption: String) -> Bool {
@@ -17,7 +17,7 @@ enum ShareRule {
 }
 
 /// The composer: posts only come from completed sessions.
-/// Saved session details → photo and/or note → who trained → publish.
+/// Saved session details → photo and/or public caption → who trained → publish.
 struct CompleteScreen: View {
     @Environment(AppModel.self) private var mm
     let id: String
@@ -56,11 +56,19 @@ struct CompleteScreen: View {
     }
 
     private func compose(_ s: Session) -> some View {
+        let completed = mm.trainingCompletionStatus(s) != nil
         let attendees = s.going
         let people = attendees.filter { !removed.contains($0) }
         return MMScreen {
-            MMHeader(title: "Share the session", leading: {
-                MMIconButton("x", label: "Close") { mm.back() }
+            MMHeader(title: completed ? "Share a memory" : "Share the session", leading: {
+                if completed && canPublish {
+                    MMButton("Skip", variant: .ghost, size: .sm) { mm.back() }
+                        .accessibilityLabel("Skip sharing")
+                        .disabled(publishing)
+                } else {
+                    MMIconButton("x", label: "Close") { mm.back() }
+                        .disabled(publishing)
+                }
             })
         } content: {
             VStack(alignment: .leading, spacing: 0) {
@@ -86,7 +94,7 @@ struct CompleteScreen: View {
                     MMButton("Retry saving media", variant: .secondary, size: .sm, iconLeft: "repeat-2") { saveMedia() }
                         .padding(.top, MMSpace.s4)
                 }
-                MMTextField(label: "Caption", placeholder: media.isEmpty ? "What happened on the mat? @tag a partner" : "Add a few words? @tag a partner",
+                MMTextField(label: "Public caption", placeholder: media.isEmpty ? "Share a moment with your crew" : "Add a few public words",
                             text: $caption, multiline: true, rows: 2, focusRequest: noteFocus)
                     .padding(.top, 16)
                 if mm.photoCommentsAvailable || !mm.isLive {
@@ -112,8 +120,21 @@ struct CompleteScreen: View {
             .padding(.top, 4)
         } footer: {
             VStack(spacing: 12) {
-                shareHint
-                publishButton(s, people: people)
+                if completed && !canPublish {
+                    MMButton("Skip sharing", size: .lg, fullWidth: true) { mm.back() }
+                } else if !canPublish && mm.quickTrainingLogEnabled && mm.canMarkTrainingDone(s) && removed.isEmpty {
+                    MMButton("Save session without sharing", size: .lg, fullWidth: true) {
+                        Task {
+                            guard await mm.markTrainingDone(s) else { return }
+                            if mm.path.dropLast().last == .session(id: id) { mm.back() }
+                            else { mm.replace(.session(id: id)) }
+                        }
+                    }
+                    .disabled(mm.busy || publishing || savingPhoto || loadingMedia || s.mediaLoading || photoSaveFailed)
+                } else {
+                    if !completed { shareHint }
+                    publishButton(s, people: people)
+                }
             }
             .animation(MMMotion.easeOut(MMMotion.fast), value: canPublish)
             .animation(MMMotion.easeOut(MMMotion.fast), value: nudged)
@@ -287,6 +308,8 @@ struct CompleteScreen: View {
 
     private func saveMedia() {
         editedMedia = true
+        // In a completed session the memory is a draft until the host chooses Share.
+        guard let session = mm.findSession(id), mm.trainingCompletionStatus(session) == nil else { return }
         savingPhoto = true
         photoSaveFailed = false
         let selection = media
@@ -368,11 +391,11 @@ struct CompleteScreen: View {
 
     private var emptyPhoto: some View {
         VStack(spacing: 14) {
-            Text("Save the post-training moments").mmFont(.display, 22, tracking: -0.03, lineHeight: 1.15).foregroundStyle(MMColor.ink900)
-            Text("Add up to 5 photos and videos from the mat.").mmFont(.body, 14).foregroundStyle(MMColor.textSecondary)
+            Text("Add a photo or video").mmFont(.display, 22, tracking: -0.03, lineHeight: 1.15).foregroundStyle(MMColor.ink900)
+            Text("Optional").mmFont(.body, 14).foregroundStyle(MMColor.textSecondary)
             HStack(spacing: 8) {
                 // Once there are words, Publish is the screen's one primary button.
-                MMButton("Take photo", variant: hasWords ? .secondary : .primary, iconLeft: "camera") {
+                MMButton("Take photo", variant: .secondary, iconLeft: "camera") {
                     if mm.isLive && UIImagePickerController.isSourceTypeAvailable(.camera) { camera = true }
                     else { choosePhoto() }
                 }

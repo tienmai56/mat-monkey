@@ -15,7 +15,9 @@ struct ActivityScreen: View {
         let prompt = mm.quickTrainingLogEnabled ? nil : mm.activityPrompt(at: now)
         let openSessions = mm.openCrewSessions(at: now)
         let plans = mm.activityPlans(at: now)
-        return MMScreen(tabPadding: true, lazyContent: true) {
+        return MMScreen(tabPadding: true, lazyContent: true, onRefresh: {
+            await mm.runtime?.refreshActivity()
+        }) {
             MMHeader(title: "Activity", large: true, leading: {
                 MMHeaderMark()
                     .onLongPressGesture { if !mm.isLive { mm.showDemoPanel = true } }
@@ -881,9 +883,9 @@ private struct ReadyToShare: View {
         if !showsPastPrompt { return "\(session.day) \(session.month) \(session.date) · \(session.time) · \(session.gym)" }
         if !canShare { return "Your crew's post-roll memory starts here." }
         switch session.people.count {
-        case ...1: return "Add a photo and share it with your crew."
-        case 2: return "Add a photo and share it with the two of you."
-        case let n: return "Add a photo and share it with the \(n) of you."
+        case ...1: return "Wrap up your training."
+        case 2: return "Wrap up training for the two of you."
+        case let n: return "Wrap up training for the \(n) of you."
         }
     }
 
@@ -904,9 +906,13 @@ private struct ReadyToShare: View {
                     .foregroundStyle(keepsUpcomingStyle ? MMColor.ink700 : MMColor.ink200)
                     .padding(.top, 4)
                 HStack(spacing: 14) {
-                    MMButton(canShare ? "Complete & share" : "View session", variant: keepsUpcomingStyle ? .secondary : .primary,
-                             size: .sm, iconLeft: canShare ? "camera" : "calendar") {
-                        mm.go(canShare ? .complete(id: session.id) : .session(id: session.id))
+                    MMButton(canShare ? "Complete session" : "View session", variant: keepsUpcomingStyle ? .secondary : .primary,
+                             size: .sm, iconLeft: canShare ? "check" : "calendar") {
+                        if canShare {
+                            Task { await mm.completeTrainingAndContinue(session) }
+                        } else {
+                            mm.go(.session(id: session.id))
+                        }
                     }
                     if canShare {
                         Button("Didn't train") { confirmingSkip = true }
@@ -1781,7 +1787,7 @@ struct MentionText: View {
 }
 
 // MARK: - Private training calendar
-/// The quick log a tap just made on Activity, offered for optional technique counting.
+/// The quick log a tap just made on Activity, offered for an optional private habit check-in.
 private struct QuickLogFollowUp: Equatable {
     var logID: String
     var date: Date
@@ -1877,8 +1883,8 @@ struct TrainingWeekCard: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("The calendar icon means you have a planned session")
                 }
-                if let followUp, mm.quickLogs.contains(where: { $0.id == followUp.logID }) {
-                    QuickLogFollowUpRow(followUp: followUp) {
+                if let followUp, mm.quickLogHabitsAvailable, let log = mm.quickLogs.first(where: { $0.id == followUp.logID }) {
+                    QuickLogFollowUpRow(log: log, date: followUp.date) {
                         withAnimation(reduceMotion ? nil : MMMotion.easeOut()) { self.followUp = nil }
                     }
                     .id(followUp.logID)
@@ -2110,17 +2116,7 @@ struct TrainingWeekCard: View {
             Button { log(date) } label: {
                 VStack(spacing: 7) {
                     weekday
-                    Text(date.formatted(.dateTime.day()))
-                        .mmFont(.display, 16, lineHeight: 1)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .foregroundStyle(count > 0 ? MMColor.white : future ? MMColor.ink400 : MMColor.paper)
-                        .frame(width: 40, height: 40)
-                        .background(count > 0 ? MMColor.coral500 : future ? .clear : MMColor.paper.opacity(0.10), in: Circle())
-                        .overlay {
-                            Circle().strokeBorder(today ? MMColor.coral500 : future ? MMColor.paper.opacity(planned ? 0.50 : 0.14) : .clear,
-                                                  style: StrokeStyle(lineWidth: today ? 2 : 1.5, dash: future && planned ? [3, 3] : []))
-                        }
+                    activityDayMarker(date, logged: count > 0, today: today, future: future, planned: planned)
                 }
                 .frame(maxWidth: .infinity, minHeight: 66)
                 .contentShape(Rectangle())
@@ -2170,6 +2166,40 @@ struct TrainingWeekCard: View {
         }
         .disabled(mm.busy || mm.trainingTap(date, isActivity: true) == .disabled)
         .modifier(TrainingPop(trigger: count))
+    }
+
+    private func activityDayMarker(_ date: Date, logged: Bool, today: Bool, future: Bool, planned: Bool) -> some View {
+        let number = Text(date.formatted(.dateTime.day()))
+        return ZStack {
+            Circle().fill(logged ? MMColor.accent : future ? .clear : MMColor.paper.opacity(0.10))
+            if logged {
+                TrainingMonkeyStamp(monkey: mm.me.monkey,
+                                    day: TrainingCalendar.calendar.component(.day, from: date),
+                                    onAccent: true)
+            } else {
+                number
+                    .mmFont(.display, 16, lineHeight: 1)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .foregroundStyle(future ? MMColor.ink400 : MMColor.paper)
+            }
+        }
+        .frame(width: 40, height: 40)
+        .overlay {
+            Circle().strokeBorder(today ? MMColor.coral500 : future ? MMColor.paper.opacity(planned ? 0.50 : 0.14) : .clear,
+                                  style: StrokeStyle(lineWidth: today ? 2 : 1.5, dash: future && planned ? [3, 3] : []))
+        }
+        .overlay(alignment: .bottomLeading) {
+            if logged {
+                // The count and planned-session badges use the two trailing corners.
+                number
+                    .mmFont(.body, 10, .bold, lineHeight: 1)
+                    .foregroundStyle(MMColor.paper)
+                    .padding(.horizontal, 2)
+                    .background(MMColor.ink900, in: Capsule())
+                    .offset(y: 2)
+            }
+        }
     }
 
     /// The log, its Undo and the follow-up land in the same frame as the tap; the save runs behind them.
@@ -2262,14 +2292,14 @@ struct TrainingCountBadge: View {
     let count: Int
 
     var body: some View {
-        Text("×\(count)")
-            .mmFont(.body, 9, .bold, lineHeight: 1)
-            .foregroundStyle(MMColor.ink900)
+        Text("x\(count)")
+            .mmFont(.body, 11, .bold, lineHeight: 1)
+            .foregroundStyle(.white)
             .lineLimit(1).minimumScaleFactor(0.5)
             .contentTransition(.numericText())
-            .frame(width: 18, height: 18)
-            .background(MMColor.paper, in: Circle())
-            .background { Circle().fill(MMColor.ink900).padding(-2) }
+            .padding(.horizontal, 3)
+            .frame(minWidth: 18, minHeight: 18)
+            .background(MMColor.ink900, in: Capsule())
     }
 }
 
@@ -2284,24 +2314,22 @@ private struct DayPressStyle: ButtonStyle {
     }
 }
 
-/// After a one-tap log: two quiet options, or a summary of what was counted.
-/// Nothing is listed or expanded until "Log techniques" opens the counter sheet.
 private struct QuickLogFollowUpRow: View {
     @Environment(AppModel.self) private var mm
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let followUp: QuickLogFollowUp
+    let log: QuickLog
+    let date: Date
     var onDismiss: () -> Void
-    @State private var counting = false
+    @State private var tracking = false
     @State private var nudged = false
 
     var body: some View {
-        let hits = mm.quickLogHitsByID[followUp.logID] ?? []
         VStack(spacing: MMSpace.s3) {
             Rectangle().fill(MMColor.paper.opacity(0.14)).frame(height: 1)
-            if hits.isEmpty { options } else { summary(hits) }
+            if log.habitOutcomes.isEmpty { options } else { summary }
         }
-        .sheet(isPresented: $counting) {
-            QuickLogSheet(date: followUp.date, logID: followUp.logID) { counting = false }
+        .sheet(isPresented: $tracking) {
+            QuickLogHabitSheet(log: log, date: date) { tracking = false }
         }
     }
 
@@ -2315,10 +2343,10 @@ private struct QuickLogFollowUpRow: View {
                     .contentShape(Capsule())
             }
             .buttonStyle(MMPressStyle())
-            Button { counting = true } label: {
+            Button { tracking = true } label: {
                 HStack(spacing: MMSpace.s3) {
                     MMIcon("plus", size: 15, weight: .bold, color: MMColor.paper)
-                    Text("Log techniques").mmFont(.display, 14, .bold, lineHeight: 1)
+                    Text("Track a bad habit").mmFont(.display, 14, .bold, lineHeight: 1)
                 }
                 .foregroundStyle(MMColor.paper)
                 .frame(maxWidth: .infinity, minHeight: MMLayout.tapTarget)
@@ -2335,8 +2363,8 @@ private struct QuickLogFollowUpRow: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(MMPressStyle())
-            .accessibilityHint("Optional. Count the techniques you hit.")
-            .accessibilityIdentifier("quick-log-log-techniques")
+            .accessibilityHint("Optional private check-in for this log.")
+            .accessibilityIdentifier("quick-log-track-habit")
         }
         .onAppear {
             guard !reduceMotion else { return }
@@ -2344,15 +2372,17 @@ private struct QuickLogFollowUpRow: View {
         }
     }
 
-    private func summary(_ hits: [QuickLogHit]) -> some View {
+    private var summary: some View {
         HStack(spacing: MMSpace.s3) {
             MMIcon("check", size: 15, color: MMColor.coral300)
-            Text(hits.map { $0.count > 1 ? "\($0.name) ×\($0.count)" : $0.name }.joined(separator: " · "))
+            Text(mm.badHabits.compactMap { habit in
+                log.habitOutcomes[habit.id].map { "\(habit.title) · \($0.title)" }
+            }.joined(separator: "\n"))
                 .mmFont(.body, 13, .semibold)
                 .foregroundStyle(MMColor.ink200)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button { counting = true } label: {
+            Button { tracking = true } label: {
                 HStack(spacing: MMSpace.s2) {
                     MMIcon("pencil", size: 14, color: MMColor.paper)
                     Text("Edit").mmFont(.display, 13, .bold, lineHeight: 1)
@@ -2365,7 +2395,7 @@ private struct QuickLogFollowUpRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(MMPressStyle())
-            .accessibilityLabel("Edit techniques")
+            .accessibilityLabel("Edit check-in")
             MMIconButton("x", active: true, activeColor: MMColor.ink300, label: "Hide", action: onDismiss)
         }
         .padding(.leading, MMSpace.s2)

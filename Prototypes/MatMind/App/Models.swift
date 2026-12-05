@@ -280,17 +280,68 @@ enum GoalsSection: String {
     case mine, shared
 }
 
+/// A private post-training pattern the member wants to notice. Habits and their
+/// check-ins never become part of a public session post.
+struct BadHabit: Identifiable, Hashable {
+    var id: String
+    var title: String
+    var createdAt: Date
+}
+
+enum BadHabitOutcome: String, CaseIterable, Codable, Hashable {
+    case didAgain = "did_again"
+    case caughtMyself = "caught_myself"
+    // Older check-ins used this wire value. New check-ins only record an observed habit.
+    case untracked = "didnt_come_up"
+
+    static let checkInChoices: [Self] = [.didAgain, .caughtMyself]
+
+    var title: String {
+        switch self {
+        case .didAgain: "Repeated it"
+        case .caughtMyself: "Corrected it"
+        case .untracked: "Not tracked"
+        }
+    }
+}
+
+struct HabitSessionEntry: Identifiable {
+    let id: String   // Session ID
+    let title: String
+    let date: Date
+    let outcome: BadHabitOutcome
+}
+
+struct BadHabitCheckIn: Identifiable, Hashable {
+    var id: String
+    var habitID: String
+    var sessionID: String
+    var outcome: BadHabitOutcome
+    var createdAt: Date
+}
+
+struct PrivateReflection: Identifiable, Hashable {
+    var id: String
+    var sessionID: String
+    var note: String
+    var updatedAt: Date
+    var checkIns: [BadHabitCheckIn]
+}
+
 /// Pushed screens. The tab bar only shows on the tab roots.
 enum Route: Hashable {
     case post(id: String, menu: Bool = false, focus: Bool = false)
     case session(id: String)
     case create(past: Bool = false, friend: String? = nil, focus: [TrainingFocus] = [])
     case complete(id: String)
+    /// After recording attendance, finish on the saved session.
+    case reflection(id: String, afterCompletion: Bool)
     /// A training partner's profile (the same screen as `.person`; kept for links and notifications).
     case friend(id: String)
     /// Friends now open from Profile instead of a tab.
     case friends
     case goal(id: String)
+    case badHabit(id: String)
     /// A goal someone shared with you (an invitation, or one you accepted).
     case sharedGoal(id: String)
     case qr(scan: Bool = false)
@@ -735,6 +786,7 @@ struct QuickLog: Identifiable, Hashable {
     var timezone: String
     /// Server-backed private details. Older snapshots decode as an empty list.
     var hits: [QuickLogHit] = []
+    var habitOutcomes: [String: BadHabitOutcome] = [:]
 
     /// Postgres serializes UUIDs in lowercase; local details use the same key.
     /// Keep non-UUID preview identifiers unchanged.
@@ -748,6 +800,14 @@ enum TrainingCalendar {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = .current; c.firstWeekday = 2; c.minimumDaysInFirstWeek = 4
         return c
+    }
+    static func dayFormatter(calendar: Calendar) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
     }
     static func key(_ date: Date, timezone: TimeZone = .current) -> String {
         let f = DateFormatter(); f.calendar = calendar; f.timeZone = timezone

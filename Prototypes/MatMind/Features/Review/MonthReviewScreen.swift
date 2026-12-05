@@ -538,7 +538,7 @@ private struct MonthReviewCardView: View {
                             ForEach(others, id: \.name) { other in pill("\(other.name) ×\(other.count)") }
                         }
                     }
-                    Text("Counted from Log techniques on your quick logs.")
+                    Text("From your saved quick logs.")
                         .mmFont(.body, 13)
                         .foregroundStyle(style.secondary)
                 }

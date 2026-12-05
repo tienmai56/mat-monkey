@@ -10,6 +10,21 @@
     "token": "abababababababababababababababababababababababababababababababab"
   },
   {
+    "url": "matmonkey://session/AbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAb",
+    "kind": "session",
+    "token": "abababababababababababababababababababababababababababababababab"
+  },
+  {
+    "url": "matmonkey://goal/abababababababababababababababababababababababababababababababab",
+    "kind": "goal",
+    "token": "abababababababababababababababababababababababababababababababab"
+  },
+  {
+    "url": "matmind://goal/abababababababababababababababababababababababababababababababab",
+    "kind": "goal",
+    "token": "abababababababababababababababababababababababababababababababab"
+  },
+  {
     "url": "https://MATMONKEY.LOVABLE.APP/goal/AbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAb?source=qr",
     "kind": "goal",
     "token": "abababababababababababababababababababababababababababababababab"

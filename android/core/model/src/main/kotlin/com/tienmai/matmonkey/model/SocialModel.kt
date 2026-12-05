@@ -38,6 +38,12 @@ data class SocialSnapshot(
     val quick_logs: List<JsonObject>? = null,
     val quick_log_details_available: Boolean? = null,
     val quick_log_techniques: List<JsonObject>? = null,
+    val private_reflections_available: Boolean? = null,
+    val bad_habit_removal_available: Boolean? = null,
+    val bad_habits: List<JsonObject>? = null,
+    val private_reflections: List<JsonObject>? = null,
+    val bad_habit_check_ins: List<JsonObject>? = null,
+    val quick_log_habit_check_ins: List<JsonObject>? = null,
     val log_matches: List<JsonObject>? = null,
     val training_days: List<JsonObject>? = null,
     val shared_session_ids: List<String>? = null,
@@ -120,6 +126,27 @@ object FocusTree {
     fun update(items: List<TrainingFocus>, id: String, change: (TrainingFocus) -> TrainingFocus): List<TrainingFocus> = items.map { if (it.id == id) change(it) else it.copy(children = update(it.children, id, change)) }
     fun remove(items: List<TrainingFocus>, id: String): List<TrainingFocus> = items.filterNot { it.id == id }.map { it.copy(children = remove(it.children, id)) }
 }
+@Serializable
+data class SessionFocusDraft(
+    val version: Int,
+    val note: String,
+    val items: List<TrainingFocus>,
+    val intent: String = UUID.randomUUID().toString(),
+) {
+    companion object {
+        fun from(session: JsonObject): SessionFocusDraft {
+            val content = SessionNoteCodec.decode(session.text("note"))
+            return SessionFocusDraft(session.number("version"), content.note, content.focus)
+        }
+    }
+
+    fun payload(sessionID: String): JsonObject {
+        val plan = FocusTree.optional(items)
+        require(FocusTree.valid(plan)) { "Name each focus, or remove the blank one." }
+        return jsonObject("session_id" to sessionID, "version" to version, "note" to SessionNoteCodec.encode(note, plan))
+    }
+}
+
 object SessionNoteCodec {
     private const val prefix = "matmind-focus-v1:"
     @Serializable data class Content(val note: String, val focus: List<TrainingFocus>)
@@ -140,6 +167,8 @@ object SessionNoteCodec {
 }
 @Serializable data class Invitation(val kind: String, val token: String)
 object InvitationLinks {
+    private val matMonkeyRoutes = setOf("goal", "session")
+
     fun parse(value: String, host: String?): Invitation? = runCatching {
         val uri = URI(value)
         if (uri.rawUserInfo != null || uri.port != -1) return null
@@ -151,7 +180,8 @@ object InvitationLinks {
                 kind = parts[0]; token = parts[1]
                 if (uri.rawPath != "/$kind/$token") return null
             }
-            "matmind" -> {
+            "matmind", "matmonkey" -> {
+                if (uri.scheme.equals("matmonkey", ignoreCase = true) && uri.host !in matMonkeyRoutes) return null
                 if (parts.size != 1) return null
                 kind = uri.host ?: return null; token = parts[0]
                 if (uri.rawPath != "/$token") return null
@@ -160,7 +190,11 @@ object InvitationLinks {
         }
         if (kind !in setOf("friend", "session", "goal") || !Regex("[A-Fa-f0-9]{64}").matches(token)) null else Invitation(kind, token.lowercase())
     }.getOrNull()
-    fun make(invitation: Invitation, host: String, httpsEnabled: Boolean): String = if (httpsEnabled) "https://$host/${invitation.kind}/${invitation.token}" else "matmind://${invitation.kind}/${invitation.token}"
+    fun make(invitation: Invitation, host: String, httpsEnabled: Boolean): String {
+        if (httpsEnabled) return "https://$host/${invitation.kind}/${invitation.token}"
+        val scheme = if (invitation.kind in matMonkeyRoutes) "matmonkey" else "matmind"
+        return "$scheme://${invitation.kind}/${invitation.token}"
+    }
 }
 object StreakCalculator {
     data class Result(val current: Int, val best: Int, val weeks: Int)

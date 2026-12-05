@@ -16,9 +16,14 @@ fun SocialSnapshot.followSuggestions(owner: String, contacts: List<JsonObject>, 
     contacts.sortedBy { it.text("name").lowercase() }.forEach { add(it, "In your contacts") }
     circle.orEmpty().filter { it.strings("mutual").isNotEmpty() }
         .sortedWith(compareByDescending<JsonObject> { it.strings("mutual").size }.thenBy { name(it.id) })
-        .forEach { row -> person(row.id)?.let { add(it, "${row.strings("mutual").size} shared training partners") } }
+        .forEach { row ->
+            val mutual = row.strings("mutual")
+            val reason = if (mutual.size == 1) "Trains with ${name(mutual.single()).substringBefore(' ')}"
+            else "${mutual.size} shared partners"
+            person(row.id)?.let { add(it, reason) }
+        }
     val gym = person(owner)?.text("gym").orEmpty().trim()
-    if (gym.isNotEmpty()) gymMates.forEach { add(it, "Trains at $gym") }
+    if (gym.isNotEmpty()) gymMates.forEach { add(it, "At $gym") }
     return result
 }
 

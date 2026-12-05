@@ -7,7 +7,12 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
@@ -39,116 +44,191 @@ import java.util.UUID
         }
     }
 }
-@Composable fun ProfileEditor(model: MatMonkeyViewModel, snapshot: SocialSnapshot, onDone: () -> Unit, monkeyOnly: Boolean = false) {
-    val owner = model.owner.collectAsStateWithLifecycle().value.orEmpty()
-    val me = snapshot.person(owner)
+@Composable internal fun AccountSheet(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, dismiss: () -> Unit, editMonkey: () -> Unit, review: () -> Unit, blocked: () -> Unit) {
     val context = LocalContext.current
-    var name by rememberSaveable { mutableStateOf(me?.text("name").orEmpty()) }
-    var gym by rememberSaveable { mutableStateOf(me?.text("gym").orEmpty()) }
-    var belt by rememberSaveable { mutableStateOf(me?.text("belt") ?: "white") }
-    var stripes by rememberSaveable { mutableIntStateOf(me?.number("stripes") ?: 0) }
-    var mood by rememberSaveable { mutableStateOf(me?.text("monkey")?.split('.')?.getOrNull(0)?.ifBlank { null } ?: "happy") }
-    var fur by rememberSaveable { mutableStateOf(me?.text("monkey")?.split('.')?.getOrNull(1) ?: "ink-900") }
-    var hair by rememberSaveable { mutableStateOf(me?.text("monkey")?.split('.')?.getOrNull(2) ?: "tuft") }
-    val initialExtras = me?.text("monkey_extras").orEmpty().split('.')
-    var head by rememberSaveable { mutableStateOf(initialExtras.getOrNull(0)?.ifBlank { null } ?: "none") }
-    var eyes by rememberSaveable { mutableStateOf(initialExtras.getOrNull(1)?.ifBlank { null } ?: "none") }
-    var mouth by rememberSaveable { mutableStateOf(initialExtras.getOrNull(2)?.ifBlank { null } ?: "none") }
-    var photo by rememberSaveable { mutableStateOf<String?>(null) }
+    val me = snapshot.person(owner) ?: return
     val busy by model.busy.collectAsStateWithLifecycle()
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) model.run { photo = PhotoPipeline.import(context, uri, owner, square = true).absolutePath } }
-    ScreenContent(if (monkeyOnly) "Your monkey" else "Edit profile", onDone) {
-        if (!monkeyOnly) {
-            Text("A face your partners know.", style = MaterialTheme.typography.headlineMedium)
-            photo?.let { LocalPhoto(it) }
-            MMButton("Choose a profile photo", { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, primary = false)
-            MMInput(name, { name = it }, "Your name")
-            GymSearchField(gym, { gym = it }, snapshot.profiles.map { it.text("gym") }.filter { it.isNotBlank() }.distinct())
-            Text("Your belt", style = MaterialTheme.typography.titleMedium)
-            ChipChoices(listOf("white", "blue", "purple", "brown", "black", "coral", "red", "grey", "yellow", "orange", "green"), belt) { belt = it }
-            Text("Stripes", style = MaterialTheme.typography.titleMedium)
-            ChipChoices((0..4).map(Int::toString), stripes.toString()) { stripes = it.toInt() }
+    val board by model.openMatBoard.collectAsStateWithLifecycle()
+    LaunchedEffect(owner) { model.loadOpenMats() }
+    var name by rememberSaveable(owner) { mutableStateOf(me.text("name")) }
+    var username by rememberSaveable(owner) { mutableStateOf(me.text("username")) }
+    var gym by rememberSaveable(owner) { mutableStateOf(me.text("gym")) }
+    var belt by rememberSaveable(owner) { mutableStateOf(me.text("belt")) }
+    var stripes by rememberSaveable(owner) { mutableIntStateOf(me.number("stripes")) }
+    var more by rememberSaveable(owner) { mutableStateOf(false) }
+    var delete by rememberSaveable(owner) { mutableStateOf(false) }
+    var confirm by rememberSaveable(owner) { mutableStateOf("") }
+    val effectiveName = name.trim().ifBlank { me.text("name") }
+    val dirty = effectiveName != me.text("name") || gym.trim() != me.text("gym") || belt != me.text("belt") || stripes != me.number("stripes")
+    suspend fun saveProfile(avatar: String?) {
+        require(model.owner.value == owner) { "Sign-in changed. Try again." }
+        model.command("save_profile", jsonObject("name" to effectiveName, "gym" to gym.trim(), "belt" to belt,
+            "stripes" to stripes, "timezone" to model.timezone, "avatar_key" to avatar))
+    }
+    fun leave(next: () -> Unit) {
+        if (busy) return
+        if (dirty) model.run {
+            saveProfile(model.snapshot.value?.person(owner)?.text("avatar_key")?.ifBlank { null })
+            if (model.owner.value == owner) { dismiss(); next() }
+        } else { dismiss(); next() }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) model.run {
+            val file = PhotoPipeline.import(context, uri, owner, square = true)
+            val bytes = withContext(Dispatchers.IO) { file.readBytes() }
+            val avatar = "$owner/${UUID.randomUUID()}.jpg"
+            require(model.owner.value == owner) { "Sign-in changed. Try again." }
+            model.repository.backend.upload(bytes, avatar, "avatars")
+            saveProfile(avatar)
         }
-        Text("A little you. A little monkey.", style = MaterialTheme.typography.headlineMedium)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { MMMonkey("$mood.$fur.$hair", 160.dp, "$head.$eyes.$mouth") }
-        Text("Mood", style = MaterialTheme.typography.titleMedium)
-        ChipChoices(listOf("happy", "grin", "focused", "tired", "side", "tapped"), mood) { mood = it }
-        Text("Fur", style = MaterialTheme.typography.titleMedium)
-        ChipChoices(listOf("ink-900", "ink-700", "ink-500", "coral-700", "sky-700", "plum-700", "mint-700"), fur) { fur = it }
-        Text("Haircut", style = MaterialTheme.typography.titleMedium)
-        ChipChoices(listOf("clean", "tuft", "fringe", "mohawk", "topknot", "curls"), hair) { hair = it }
-        Text("Extras", style = MaterialTheme.typography.titleLarge)
-        Text("Up to three, one per spot.", color = MMColor.textTertiary)
-        ChipChoices(MonkeyExtras.heads, head) { head = it }
-        ChipChoices(MonkeyExtras.eyes, eyes) { eyes = it }
-        ChipChoices(MonkeyExtras.mouths, mouth) { mouth = it }
-        MMButton(if (monkeyOnly) "Save monkey" else "Save profile", { model.run {
-            if (!monkeyOnly) {
-                var avatar = me?.text("avatar_key")
-                photo?.let { path ->
-                    val bytes = withContext(Dispatchers.IO) { java.io.File(path).readBytes() }
-                    avatar = "$owner/${UUID.randomUUID()}.jpg"
-                    model.repository.backend.upload(bytes, avatar!!, "avatars")
+    }
+    val pickPhoto = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    AccountModal(onClose = { leave {} }) {
+        AccountProfileForm(me, name, username, gym, belt, stripes, model.repository.backend.accountEmail.orEmpty(), busy,
+            snapshot.profiles.map { it.text("gym") }.distinct(), pickPhoto, { leave(editMonkey) },
+            { name = it.take(120) }, { username = it }, { gym = it }, { belt = it }, { stripes = it },
+            saveUsername = { model.run {
+                model.command("set_username", jsonObject("username" to username))
+                if (model.owner.value == owner) {
+                    username = model.snapshot.value?.person(owner)?.text("username") ?: username
+                    model.message.value = "Username saved"
                 }
-                val profile = jsonObject("name" to name.trim(), "gym" to gym.trim(), "belt" to belt, "stripes" to stripes, "timezone" to model.timezone, "avatar_key" to avatar)
-                model.command("save_profile", profile, refresh = false)
-            }
-            model.command("set_monkey", jsonObject("monkey" to "$mood.$fur.$hair", "extras" to "$head.$eyes.$mouth"))
-            model.answerAnnouncement("monkey")
-            model.answerAnnouncement("extras")
-            onDone()
-        } }, Modifier.fillMaxWidth(), enabled = !busy && name.isNotBlank() && name.length <= 120)
-    }
-}
-@Composable fun ChipChoices(values: List<String>, selected: String, onSelect: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        values.forEach { value -> MMChoiceChip(value == selected, { onSelect(value) }, value.replaceFirstChar { it.uppercase() }) }
-    }
-}
-@Composable fun SettingsScreen(model: MatMonkeyViewModel, nav: NavHostController) {
-    val context = LocalContext.current
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) PushCoordinator.register(context) }
-    var delete by remember { mutableStateOf(false) }
-    var confirm by rememberSaveable { mutableStateOf("") }
-    var username by rememberSaveable { mutableStateOf(model.snapshot.value?.person(model.owner.value.orEmpty())?.text("username").orEmpty()) }
-    val busy by model.busy.collectAsStateWithLifecycle()
-    ScreenContent("Settings", { nav.popBackStack() }) {
-        val board by model.openMatBoard.collectAsStateWithLifecycle()
-        LaunchedEffect(Unit) { model.loadOpenMats() }
-        if (board?.admin == true) TextButton({ nav.navigate(OpenMatReview) }) { Text("Open mat review") }
-        Text("Your account", style = MaterialTheme.typography.titleLarge)
-        OutlinedTextField(model.repository.backend.accountEmail.orEmpty(), {}, label = { Text("Email") }, readOnly = true, modifier = Modifier.fillMaxWidth(), shape = androidx.compose.foundation.shape.RoundedCornerShape(MMRadius.radiusMd))
+            } },
+            avatarPhoto = { avatar -> PrivatePhoto(model, avatar, "avatars", owner, Modifier.fillMaxSize()) },
+        )
         ContactDiscoverySetting(model)
-        MMButton("Edit profile & monkey", { nav.navigate(EditProfile) }, Modifier.fillMaxWidth(), primary = false)
-        MMButton("Blocked people", { nav.navigate(BlockedPeople) }, Modifier.fillMaxWidth(), primary = false)
-        MMInput(username, { username = it }, "Username")
-        MMButton("Save username", { model.run { model.command("set_username", jsonObject("username" to username)); model.message.value = "Username saved." } }, enabled = Regex("[A-Za-z0-9_]{3,40}").matches(username) && !busy, primary = false)
-        Text("Notifications", style = MaterialTheme.typography.titleLarge)
-        if (PushCoordinator.configured()) MMButton("Enable notifications", {
-            if (android.os.Build.VERSION.SDK_INT >= 33 && !PushCoordinator.allowed(context)) permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-            else PushCoordinator.register(context)
-        }, primary = false)
-        else Text("Your invitations and updates are available in the app. Android push will be enabled after the shared backend supports Firebase delivery.", color = MMColor.textSecondary)
-        if (BuildConfig.TERMS_URL.startsWith("https://")) TextButton({ openWeb(context, BuildConfig.TERMS_URL) }) { Text("Terms & community guidelines") }
-        if (BuildConfig.PRIVACY_URL.startsWith("https://")) TextButton({ openWeb(context, BuildConfig.PRIVACY_URL) }) { Text("Privacy policy") }
-        TextButton({ model.run {
+        if (board?.admin == true) {
+            val waiting = board?.review.orEmpty().count { it.text("status") == "in_review" }
+            AccountAction(if (waiting > 0) "Open mat review ($waiting waiting)" else "Open mat review", "shield", !busy) { leave(review) }
+        }
+        AccountCalendarSetting(model, owner)
+        AccountAction("Export local sessions", "download") { model.run {
             val uid = model.owner.value ?: return@run
             val export = jsonObject("quick_logs" to model.snapshot.value?.quick_logs.orEmpty(), "local_goals" to model.repository.draft("local-goals"), "private_techniques" to model.repository.draft("private-techniques"))
             val file = withContext(Dispatchers.IO) { java.io.File(java.io.File(context.cacheDir, "exports/$uid").apply { mkdirs() }, "mat-monkey-${java.util.UUID.randomUUID()}.json").also { it.writeText(export.toString()) } }
             require(model.owner.value == uid) { "Sign-in changed. Try again." }
             val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
             context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Export local training"))
-        } }) { MMIcon("download", null); Text("Export local training") }
-        MMButton("Copy diagnostic info", {
-            val info = "Mat Monkey ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n${BuildConfig.FLAVOR} / ${BuildConfig.BUILD_TYPE}\nAndroid ${android.os.Build.VERSION.RELEASE}\nPush: ${if (PushCoordinator.configured()) "configured" else "disabled pending provider rollout"}"
-            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Mat Monkey diagnostics", info))
-            model.message.value = "Diagnostic info copied."
-        }, primary = false)
-        MMButton("Sign out", model::signOut, Modifier.fillMaxWidth(), enabled = !busy, primary = false)
-        TextButton({ delete = true }) { Text("Delete my account", color = MMColor.danger500) }
-        Text("${BuildConfig.VERSION_NAME} · ${BuildConfig.FLAVOR}", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+        } }
+        AccountAction("Delete account", "trash-2", !busy) { confirm = ""; delete = true }
+        AccountAction("Sign out", "log-out", !busy) { model.run {
+            if (dirty) saveProfile(me.text("avatar_key").ifBlank { null })
+            if (model.owner.value == owner) model.signOutSession()
+        } }
+        AccountAction("More settings", if (more) "chevron-up" else "chevron-down") { more = !more }
+        if (more) {
+            AccountAction("Blocked people", "shield", !busy) { leave(blocked) }
+            if (BuildConfig.TERMS_URL.startsWith("https://")) AccountAction("Terms & community guidelines", "external-link") { openWeb(context, BuildConfig.TERMS_URL) }
+            if (BuildConfig.PRIVACY_URL.startsWith("https://")) AccountAction("Privacy policy", "lock") { openWeb(context, BuildConfig.PRIVACY_URL) }
+            AccountAction("Copy diagnostic info", "copy") {
+                val info = "Mat Monkey ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n${BuildConfig.FLAVOR} / ${BuildConfig.BUILD_TYPE}\nAndroid ${android.os.Build.VERSION.RELEASE}\nPush: ${if (PushCoordinator.configured()) "configured" else "disabled"}"
+                (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Mat Monkey diagnostics", info))
+                model.message.value = "Diagnostic info copied."
+            }
+        }
     }
-    if (delete) AlertDialog(onDismissRequest = { delete = false }, title = { Text("Delete your account?") }, text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { Text("This permanently deletes your cloud account, shared training data, and media. You will also be signed out on this device. Type DELETE to continue."); MMInput(confirm, { confirm = it }, "Type DELETE") } }, confirmButton = { TextButton({ delete = false; model.deleteAccount() }, enabled = confirm == "DELETE" && !busy) { Text("Delete account") } }, dismissButton = { TextButton({ delete = false }) { Text("Keep account") } })
+    if (delete) MMSheet(onDismissRequest = { if (!busy) delete = false }, dismissEnabled = !busy) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 34.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            MMDialogHeader(
+                title = "Delete your account?",
+                description = "This permanently deletes your cloud account, shared training data and media. Local training archives stay on this device. Type DELETE to continue.",
+                onClose = { if (!busy) delete = false },
+            )
+            MMInput(confirm, { confirm = it }, "Type DELETE")
+            MMDialogAction("Delete account", { model.deleteAccount { delete = false } }, Modifier.fillMaxWidth(), MMDialogActionStyle.Danger, confirm == "DELETE" && !busy)
+            MMDialogAction("Keep account", { delete = false }, Modifier.fillMaxWidth(), enabled = !busy)
+        }
+    }
+}
+
+@Composable internal fun AccountProfileForm(
+    me: JsonObject, name: String, username: String, gym: String, belt: String, stripes: Int, email: String,
+    busy: Boolean, knownGyms: List<String>, pickPhoto: () -> Unit, onMonkey: () -> Unit,
+    onName: (String) -> Unit, onUsername: (String) -> Unit, onGym: (String) -> Unit,
+    onBelt: (String) -> Unit, onStripes: (Int) -> Unit, saveUsername: () -> Unit,
+    avatarPhoto: @Composable (String) -> Unit,
+) {
+    val monkey = me.text("monkey")
+    MMCard(Modifier.fillMaxWidth().clickable(enabled = !busy) { onMonkey() }) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            MMMonkey(monkey.ifBlank { "happy.ink-500.clean" }, 52.dp, me.text("monkey_extras"))
+            Column(Modifier.weight(1f)) {
+                Text(if (monkey.isBlank()) "Build my monkey" else "Edit my monkey", style = MaterialTheme.typography.titleMedium)
+                AccountHint("Your monkey goes next to your name.")
+            }
+            MMIcon("chevron-right", null)
+        }
+    }
+    val avatar = me.text("avatar_key")
+    Row(Modifier.fillMaxWidth().clickable(enabled = !busy, onClick = pickPhoto), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Box(Modifier.size(72.dp)) {
+            Box(Modifier.fillMaxSize().clip(CircleShape), contentAlignment = Alignment.Center) {
+                if (avatar.isBlank()) MMAvatar(me.text("name"), Modifier.fillMaxSize())
+                else avatarPhoto(avatar)
+            }
+            Box(Modifier.align(Alignment.BottomEnd).size(28.dp).background(MMColor.white, CircleShape), contentAlignment = Alignment.Center) { MMIcon("camera", null, Modifier.size(14.dp)) }
+        }
+        Column {
+            Text("Profile photo", style = MaterialTheme.typography.titleSmall)
+            Text(if (avatar.isBlank()) "Add a photo" else "Change photo", color = MMColor.textLink)
+        }
+    }
+    AccountField("Name") { MMFormInput(name, onName, "", enabled = !busy, accessibilityLabel = "Name") }
+    AccountField("Username") { MMFormInput(username, onUsername, "hippo", enabled = !busy, accessibilityLabel = "Username") }
+    AccountHint("Use 3–40 letters, numbers or underscores. Friends can tag you with @username.")
+    MMButton("Save username", saveUsername, enabled = !busy && username != me.text("username") && Regex("[A-Za-z0-9_]{3,40}").matches(username), primary = false)
+    AccountField("Home gym") { GymSearchField(gym, onGym, knownGyms, "Search for your academy", formStyle = true, enabled = !busy) }
+    AccountField("Email") { MMFormInput(email, {}, "", enabled = false, accessibilityLabel = "Email") }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { MMIcon("lock", null, Modifier.size(14.dp)); AccountHint("Private. Only you can see this.") }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        AccountSelect("Belt", belt, (listOf("white", "blue", "purple", "brown", "black") + belt).distinct(), Modifier.weight(1f), !busy, onBelt)
+        AccountSelect("Stripes", stripes.toString(), (0..4).map(Int::toString), Modifier.width(110.dp), !busy) { onStripes(it.toInt()) }
+    }
+}
+
+@Composable internal fun AccountModal(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    MMSheet(onDismissRequest = onClose, skipPartiallyExpanded = true) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            MMDialogHeader("Account", onClose = onClose)
+            content()
+        }
+    }
+}
+
+@Composable private fun AccountField(label: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = MaterialTheme.typography.titleSmall)
+        content()
+    }
+}
+
+@Composable internal fun AccountHint(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+}
+
+@Composable internal fun AccountAction(label: String, icon: String, enabled: Boolean = true, action: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = action),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        MMIcon(icon, null, Modifier.size(18.dp))
+        Text(label, style = MaterialTheme.typography.titleSmall, color = if (enabled) MMColor.textPrimary else MMColor.textDisabled)
+    }
+}
+
+@Composable private fun AccountSelect(label: String, value: String, options: List<String>, modifier: Modifier, enabled: Boolean, change: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(modifier) {
+        AccountField(label) {
+            Box {
+                Surface(shape = RoundedCornerShape(MMRadius.radiusMd), color = MMColor.surfaceInput, border = androidx.compose.foundation.BorderStroke(1.dp, MMColor.ink900.copy(alpha = .12f))) {
+                    Row(Modifier.fillMaxWidth().clickable(enabled) { expanded = true }.heightIn(min = 50.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(value.replaceFirstChar(Char::uppercase), Modifier.weight(1f))
+                        MMIcon("chevron-down", null, Modifier.size(16.dp))
+                    }
+                }
+                MMDropdownMenu(expanded, { expanded = false }) { options.forEach { MMMenuItem(it.replaceFirstChar(Char::uppercase), { change(it); expanded = false }) } }
+            }
+        }
+    }
 }
 
 @Composable fun BlockedPeopleScreen(model: MatMonkeyViewModel, back: () -> Unit) {

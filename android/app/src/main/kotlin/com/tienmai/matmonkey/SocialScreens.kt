@@ -4,12 +4,16 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -17,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -168,45 +174,331 @@ private fun JsonObject.commentIdentity() = text("client_id").ifBlank { id }
         if (comments.isEmpty()) Text("Say something kind about the rolls.", color = MMColor.textTertiary)
 
     }
-    if (edit) AlertDialog(onDismissRequest = { edit = false }, title = { Text("Edit caption") }, text = { MMInput(caption, { caption = it }, "How were the rolls?", Modifier.heightIn(min = 180.dp), singleLine = false) }, confirmButton = { TextButton({ model.run { val post = snapshot.posts.first { it.id == id }; model.command("edit_post", jsonObject("post_id" to id, "version" to post.number("version"), "caption" to caption)); edit = false; model.message.value = "Caption saved" } }, enabled = caption.length <= 4000) { Text("Save caption") } }, dismissButton = { TextButton({ edit = false }) { Text("Cancel") } })
-    if (report) AlertDialog(onDismissRequest = { report = false }, title = { Text("Report this memory") }, text = { MMInput(reason, { reason = it }, "What should be reviewed?", singleLine = false) }, confirmButton = { TextButton({ report = false; model.run { model.command("report_post", jsonObject("post_id" to id, "reason" to reason)); model.message.value = "Report sent. Thank you for looking out for your crew." } }, enabled = reason.isNotBlank() && reason.length <= 2000) { Text("Send report") } }, dismissButton = { TextButton({ report = false }) { Text("Cancel") } })
-    if (delete) AlertDialog(onDismissRequest = { delete = false }, title = { Text("Delete this memory?") }, text = { Text("This removes it from Activity for everyone.") }, confirmButton = { TextButton({ delete = false; model.run { val post = snapshot.posts.first { it.id == id }; model.command("delete_post", jsonObject("post_id" to id, "version" to post.number("version"))); nav.popBackStack() } }) { Text("Delete memory") } }, dismissButton = { TextButton({ delete = false }) { Text("Keep memory") } })
+    if (edit) MMSheet(onDismissRequest = { if (!busy) edit = false }) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 34.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            MMDialogHeader("Edit caption", onClose = { if (!busy) edit = false })
+            MMInput(caption, { caption = it }, "How were the rolls?", Modifier.heightIn(min = 180.dp), singleLine = false)
+            MMDialogAction("Save caption", {
+                model.run(onSuccess = { edit = false; model.message.value = "Caption saved" }) {
+                    val post = snapshot.posts.first { it.id == id }
+                    model.command("edit_post", jsonObject("post_id" to id, "version" to post.number("version"), "caption" to caption))
+                }
+            }, Modifier.fillMaxWidth(), MMDialogActionStyle.Primary, caption.length <= 4000 && !busy)
+        }
+    }
+    if (report) MMSheet(onDismissRequest = { if (!busy) report = false }) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 34.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            MMDialogHeader("Report this memory", onClose = { if (!busy) report = false })
+            MMInput(reason, { reason = it }, "What should be reviewed?", singleLine = false)
+            MMDialogAction("Send report", {
+                model.run(onSuccess = { report = false; model.message.value = "Report sent. Thank you for looking out for your crew." }) {
+                    model.command("report_post", jsonObject("post_id" to id, "reason" to reason))
+                }
+            }, Modifier.fillMaxWidth(), MMDialogActionStyle.Primary, reason.isNotBlank() && reason.length <= 2000 && !busy)
+        }
+    }
+    if (delete) MMConfirmationSheet(
+        title = "Delete this memory?",
+        message = "It disappears from every profile. Training attendance and streak credit remain.",
+        confirmTitle = "Delete memory",
+        dismissTitle = "Keep memory",
+        onConfirm = {
+            model.run(onSuccess = { delete = false; nav.popBackStack() }) {
+                val post = snapshot.posts.first { it.id == id }
+                model.command("delete_post", jsonObject("post_id" to id, "version" to post.number("version")))
+            }
+        },
+        onDismissRequest = { if (!busy) delete = false },
+        confirmEnabled = !busy,
+    )
 }
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable fun FriendScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, id: String, nav: NavHostController) {
-    var block by remember { mutableStateOf(false) }
-    var partners by remember { mutableStateOf<List<JsonObject>?>(null) }
-    var showPartners by remember { mutableStateOf(false) }
+    var section by rememberSaveable(id) { mutableIntStateOf(0) }
+    var block by rememberSaveable(id) { mutableStateOf(false) }
+    var confirmUnfollow by rememberSaveable(id) { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var partners by remember(id) { mutableStateOf<List<JsonObject>?>(null) }
     val gymMates by model.gymMates.collectAsStateWithLifecycle()
     val contacts by model.contactSuggestions.collectAsStateWithLifecycle()
+    val busy by model.busy.collectAsStateWithLifecycle()
     val person = snapshot.person(id) ?: (gymMates + contacts).firstOrNull { it.id == id }
-    ScreenContent("Training partner", { nav.popBackStack() }) {
+    val following = id in snapshot.inviteeIDs(owner)
+    LaunchedEffect(id) {
+        try {
+            partners = model.repository.backend.partners(id)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            partners = null
+        }
+    }
+    ScreenContent(
+        "",
+        { nav.popBackStack() },
+        action = {
+            Box {
+                HeaderIconButton("ellipsis", "More options", filled = true) { menu = true }
+                MMDropdownMenu(menu, { menu = false }) {
+                    MMMenuItem("Block ${person?.text("name")?.substringBefore(' ').orEmpty().ifBlank { "partner" }}", {
+                        menu = false
+                        block = true
+                    }, destructive = true)
+                }
+            }
+        },
+        horizontalPadding = 0.dp,
+    ) {
         if (person == null) { MMEmpty("Partner unavailable", "Try refreshing your training circle.", action = "Refresh", onAction = model::refresh); return@ScreenContent }
-        MMCard {
-            MMAvatar(person.text("name"), Modifier.size(80.dp)); MemberName(person, large = true)
-            Text(person.text("gym")); Text("${person.text("belt")} belt · ${person.number("stripes")} stripes")
-            val friendship = snapshot.friendships.firstOrNull { setOf(it.text("a"), it.text("b")) == setOf(owner, id) }
-            if (friendship != null) {
-                val credits = snapshot.credits.filter { it.text("friendship_id") == friendship.id }.map { it.text("week_start") }
-                val clock = runCatching { Instant.parse(snapshot.server_time) }.getOrDefault(Instant.now())
-                val result = StreakCalculator.calculate(credits, friendship.text("timezone"), clock)
-                val zone = runCatching { ZoneId.of(friendship.text("timezone")) }.getOrDefault(ZoneId.of("UTC"))
-                val monday = clock.atZone(zone).toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-                MMStreak((7L downTo 0L).map { monday.minusWeeks(it).toString() in credits }, result.current, result.best)
+        FriendProfileHeader(
+            snapshot = snapshot,
+            owner = owner,
+            person = person,
+            partners = partners,
+            following = following,
+            busy = busy,
+            onPartners = { nav.navigate(PartnerList(id)) },
+            onFollow = {
+                if (following) confirmUnfollow = true
+                else model.run { model.command("set_follow", jsonObject("user_id" to id, "follow" to true)) }
+            },
+            onInvite = { nav.navigate(Create(friendID = id)) },
+        )
+        MMSectionTabs(
+            listOf(MMSectionTab("Activity", "activity"), MMSectionTab("Gallery", "images")),
+            section,
+            { section = it },
+            Modifier.padding(top = 12.dp),
+        )
+        if (section == 0) {
+            Column(Modifier.padding(horizontal = MMSpacing.gutterScreen, vertical = 12.dp)) {
+                ProfileActivityCalendar(
+                    snapshot,
+                    id,
+                    own = false,
+                    showTitle = false,
+                    emptyText = "No sessions yet with you or your training partners.",
+                ) { nav.navigate(PostDetail(it)) }
+            }
+        } else {
+            Column(Modifier.padding(top = 12.dp)) {
+                StatsGallery(
+                    model,
+                    snapshot,
+                    id,
+                    emptyText = "No photos yet from sessions with you or your training partners.",
+                ) { nav.navigate(PostDetail(it)) }
             }
         }
-        ProfileActivityCalendar(snapshot, id, own = false) { nav.navigate(PostDetail(it)) }
-        MMButton("See training partners", { model.run {
-            val rows = model.repository.backend.partners(id)
-            partners = rows; showPartners = true
-        } }, primary = false)
-        if (showPartners) {
-            if (partners == null) Text("This partner list is private.")
-            else partners.orEmpty().forEach { partner -> Text(partner.text("name"), style = MaterialTheme.typography.titleMedium) }
-        }
-        if (id in snapshot.connectionIDs(owner)) TextButton({ model.run { model.command("set_follow", jsonObject("user_id" to id, "follow" to false)); nav.popBackStack() } }) { Text("Unfollow") }
-        TextButton({ block = true }) { Text("Block ${person.text("name")}", color = MMColor.danger500) }
+        Text(
+            "You see the sessions ${person.text("name").substringBefore(' ')} trained in with you or your training partners.",
+            Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 18.dp, bottom = 16.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MMColor.textTertiary,
+            textAlign = TextAlign.Center,
+        )
     }
-    if (block) AlertDialog(onDismissRequest = { block = false }, title = { Text("Block this partner?") }, text = { Text("Their activity and invitations will be hidden from you. You can unblock them from Settings when you are ready.") }, confirmButton = { TextButton({ block = false; model.run { model.command("block_user", jsonObject("user_id" to id)); nav.popBackStack() } }) { Text("Block partner") } }, dismissButton = { TextButton({ block = false }) { Text("Cancel") } })
+    if (confirmUnfollow) MMConfirmationSheet(
+        title = "Unfollow ${person?.text("name")?.substringBefore(' ').orEmpty()}?",
+        message = "This removes your training-partner connection for both of you. You can connect again through your partners or a QR code.",
+        confirmTitle = "Unfollow",
+        dismissTitle = "Keep following",
+        onConfirm = {
+            model.run(onSuccess = { confirmUnfollow = false }) {
+                model.command("set_follow", jsonObject("user_id" to id, "follow" to false))
+            }
+        },
+        onDismissRequest = { if (!busy) confirmUnfollow = false },
+        confirmEnabled = !busy,
+    )
+    if (block) MMConfirmationSheet(
+        title = "Block ${person?.text("name")?.substringBefore(' ').orEmpty()}?",
+        confirmTitle = "Block user",
+        dismissTitle = "Cancel",
+        onConfirm = {
+            model.run(onSuccess = { block = false; nav.popBackStack() }) {
+                model.command("block_user", jsonObject("user_id" to id))
+            }
+        },
+        onDismissRequest = { if (!busy) block = false },
+        confirmEnabled = !busy,
+    )
+}
+
+@Composable
+internal fun FriendProfileHeader(
+    snapshot: SocialSnapshot,
+    owner: String,
+    person: JsonObject,
+    partners: List<JsonObject>?,
+    following: Boolean,
+    busy: Boolean,
+    onPartners: () -> Unit,
+    onFollow: () -> Unit,
+    onInvite: () -> Unit,
+) {
+    val id = person.id
+    val friendship = snapshot.friendships.firstOrNull { it.flag("active") && setOf(it.text("a"), it.text("b")) == setOf(owner, id) }
+    val credits = friendship?.let { row -> snapshot.credits.filter { it.text("friendship_id") == row.id }.map { it.text("week_start") } }.orEmpty()
+    val current = friendship?.let { row ->
+        StreakCalculator.calculate(credits, row.text("timezone"), runCatching { Instant.parse(snapshot.server_time) }.getOrDefault(Instant.now())).current
+    } ?: 0
+    val together = remember(snapshot, owner, id) { snapshot.profileHistory(id).count { owner in it.partners } }
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = MMSpacing.gutterScreen, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(80.dp).border(3.dp, MMBeltColor(person.text("belt")), CircleShape).padding(3.dp),
+                contentAlignment = Alignment.Center,
+            ) { MMAvatar(person.text("name"), Modifier.fillMaxSize()) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                MemberName(person, large = true)
+                val handle = listOf(
+                    person.text("username").takeIf(String::isNotBlank)?.let { "@$it" },
+                    person.text("gym").takeIf(String::isNotBlank),
+                ).filterNotNull()
+                if (handle.isNotEmpty()) Text(handle.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+                MMBelt(person.text("belt").ifBlank { "white" }, person.number("stripes"))
+            }
+        }
+        if (friendship != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            MMIcon("flame", null, Modifier.size(20.dp), tint = if (current > 0) MMColor.flame500 else MMColor.ink300)
+            Text(if (current > 0) "$current-week streak together" else "No streak yet", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
+            Text("·", color = MMColor.textTertiary)
+            Text(if (together == 1) "1 session together" else "$together sessions together", color = MMColor.textSecondary)
+        }
+        if (partners != null) Row(
+            Modifier.fillMaxWidth().clickable(enabled = partners.isNotEmpty(), onClick = onPartners),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (partners.isNotEmpty()) PartnerAvatarStack(partners)
+            Text(
+                if (partners.size == 1) "1 training partner" else "${partners.size} training partners",
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            )
+            if (partners.isNotEmpty()) MMIcon("chevron-right", "Open training partners", Modifier.size(18.dp), tint = MMColor.ink500)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MMButton(if (following) "Following" else "Follow ${person.text("name").substringBefore(' ')}", onFollow, Modifier.weight(1f), enabled = !busy, primary = !following)
+            if (following) MMButton("Invite to train", onInvite, Modifier.weight(1f), enabled = !busy, primary = false)
+        }
+    }
+}
+
+@Composable
+private fun PartnerAvatarStack(people: List<JsonObject>) {
+    Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+        people.take(3).forEach { person ->
+            MMAvatar(person.text("name"), Modifier.size(30.dp).border(2.dp, MMColor.bgApp, CircleShape))
+        }
+    }
+}
+
+@Composable
+fun PartnerListScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, id: String, nav: NavHostController) {
+    var partners by remember(id) { mutableStateOf<List<JsonObject>?>(null) }
+    var loaded by remember(id) { mutableStateOf(false) }
+    val busy by model.busy.collectAsStateWithLifecycle()
+    val profile = snapshot.person(id)
+    val firstName = profile?.text("name")?.substringBefore(' ').orEmpty().ifBlank { "Partner" }
+    LaunchedEffect(id) {
+        try {
+            partners = model.repository.backend.partners(id)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            partners = null
+        } finally {
+            loaded = true
+        }
+    }
+    ScreenContent("$firstName's training partners", { nav.popBackStack() }, horizontalPadding = 0.dp) {
+        if (!loaded) {
+            Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            return@ScreenContent
+        }
+        val list = partners
+        if (list == null) {
+            Text("This partner list is private.", Modifier.fillMaxWidth().padding(top = 40.dp), color = MMColor.textSecondary, textAlign = TextAlign.Center)
+            return@ScreenContent
+        }
+        if (list.isEmpty()) {
+            Text("No training partners yet.", Modifier.fillMaxWidth().padding(top = 40.dp), color = MMColor.textSecondary, textAlign = TextAlign.Center)
+            return@ScreenContent
+        }
+        val yours = list.filter { it.id == owner || it.id in snapshot.friendIDs(owner) }
+        val others = list.filterNot { row -> yours.any { it.id == row.id } }
+        if (yours.isNotEmpty()) {
+            PartnerListHeading("Your training partners", yours.size)
+            yours.forEach { person -> PartnerListRow(model, snapshot, owner, person, busy, nav) }
+        }
+        if (others.isNotEmpty()) {
+            PartnerListHeading(if (yours.isEmpty()) "Training partners" else "Others", others.size)
+            others.forEach { person -> PartnerListRow(model, snapshot, owner, person, busy, nav) }
+        }
+    }
+}
+
+@Composable
+private fun PartnerListHeading(title: String, count: Int) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        Text(count.toString(), style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
+    }
+}
+
+@Composable
+private fun PartnerListRow(
+    model: MatMonkeyViewModel,
+    snapshot: SocialSnapshot,
+    owner: String,
+    listed: JsonObject,
+    busy: Boolean,
+    nav: NavHostController,
+) {
+    val person = snapshot.person(listed.id) ?: listed
+    val following = person.id in snapshot.inviteeIDs(owner)
+    val friend = person.id in snapshot.friendIDs(owner)
+    Row(
+        Modifier.fillMaxWidth().clickable {
+            if (person.id == owner) {
+                model.showStatsProgress.value = true
+                nav.navigate(Home) { popUpTo<Home>() }
+            } else nav.navigate(FriendDetail(person.id))
+        }.padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        MMAvatar(person.text("name"), Modifier.size(48.dp).border(2.dp, MMBeltColor(person.text("belt")), CircleShape))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            MemberName(person)
+            if (person.text("username").isNotBlank()) Text("@${person.text("username")}", style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.width(30.dp).height(8.dp).background(MMBeltColor(person.text("belt")), RoundedCornerShape(2.dp)))
+                Text(
+                    listOf(person.text("belt").takeIf(String::isNotBlank)?.replaceFirstChar { it.uppercase() }, person.text("gym").takeIf(String::isNotBlank)).filterNotNull().joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MMColor.textTertiary,
+                    maxLines = 1,
+                )
+            }
+            when {
+                person.id == owner -> Text("You", style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary, fontWeight = FontWeight.SemiBold)
+                following || friend -> Text("Your training partner", style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (person.id != owner) MMButton(if (following) "Following" else "Follow", {
+            model.run { model.command("set_follow", jsonObject("user_id" to person.id, "follow" to !following)) }
+        }, enabled = !busy, primary = !following)
+    }
+    HorizontalDivider(color = MMColor.ink100)
 }
 @Composable fun NotificationsScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, nav: NavHostController) {
     var invitesOnly by rememberSaveable { mutableStateOf(false) }

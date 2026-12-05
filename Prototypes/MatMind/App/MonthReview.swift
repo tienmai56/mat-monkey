@@ -66,6 +66,9 @@ struct MonthReviewPeriod: Identifiable, Hashable {
     }
 
     func contains(_ date: Date) -> Bool { date >= start && date < end }
+
+    /// A member must have joined before the reviewed month ended.
+    func isAvailable(toMemberWhoJoined joinedAt: Date) -> Bool { joinedAt < end }
 }
 
 // MARK: - Topic
@@ -407,7 +410,7 @@ enum MonthReviewQuotes {
     ]
 
     static let techniqueNone = [
-        "I know you landed something. In Activity, log the day and tap Log techniques. Let me brag.",
+        "No techniques on the record this month. Your training days still count.",
     ]
     static let techniqueOnce = [
         "One {move} on the record. Everybody's highlight reel starts with one clip.",
@@ -559,7 +562,10 @@ extension AppModel {
     /// The review on Activity right now, if any. The prototype tools can show it any day.
     func monthReviewPeriod(at now: Date = Date()) -> MonthReviewPeriod? {
         guard isSignedIn, !me.name.isEmpty else { return nil }
-        if let period = MonthReviewPeriod.current(at: now) { return period }
+        if let period = MonthReviewPeriod.current(at: now) {
+            guard !isLive || accountCreatedAt.map({ period.isAvailable(toMemberWhoJoined: $0) }) == true else { return nil }
+            return period
+        }
         return monthReviewPreview && !isLive ? MonthReviewPeriod.month(containing: now) : nil
     }
 

@@ -1,9 +1,12 @@
 package com.tienmai.matmonkey
 
 import android.location.Geocoder
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -20,8 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -62,6 +63,7 @@ import com.google.android.libraries.places.api.Places
 import com.google.android.libraries.places.api.model.AutocompleteSessionToken
 import com.tienmai.matmonkey.data.PhotoPipeline
 import com.tienmai.matmonkey.design.*
+import com.tienmai.matmonkey.model.MonkeyExtras
 import com.tienmai.matmonkey.model.ProfileSetupPolicy
 import com.tienmai.matmonkey.model.SocialSnapshot
 import com.tienmai.matmonkey.model.jsonObject
@@ -102,12 +104,9 @@ fun ProfileSetupScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot) {
     var saving by remember { mutableStateOf(false) }
     var photoRequest by remember { mutableIntStateOf(0) }
 
-    val moods = remember { listOf("happy", "grin", "focused", "tired", "side", "tapped") }
-    val furs = remember { listOf("ink-900", "ink-700", "ink-500", "coral-700", "sky-700", "plum-700", "mint-700") }
-    val haircuts = remember { listOf("clean", "tuft", "fringe", "mohawk", "topknot", "curls") }
-    var mood by rememberSaveable { mutableStateOf(moods.random()) }
-    var fur by rememberSaveable { mutableStateOf(furs.random()) }
-    var haircut by rememberSaveable { mutableStateOf(haircuts.random()) }
+    var mood by rememberSaveable { mutableStateOf(moodOptions.random().code) }
+    var fur by rememberSaveable { mutableStateOf(furOptions.random().code) }
+    var haircut by rememberSaveable { mutableStateOf(haircutOptions.random().code) }
     var head by rememberSaveable { mutableStateOf("none") }
     var eyes by rememberSaveable { mutableStateOf("none") }
     var mouth by rememberSaveable { mutableStateOf("none") }
@@ -302,7 +301,7 @@ fun ProfileSetupScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot) {
             onNext = { step = 2 },
         )
         2 -> MonkeyMeetStep(monkeyCode, extrasCode, onBack = { step = 1 }, onBuild = { step = 3 }, onKeep = { step = 4 })
-        3 -> MonkeyBuilderStep(
+        3 -> MonkeyBuilder(
             name = name.trim(), mood = mood, fur = fur, haircut = haircut, head = head, eyes = eyes, mouth = mouth,
             onMood = { mood = it }, onFur = { fur = it }, onHaircut = { haircut = it },
             onHead = { head = it }, onEyes = { eyes = it }, onMouth = { mouth = it },
@@ -667,7 +666,44 @@ private val eyeOptions = listOf(
 private val mouthOptions = listOf(MonkeyOption("mouthguard", "Mouthguard"))
 
 @Composable
-private fun MonkeyBuilderStep(
+internal fun MonkeyEditScreen(
+    name: String,
+    savedMonkey: String,
+    savedExtras: String,
+    startsOnExtras: Boolean,
+    busy: Boolean,
+    onCancel: () -> Unit,
+    onSave: (String, String) -> Unit,
+) {
+    val look = remember {
+        savedMonkey.split('.').takeIf { parts ->
+            parts.size == 3 && moodOptions.any { it.code == parts[0] } &&
+                furOptions.any { it.code == parts[1] } && haircutOptions.any { it.code == parts[2] }
+        }
+    }
+    val gear = remember { savedExtras.takeIf { look != null && MonkeyExtras.valid(it) }?.split('.') }
+    var mood by rememberSaveable { mutableStateOf(look?.get(0) ?: moodOptions.random().code) }
+    var fur by rememberSaveable { mutableStateOf(look?.get(1) ?: furOptions.random().code) }
+    var haircut by rememberSaveable { mutableStateOf(look?.get(2) ?: haircutOptions.random().code) }
+    var head by rememberSaveable { mutableStateOf(gear?.get(0) ?: "none") }
+    var eyes by rememberSaveable { mutableStateOf(gear?.get(1) ?: "none") }
+    var mouth by rememberSaveable { mutableStateOf(gear?.get(2) ?: "none") }
+
+    BackHandler(enabled = busy) { /* Keep the editor attached until saving finishes. */ }
+    MonkeyBuilder(
+        name, mood, fur, haircut, head, eyes, mouth,
+        onMood = { mood = it }, onFur = { fur = it }, onHaircut = { haircut = it },
+        onHead = { head = it }, onEyes = { eyes = it }, onMouth = { mouth = it },
+        onBack = onCancel, onSkip = null, startsOnExtras = startsOnExtras, busy = busy,
+        onDone = {
+            val extras = "$head.$eyes.$mouth".takeUnless { it == "none.none.none" }.orEmpty()
+            onSave("$mood.$fur.$haircut", extras)
+        },
+    )
+}
+
+@Composable
+private fun MonkeyBuilder(
     name: String,
     mood: String,
     fur: String,
@@ -682,30 +718,54 @@ private fun MonkeyBuilderStep(
     onEyes: (String) -> Unit,
     onMouth: (String) -> Unit,
     onBack: () -> Unit,
-    onSkip: () -> Unit,
+    onSkip: (() -> Unit)?,
     onDone: () -> Unit,
+    startsOnExtras: Boolean = false,
+    busy: Boolean = false,
 ) {
-    var partName by rememberSaveable { mutableStateOf(MonkeyPart.Mood.name) }
+    var partName by rememberSaveable { mutableStateOf(if (startsOnExtras) MonkeyPart.Extras.name else MonkeyPart.Mood.name) }
     val part = MonkeyPart.valueOf(partName)
     val hasExtras = head != "none" || eyes != "none" || mouth != "none"
     val extras = if (hasExtras) "$head.$eyes.$mouth" else ""
+    val code = "$mood.$fur.$haircut"
+    val scale = remember { Animatable(1f) }
+    var lastLook by remember { mutableStateOf(code to extras) }
+    LaunchedEffect(code, extras) {
+        if (lastLook != (code to extras)) {
+            lastLook = code to extras
+            scale.snapTo(.9f)
+            scale.animateTo(1f, spring())
+        }
+    }
     ProfileSetupShell(
-        header = { MonkeyStepHeader(3, onBack, onSkip) },
+        header = {
+            if (onSkip != null) MonkeyStepHeader(3, onBack, onSkip)
+            else Box(Modifier.fillMaxWidth().heightIn(min = MMSpacing.headerHeight).padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center) {
+                Text("Your monkey", style = MaterialTheme.typography.titleMedium)
+                androidx.compose.material3.IconButton(onBack, Modifier.align(Alignment.CenterStart), enabled = !busy) {
+                    MMIcon("x", "Cancel")
+                }
+            }
+        },
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (part == MonkeyPart.Extras && hasExtras) {
                     SetupButton("Clear all", { onHead("none"); onEyes("none"); onMouth("none") }, variant = SetupButtonVariant.Ghost, height = 56.dp)
                 }
-                SetupButton("Looks like me", onDone, Modifier.weight(1f), height = 56.dp)
+                SetupButton(if (onSkip == null) "Save my monkey" else "Looks like me", onDone, Modifier.weight(1f), height = 56.dp, enabled = !busy)
             }
         },
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = MMSpacing.gutterScreen).padding(bottom = 16.dp),
+            Modifier.fillMaxWidth().padding(horizontal = MMSpacing.gutterScreen).padding(top = 12.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            MMMonkey("$mood.$fur.$haircut", 180.dp, extras)
+            Box(Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+                .semantics { contentDescription = "Your monkey preview" }) {
+                MMMonkey(code, 180.dp, extras)
+            }
             Row(
                 Modifier
                     .height(36.dp)
@@ -718,7 +778,7 @@ private fun MonkeyBuilderStep(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(name.ifEmpty { "You" }, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
-                MMMonkey("$mood.$fur.$haircut", 22.dp, extras)
+                MMMonkey(code, 22.dp, extras)
             }
             if (part == MonkeyPart.Extras && hasExtras) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -855,10 +915,11 @@ private fun WornExtraChip(title: String, remove: () -> Unit) {
     Row(
         Modifier
             .heightIn(min = MMSpacing.tapTarget)
-            .clip(CircleShape)
             .clickable(role = Role.Button, onClick = remove)
             .semantics { contentDescription = "Take off $title" }
-            .padding(horizontal = 14.dp),
+            .padding(vertical = 6.dp)
+            .shadow(2.dp, CircleShape).background(MMColor.white, CircleShape)
+            .padding(start = 14.dp, end = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1082,10 +1143,10 @@ private fun SetupTextField(
     )
 }
 
-private enum class SetupButtonVariant { Primary, Secondary, Ghost }
+internal enum class SetupButtonVariant { Primary, Secondary, Ghost }
 
 @Composable
-private fun SetupButton(
+internal fun SetupButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1159,7 +1220,7 @@ internal fun ProfileSetupParityFixture() {
             onSendCode = {}, onConfirmCode = {}, onSignOut = {}, canAdvance = true, controlsBusy = false, onNext = { step = 2 },
         )
         2 -> MonkeyMeetStep(monkey, extras, { step = 1 }, { step = 3 }, { step = 4 })
-        3 -> MonkeyBuilderStep(
+        3 -> MonkeyBuilder(
             name, mood, fur, haircut, head, eyes, mouth,
             { mood = it }, { fur = it }, { haircut = it }, { head = it }, { eyes = it }, { mouth = it },
             { step = 2 }, { step = 4 }, { step = 4 },

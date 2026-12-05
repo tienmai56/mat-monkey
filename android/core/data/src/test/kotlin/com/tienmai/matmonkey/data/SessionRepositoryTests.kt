@@ -200,4 +200,37 @@ class SessionRepositoryTests {
         }
     }
 
+    @Test fun acceptedCompletionAndHabitCommandsRemainVisibleUntilRefresh() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val session = jsonObject("id" to "session", "organizer" to "me", "status" to "planned", "title" to "Rounds", "starts_at" to "2026-12-03T18:00:00Z")
+            val participant = jsonObject("session_id" to "session", "user_id" to "me", "rsvp" to "going", "attended" to false)
+            val log = jsonObject("id" to "log", "user_id" to "me", "logged_on" to "2026-12-03")
+            val base = SocialSnapshot(
+                sessions = listOf(session), participants = listOf(participant), quick_logs = listOf(log),
+                private_reflections_available = true, bad_habit_removal_available = true,
+                bad_habits = emptyList(), private_reflections = emptyList(), bad_habit_check_ins = emptyList(),
+                quick_log_habit_check_ins = emptyList(),
+            )
+            val repo = SessionRepository(BackendClient(BackendConfiguration(server.url("/").toString(), "public"), MemoryCredentialStore(credential())), Dao(), Links())
+            server.enqueue(response(base)); repo.restore()
+
+            repo.confirmTrainingDone("session", "me")
+            assertEquals("completed", repo.snapshot.value!!.session("session")!!.text("status"))
+            assertTrue(repo.snapshot.value!!.participants.single().flag("attended"))
+
+            val habit = jsonObject("id" to "habit", "title" to "Looking away", "created_at" to "2026-12-03T18:01:00Z")
+            repo.confirmBadHabit(habit)
+            repo.confirmPrivateReflection("session", "reflection", "", mapOf("habit" to "did_again"), emptyList())
+            repo.confirmQuickLogHabits("log", log, jsonObject("habit" to "caught_myself"))
+            assertEquals(BadHabitOutcome.Repeated, repo.snapshot.value!!.reflection("session")!!.checkIns.single().outcome)
+            assertEquals(BadHabitOutcome.Corrected, repo.snapshot.value!!.quickLogHabitOutcomes("log")["habit"])
+
+            repo.confirmDeletedBadHabit("habit")
+            assertTrue(repo.snapshot.value!!.badHabits().isEmpty())
+            assertNull(repo.snapshot.value!!.reflection("session"))
+            assertTrue(repo.snapshot.value!!.quickLogHabitOutcomes("log").isEmpty())
+        }
+    }
+
 }

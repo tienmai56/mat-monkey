@@ -189,6 +189,49 @@ class BackendClientTests {
         val request = server.takeRequest()
         assertEquals("/auth/v1/user", request.path); assertEquals("Bearer valid", request.getHeader("Authorization"))
     }
+    @Test fun discoveryRetryDoesNotReuseAnAlreadyConsumedPhoneCode() = runBlocking {
+        val api = client(MemoryCredentialStore(credential()))
+        server.enqueue(response("""{"id":"me"}"""))
+        server.enqueue(response("{}")) // SMS accepted, then discovery fails.
+        server.enqueue(response("""{"message":"Temporary error"}""", 503))
+        assertTrue(runCatching { api.confirmPhoneDiscovery("+14155552671", "123456", "me") }.isFailure)
+        assertEquals("/auth/v1/user", server.takeRequest().path)
+        assertEquals("/auth/v1/verify", server.takeRequest().path)
+        assertEquals("/rest/v1/rpc/set_contact_discovery", server.takeRequest().path)
+
+        server.enqueue(response("""{"id":"me","phone":"+14155552671","phone_confirmed_at":"2026-12-01T00:00:00Z"}"""))
+        server.enqueue(response("""{"phone_confirmed":true,"discoverable":true}"""))
+        assertTrue(api.confirmPhoneDiscovery("+14155552671", "123456", "me").flag("discoverable"))
+        assertEquals("/auth/v1/user", server.takeRequest().path)
+        assertEquals("/rest/v1/rpc/set_contact_discovery", server.takeRequest().path)
+        assertEquals(5, server.requestCount)
+    }
+
+    @Test fun discoveryCannotCompleteForAnOldAccountOrAnUnenabledResponse() = runBlocking {
+        val api = client(MemoryCredentialStore(credential()))
+        assertTrue(runCatching { api.confirmPhoneDiscovery("+14155552671", "123456", "other") }.exceptionOrNull() is CloudError)
+        assertEquals(0, server.requestCount)
+        server.enqueue(response("""{"id":"me","phone":"+14155552671","phone_confirmed_at":"2026-12-01T00:00:00Z"}"""))
+        server.enqueue(response("""{"phone_confirmed":true,"discoverable":false}"""))
+        assertTrue(runCatching { api.confirmPhoneDiscovery("+14155552671", "123456", "me") }.isFailure)
+    }
+
+    @Test fun signingOutDuringPhoneLookupCannotEnableDiscovery() = runBlocking {
+        val api = client(MemoryCredentialStore(credential()))
+        server.enqueue(response("""{"id":"me","phone":"+14155552671","phone_confirmed_at":"2026-12-01T00:00:00Z"}""").setBodyDelay(200, TimeUnit.MILLISECONDS))
+        server.enqueue(response("{}"))
+        val pending = async(Dispatchers.Default) { runCatching { api.confirmPhoneDiscovery("+14155552671", "123456", "me") } }
+        withContext(Dispatchers.IO) { server.takeRequest() }
+        api.signOut()
+        assertTrue(pending.await().isFailure)
+        assertEquals("/auth/v1/logout", server.takeRequest().path)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun authUserDecodesAccountCreationTime() {
+        assertEquals(Instant.parse("2026-12-01T08:00:00Z"), CloudUser("me", created_at = "2026-12-01T08:00:00Z").createdAt)
+        assertNull(CloudUser("me", created_at = "not-a-date").createdAt)
+    }
     @Test fun rhythmQueryUsesAcceptedParticipationAndStablePagination() {
         val path = BackendClient.rhythmPath("me", Instant.parse("2026-08-01T00:00:00Z"), Instant.parse("2026-11-08T00:00:00Z"), 200)
         val url = ("https://local/" + path).toHttpUrl()

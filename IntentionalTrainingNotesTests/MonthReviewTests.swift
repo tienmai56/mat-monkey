@@ -59,6 +59,27 @@ final class MonthReviewTests: XCTestCase {
         XCTAssertEqual(period.ordinal, 2026 * 12 + 12)
     }
 
+    func testReviewIsUnavailableWhenTheMemberJoinedInTheNewMonth() {
+        let period = MonthReviewPeriod.month(containing: date(12, 15), calendar: calendar)
+        let boundary = calendar.date(from: DateComponents(year: 2027, month: 1, day: 1))!
+        XCTAssertTrue(period.isAvailable(toMemberWhoJoined: boundary.addingTimeInterval(-1)))
+        XCTAssertFalse(period.isAvailable(toMemberWhoJoined: boundary))
+        XCTAssertFalse(period.isAvailable(toMemberWhoJoined: boundary.addingTimeInterval(86_400)))
+    }
+
+    @MainActor func testLiveActivityHidesTheReviewForANewMember() {
+        let appCalendar = TrainingCalendar.calendar
+        let now = appCalendar.date(from: DateComponents(year: 2026, month: 11, day: 1, hour: 9))!
+        let boundary = appCalendar.dateInterval(of: .month, for: now)!.start
+        let model = AppModel(live: true)
+        model.isSignedIn = true
+        model.me = me
+        model.accountCreatedAt = boundary
+        XCTAssertNil(model.monthReviewPeriod(at: now))
+        model.accountCreatedAt = boundary.addingTimeInterval(-1)
+        XCTAssertEqual(model.monthReviewPeriod(at: now)?.key, "2026-10")
+    }
+
     // MARK: Counts
 
     func testCountsSessionsYouCreatedOrJoinedInThatMonthOnly() {
@@ -169,7 +190,7 @@ final class MonthReviewTests: XCTestCase {
         XCTAssertEqual(MonthReviewQuotes.action(for: .days, review: empty), .logToday)
         XCTAssertNil(MonthReviewQuotes.action(for: .technique, review: empty))
         XCTAssertEqual(MonthReviewQuotes.lines(for: .technique, review: empty), [
-            "I know you landed something. In Activity, log the day and tap Log techniques. Let me brag."
+            "No techniques on the record this month. Your training days still count."
         ])
         XCTAssertEqual(MonthReviewQuotes.action(for: .photos, review: empty), .planTraining)
         XCTAssertEqual(MonthReviewQuotes.action(for: .topic, review: empty), .addGoal)

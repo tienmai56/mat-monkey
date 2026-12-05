@@ -17,6 +17,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +44,7 @@ import com.tienmai.matmonkey.model.gallery
 import com.tienmai.matmonkey.model.id
 import com.tienmai.matmonkey.model.number
 import com.tienmai.matmonkey.model.profileHistory
+import com.tienmai.matmonkey.model.quickLogHabitsAvailable
 import com.tienmai.matmonkey.model.text
 import com.tienmai.matmonkey.model.trainedDays
 import java.time.LocalDate
@@ -55,10 +60,14 @@ fun StatsScreen(
     section: Int,
     onSection: (Int) -> Unit,
 ) {
+    var accountOpen by rememberSaveable(owner) { mutableStateOf(false) }
+    if (accountOpen) AccountSheet(model, snapshot, owner, dismiss = { accountOpen = false },
+        editMonkey = { nav.navigate(EditMonkey()) }, review = { nav.navigate(OpenMatReview) },
+        blocked = { nav.navigate(BlockedPeople) })
     ScreenContent(
         title = "Stats",
         action = {
-            HeaderIconButton("settings", "Settings", filled = true) { nav.navigate(Settings) }
+            HeaderIconButton("settings", "Settings", filled = true) { accountOpen = true }
         },
         horizontalPadding = 0.dp,
         showMark = false,
@@ -66,7 +75,7 @@ fun StatsScreen(
         StatsProfileHeader(
             snapshot = snapshot,
             owner = owner,
-            onEditMonkey = { nav.navigate(EditMonkey) },
+            onEditMonkey = { nav.navigate(EditMonkey()) },
             onFriends = { nav.navigate(Friends) },
         )
         MMSectionTabs(
@@ -79,8 +88,12 @@ fun StatsScreen(
             onSelect = onSection,
         )
         when (section) {
-            1 -> Column(Modifier.padding(horizontal = MMSpacing.gutterScreen)) {
-                ProfileActivityCalendar(snapshot, owner) { nav.navigate(PostDetail(it)) }
+            1 -> Column(Modifier.padding(horizontal = MMSpacing.gutterScreen).padding(top = 2.dp)) {
+                ProfileActivityCalendar(snapshot, owner,
+                    showTitle = false,
+                    openQuickLog = { if (snapshot.quickLogHabitsAvailable) model.habitLog.value = it },
+                    openSession = { nav.navigate(TrainingDetail(it)) },
+                ) { nav.navigate(PostDetail(it)) }
             }
             2 -> StatsGallery(model, snapshot, owner) { nav.navigate(PostDetail(it)) }
             else -> Column(
@@ -88,7 +101,7 @@ fun StatsScreen(
                 verticalArrangement = Arrangement.spacedBy(MMSpacing.space8),
             ) {
                 ProfileRhythm(snapshot, owner)
-                TechniqueStats(model, snapshot)
+                BadHabitStatsSection(model, snapshot, owner) { nav.navigate(BadHabitDetail(it)) }
             }
         }
     }
@@ -169,10 +182,11 @@ internal fun StatsProfileHeader(
 }
 
 @Composable
-private fun StatsGallery(
+internal fun StatsGallery(
     model: MatMonkeyViewModel,
     snapshot: SocialSnapshot,
     owner: String,
+    emptyText: String = "Photos from your sessions collect here. Add one when you finish a session.",
     open: (String) -> Unit,
 ) {
     val formatter = DateTimeFormatter.ofPattern("MMMM yyyy")
@@ -182,7 +196,7 @@ private fun StatsGallery(
     Column(Modifier.fillMaxWidth()) {
         if (photos.isEmpty()) {
             Text(
-                "Photos from your sessions collect here. Add one when you finish a session.",
+                emptyText,
                 Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MMColor.textSecondary,

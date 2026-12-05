@@ -22,8 +22,15 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
-@Serializable data class CloudUser(val id: String, val email: String? = null, val phone: String? = null, val phone_confirmed_at: String? = null) {
+@Serializable data class CloudUser(
+    val id: String,
+    val email: String? = null,
+    val phone: String? = null,
+    val phone_confirmed_at: String? = null,
+    val created_at: String? = null,
+) {
     val confirmedPhone: String? get() = phone?.filter(Char::isDigit)?.takeIf { !phone_confirmed_at.isNullOrBlank() && it.isNotEmpty() }?.let { "+$it" }
+    val createdAt: Instant? get() = created_at?.let { runCatching { Instant.parse(it) }.getOrNull() }
 }
 @Serializable data class CloudCredential(val access_token: String, val refresh_token: String, val user: CloudUser, val expires_at: Double? = null) {
     val accountEmail: String? get() = user.email ?: runCatching {
@@ -63,6 +70,7 @@ class BackendClient(
     private val generation = AtomicLong()
     val identity: String? get() = credential?.user?.id
     val accountEmail: String? get() = credential?.accountEmail
+    val accountCreatedAt: Instant? get() = credential?.user?.createdAt
     suspend fun confirmedPhone(): String? = wireJson.decodeFromString<CloudUser>(request("auth/v1/user").decodeToString()).confirmedPhone
     suspend fun sendPhoneCode(phone: String) { request("auth/v1/user", jsonObject("phone" to phone), method = "PUT") }
     suspend fun confirmPhoneCode(phone: String, code: String) {
@@ -75,6 +83,21 @@ class BackendClient(
             store.save(fresh); credential = fresh
         }
     }
+    /** Resume after an accepted SMS even when enabling discovery failed or the UI was recreated. */
+    suspend fun confirmPhoneDiscovery(phone: String, code: String, expectedOwner: String): JsonObject {
+        val epoch = generation.get()
+        fun requireOwner() {
+            if (identity != expectedOwner || generation.get() != epoch) throw CloudError.expired()
+        }
+        requireOwner()
+        val confirmed = confirmedPhone()
+        requireOwner()
+        if (confirmed != phone) { confirmPhoneCode(phone, code); requireOwner() }
+        val status = rpc("set_contact_discovery", jsonObject("enabled" to true), expectedOwner).jsonObject
+        requireOwner()
+        if (!status.flag("discoverable")) throw CloudError("Your number is confirmed, but finding you by it didn't switch on. Try again.")
+        return status
+    }
     suspend fun requireGoogleSignIn() {
         val settings = request("auth/v1/settings", authenticated = false).objectValue()
         if ((settings["external"] as? JsonObject)?.flag("google") != true) throw CloudError("Google sign-in is currently unavailable. Please try again later.")
@@ -84,11 +107,12 @@ class BackendClient(
         val data = request("auth/v1/token?grant_type=id_token", jsonObject("provider" to "google", "id_token" to idToken, "nonce" to nonce), authenticated = false)
         val candidate = wireJson.decodeFromString<CloudCredential>(data.decodeToString())
         // Verify with Auth before persisting or exposing this account to repositories.
-        val verified = raw("auth/v1/user", null, candidate.access_token).checked().objectValue()
-        if (verified.text("id") != candidate.user.id) throw CloudError("Identity verification failed.")
+        val verified = wireJson.decodeFromString<CloudUser>(raw("auth/v1/user", null, candidate.access_token).checked().decodeToString())
+        if (verified.id != candidate.user.id) throw CloudError("Identity verification failed.")
         refreshLock.withLock {
             if (generation.get() != epoch) throw CloudError("Sign-in changed. Please try again.")
-            store.save(candidate); credential = candidate
+            val accepted = candidate.copy(user = verified)
+            store.save(accepted); credential = accepted
         }
     }
     suspend fun snapshot(): SocialSnapshot {

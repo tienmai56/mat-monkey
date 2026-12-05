@@ -14,6 +14,7 @@ import SwiftData
     /// doesn't read as "no profile yet".
     private(set) var snapshotOwner: String?
     var accountEmail: String?
+    var accountCreatedAt: Date?
     var error: String?
     var message: String?
     var busy = false
@@ -53,6 +54,7 @@ import SwiftData
         userID = await backend.identity()
         await ProductTelemetry.shared.identify(userID)
         accountEmail = await backend.accountEmail()
+        accountCreatedAt = await backend.accountCreatedAt()
         if let userID { restoreCache(userID) }
     }
     func refresh(force: Bool = false) async {
@@ -72,8 +74,10 @@ import SwiftData
         do {
             var latest = try await request.task.value
             let email = await backend.accountEmail()
+            let createdAt = await backend.accountCreatedAt()
             guard generation == epoch, refreshRequest?.id == request.id else { return }
             accountEmail = email
+            accountCreatedAt = createdAt
             reconcileLikes(in: &latest, readRevision: request.likeRevision)
             fullyLoadedPhotoComments = []
             snapshot = latest; snapshotOwner = userID; moreFeed = latest.posts.count == 30; persistCache()
@@ -160,7 +164,7 @@ import SwiftData
     }
 
     func loadMoreFeed() async {
-        guard !busy,let last = snapshot.posts.sorted(by:{$0.text("published_at") > $1.text("published_at")}).last else { return }
+        guard !busy,let last = snapshot.posts.sorted(by: SocialRow.newestPostFirst).last else { return }
         busy=true; defer {busy=false}
         let generation=epoch
         do {
@@ -198,6 +202,7 @@ import SwiftData
             await ProductTelemetry.shared.record("auth_succeeded", screen: "welcome", properties: ["auth_attempt_id": authAttempt.uuidString.lowercased(), "auth_provider": provider, "auth_mode": "interactive"])
             Task { await backend.flushTelemetry() }
             accountEmail = await backend.accountEmail()
+            accountCreatedAt = await backend.accountCreatedAt()
             resetLikes()
             refreshRequest?.task.cancel(); refreshRequest = nil
             snapshot = SocialSnapshot(); snapshotOwner = nil
@@ -270,6 +275,46 @@ import SwiftData
         for task in likeTasks.values { task.cancel() }
         likeTasks = [:]; localLikes = [:]; likeRevision = 0
     }
+    /// Make an acknowledged creation available to navigation without waiting for the much
+    /// larger snapshot and rhythm-history reads. A background refresh remains authoritative.
+    func applyConfirmedSession(_ session: SocialRow, participants: [SocialRow]) {
+        guard let owner = userID, session.text("organizer") == owner else { return }
+        // A read started before the command cannot be allowed to erase the confirmed row.
+        refreshRequest?.task.cancel()
+        refreshRequest = nil
+        snapshot.sessions.removeAll { $0.id == session.id }
+        snapshot.sessions.append(session)
+        snapshot.participants.removeAll { $0.text("session_id") == session.id }
+        snapshot.participants.append(contentsOf: participants)
+        if snapshot.rhythm_sessions != nil {
+            snapshot.rhythm_sessions?.removeAll { $0.id == session.id }
+            snapshot.rhythm_sessions?.append(RhythmSession(
+                id: session.id,
+                starts_at: session.text("starts_at"),
+                status: session.text("status"),
+                organizer: owner,
+                session_participants: participants.map {
+                    RhythmSession.Participation(user_id: $0.text("user_id"), rsvp: $0.text("rsvp"), attended: $0.flag("attended"))
+                }
+            ))
+        }
+    }
+    /// Publish an acknowledged habit without waiting for the full account snapshot
+    /// and rhythm-history reads. A background refresh still reconciles server metadata.
+    func applyConfirmedBadHabit(id: String, title: String, now: Date = Date()) {
+        guard userID != nil, !id.isEmpty, !title.isEmpty else { return }
+        // A read started before the command cannot erase the just-confirmed habit.
+        refreshRequest?.task.cancel()
+        refreshRequest = nil
+        var habits = snapshot.bad_habits ?? []
+        let createdAt = habits.first(where: { $0.id == id })?.text("created_at")
+            ?? ISO8601DateFormatter().string(from: now)
+        habits.removeAll { $0.id == id }
+        habits.append(SocialRow(values: [
+            "id": .string(id), "title": .string(title), "created_at": .string(createdAt)
+        ]))
+        snapshot.bad_habits = habits
+    }
     /// `busy` guards save controls and shows the spinner during the write itself;
     /// navigation stays available, and the follow-up refresh runs without disabling saves.
     /// `blocking: false` skips the save guard, for writes the UI has already applied optimistically.
@@ -284,6 +329,35 @@ import SwiftData
             result = try await backend.command(operation,payload:payload,key:key)
         } catch { if generation == epoch { fail(error) }; return nil }
         guard generation == epoch else { return nil }
+        if operation == "save_quick_log_habits", case .object(let log)? = result["log"],
+           let id = log["id"]?.string, case .object(let outcomes)? = result["outcomes"] {
+            // A newly tapped day may still exist only in the optimistic week card.
+            // Install the acknowledged log and marks together before closing the sheet.
+            refreshRequest?.task.cancel()
+            refreshRequest = nil
+            if let habit = payload["new_habit"] as? [String: String],
+               let habitID = habit["id"], let title = habit["title"] {
+                applyConfirmedBadHabit(id: habitID, title: title)
+            }
+            snapshot.quick_logs?.removeAll { $0.id == id }
+            snapshot.quick_logs?.append(SocialRow(values: log))
+            snapshot.quick_log_habit_check_ins?.removeAll { $0.text("quick_log_id") == id }
+            snapshot.quick_log_habit_check_ins?.append(contentsOf: outcomes.map { habit, outcome in
+                SocialRow(values: ["quick_log_id": .string(id), "habit_id": .string(habit), "outcome": outcome])
+            })
+            persistCache()
+        }
+        if operation == "delete_bad_habit", let id = payload["habit_id"] as? String {
+            let checks = snapshot.bad_habit_check_ins ?? []
+            let affected = Set(checks.filter { $0.text("habit_id") == id }.map { $0.text("session_id") })
+            let remaining = checks.filter { $0.text("habit_id") != id }
+            let emptied = affected.subtracting(remaining.map { $0.text("session_id") })
+            snapshot.bad_habits?.removeAll { $0.id == id }
+            snapshot.quick_log_habit_check_ins?.removeAll { $0.text("habit_id") == id }
+            snapshot.bad_habit_check_ins = remaining
+            snapshot.private_reflections?.removeAll { emptied.contains($0.text("session_id")) && $0.text("note").isEmpty }
+            persistCache()
+        }
         if operation == "delete_completed_session", let id = payload["session_id"] as? String {
             // Persist the removal even if the subsequent snapshot request fails.
             let posts = Set(snapshot.posts.filter { $0.text("session_id") == id }.map(\.id))
@@ -332,7 +406,7 @@ import SwiftData
     func logout() async {
         await beforeSignOut?()
         error = nil; message = nil
-        epoch = UUID(); let old = userID; userID = nil; accountEmail = nil; SocialPushCoordinator.pending = nil; snapshot = SocialSnapshot(); snapshotOwner = nil; pendingLink = nil
+        epoch = UUID(); let old = userID; userID = nil; accountEmail = nil; accountCreatedAt = nil; SocialPushCoordinator.pending = nil; snapshot = SocialSnapshot(); snapshotOwner = nil; pendingLink = nil
         resetLikes()
         refreshRequest?.task.cancel(); refreshRequest = nil
         if let cache, let old {

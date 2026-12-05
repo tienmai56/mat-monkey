@@ -13,6 +13,7 @@ struct MMScreen<Header: View, Content: View, Footer: View>: View {
     /// Leaves room under the content for the 86pt tab bar.
     var tabPadding = false
     var lazyContent = false
+    var onRefresh: (() async -> Void)? = nil
     @ViewBuilder var header: Header
     @ViewBuilder var content: Content
     @ViewBuilder var footer: Footer
@@ -20,12 +21,7 @@ struct MMScreen<Header: View, Content: View, Footer: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            ScrollView(showsIndicators: false) {
-                scrollingContent
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.bottom, tabPadding ? 104 : 0)
-            }
-            .scrollDismissesKeyboard(.interactively)
+            scrollView
             if Footer.self != EmptyView.self {
                 footer
                     .padding(.horizontal, 16)
@@ -45,6 +41,25 @@ struct MMScreen<Header: View, Content: View, Footer: View>: View {
         .toolbar(.hidden, for: .navigationBar)
     }
 
+    @ViewBuilder private var scrollView: some View {
+        if let onRefresh {
+            scrollBody
+                .scrollBounceBehavior(.always, axes: .vertical)
+                .refreshable { await onRefresh() }
+        } else {
+            scrollBody
+        }
+    }
+
+    private var scrollBody: some View {
+        ScrollView(showsIndicators: false) {
+            scrollingContent
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, tabPadding ? 104 : 0)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
     @ViewBuilder private var scrollingContent: some View {
         if lazyContent {
             LazyVStack(alignment: .leading, spacing: 0) { content }
@@ -55,9 +70,9 @@ struct MMScreen<Header: View, Content: View, Footer: View>: View {
 }
 
 extension MMScreen where Footer == EmptyView {
-    init(background: Color = MMColor.bgApp, tabPadding: Bool = false, lazyContent: Bool = false,
+    init(background: Color = MMColor.bgApp, tabPadding: Bool = false, lazyContent: Bool = false, onRefresh: (() async -> Void)? = nil,
          @ViewBuilder header: () -> Header, @ViewBuilder content: () -> Content) {
-        self.init(background: background, tabPadding: tabPadding, lazyContent: lazyContent, header: header, content: content, footer: { EmptyView() })
+        self.init(background: background, tabPadding: tabPadding, lazyContent: lazyContent, onRefresh: onRefresh, header: header, content: content, footer: { EmptyView() })
     }
 }
 

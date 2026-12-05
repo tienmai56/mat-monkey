@@ -35,27 +35,21 @@ import java.time.*
     val snapshot by model.snapshot.collectAsStateWithLifecycle()
     val owner by model.owner.collectAsStateWithLifecycle()
     val current = kind ?: return
-    key(current) {
-        ModalBottomSheet(onDismissRequest = { model.answerAnnouncement(current) }, containerColor = MMColor.bgApp) {
+    if (current !in setOf("phone", "widget", "stamps", "monkey")) return
+    key(current, owner) {
+        if (current == "phone") {
+            PhoneDiscoveryIntroduction(model, owner)
+        } else MMSheet(onDismissRequest = { model.answerAnnouncement(current) }) {
             if (current == "widget") {
                 WidgetIntroduction(onDone = { model.answerAnnouncement(current) })
             } else {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    if (current == "phone") {
-                        Text("Let your crew find you", style = MaterialTheme.typography.headlineMedium)
-                        Text("Confirm your private number once. Mat Monkey can then suggest you only to members who already have that number in their contacts.")
-                        ContactDiscoverySetting(model, prompt = true)
-                        MMButton("Maybe later", { model.answerAnnouncement(current) }, Modifier.fillMaxWidth(), primary = false)
-                    } else if (current == "stamps") {
+                    if (current == "stamps") {
                         StampIntroduction(snapshot?.person(owner.orEmpty())?.text("monkey").orEmpty(), { model.answerAnnouncement(current); model.showStatsActivity.value = true }, { model.answerAnnouncement(current) }, onboarding = model.isOnboardingIntroduction)
                     } else {
-                        Text(when (current) { "monkey" -> "Your monkey's waiting"; "extras" -> "Your monkey got new gear"; else -> "Log training in one tap" }, style = MaterialTheme.typography.headlineMedium)
-                        Text(when (current) {
-                            "monkey" -> "Give your training partners a little you. Pick a mood, a fur color, and a haircut."
-                            "extras" -> "Ear guards, shades, a mouthguard—try up to three extras, one per spot."
-                            else -> "Add Your rhythm to your home screen. Touch and hold a blank space, tap Widgets, and choose Mat Monkey. Tap Log training whenever you step off the mat. On devices with Lock Screen widgets, add Mat Monkey from the system Lock Screen widget picker; unlock to view private training."
-                        })
-                        MMButton(if (current == "monkey") "Build my monkey" else "Try on extras", {
+                        Text("Your monkey's waiting", style = MaterialTheme.typography.headlineMedium)
+                        Text("Give your training partners a little you. Pick a mood, a fur color, and a haircut.")
+                        MMButton("Build my monkey", {
                             model.answerAnnouncement(current)
                             editMonkey()
                         }, Modifier.fillMaxWidth())

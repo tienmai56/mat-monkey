@@ -2,6 +2,30 @@ import SwiftUI
 
 // MARK: - Activity: stamp calendar
 
+/// Shared stamp artwork for the week card and profile calendar.
+struct TrainingMonkeyStamp: View {
+    let monkey: MMMonkeyLook?
+    let day: Int
+    var onAccent = false
+    private static let tilts: [Double] = [-8, 5, -3, 9, -6, 3, -10, 7]
+
+    var body: some View {
+        Group {
+            if let monkey {
+                MMMonkey(look: monkey, size: 32)
+            } else {
+                Image(onAccent ? "SilverbackMono" : "SilverbackMark")
+                    .renderingMode(.original)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 27, height: 30)
+            }
+        }
+        .rotationEffect(.degrees(Self.tilts[day % Self.tilts.count]))
+        .accessibilityHidden(true)
+    }
+}
+
 /// A profile's Activity tab: one month at a time, every trained day stamped with the
 /// owner's monkey (the Silverback when they haven't built one). On your own profile the
 /// Silverback adds a cheeky line about the picked day or the month. Below sit the picked
@@ -22,7 +46,7 @@ struct TrainingStampCalendar: View {
     @State private var picked: Date?
     /// The month whose stamps have landed, so paging re-runs the stamp-in.
     @State private var stampedMonth: Date?
-    @State private var countingLog: QuickLog?
+    @State private var editingLog: QuickLog?
 
     private var calendar: Calendar { history.calendar }
 
@@ -71,7 +95,8 @@ struct TrainingStampCalendar: View {
                     ForEach(items) { item in
                         PastSessionTicket(item: item, owner: owner) {
                             if let logID = item.quickLogID {
-                                countingLog = mm.quickLogs.first { $0.id == logID }
+                                guard mm.quickLogHabitsAvailable else { return }
+                                editingLog = mm.quickLogs.first { $0.id == logID }
                             } else if let sessionID = item.unsharedSessionID {
                                 mm.go(.session(id: sessionID))
                             } else {
@@ -94,9 +119,8 @@ struct TrainingStampCalendar: View {
         }
         .onAppear { land(shown) }
         .onChange(of: shown) { _, newMonth in land(newMonth) }
-        .sheet(item: $countingLog) { log in
-            QuickLogSheet(date: history.items.first { $0.quickLogID == log.id }?.day ?? log.loggedAt,
-                          logID: log.id) { countingLog = nil }
+        .sheet(item: $editingLog) { log in
+            QuickLogHabitSheet(log: log, date: history.items.first { $0.quickLogID == log.id }?.day ?? log.loggedAt) { editingLog = nil }
         }
     }
 
@@ -171,7 +195,6 @@ struct TrainingStampCalendar: View {
 
     private func stampButton(day: Date, number: Int, count: Int, monkey: MMMonkeyLook?,
                              isSelected: Bool, landed: Bool) -> some View {
-        let tilt = Self.tilts[number % Self.tilts.count]
         let down = landed || reduceMotion
         return Button {
             withAnimation(MMMotion.easeOut(MMMotion.fast)) { picked = day }
@@ -182,8 +205,7 @@ struct TrainingStampCalendar: View {
                     .overlay {
                         if isSelected { Circle().strokeBorder(MMColor.ink900, lineWidth: 2) }
                     }
-                stamp(monkey)
-                    .rotationEffect(.degrees(tilt))
+                TrainingMonkeyStamp(monkey: monkey, day: number)
                     .scaleEffect(down ? 1 : 1.6)
                     .opacity(down ? 1 : 0)
             }
@@ -208,21 +230,6 @@ struct TrainingStampCalendar: View {
         .buttonStyle(MMPressStyle(scale: 0.94))
         .accessibilityLabel("Trained \(format(day, "EEEE, MMMM d")), \(count == 1 ? "1 session" : "\(count) sessions")")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    /// The owner's monkey exactly as they built it, or the Silverback when there is none.
-    @ViewBuilder
-    private func stamp(_ monkey: MMMonkeyLook?) -> some View {
-        if let monkey {
-            MMMonkey(look: monkey, size: 32)
-        } else {
-            Image("SilverbackMark")
-                .renderingMode(.original)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 27, height: 30)
-                .accessibilityHidden(true)
-        }
     }
 
     /// An unfilled, noninteractive placeholder; it never represents a completed session.
@@ -250,8 +257,6 @@ struct TrainingStampCalendar: View {
     }
 
     // MARK: Behavior
-
-    private static let tilts: [Double] = [-8, 5, -3, 9, -6, 3, -10, 7]
 
     private func page(_ shown: Date, by step: Int) {
         guard let next = calendar.date(byAdding: .month, value: step, to: shown) else { return }

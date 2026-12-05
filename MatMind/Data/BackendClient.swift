@@ -47,11 +47,19 @@ struct CloudUser: Codable, Equatable, Sendable {
     var email: String? = nil
     var phone: String? = nil
     var phone_confirmed_at: String? = nil
+    var created_at: String? = nil
 
     var confirmedE164Phone: String? {
         guard phone_confirmed_at != nil, let phone else { return nil }
         let digits = phone.filter(\.isNumber)
         return digits.isEmpty ? nil : "+" + digits
+    }
+
+    var createdAt: Date? {
+        guard let created_at else { return nil }
+        let precise = ISO8601DateFormatter()
+        precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return precise.date(from: created_at) ?? ISO8601DateFormatter().date(from: created_at)
     }
 }
 struct SocialRow: Codable, Identifiable, Equatable {
@@ -61,6 +69,12 @@ struct SocialRow: Codable, Identifiable, Equatable {
     init(from decoder: Decoder) throws { values = try decoder.singleValueContainer().decode([String: ArchiveValue].self) }
     func encode(to encoder: Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(values) }
     func text(_ key: String) -> String { values[key]?.string ?? "" }
+    /// Match feed_page's (published_at, id) descending cursor, including ties.
+    static func newestPostFirst(_ first: SocialRow, _ second: SocialRow) -> Bool {
+        let a = first.date("published_at") ?? .distantPast
+        let b = second.date("published_at") ?? .distantPast
+        return a == b ? first.id > second.id : a > b
+    }
     func flag(_ key: String) -> Bool { values[key] == .bool(true) }
     func number(_ key: String) -> Int { if case .number(let n) = values[key] { return Int(n) }; return 0 }
     func date(_ key: String) -> Date? {
@@ -85,6 +99,13 @@ struct SocialSnapshot: Codable, Equatable {
     var photo_comments: [SocialRow]? = nil
     /// Notes left when declining, scoped by the server: organizers get their guests', guests their own.
     var decline_notes: [SocialRow]? = nil
+    /// Owner-only post-training reflections. Optional so pre-migration caches decode.
+    var private_reflections_available: Bool? = nil
+    var bad_habit_removal_available: Bool? = nil
+    var bad_habits: [SocialRow]? = nil
+    var private_reflections: [SocialRow]? = nil
+    var bad_habit_check_ins: [SocialRow]? = nil
+    var quick_log_habit_check_ins: [SocialRow]? = nil
     var quick_logs: [SocialRow]? = nil
     /// Optional rollout fields. A present `available` flag with nil techniques means
     /// this account has not migrated its device cache to the server yet.
@@ -203,6 +224,8 @@ actor BackendClient {
     }
     func identity() -> String? { credential?.user.id }
     func accountEmail() -> String? { credential?.accountEmail }
+    /// Auth creation time gates month review eligibility.
+    func accountCreatedAt() -> Date? { credential?.user.createdAt }
     func requireGoogleSignIn() async throws {
         let data = try await request(path: "auth/v1/settings", body: nil, authenticated: false)
         try JSONDecoder().decode(CloudAuthSettings.self, from: data).requireGoogle()
@@ -228,7 +251,10 @@ actor BackendClient {
             let verified = try await request(path:"auth/v1/user", body:nil)
             let user = try JSONDecoder().decode(CloudUser.self, from: verified)
             guard user.id == candidate.user.id else { throw CloudError(message:"Identity verification failed.") }
-            if let credential { try saveCredential(JSONEncoder().encode(credential)) }
+            var accepted = candidate
+            accepted.user = user
+            credential = accepted
+            try saveCredential(JSONEncoder().encode(accepted))
         } catch { credential = nil; throw error }
     }
     func signOut() async {
@@ -631,6 +657,8 @@ actor BackendClient {
 /// Enable HTTPS generation only after the host's association file and fallback
 /// routes are deployed and verified. Existing custom-scheme links still work.
 enum InvitationLinks {
+    private static let matMonkeyRoutes: Set<String> = ["goal", "session"]
+
     struct Destination: Equatable {
         let kind: String
         let token: String
@@ -655,8 +683,9 @@ enum InvitationLinks {
                     (productionHosts.contains(configuredHost) && productionHosts.contains(incomingHost)) else { return nil }
             kind = parts[0]; token = parts[1]
             guard url.path == "/\(kind)/\(token)" else { return nil }
-        case "matmind":
+        case "matmind", "matmonkey":
             guard parts.count == 1, let route = components.host else { return nil }
+            guard components.scheme?.lowercased() != "matmonkey" || matMonkeyRoutes.contains(route) else { return nil }
             kind = route; token = parts[0]
             guard url.path == "/\(token)" else { return nil }
         default: return nil
@@ -673,7 +702,7 @@ enum InvitationLinks {
             components.host = host
             components.path = "/" + kind + "/" + token
         } else {
-            components.scheme = "matmind"
+            components.scheme = matMonkeyRoutes.contains(kind) ? "matmonkey" : "matmind"
             components.host = kind
             components.path = "/" + token
         }

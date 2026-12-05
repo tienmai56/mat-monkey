@@ -6,6 +6,41 @@ import java.time.*
 import kotlinx.serialization.json.*
 
 class RecentParityTests {
+    @Test fun editingSessionFocusPreservesVersionNoteAndExistingGoalLinksAcrossRetry() {
+        val linked = TrainingFocus(title = "Guard", goalID = "local-goal", children = listOf(TrainingFocus(title = "Frames")), isCompleted = true)
+        val row = jsonObject("id" to "s", "version" to 4, "note" to SessionNoteCodec.encode("Bring a gi", listOf(linked)))
+        val original = SessionFocusDraft.from(row)
+        val draft = original.copy(items = original.items + TrainingFocus(title = "  Footwork ") + TrainingFocus())
+        val restored = wireJson.decodeFromString<SessionFocusDraft>(wireJson.encodeToString(SessionFocusDraft.serializer(), draft))
+        val payload = restored.payload("s")
+        assertEquals(draft.intent, restored.intent)
+        assertEquals(setOf("session_id", "version", "note"), payload.keys)
+        assertEquals(4, payload.number("version"))
+        val content = SessionNoteCodec.decode(payload.text("note"))
+        assertEquals("Bring a gi", content.note)
+        assertEquals(listOf(linked, draft.items[1].copy(title = "Footwork")), content.focus)
+        assertEquals("Bring a gi", draft.copy(items = emptyList()).payload("s").text("note"))
+        assertTrue(runCatching { draft.copy(items = listOf(TrainingFocus(children = listOf(linked)))).payload("s") }.isFailure)
+    }
+
+    @Test fun calendarExportsOnlyMyFutureUnattendedPlans() {
+        val now = Instant.parse("2026-12-02T12:00:00Z")
+        fun session(id: String, host: String, delta: Long) = jsonObject("id" to id, "organizer" to host,
+            "title" to "Open mat", "venue" to "Academy", "starts_at" to now.plusSeconds(delta).toString(), "status" to "planned")
+        fun participant(id: String, rsvp: String, attended: Boolean = false) =
+            jsonObject("session_id" to id, "user_id" to "me", "rsvp" to rsvp, "attended" to attended)
+        val plan = session("joined", "host", 100)
+        val data = SocialSnapshot(sessions = listOf(plan, session("invited", "host", 200), session("done", "me", 300),
+            session("elapsed", "me", -60), session("solo", "me", 400)), activity_sessions = listOf(plan),
+            profiles = listOf(jsonObject("id" to "host", "name" to "Alex Lee")),
+            participants = listOf(participant("joined", "going"), participant("invited", "invited"), participant("done", "going", true)))
+        val events = data.accountCalendarEvents("me", now)
+        assertEquals(listOf("joined", "solo"), events.map { it.session })
+        assertEquals("BJJ · Open mat", events.first().title)
+        assertEquals("Academy", events.first().venue)
+        assertTrue(events.first().notes.contains("Training with Alex"))
+        assertTrue(events.last().notes.contains("Solo training"))
+    }
     @Test fun repeatedUndoWalksBackwardAndExpiresFromLastAddition() {
         val undo = QuickLogUndoWindow()
         undo.added("a", 0); undo.added("b", 2000)
@@ -144,8 +179,15 @@ class RecentParityTests {
     @Test fun openMatSubmissionValidatesCityAmenitiesAndUnicodeNotes() {
         val draft = OpenMatDraft(venue = " Academy ", city = " SF ", amenities = setOf("parking"), note = "😀".repeat(1000))
         assertNull(draft.problem()); assertEquals("Academy", draft.payload().text("title"))
-        assertNotNull(draft.copy(city = "").problem()); assertNotNull(draft.copy(amenities = setOf("sauna")).problem())
+        assertEquals("Add the gym.", OpenMatDraft().problem())
+        assertEquals("Pick your gym from the suggestions so we can put it on the map.", draft.copy(city = "").problem())
+        assertNotNull(draft.copy(amenities = setOf("sauna")).problem())
         assertNotNull(draft.copy(note = "😀".repeat(1001)).problem())
+    }
+    @Test fun newOpenMatStartsOnTheNextSaturdayLikeIOS() {
+        assertEquals("2026-11-14", nextOpenMatSaturday(LocalDate.of(2026, 11, 10)))
+        assertEquals("2026-11-14", nextOpenMatSaturday(LocalDate.of(2026, 11, 14)))
+        assertEquals(6, LocalDate.parse(nextOpenMatSaturday(LocalDate.of(2026, 11, 15))).dayOfWeek.value)
     }
     @Test fun editOpenMatPreservesIdentityTimezoneAndOneOffDate() {
         val row = jsonObject("id" to "m", "venue" to "Academy", "city" to "SF", "weekday" to 2, "starts_minute" to 660,

@@ -1,6 +1,5 @@
 import SwiftUI
 import PhotosUI
-import UserNotifications
 
 /// Tab 4: me, my belt and friends, then three sections: Progress (stats),
 /// Activity (past sessions) and Gallery (photos from every session).
@@ -19,11 +18,6 @@ struct ProfileScreen: View {
     @State private var section: ProfileSection = .progress
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var savingPhoto = false
-    @State private var pushStatus: UNAuthorizationStatus?
-    @State private var pushNote: (text: String, ok: Bool)?
-    @State private var enablingPush = false
-    @Environment(\.scenePhase) private var phase
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let me = mm.me
@@ -148,7 +142,6 @@ struct ProfileScreen: View {
                     CalendarSyncSection()
                         .padding(.top, 4)
                     MMSettingsAction("Export local sessions", icon: "download") { showExport = true }
-                    notificationsRow
                 }
                 if mm.isLive {
                     MMSettingsAction("Delete account", icon: "trash-2") { deleteAccount = true }
@@ -189,58 +182,6 @@ struct ProfileScreen: View {
             mm.updateMe(name: name.isEmpty ? mm.me.name : name, email: email,
                         belt: BeltRank(rawValue: belt) ?? mm.me.belt, stripes: Int(stripes) ?? mm.me.stripes)
         }
-    }
-
-    /// Account sheet: push permission. Results show here because the app's alert and toasts
-    /// sit under this sheet, and iOS never re-asks once someone has declined.
-    private var notificationsRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if pushStatus == .denied {
-                MMSettingsAction("Turn on in Settings", icon: "bell") {
-                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
-                }
-                Text("Notifications are off for Mat Monkey, so you could miss an invite to train.")
-                    .mmFont(.body, 13).foregroundStyle(MMColor.textTertiary)
-            } else {
-                MMSettingsAction(enablingPush ? "Enabling…" : "Enable notifications", icon: "bell") {
-                    Task { await enablePush() }
-                }
-                .disabled(enablingPush)
-            }
-            if let pushNote {
-                HStack(spacing: 6) {
-                    MMIcon(pushNote.ok ? "circle-check" : "circle-alert", size: 14,
-                           color: pushNote.ok ? MMColor.mint700 : MMColor.coral700)
-                    Text(pushNote.text).mmFont(.body, 13)
-                        .foregroundStyle(pushNote.ok ? MMColor.mint700 : MMColor.coral700)
-                }
-            }
-        }
-        .task { pushNote = nil; await refreshPushStatus() }
-        .onChange(of: phase) { _, phase in
-            // Back from iOS Settings: register right away if they switched notifications on.
-            guard phase == .active else { return }
-            Task {
-                let wasDenied = pushStatus == .denied
-                await refreshPushStatus()
-                if wasDenied, pushStatus != .denied, pushStatus != .notDetermined { await enablePush() }
-            }
-        }
-    }
-
-    private func refreshPushStatus() async {
-        pushStatus = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-    }
-
-    private func enablePush() async {
-        guard !enablingPush, let runtime = mm.runtime else { return }
-        enablingPush = true
-        defer { enablingPush = false }
-        let failure = await runtime.enableNotifications()
-        await refreshPushStatus()
-        if pushStatus == .denied { pushNote = nil }
-        else if let failure { pushNote = (failure, false) }
-        else { pushNote = ("Notifications are on. We'll ping you when friends invite you to train.", true) }
     }
 
     /// Account sheet: tap the avatar (or the link beside it) to pick a new profile photo.
@@ -553,11 +494,7 @@ extension AppModel {
                                      occurredAt: day, sessionID: session.id)
             return ProfileHistory.Item(post: ticket, day: day, unsharedSessionID: post == nil ? session.id : nil)
         }
-        let formatter = DateFormatter()
-        formatter.calendar = TrainingCalendar.calendar
-        formatter.timeZone = TrainingCalendar.calendar.timeZone
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
+        let formatter = TrainingCalendar.dayFormatter(calendar: TrainingCalendar.calendar)
         for log in (owner == "me" ? quickLogs : []) {
             guard let day = formatter.date(from: log.loggedOn) else { continue }
             let ticket = Post(id: "quick-log-\(log.id)", organizer: "me", title: "Quick training log",
@@ -591,7 +528,106 @@ private struct ProfileProgressSection: View {
                     .padding(.horizontal, MMSpace.s6)
                     .padding(.top, MMSpace.s6)
             }
-            TechniqueStatsSection()
+            PatternStatsSection()
+        }
+    }
+}
+
+private struct PatternStatsSection: View {
+    @Environment(AppModel.self) private var mm
+
+    @State private var addingHabit = false
+    @State private var title = ""
+    @State private var saving = false
+    @State private var saveError: String?
+
+    private var name: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var tooLong: Bool { name.unicodeScalars.count > 80 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: MMSpace.s5) {
+            Text("Bad habits")
+                .mmFont(.display, 18)
+                .foregroundStyle(MMColor.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            if mm.badHabits.isEmpty && !addingHabit {
+                HStack(spacing: MMSpace.s5) {
+                    PeekABooCardArtwork(techniques: true)
+                        .scaleEffect(0.4)
+                        .frame(width: 112, height: 66)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: MMSpace.s2) {
+                        Text("Track bad habits and observe your progress over time")
+                            .mmFont(.body, 15)
+                            .foregroundStyle(MMColor.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        addButton
+                    }
+                }
+            } else if !mm.badHabits.isEmpty {
+                MMFlowLayout(spacing: MMSpace.s6, lineSpacing: MMSpace.s3) {
+                    ForEach(BadHabitOutcome.allCases, id: \.self) { outcome in
+                        HStack(spacing: MMSpace.s3) {
+                            outcome.mark(Circle()).frame(width: 7, height: 7)
+                            Text(outcome.title)
+                                .mmFont(.body, 12, .medium, lineHeight: 1)
+                                .foregroundStyle(MMColor.textTertiary)
+                        }
+                    }
+                }
+                VStack(spacing: 10) {
+                    ForEach(mm.badHabits) { habit in
+                        PatternProgressCard(habit: habit) {
+                            mm.go(.badHabit(id: habit.id))
+                        }
+                    }
+                }
+            }
+            if addingHabit {
+                HStack(alignment: .top, spacing: MMSpace.s3) {
+                    MMTextField(placeholder: "Habit you want to fix", text: $title,
+                                error: tooLong ? "Use 80 characters or fewer." : saveError,
+                                autoFocus: true, onSubmit: submit)
+                    if name.isEmpty {
+                        MMButton("Cancel", variant: .ghost, action: closeEditor)
+                    } else {
+                        MMButton(saving ? "Adding…" : "Add", action: submit)
+                            .disabled(tooLong || mm.busy)
+                    }
+                }
+                .disabled(saving)
+                .onChange(of: title) { _, _ in saveError = nil }
+            } else if !mm.badHabits.isEmpty {
+                addButton
+            }
+        }
+        .padding(.horizontal, MMSpace.s6)
+        .padding(.top, MMSpace.s6)
+    }
+
+    private var addButton: some View {
+        MMButton("Add a bad habit", variant: .ghost, size: .sm, iconLeft: "plus") {
+            addingHabit = true
+        }
+    }
+
+    private func closeEditor() {
+        title = ""
+        saveError = nil
+        addingHabit = false
+    }
+
+    private func submit() {
+        guard !saving, !mm.busy, !name.isEmpty, !tooLong else { return }
+        saving = true
+        let habitName = name
+        Task { @MainActor in
+            defer { saving = false }
+            if await mm.addBadHabit(habitName) {
+                closeEditor()
+            } else {
+                saveError = "Couldn’t add this habit. Try again."
+            }
         }
     }
 }
@@ -712,7 +748,7 @@ struct PastSessionTicket: View {
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
-        .accessibilityAction(named: Text("Open memory"), onTap)
+        .accessibilityAction(named: Text(item.quickLogID != nil ? "Track bad habits" : "Open memory"), onTap)
         .accessibilityElement(children: .contain)
     }
 }

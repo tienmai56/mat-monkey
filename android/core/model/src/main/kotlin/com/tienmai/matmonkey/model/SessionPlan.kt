@@ -16,6 +16,11 @@ import java.util.UUID
     val frozenStarts: Map<String, String> = emptyMap(), val frozenZone: String? = null, val editPayload: kotlinx.serialization.json.JsonObject? = null,
 ) {
     val submittedTitle get() = title.trim().ifBlank { "Jiu-Jitsu training" }
+    /** Legacy edit drafts may contain extra times. Editing now changes only the original. */
+    fun singleSessionEdit(): PlanDraft = copy(
+        additional = emptyList(),
+        frozenStarts = frozenStarts.filterKeys { it in dates.ifEmpty { setOf(date) } },
+    )
     /**
      * Rebase an unfinished creation draft when the civil day changed while it was
      * saved or open. Editing/locked retries keep their original dates; a new plan

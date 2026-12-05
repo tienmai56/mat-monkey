@@ -13,15 +13,18 @@ eight-card story that ends in a shareable image. Design details live in
    session goals. Nothing new is written to the database.
 2. **The entry shows by the calendar.** `MonthReviewPeriod.current` returns last
    month's review from 00:00 on the 1st until 00:00 on the 3rd, in the device's
-   timezone. No flag is stored, so the card is always there on those two days
-   and always gone after.
+   timezone. The authenticated account creation time must be before that local
+   month boundary, so someone who joins during the new month never sees the
+   previous month's card or opens it from a push. No flag is stored, so an
+   eligible card is always there on those two days and always gone after.
 3. **The push is queued by the server.** `public.queue_month_reviews()` runs
    every five minutes (pg_cron job `month-reviews`). For members whose local
    time (`account_settings.timezone`) is between 10:00 and 11:00 AM on the 1st
    and who have a device token, it inserts a `month_review` notification and
-   queues it in the outbox. The dedupe key (member + reviewed month) makes
-   reruns no-ops. The existing `notification-worker` delivers it unchanged.
-   RLS hides these rows from the in-app Notifications list.
+   queues it in the outbox. Accounts created during that new local month are
+   excluded. The dedupe key (member + reviewed month) makes reruns no-ops. The
+   existing `notification-worker` delivers it unchanged. RLS hides these rows
+   from the in-app Notifications list.
 4. **The Silverback's lines are a fixed library.** `MonthReviewQuotes` picks a
    line by how much data a card has and fills in numbers and names. To add or
    change a line, edit the arrays there; `MonthReviewTests` checks every line
@@ -34,7 +37,8 @@ eight-card story that ends in a shareable image. Design details live in
 
 ## Deploy
 
-1. Apply `supabase/migrations/20261116120000_month_in_review.sql`.
+1. Apply `supabase/migrations/20261116120000_month_in_review.sql`, then
+   `supabase/migrations/20261202120000_skip_new_member_month_reviews.sql`.
 2. Check the job exists:
    `select jobname, schedule from cron.job where jobname='month-reviews';`
 3. Set the function's secret, then deploy it:
@@ -58,7 +62,8 @@ guess until the function is live.
 ## Tests
 
 - `supabase/tests/month_in_review.sql`: 10 AM timing, timezones, the one-hour
-  window, dedupe, the December/January boundary, device-token filter, privacy.
+  window, dedupe, the December/January boundary, new-member and device-token
+  filters, privacy.
 - `IntentionalTrainingNotesTests/MonthReviewTests.swift`: the two-day window,
   each card's counts, the topic guess, and every line in the quote library.
 - Prototype: **MatMindPrototype** scheme › long-press the Silverback on

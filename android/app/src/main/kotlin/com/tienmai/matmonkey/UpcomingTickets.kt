@@ -19,11 +19,11 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
 /** Snapping tickets leave the next plan visible, with stable IDs through refreshes. */
-@Composable fun UpcomingTickets(plans: List<JsonObject>, snapshot: SocialSnapshot, title: String = "Coming up", open: (String) -> Unit) {
+@Composable fun UpcomingTickets(plans: List<JsonObject>, snapshot: SocialSnapshot, owner: String? = null, title: String = "Coming up", open: (String) -> Unit) {
     if (plans.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeading(title, "calendar")
-        if (plans.size == 1) { SessionTicket(plans.single(), snapshot) { open(plans.single().id) }; return@Column }
+        if (plans.size == 1) { SessionTicket(plans.single(), snapshot, owner = owner) { open(plans.single().id) }; return@Column }
         val pager = rememberPagerState(pageCount = { plans.size })
         val scope = rememberCoroutineScope()
         fun move(delta: Int): Boolean {
@@ -37,7 +37,7 @@ import kotlinx.serialization.json.JsonObject
                 override fun Density.calculateMainAxisPageSize(availableSpace: Int, pageSpacing: Int) = (availableSpace * 0.9f).toInt()
             }, modifier = Modifier.semantics {
                 customActions = listOf(CustomAccessibilityAction("Next session") { move(1) }, CustomAccessibilityAction("Previous session") { move(-1) })
-            }) { index -> SessionTicket(plans[index], snapshot) { open(plans[index].id) } }
+            }) { index -> SessionTicket(plans[index], snapshot, owner = owner) { open(plans[index].id) } }
         Row(Modifier.fillMaxWidth().semantics { contentDescription = "Session ${pager.currentPage + 1} of ${plans.size}" },
             horizontalArrangement = Arrangement.spacedBy(6.dp, androidx.compose.ui.Alignment.CenterHorizontally)) {
             plans.indices.forEach { index ->

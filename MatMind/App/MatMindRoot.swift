@@ -105,7 +105,11 @@ struct MatMindRoot: View {
                 }
             }
             .onChange(of: model.userID) { _, _ in runtime?.sync() }
+            // Quick logs update locally before the delayed server refresh. Publish
+            // additions, Undo and failed-save rollbacks while the app is still active.
+            .onChange(of: ui.quickLogs) { _, _ in runtime?.publishWidgets() }
             .onChange(of: model.accountEmail) { _, _ in runtime?.sync() }
+            .onChange(of: model.accountCreatedAt) { _, _ in runtime?.sync(); openNotification() }
             .onReceive(NotificationCenter.default.publisher(for: WidgetLaunchRequest.notification)) { _ in
                 if let destination = WidgetLaunchRequest.take() { openWidget(destination) }
             }
@@ -204,8 +208,8 @@ struct MatMindRoot: View {
         guard model.userID != nil, let info = SocialPushCoordinator.pending else { return }
         // "Your October, rolled up." carries no entity: it opens the review itself.
         if info["kind"] as? String == "month_review" {
-            // Wait for this account's profile, or the review has nobody to address.
-            guard !ui.me.name.isEmpty else { return }
+            // Wait for this account's profile and join date before deciding eligibility.
+            guard !ui.me.name.isEmpty, ui.accountCreatedAt != nil else { return }
             SocialPushCoordinator.pending = nil
             ui.openMonthReview()
             return
@@ -315,6 +319,10 @@ final class LiveMatMindRuntime: AppRuntime {
     private var commentIDs: [String: UUID] = [:]
     /// One quiet reload after a burst of quick logs, instead of a full reload per tap.
     private var quickLogRefresh: Task<Void, Never>?
+    /// Creation presents from its acknowledged local row; one background read reconciles the batch.
+    private var sessionCreationRefresh: Task<Void, Never>?
+    /// A new habit appears from the acknowledged row; this read reconciles server metadata.
+    private var badHabitRefresh: Task<Void, Never>?
     private var presentedLogMatches: Set<String> = []
     private let invitationLinks = SessionInvitationLinkCache()
     var busy: Bool { model.busy }
@@ -393,6 +401,7 @@ final class LiveMatMindRuntime: AppRuntime {
             Task { await MMImageLoader.shared.removeAll() }
         }
         guard let userID = model.userID else { mediaSessionRows = [:]; ui.clearLiveData(); ui.isSignedIn = false; return }
+        ui.accountCreatedAt = model.accountCreatedAt
         let hasProfile = model.me != nil
         // A brand-new authenticated account receives the feature flags before profile setup.
         // Do not let that empty snapshot start the automatic technique migration: every training
@@ -403,6 +412,10 @@ final class LiveMatMindRuntime: AppRuntime {
         ui.participantPhotosAvailable = model.snapshot.participant_photos_available == true
         ui.photoCommentsAvailable = model.snapshot.session_photo_comments_available == true
         ui.participantPhotoCommentsAvailable = model.snapshot.participant_photo_comments_available == true
+        ui.badHabitRemovalAvailable = hasProfile && model.snapshot.bad_habit_removal_available == true
+        ui.privateReflectionsAvailable = hasProfile && model.snapshot.private_reflections_available == true
+            && model.snapshot.bad_habits != nil && model.snapshot.private_reflections != nil
+            && model.snapshot.bad_habit_check_ins != nil
         ui.fullyLoadedPhotoComments = model.fullyLoadedPhotoComments
         ui.isSignedIn = true
         if ui.quickTrainingLogEnabled, ui.trainingUndo == nil,
@@ -489,16 +502,46 @@ final class LiveMatMindRuntime: AppRuntime {
             let id = row.text("id"), name = row.text("name")
             return id.isEmpty || name.isEmpty ? nil : QuickLogTechnique(id: id, name: name)
         }
+        ui.quickLogHabitsAvailable = hasProfile && model.snapshot.quick_log_habit_check_ins != nil
+        var quickMarks: [String: [String: BadHabitOutcome]] = [:]
+        var matchedMarks: [String: [String: BadHabitOutcome]] = [:]
+        for row in model.snapshot.quick_log_habit_check_ins ?? [] {
+            guard let outcome = BadHabitOutcome(rawValue: row.text("outcome")) else { continue }
+            let habit = row.text("habit_id"), log = row.text("quick_log_id")
+            if log.isEmpty { matchedMarks[row.text("session_id"), default: [:]][habit] = outcome }
+            else { quickMarks[log, default: [:]][habit] = outcome }
+        }
+        ui.matchedHabitOutcomes = matchedMarks
         ui.applyServerQuickLogs((model.snapshot.quick_logs ?? []).compactMap { row in
             guard let at = row.date("logged_at") else { return nil }
             return QuickLog(id: row.id, loggedOn: row.text("logged_on"), loggedAt: at,
-                            timezone: row.text("timezone"), hits: quickLogHits(row))
+                            timezone: row.text("timezone"), hits: quickLogHits(row), habitOutcomes: quickMarks[row.id] ?? [:])
         }, serverDetailsAuthoritative: quickLogDetailsAvailable && model.snapshot.quick_log_techniques != nil
             && !ui.preservingLegacyQuickLogDetails)
         if hasProfile {
             ui.applyServerQuickLogTechniques(serverTechniques, detailsAvailable: quickLogDetailsAvailable)
         }
         ui.completedSessions = sessions.filter { completedIDs.contains($0.id) }
+        if ui.privateReflectionsAvailable {
+            ui.badHabits = (model.snapshot.bad_habits ?? []).compactMap { row in
+                let title = row.text("title")
+                return title.isEmpty ? nil : BadHabit(id: row.id, title: title, createdAt: row.date("created_at") ?? .distantPast)
+            }.sorted { $0.createdAt < $1.createdAt }
+            let checkIns = (model.snapshot.bad_habit_check_ins ?? []).compactMap { row -> BadHabitCheckIn? in
+                guard let outcome = BadHabitOutcome(rawValue: row.text("outcome")) else { return nil }
+                return BadHabitCheckIn(id: row.id, habitID: row.text("habit_id"), sessionID: row.text("session_id"),
+                                       outcome: outcome, createdAt: row.date("created_at") ?? .distantPast)
+            }
+            let bySession = Dictionary(grouping: checkIns, by: \.sessionID)
+            ui.privateReflections = (model.snapshot.private_reflections ?? []).map { row in
+                PrivateReflection(id: row.id, sessionID: row.text("session_id"), note: row.text("note"),
+                                  updatedAt: row.date("updated_at") ?? .distantPast,
+                                  checkIns: (bySession[row.text("session_id")] ?? []).sorted { $0.createdAt < $1.createdAt })
+            }
+        } else {
+            ui.badHabits = []
+            ui.privateReflections = []
+        }
         let rhythm = model.snapshot.rhythm_sessions ?? model.snapshot.sessions.compactMap { row -> RhythmSession? in
             guard let start = row.date("starts_at") else { return nil }
             return RhythmSession(id: row.id, starts_at: ISO8601DateFormatter().string(from: start), status: row.text("status"),
@@ -514,7 +557,7 @@ final class LiveMatMindRuntime: AppRuntime {
             !personalSessionIDs.contains(row.id) && (row.date("starts_at") ?? .distantPast) > now &&
             !model.attendees(row.id).contains { $0.text("user_id") == userID }
         }.map(sessionValue)
-        ui.posts = model.snapshot.posts.filter { $0.text("deleted_at").isEmpty && !deletingPosts.contains($0.id) }.map { row in
+        ui.posts = model.snapshot.posts.filter { $0.text("deleted_at").isEmpty && !deletingPosts.contains($0.id) }.sorted(by: SocialRow.newestPostFirst).map { row in
             let date = row.date("occurred_at") ?? Date()
             return Post(id: row.id, organizer: localID(row.text("author")), title: row.text("title"), gym: row.text("venue"),
                         date: dateText(date, "EEE, MMM d"), ago: RelativeDateTimeFormatter().localizedString(for: row.date("published_at") ?? date, relativeTo: Date()),
@@ -982,6 +1025,14 @@ final class LiveMatMindRuntime: AppRuntime {
                            cloudID: row.id, createdAt: row.date("created_at"))
         } + unmatched
     }
+    /// A deliberate pull must read after the gesture, rather than joining a
+    /// background snapshot that may predate a friend's latest publication.
+    func refreshActivity() async {
+        await model.refresh(force: true)
+        sync()
+        await loadPhotos()
+    }
+
     func perform(_ operation: String, _ payload: [String: Any]) async -> Bool {
         if operation == "add_comment", let id = payload["post_id"] as? String, let body = payload["body"] as? String {
             let saved = await model.addComment(postID: id, body: body)
@@ -1020,8 +1071,9 @@ final class LiveMatMindRuntime: AppRuntime {
             ?? UUID()
         // A quick log is already on the card (or about to be), so its save neither locks the app nor
         // reloads everything; one reload follows a burst of taps.
-        let quickLog = ["create_quick_log", "delete_quick_log", "save_quick_log_hits",
+        let quickLog = ["create_quick_log", "delete_quick_log", "save_quick_log_hits", "save_quick_log_habits",
                         "save_quick_log_techniques", "migrate_quick_log_details"].contains(operation)
+        let addingBadHabit = operation == "add_bad_habit"
         // Acknowledging a suggestion is bookkeeping. It can be triggered by Undo's
         // follow-up sync and must never turn that local action into a global spinner.
         let acknowledgingMatch = operation == "acknowledge_log_match"
@@ -1036,15 +1088,22 @@ final class LiveMatMindRuntime: AppRuntime {
         }
         let result = await model.perform(operation, body, key: receiptKey,
                                          blocking: deleting == nil && deletingComment == nil && !quickLog && !acknowledgingMatch && !waitlist && !["share_goal", "set_follow", "follow_username"].contains(operation),
-                                         refresh: !quickLog && !acknowledgingMatch && !waitlist)
+                                         refresh: !quickLog && !addingBadHabit && !acknowledgingMatch && !waitlist)
         if acknowledgingMatch, result != nil, let id = body["id"] as? String {
             model.snapshot.log_matches?.removeAll { $0.id == id }
         }
         if quickLog, result != nil {
             if operation == "delete_quick_log", let id = body["id"] as? String {
                 model.snapshot.quick_logs?.removeAll { $0.id == id }
+                model.snapshot.quick_log_habit_check_ins?.removeAll { $0.text("quick_log_id") == id }
             }
             scheduleQuickLogRefresh()
+        }
+        var reconcileBadHabit = false
+        if addingBadHabit, let id = result?["id"]?.string,
+           let title = body["title"] as? String {
+            model.applyConfirmedBadHabit(id: id, title: title)
+            reconcileBadHabit = true
         }
         // On failure the post or comment comes back and the error alert explains why.
         if let deleting { deletingPosts.remove(deleting) }
@@ -1054,6 +1113,7 @@ final class LiveMatMindRuntime: AppRuntime {
             deletingComments.remove(deletingComment)
         }
         sync()
+        if reconcileBadHabit { scheduleBadHabitRefresh() }
         return result != nil
     }
     private func scheduleQuickLogRefresh() {
@@ -1064,6 +1124,16 @@ final class LiveMatMindRuntime: AppRuntime {
             await self.model.refresh(force: true)
             guard !Task.isCancelled else { return }
             self.sync()
+        }
+    }
+    private func scheduleBadHabitRefresh() {
+        badHabitRefresh?.cancel()
+        let owner = model.userID
+        badHabitRefresh = Task { [weak self] in
+            guard let self, let owner, model.userID == owner else { return }
+            await model.refresh(force: true)
+            guard !Task.isCancelled, model.userID == owner else { return }
+            sync()
         }
     }
     func enableNotifications() async -> String? {
@@ -1080,6 +1150,7 @@ final class LiveMatMindRuntime: AppRuntime {
             track("training_session_creation_failed", screen: "create", properties: ["creation_attempt_id": key.uuidString.lowercased(), "error_code": "validation", "failure_stage": "frontend_validation"])
             model.error = "Choose a date, time and gym."; return nil
         }
+        guard let owner = model.userID else { return nil }
         // A past session's partners are added below as attended, without an invitation
         // to something that already happened.
         var payload: [String: Any] = ["title": draft.title, "starts_at": ISO8601DateFormatter().string(from: date), "timezone": draft.timezone,
@@ -1091,12 +1162,82 @@ final class LiveMatMindRuntime: AppRuntime {
             calendar.timeZone = TimeZone(identifier: draft.timezone) ?? .current
             if let end = recurrence.endDateKey(calendar: calendar) { payload["ends_on"] = end }
         }
-        let result = await model.perform(draft.recurrence != nil && !draft.past ? "create_recurring_session" : "create_session", payload, key: key)
-        // Past sessions require the organizer to confirm attendance before publishing.
-        if draft.past, let id = result?["id"]?.string {
-            for person in draft.invited { _ = await model.perform("manage_participant", ["session_id": id, "user_id": cloudID(person), "remove": false]) }
+        let result = await model.perform(
+            draft.recurrence != nil && !draft.past ? "create_recurring_session" : "create_session",
+            payload,
+            key: key,
+            refresh: false
+        )
+        guard model.userID == owner, let id = result?["id"]?.string else { return nil }
+        let alreadyCompleted = draft.past && (model.snapshot.sessions.contains {
+            $0.id == id && $0.text("status") == "completed"
+        } || ui.completedSessions.contains { $0.id == id })
+        var confirmedPartners: [String] = []
+        if draft.past && !alreadyCompleted {
+            guard let completionKey = UUID(uuidString: id) else { return nil }
+            // Past sessions add partners as going, then immediately become a private completed
+            // session. None of these acknowledged writes needs a full snapshot in between.
+            for person in draft.invited {
+                guard model.userID == owner,
+                      await model.perform(
+                        "manage_participant",
+                        ["session_id": id, "user_id": cloudID(person), "remove": false],
+                        refresh: false
+                      ) != nil else { return nil }
+                confirmedPartners.append(person)
+            }
+            guard model.userID == owner,
+                  await model.perform(
+                    "mark_training_done",
+                    ["session_id": id, "action_id": id, "timezone": draft.timezone],
+                    key: completionKey,
+                    refresh: false
+                  ) != nil else { return nil }
         }
-        sync(); return result?["id"]?.string
+        guard model.userID == owner else { return nil }
+        if !alreadyCompleted {
+            var values: [String: ArchiveValue] = [
+                "id": .string(id),
+                "organizer": .string(owner),
+                "title": .string(draft.title),
+                "starts_at": .string(ISO8601DateFormatter().string(from: date)),
+                "timezone": .string(draft.timezone),
+                "venue": .string(draft.gym),
+                "note": .string(SessionNoteCodec.encode(note: draft.note, focus: draft.focusItems)),
+                "join_mode": .string(draft.privacy.rawValue),
+                "status": .string(draft.past ? "completed" : "planned"),
+                "version": .number(draft.past ? 1 : 0)
+            ]
+            if let seriesID = result?["series_id"]?.string { values["series_id"] = .string(seriesID) }
+            let guests = (draft.past ? confirmedPartners : draft.invited).map { person in
+                SocialRow(values: [
+                    "session_id": .string(id),
+                    "user_id": .string(cloudID(person)),
+                    "rsvp": .string(draft.past ? "going" : "invited"),
+                    "attended": .bool(draft.past)
+                ])
+            }
+            let host = SocialRow(values: [
+                "session_id": .string(id),
+                "user_id": .string(owner),
+                "rsvp": .string("going"),
+                "attended": .bool(draft.past)
+            ])
+            model.applyConfirmedSession(SocialRow(values: values), participants: [host] + guests)
+        }
+        return id
+    }
+    func reconcileCreatedSessions() {
+        // Publish every acknowledged row in one UI pass, even for a multi-day batch.
+        sync()
+        sessionCreationRefresh?.cancel()
+        let owner = model.userID
+        sessionCreationRefresh = Task { [weak self] in
+            guard let self, let owner, model.userID == owner else { return }
+            await model.refresh(force: true)
+            guard !Task.isCancelled, model.userID == owner else { return }
+            sync()
+        }
     }
     /// Prepare/upload once per selection. Publishing reuses a photo already saved to the session.
     private func uploadSessionPhoto(_ sessionID: String, photo: String, participant: Bool = false) async throws -> String {

@@ -4,22 +4,31 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.svg.SvgDecoder
@@ -71,6 +80,7 @@ val MonoFont = FontFamily(Font(R.font.jetbrains_mono))
     enabled: Boolean = true,
     primary: Boolean = true,
     foreground: Color? = null,
+    iconLeft: String? = null,
 ) {
     val content = foreground ?: if (primary) MMColor.textOnAccent else MMColor.ink900
     if (primary) Button(
@@ -83,7 +93,13 @@ val MonoFont = FontFamily(Font(R.font.jetbrains_mono))
             contentColor = content,
             disabledContentColor = content.copy(alpha = .48f),
         ),
-    ) { Text(text) }
+    ) {
+        if (iconLeft != null) {
+            MMIcon(iconLeft, null, Modifier.size(18.dp), content)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text)
+    }
     else OutlinedButton(
         onClick,
         modifier.heightIn(min = 48.dp),
@@ -94,7 +110,209 @@ val MonoFont = FontFamily(Font(R.font.jetbrains_mono))
             contentColor = content,
             disabledContentColor = content.copy(alpha = .42f),
         ),
-    ) { Text(text) }
+    ) {
+        if (iconLeft != null) {
+            MMIcon(iconLeft, null, Modifier.size(18.dp), content)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text)
+    }
+}
+
+enum class MMDialogActionStyle { Primary, Secondary, Danger }
+
+/** Button treatment used by Mat Monkey sheets and modals, including the iOS danger tint. */
+@Composable
+fun MMDialogAction(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    style: MMDialogActionStyle = MMDialogActionStyle.Secondary,
+    enabled: Boolean = true,
+    iconLeft: String? = null,
+) {
+    if (style != MMDialogActionStyle.Danger) {
+        MMButton(
+            text = text,
+            onClick = onClick,
+            modifier = modifier,
+            enabled = enabled,
+            primary = style == MMDialogActionStyle.Primary,
+            iconLeft = iconLeft,
+        )
+        return
+    }
+    Button(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp),
+        enabled = enabled,
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MMColor.dangerTint,
+            contentColor = MMColor.danger500,
+            disabledContainerColor = MMColor.ink100,
+            disabledContentColor = MMColor.textDisabled,
+        ),
+        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+    ) {
+        if (iconLeft != null) {
+            MMIcon(iconLeft, null, Modifier.size(18.dp), if (enabled) MMColor.danger500 else MMColor.textDisabled)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text)
+    }
+}
+
+/** Shared iOS-style dialog heading: 22dp display title, optional body copy and filled close target. */
+@Composable
+fun MMDialogHeader(
+    title: String,
+    description: String? = null,
+    onClose: (() -> Unit)? = null,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 25.sp),
+                color = MMColor.textPrimary,
+            )
+            if (description != null) Text(
+                description,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 22.sp),
+                color = MMColor.textSecondary,
+            )
+        }
+        if (onClose != null) Surface(
+            onClick = onClose,
+            modifier = Modifier.size(36.dp),
+            shape = CircleShape,
+            color = MMColor.paper2,
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                MMIcon("x", "Close", Modifier.size(18.dp), MMColor.ink900)
+            }
+        }
+    }
+}
+
+/** White 28dp content sheet matching SwiftUI's shared mmSheet wrapper. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MMSheet(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissEnabled: Boolean = true,
+    skipPartiallyExpanded: Boolean = false,
+    containerColor: Color = MMColor.white,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = skipPartiallyExpanded,
+        confirmValueChange = { dismissEnabled || it != SheetValue.Hidden },
+    )
+    ModalBottomSheet(
+        onDismissRequest = { if (dismissEnabled) onDismissRequest() },
+        modifier = modifier,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl),
+        containerColor = containerColor,
+        contentColor = MMColor.textPrimary,
+        tonalElevation = 0.dp,
+        scrimColor = MMColor.ink900.copy(alpha = .48f),
+        dragHandle = {
+            Box(
+                Modifier.padding(top = 10.dp, bottom = 16.dp).width(40.dp).height(5.dp)
+                    .background(MMColor.ink200, CircleShape),
+            )
+        },
+        content = content,
+    )
+}
+
+/**
+ * Destructive confirmation counterpart to SwiftUI confirmationDialog: a compact
+ * bottom sheet with the destructive choice first and an explicit safe choice.
+ */
+@Composable
+fun MMConfirmationSheet(
+    title: String,
+    message: String? = null,
+    confirmTitle: String,
+    dismissTitle: String,
+    onConfirm: () -> Unit,
+    onDismissRequest: () -> Unit,
+    confirmEnabled: Boolean = true,
+    extraDestructiveTitle: String? = null,
+    onExtraDestructive: (() -> Unit)? = null,
+) {
+    MMSheet(onDismissRequest, dismissEnabled = confirmEnabled) {
+        Column(
+            Modifier.fillMaxWidth().semantics { paneTitle = title; contentDescription = "$title confirmation" }
+                .padding(horizontal = 20.dp).padding(bottom = 34.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                title,
+                Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 25.sp),
+                color = MMColor.textPrimary,
+                textAlign = TextAlign.Center,
+            )
+            if (message != null) Text(
+                message,
+                Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 22.sp),
+                color = MMColor.textSecondary,
+                textAlign = TextAlign.Center,
+            )
+            MMDialogAction(confirmTitle, onConfirm, Modifier.fillMaxWidth(), MMDialogActionStyle.Danger, confirmEnabled)
+            if (extraDestructiveTitle != null && onExtraDestructive != null) MMDialogAction(
+                extraDestructiveTitle,
+                onExtraDestructive,
+                Modifier.fillMaxWidth(),
+                MMDialogActionStyle.Danger,
+                confirmEnabled,
+            )
+            MMDialogAction(dismissTitle, onDismissRequest, Modifier.fillMaxWidth(), enabled = confirmEnabled)
+        }
+    }
+}
+
+/** Centered white 28dp modal matching SwiftUI's mmModal and its 48% ink overlay. */
+@Composable
+fun MMModalDialog(
+    title: String,
+    onDismissRequest: () -> Unit,
+    description: String? = null,
+    content: (@Composable ColumnScope.() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit,
+) {
+    Dialog(onDismissRequest, DialogProperties(dismissOnClickOutside = true, usePlatformDefaultWidth = true)) {
+        val window = (LocalView.current.parent as DialogWindowProvider).window
+        SideEffect {
+            window.setDimAmount(.48f)
+            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        }
+        Surface(
+            Modifier.widthIn(max = 340.dp).fillMaxWidth().semantics { paneTitle = title; contentDescription = "$title dialog" },
+            shape = RoundedCornerShape(MMRadius.radiusXl),
+            color = MMColor.white,
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
+        ) {
+            Column(Modifier.padding(22.dp)) {
+                MMDialogHeader(title, description, onDismissRequest)
+                if (content != null) Column(Modifier.padding(top = 16.dp), content = content)
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = actions,
+                )
+            }
+        }
+    }
 }
 
 /**
@@ -177,6 +395,50 @@ fun MMMenuItem(
 }
 @Composable fun MMInput(value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier, singleLine: Boolean = true) {
     OutlinedTextField(value, onChange, modifier.fillMaxWidth(), label = { Text(label) }, singleLine = singleLine, shape = RoundedCornerShape(MMRadius.radiusMd))
+}
+
+/** iOS MMTextField treatment used by creation flows: placeholder, white fill and a compact 50dp frame. */
+@Composable fun MMFormInput(
+    value: String,
+    onChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    singleLine: Boolean = true,
+    rows: Int = 3,
+    accessibilityLabel: String? = null,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(MMRadius.radiusMd)
+    val foreground = if (enabled) MMColor.textPrimary else MMColor.textDisabled
+    val border = if (focused) MMColor.borderFocus else MMColor.ink900.copy(alpha = .12f)
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        modifier = modifier.fillMaxWidth()
+            .defaultMinSize(minHeight = if (singleLine) 50.dp else (rows * 24 + 28).dp)
+            .background(MMColor.surfaceInput, shape)
+            .border(1.5.dp, border, shape)
+            .onFocusChanged { focused = it.isFocused }
+            .then(if (accessibilityLabel == null) Modifier else Modifier.semantics { contentDescription = accessibilityLabel }),
+        enabled = enabled,
+        singleLine = singleLine,
+        minLines = if (singleLine) 1 else rows,
+        maxLines = if (singleLine) 1 else rows,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = foreground),
+        cursorBrush = SolidColor(MMColor.accent),
+        decorationBox = { field ->
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (singleLine) 0.dp else 14.dp),
+                verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
+            ) {
+                Box(Modifier.weight(1f), contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart) {
+                    if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = MMColor.textTertiary)
+                    field()
+                }
+            }
+        },
+    )
 }
 @Composable fun MMEmpty(title: String, body: String, icon: String = "swords", action: String? = null, onAction: () -> Unit = {}) {
     Column(

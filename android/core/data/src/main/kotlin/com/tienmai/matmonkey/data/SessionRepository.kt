@@ -64,6 +64,88 @@ class SessionRepository(val backend: BackendClient, private val dao: LocalDao, p
     fun finishLog(id: String, clearDeletion: Boolean = true) { synchronized(localLogs) { localLogs.remove(id); if (clearDeletion) deletedLogs.remove(id) } }
     fun optimisticFocus(id: String, note: String) { synchronized(focusOverrides) { focusOverrides[id] = note }; state.value = state.value?.let(::reconcile) }
     fun finishFocus(id: String) { synchronized(focusOverrides) { focusOverrides.remove(id) } }
+    /** Install an acknowledged private habit when the follow-up snapshot is offline. */
+    fun confirmBadHabit(row: JsonObject) {
+        state.value = state.value?.let { old ->
+            old.copy(bad_habits = (old.bad_habits.orEmpty().filterNot { it.id == row.id } + row))
+        }
+    }
+    /** The command returns the authoritative log and its full outcome map. */
+    fun confirmQuickLogHabits(logID: String, log: JsonObject?, outcomes: JsonObject) {
+        state.value = state.value?.let { old ->
+            val logs = old.quick_logs?.let { rows ->
+                if (log == null) rows else rows.filterNot { it.id == logID } + log
+            }
+            val checks = old.quick_log_habit_check_ins.orEmpty().filterNot { it.text("quick_log_id") == logID } +
+                outcomes.mapNotNull { (habitID, value) ->
+                    value.jsonPrimitive.contentOrNull?.let { outcome ->
+                        jsonObject("quick_log_id" to logID, "session_id" to "", "habit_id" to habitID, "outcome" to outcome)
+                    }
+                }
+            old.copy(quick_logs = logs, quick_log_habit_check_ins = checks)
+        }
+    }
+    fun confirmPrivateReflection(
+        sessionID: String,
+        reflectionID: String,
+        note: String,
+        outcomes: Map<String, String>,
+        newHabits: List<JsonObject>,
+    ) {
+        state.value = state.value?.let { old ->
+            val now = Instant.now().toString()
+            val habits = (old.bad_habits.orEmpty().filterNot { row -> newHabits.any { it.id == row.id } } +
+                newHabits.map { JsonObject(it + jsonObject("created_at" to now)) })
+            val reflections = old.private_reflections.orEmpty().filterNot { it.text("session_id") == sessionID } +
+                listOfNotNull(if (note.isNotBlank() || outcomes.isNotEmpty()) jsonObject(
+                    "id" to reflectionID,
+                    "session_id" to sessionID,
+                    "note" to note,
+                    "created_at" to now,
+                    "updated_at" to now,
+                ) else null)
+            val checks = old.bad_habit_check_ins.orEmpty().filterNot { it.text("session_id") == sessionID } +
+                outcomes.map { (habitID, outcome) -> jsonObject(
+                    "id" to "$sessionID:$habitID",
+                    "habit_id" to habitID,
+                    "session_id" to sessionID,
+                    "outcome" to outcome,
+                    "created_at" to now,
+                    "updated_at" to now,
+                ) }
+            old.copy(bad_habits = habits, private_reflections = reflections, bad_habit_check_ins = checks)
+        }
+    }
+    fun confirmDeletedBadHabit(id: String) {
+        state.value = state.value?.let { old ->
+            val previousChecks = old.bad_habit_check_ins.orEmpty()
+            val affected = previousChecks.filter { it.text("habit_id") == id }.map { it.text("session_id") }.toSet()
+            val checks = previousChecks.filterNot { it.text("habit_id") == id }
+            val sessionsWithChecks = checks.map { it.text("session_id") }.toSet()
+            old.copy(
+                bad_habits = old.bad_habits?.filterNot { it.id == id },
+                bad_habit_check_ins = checks,
+                quick_log_habit_check_ins = old.quick_log_habit_check_ins?.filterNot { it.text("habit_id") == id },
+                private_reflections = old.private_reflections?.filterNot {
+                    it.text("session_id") in affected && it.text("session_id") !in sessionsWithChecks && it.text("note").isBlank()
+                },
+            )
+        }
+    }
+    fun confirmTrainingDone(sessionID: String, actor: String) {
+        state.value = state.value?.let { old ->
+            val session = old.session(sessionID)
+            val organizer = session?.text("organizer")
+            val changed = old.participants.map { row ->
+                if (row.text("session_id") == sessionID && row.text("rsvp") == "going" && !row.flag("attended") &&
+                    (organizer == actor || row.text("user_id") == actor)) JsonObject(row + jsonObject("attended" to true)) else row
+            }
+            val sessions = old.sessions.map { row ->
+                if (row.id == sessionID && organizer == actor) JsonObject(row + jsonObject("status" to "completed")) else row
+            }
+            old.copy(sessions = sessions, participants = changed)
+        }
+    }
     fun optimisticComment(row: JsonObject) {
         val clientID = row.text("client_id").ifBlank { row.id }
         synchronized(localComments) { localComments[clientID] = row }
@@ -82,20 +164,24 @@ class SessionRepository(val backend: BackendClient, private val dao: LocalDao, p
     }
     private val ownerState = MutableStateFlow(backend.identity)
     val owner = ownerState.asStateFlow()
+    private val accountCreatedAtState = MutableStateFlow(backend.accountCreatedAt)
+    val accountCreatedAt = accountCreatedAtState.asStateFlow()
     private val offlineState = MutableStateFlow(false)
     val offline = offlineState.asStateFlow()
     suspend fun restore() {
         val epoch = generation.get(); val owner = backend.identity ?: return
+        accountCreatedAtState.value = backend.accountCreatedAt
         val cached = dao.snapshot(owner)?.let { runCatching { wireJson.decodeFromString<SocialSnapshot>(it.json) }.getOrNull() }
         if (epoch == generation.get() && backend.identity == owner) { state.value = cached; snapshotOwner.value = if (cached == null) null else owner }
         refresh()
     }
-    suspend fun signedIn() { generation.incrementAndGet(); state.value = null; snapshotOwner.value = null; refreshRevision.value = 0L; ownerState.value = backend.identity; refresh() }
+    suspend fun signedIn() { generation.incrementAndGet(); state.value = null; snapshotOwner.value = null; refreshRevision.value = 0L; ownerState.value = backend.identity; accountCreatedAtState.value = backend.accountCreatedAt; refresh() }
     suspend fun refresh() = refreshLock.withLock {
         val epoch = generation.get(); val owner = backend.identity ?: return@withLock
         try {
             val latest = backend.snapshot()
             if (epoch != generation.get() || backend.identity != owner) return@withLock
+            accountCreatedAtState.value = backend.accountCreatedAt
             dao.cache(SnapshotCache(owner, wireJson.encodeToString(SocialSnapshot.serializer(), latest), System.currentTimeMillis()))
             if (epoch == generation.get()) {
                 refreshRevision.value = refreshRevision.value + 1L
@@ -192,9 +278,9 @@ class SessionRepository(val backend: BackendClient, private val dao: LocalDao, p
     }
     suspend fun clearSession(delete: Boolean = false, beforeSignOut: suspend () -> Unit = {}) {
         val previous = backend.identity
-        generation.incrementAndGet(); state.value = null; snapshotOwner.value = null; refreshRevision.value = 0L; synchronized(likeOverrides) { likeOverrides.clear() }; synchronized(focusOverrides) { focusOverrides.clear() }; synchronized(localLogs) { localLogs.clear(); deletedLogs.clear() }; synchronized(localComments) { localComments.clear() }; ownerState.value = null; offlineState.value = false
+        generation.incrementAndGet(); state.value = null; snapshotOwner.value = null; refreshRevision.value = 0L; synchronized(likeOverrides) { likeOverrides.clear() }; synchronized(focusOverrides) { focusOverrides.clear() }; synchronized(localLogs) { localLogs.clear(); deletedLogs.clear() }; synchronized(localComments) { localComments.clear() }; ownerState.value = null; accountCreatedAtState.value = null; offlineState.value = false
         try { beforeSignOut(); if (delete) backend.deleteAccount() else backend.signOut() }
-        catch (error: Exception) { if (delete) { ownerState.value = backend.identity; throw error } }
+        catch (error: Exception) { if (delete) { ownerState.value = backend.identity; accountCreatedAtState.value = backend.accountCreatedAt; throw error } }
         finally { previous?.let { dao.clearAccount(it); if (delete && backend.identity == null) dao.clearPrivateData(it) } }
         secure.remove("pending-link")
     }

@@ -32,11 +32,12 @@ struct MMCard<Content: View>: View {
 // MARK: - Badge
 
 enum MMBadgeVariant {
-    case neutral, accent, soft, success, warning, danger, info, flame
+    case neutral, white, accent, soft, success, warning, danger, info, flame
 
     var colors: (bg: Color, fg: Color) {
         switch self {
         case .neutral: (MMColor.paper2, MMColor.textSecondary)
+        case .white: (MMColor.white, MMColor.textSecondary)
         case .accent: (MMColor.accent, .white)
         case .soft: (MMColor.accentTint, MMColor.coral700)
         case .success: (MMColor.successTint, MMColor.mint700)
@@ -53,16 +54,19 @@ struct MMBadge: View {
     let text: String
     var variant: MMBadgeVariant = .neutral
     var dot = false
+    var dotColor: Color?
     var icon: String?
     var height: CGFloat = 24
     var fontSize: CGFloat = 12
     var paddingX: CGFloat = 10
 
-    init(_ text: String, variant: MMBadgeVariant = .neutral, dot: Bool = false, icon: String? = nil,
+    init(_ text: String, variant: MMBadgeVariant = .neutral, dot: Bool = false,
+         dotColor: Color? = nil, icon: String? = nil,
          height: CGFloat = 24, fontSize: CGFloat = 12, paddingX: CGFloat = 10) {
         self.text = text
         self.variant = variant
         self.dot = dot
+        self.dotColor = dotColor
         self.icon = icon
         self.height = height
         self.fontSize = fontSize
@@ -72,7 +76,7 @@ struct MMBadge: View {
     var body: some View {
         let c = variant.colors
         HStack(spacing: 5) {
-            if dot { Circle().fill(c.fg).frame(width: 6, height: 6) }
+            if dot { Circle().fill(dotColor ?? c.fg).frame(width: 6, height: 6) }
             if let icon { MMIcon(icon, size: fontSize + 2, weight: .bold) }
             Text(text).mmFont(.body, fontSize, .bold, lineHeight: 1)
         }
@@ -93,17 +97,19 @@ struct MMTag: View {
     let text: String
     var icon: String?
     var selected = false
+    var fill: Color?
     var size: Size = .md
     var action: (() -> Void)?
     var onRemove: (() -> Void)?
     @Environment(\.isEnabled) private var isEnabled
 
     /// A trailing closure is the tap `action`; pass `onRemove:` by label.
-    init(_ text: String, icon: String? = nil, selected: Bool = false, size: Size = .md,
+    init(_ text: String, icon: String? = nil, selected: Bool = false, size: Size = .md, fill: Color? = nil,
          onRemove: (() -> Void)? = nil, action: (() -> Void)? = nil) {
         self.text = text
         self.icon = icon
         self.selected = selected
+        self.fill = fill
         self.size = size
         self.onRemove = onRemove
         self.action = action
@@ -130,11 +136,15 @@ struct MMTag: View {
             }
         }
         .lineLimit(1)
-        .foregroundStyle(selected ? MMColor.paper : isEnabled ? MMColor.textPrimary : MMColor.textDisabled)
+        .foregroundStyle(selected && fill == nil ? MMColor.paper : isEnabled ? MMColor.textPrimary : MMColor.textDisabled)
         .padding(.horizontal, size == .sm ? 12 : 16)
         .frame(height: size == .sm ? 32 : 40)
         .background {
-            if selected {
+            if let fill {
+                Capsule().fill(fill).overlay {
+                    Capsule().strokeBorder(selected ? MMColor.ink900 : MMColor.borderDefault, lineWidth: selected ? 2.5 : 1)
+                }
+            } else if selected {
                 Capsule().fill(MMColor.ink900)
             } else {
                 Capsule().fill(MMColor.white).overlay(Capsule().strokeBorder(MMColor.borderDefault, lineWidth: 1.5))

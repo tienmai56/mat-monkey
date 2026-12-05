@@ -23,6 +23,7 @@ import java.time.*
     val undoTraining by model.undoTraining.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val techniqueLog by model.techniqueLog.collectAsStateWithLifecycle()
+    val accountCreatedAt by model.accountCreatedAt.collectAsStateWithLifecycle()
     val now = Instant.now()
     val upcomingPlans = snapshot.upcoming(owner, now)
     val openCrewSessions = snapshot.openCrewSessions(owner, now)
@@ -32,7 +33,7 @@ import java.time.*
     Column(Modifier.fillMaxSize()) {
         TopLevelHeader("Activity") { MainHeaderActions(snapshot, nav) }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            MonthReviewPeriod.current()?.let { period -> item(key = "month-review:${period.key}") {
+            MonthReviewPeriod.current()?.takeIf { period -> accountCreatedAt?.let { period.isAvailableTo(it) } == true }?.let { period -> item(key = "month-review:${period.key}") {
                 MonthReviewEntryCard(model, snapshot, owner, period) { nav.navigate(MonthReviewStory(period.key)) }
             } }
             if (snapshot.quick_logs != null) item { QuickLogWeek(model, snapshot, owner) }
@@ -54,11 +55,19 @@ import java.time.*
                 if (job.state == "failed") MMButton("Retry upload", { model.retryPublish(job) }, primary = false)
             } }
             items(snapshot.pendingInvitations(owner), key = { "invite:${it.id}" }) { invite -> InvitationCard(model, invite, snapshot.invitationPreview(invite.id)) { nav.navigate(TrainingDetail(invite.id)) } }
-            item(key = "follow-suggestions") { FollowSuggestions(model, snapshot, owner) { nav.navigate(FriendDetail(it)) } }
+            item(key = "follow-suggestions") {
+                FollowSuggestions(
+                    model,
+                    snapshot,
+                    owner,
+                    open = { nav.navigate(FriendDetail(it)) },
+                    seeAll = { nav.navigate(PeopleSearch) },
+                )
+            }
             item(key = "open-mats") { OpenMatsCard(model, owner, nav) }
-            if (upcomingPlans.isNotEmpty()) item(key = "upcoming-roll") { UpcomingTickets(upcomingPlans, snapshot) { nav.navigate(TrainingDetail(it)) } }
+            if (upcomingPlans.isNotEmpty()) item(key = "upcoming-roll") { UpcomingTickets(upcomingPlans, snapshot, owner = owner) { nav.navigate(TrainingDetail(it)) } }
             if (openCrewSessions.isNotEmpty()) item(key = "crew-plans") {
-                UpcomingTickets(openCrewSessions, snapshot, title = "Open from your crew") { nav.navigate(TrainingDetail(it)) }
+                UpcomingTickets(openCrewSessions, snapshot, owner = owner, title = "Open from your crew") { nav.navigate(TrainingDetail(it)) }
             }
             if (snapshot.posts.isNotEmpty()) item { SectionHeading("Activity", "house") }
             if (activityIsEmpty) item(key = "activity-memory-empty") {
