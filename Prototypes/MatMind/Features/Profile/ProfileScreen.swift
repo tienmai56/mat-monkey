@@ -20,10 +20,16 @@ struct ProfileScreen: View {
     @State private var savingPhoto = false
 
     var body: some View {
+        ScrollViewReader { proxy in
+            profile(proxy)
+        }
+    }
+
+    private func profile(_ proxy: ScrollViewProxy) -> some View {
         let me = mm.me
         let galleryHistory = ProfileHistory(posts: mm.posts.filter { $0.participants.contains("me") })
         let history = mm.trainingStampHistory()
-        MMScreen(tabPadding: true) {
+        return MMScreen(tabPadding: true) {
             MMHeader(title: "Stats", large: true, showMark: false, trailing: {
                 MMIconButton("settings", variant: .filled, label: "Settings") { openSettings() }
             })
@@ -68,7 +74,13 @@ struct ProfileScreen: View {
                 .padding(.top, 18)
 
             switch section {
-            case .progress: ProfileProgressSection()
+            case .progress:
+                ProfileProgressSection()
+                    .task(id: mm.badHabitStatsRequest) {
+                        guard mm.badHabitStatsRequest != nil else { return }
+                        proxy.scrollTo("profile-bad-habits", anchor: .top)
+                        mm.badHabitStatsRequest = nil
+                    }
             case .activity: ProfileActivitySection(history: history).accessibilityIdentifier("profile-activity-calendar")
             case .gallery: ProfileGallerySection(history: galleryHistory)
             }
@@ -77,6 +89,7 @@ struct ProfileScreen: View {
         // Admins see Open mat review in Account.
         .task(id: mm.me.gym) { await mm.loadOpenMats() }
         .onChange(of: mm.widgetProfileSectionRequest) { _, _ in openRequestedSection() }
+        .onChange(of: mm.badHabitStatsRequest) { _, _ in openRequestedSection() }
         .onChange(of: mm.profileActivityRequest) { _, _ in openRequestedSection() }
         .mmSheet(isPresented: $showSettings, title: "Account") {
             VStack(alignment: .leading, spacing: 16) {
@@ -270,7 +283,7 @@ struct ProfileScreen: View {
         if mm.profileActivityRequest != nil {
             mm.profileActivityRequest = nil
             section = .activity
-        } else if mm.widgetProfileSectionRequest != nil {
+        } else if mm.widgetProfileSectionRequest != nil || mm.badHabitStatsRequest != nil {
             mm.widgetProfileSectionRequest = nil
             section = .progress
         }
@@ -531,7 +544,7 @@ private struct ProfileProgressSection: View {
                     .padding(.horizontal, MMSpace.s6)
                     .padding(.top, MMSpace.s6)
             }
-            PatternStatsSection()
+            PatternStatsSection().id("profile-bad-habits")
         }
     }
 }
@@ -568,16 +581,7 @@ private struct PatternStatsSection: View {
                     }
                 }
             } else if !mm.badHabits.isEmpty {
-                MMFlowLayout(spacing: MMSpace.s6, lineSpacing: MMSpace.s3) {
-                    ForEach(BadHabitOutcome.allCases, id: \.self) { outcome in
-                        HStack(spacing: MMSpace.s3) {
-                            outcome.mark(Circle()).frame(width: 7, height: 7)
-                            Text(outcome.title)
-                                .mmFont(.body, 12, .medium, lineHeight: 1)
-                                .foregroundStyle(MMColor.textTertiary)
-                        }
-                    }
-                }
+                HabitOutcomeLegend()
                 VStack(spacing: 10) {
                     ForEach(mm.badHabits) { habit in
                         PatternProgressCard(habit: habit) {

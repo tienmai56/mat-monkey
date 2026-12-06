@@ -68,6 +68,12 @@ object SessionMedia {
 
 /** No prompt is read against an empty launch placeholder (main #140). */
 object AnnouncementPolicy {
+    fun nextOnboardingStep(completed: String): String? = when (completed) {
+        "widget" -> "habits"
+        "habits" -> "stamps"
+        else -> null
+    }
+
     fun preferenceKey(owner: String, kind: String): String = "$owner:$kind"
     fun next(owner: String?, snapshotOwner: String?, profile: JsonObject?, answered: Set<String>, quickLog: Boolean, hasWidget: Boolean?, shown: Boolean): String? {
         if (owner == null || owner != snapshotOwner || profile == null || profile.text("name").isBlank() || shown) return null

@@ -89,6 +89,11 @@ class ParityFixtureActivity : ComponentActivity() {
                             }
                         }
                         "welcome" -> WelcomeContent(busy = false, onContinue = {})
+                        "habit-onboarding" -> {
+                            var finished by remember { mutableStateOf(false) }
+                            if (finished) Text("Stamp introduction")
+                            else BadHabitIntroduction("happy.ink-900.clean", "") { finished = true }
+                        }
                         "widget-prompt" -> WidgetIntroduction(onDone = {})
                         "monkey-editor" -> {
                             var editing by remember { mutableStateOf(false) }
