@@ -91,19 +91,10 @@ struct SessionTicket: View {
                 }
                 Group {
                     if onComplete != nil || onShareMemory != nil || onCheckIn != nil || completionStatus != nil {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: MMSpace.s4) {
-                                MMAvatarStack(people: going, size: 28, ring: .white)
-                                    .fixedSize()
-                                Spacer(minLength: MMSpace.s2)
-                                completionAccessory
-                            }
-                            VStack(alignment: .trailing, spacing: MMSpace.s4) {
-                                MMAvatarStack(people: going, size: 28, ring: .white)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                completionAccessory
-                            }
-                            .frame(maxWidth: .infinity, alignment: .trailing)
+                        VStack(alignment: .trailing, spacing: MMSpace.s3) {
+                            MMAvatarStack(people: going, size: 28, ring: .white)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            completionAccessory
                         }
                     } else {
                         HStack {
@@ -137,34 +128,37 @@ struct SessionTicket: View {
     @ViewBuilder
     private var completionAccessory: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: MMSpace.s3) { cardActions }
-            VStack(alignment: .trailing, spacing: 0) { cardActions }
+            HStack(spacing: MMSpace.s3) { cardActions(compact: false) }
+            HStack(spacing: MMSpace.s3) { cardActions(compact: true) }
         }
+        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
     @ViewBuilder
-    private var cardActions: some View {
+    private func cardActions(compact: Bool) -> some View {
         if completionStatus != nil {
             if let onShareMemory {
-                cardAction(memoryShared ? "View memory" : "Share a memory",
-                           label: memoryShared ? "View memory from \(session.title)" : "Share a memory from \(session.title)",
-                           variant: memoryShared ? .secondary : .primary, action: onShareMemory)
+                cardAction(memoryShared ? (compact ? "View proof" : "View training proof") : (compact ? "Post proof" : "Proof you train"),
+                           label: memoryShared ? "View training proof from \(session.title)" : "Post training proof from \(session.title)",
+                           variant: memoryShared ? .secondary : .primary, compact: compact, action: onShareMemory)
             }
             if let onCheckIn {
                 cardAction(checkedIn ? "Checked in" : "Check in",
                            label: checkedIn ? "Checked in for \(session.title). Review or edit check-in" : "Check in on bad habits for \(session.title)",
-                           variant: checkedIn ? .success : .secondary, icon: checkedIn ? "check" : nil, action: onCheckIn)
+                           variant: checkedIn ? .success : .secondary, compact: compact,
+                           icon: checkedIn && !compact ? "check" : nil, action: onCheckIn)
             }
         } else if let onComplete {
-            cardAction("Complete & Share", label: "Complete and share \(session.title)", variant: .primary, action: onComplete)
+            cardAction("Complete & Share", label: "Complete and share \(session.title)", variant: .primary, compact: compact, action: onComplete)
         }
     }
 
-    private func cardAction(_ title: String, label: String, variant: MMButtonVariant, icon: String? = nil, action: @escaping () -> Void) -> some View {
-        MMButton(title, variant: variant, size: .sm, iconLeft: icon, action: action)
+    private func cardAction(_ title: String, label: String, variant: MMButtonVariant, compact: Bool, icon: String? = nil, action: @escaping () -> Void) -> some View {
+        MMButton(title, variant: variant, size: .sm, iconLeft: icon, fullWidth: compact, action: action)
+        .minimumScaleFactor(compact ? 0.7 : 1)
         .frame(minHeight: MMLayout.tapTarget)
         .contentShape(Rectangle())
-        .fixedSize(horizontal: true, vertical: false)
+        .fixedSize(horizontal: !compact, vertical: false)
         .disabled(mm.busy)
         .accessibilityLabel(label)
     }

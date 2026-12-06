@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.contentDescription
@@ -108,7 +109,8 @@ enum class MMButtonSize { Small, Medium }
             MMIcon(iconLeft, null, Modifier.size(iconSize), content)
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = if (small) smallTextStyle else LocalTextStyle.current)
+        Text(text, style = if (small) smallTextStyle else LocalTextStyle.current,
+            maxLines = if (small) 1 else Int.MAX_VALUE, overflow = if (small) TextOverflow.Ellipsis else TextOverflow.Clip)
     }
     else OutlinedButton(
         onClick,
@@ -127,7 +129,8 @@ enum class MMButtonSize { Small, Medium }
             MMIcon(iconLeft, null, Modifier.size(iconSize), content)
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = if (small) smallTextStyle else LocalTextStyle.current)
+        Text(text, style = if (small) smallTextStyle else LocalTextStyle.current,
+            maxLines = if (small) 1 else Int.MAX_VALUE, overflow = if (small) TextOverflow.Ellipsis else TextOverflow.Clip)
     }
 }
 

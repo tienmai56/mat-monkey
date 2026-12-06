@@ -288,7 +288,7 @@ class ParityFixtureActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        "completed-actions" -> {
+                        "completed-actions", "completed-actions-narrow" -> {
                             val model = viewModel<MatMonkeyViewModel> { MatMonkeyViewModel(application as MatMonkeyApplication) }
                             val nav = rememberNavController()
                             var shared by remember { mutableStateOf(false) }
@@ -307,7 +307,13 @@ class ParityFixtureActivity : ComponentActivity() {
                                 bad_habit_check_ins = if (checked) listOf(jsonObject("session_id" to session.id, "habit_id" to "habit", "outcome" to "caught_myself")) else emptyList(),
                             )
                             NavHost(nav, startDestination = Home) {
-                                composable<Home> { TrainingScreen(model, snapshot, "me", nav) }
+                                composable<Home> {
+                                    Box(Modifier.fillMaxWidth()) {
+                                        Box(if (fixture == "completed-actions-narrow") Modifier.width(320.dp) else Modifier.fillMaxWidth()) {
+                                            TrainingScreen(model, snapshot, "me", nav)
+                                        }
+                                    }
+                                }
                                 composable<Complete> {
                                     ScreenContent("Memory composer") {
                                         MMButton("Publish test memory", { shared = true; nav.popBackStack() })

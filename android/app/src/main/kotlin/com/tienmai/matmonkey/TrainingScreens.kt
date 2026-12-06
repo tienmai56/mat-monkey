@@ -31,6 +31,10 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
@@ -70,34 +74,50 @@ private fun sessionTicketHue(session: JsonObject, snapshot: SocialSnapshot, owne
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable private fun SessionCardActions(title: String, share: (() -> Unit)?, checkIn: (() -> Unit)?, enabled: Boolean, memoryShared: Boolean, checkedIn: Boolean) {
-    FlowRow(
-        Modifier.fillMaxWidth(),
+    // Measure a full-copy row first; the fallback is another row, never a column.
+    // Layout (rather than subcomposition) also supports the ticket's intrinsic height.
+    Layout(
+        modifier = Modifier.fillMaxWidth(),
+        content = {
+            SessionCardActionRow(title, share, checkIn, enabled, memoryShared, checkedIn, compact = false)
+            SessionCardActionRow(title, share, checkIn, enabled, memoryShared, checkedIn, compact = true)
+        },
+    ) { rows, constraints ->
+        val full = rows[0].measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+        val selected = if (full.width <= constraints.maxWidth) full else rows[1].measure(constraints)
+        val width = constraints.constrainWidth(selected.width)
+        layout(width, constraints.constrainHeight(selected.height)) { selected.placeRelative(width - selected.width, 0) }
+    }
+}
+
+@Composable private fun SessionCardActionRow(title: String, share: (() -> Unit)?, checkIn: (() -> Unit)?, enabled: Boolean, memoryShared: Boolean, checkedIn: Boolean, compact: Boolean) {
+    Row(
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
     ) {
+        val actionModifier = if (compact) Modifier.weight(1f) else Modifier
         if (share != null) SessionCardAction(
-            if (memoryShared) "View memory" else "Share a memory",
-            if (memoryShared) "View memory from $title" else "Share a memory from $title",
-            !memoryShared, enabled, share,
+            if (memoryShared) (if (compact) "View proof" else "View training proof") else (if (compact) "Post proof" else "Proof you train"),
+            if (memoryShared) "View training proof from $title" else "Post training proof from $title",
+            !memoryShared, enabled, share, modifier = actionModifier,
         )
         if (checkIn != null) SessionCardAction(
             if (checkedIn) "Checked in" else "Check in",
             if (checkedIn) "Checked in for $title. Review or edit check-in" else "Check in on bad habits for $title",
-            false, enabled, checkIn, checkedIn,
+            false, enabled, checkIn, checkedIn, modifier = actionModifier, compact = compact,
         )
     }
 }
 
-@Composable private fun SessionCardAction(title: String, label: String, primary: Boolean, enabled: Boolean, action: () -> Unit, checkedIn: Boolean = false) {
+@Composable private fun SessionCardAction(title: String, label: String, primary: Boolean, enabled: Boolean, action: () -> Unit, checkedIn: Boolean = false, modifier: Modifier = Modifier, compact: Boolean = false) {
     MMButton(
         text = title,
         onClick = action,
-        modifier = Modifier.semantics { contentDescription = label },
+        modifier = modifier.semantics { contentDescription = label },
         enabled = enabled,
         primary = primary,
         size = MMButtonSize.Small,
-        iconLeft = if (checkedIn) "check" else null,
+        iconLeft = if (checkedIn && !compact) "check" else null,
         foreground = if (checkedIn) MMColor.mint700 else null,
         container = if (checkedIn) MMColor.mint100 else null,
     )
