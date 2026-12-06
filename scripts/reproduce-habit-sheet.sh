@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+component=android/core/designsystem/src/main/kotlin/com/tienmai/matmonkey/design/Components.kt
+test_name=com.tienmai.matmonkey.ParityRuntimeTests#testSheetDoesNotReopenWhenSavingChangesDismissalGuard
+cd android
+./gradlew --no-daemon :app:connectedStagingDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$test_name"
+cp -r app/build/outputs/androidTest-results/connected /tmp/habit-sheet-fixed
+cd ..
+# The fixture and test stay identical; only the production sheet reverts.
+git show HEAD^:"$component" > "$component"
+cd android
+set +e
+./gradlew --no-daemon :app:connectedStagingDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$test_name"
+original_status=$?
+set -e
+cp -r app/build/outputs/androidTest-results/connected /tmp/habit-sheet-original
+test "$original_status" -ne 0
+rg 'Sheet moved or reopened when saving' /tmp/habit-sheet-original
