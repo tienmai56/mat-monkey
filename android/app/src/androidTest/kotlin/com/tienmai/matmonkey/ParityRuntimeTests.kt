@@ -338,11 +338,44 @@ class ParityRuntimeTests : InstrumentationTestCase() {
     }
     fun testCompletedComposerOffersOptionalSharingExit() {
         launch("completed-sharing")
+        tap("Past")
+        tap("Evening rounds")
+        tap("Share a memory")
         waitFor("Share a memory")
         waitFor("How was Evening rounds?")
         waitFor("Skip sharing")
         assertNull(find("Complete & Share"))
+        waitFor("Take photo")
+        waitFor("Upload")
+        waitFor("Optional")
+        waitFor("Share a moment with your crew")
         screenshot("completed-session-skip-sharing")
+        tap("Post audience: Friends")
+        waitFor("Everyone")
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        val field = waitFor("Share a moment with your crew")
+        var editable: AccessibilityNodeInfo? = field
+        while (editable != null && !editable.isEditable) editable = editable.parent
+        assertNotNull("Missing caption editor", editable)
+        assertTrue(editable!!.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Great rounds")
+        }))
+        waitFor("Skip")
+        tap("Skip sharing")
+        waitFor("Share a memory")
+        assertNull(find("How was Evening rounds?"))
+    }
+    fun testPastCardOpensUpdatedMemoryComposerDirectly() {
+        launch("completed-sharing")
+        tap("Past")
+        tap("Share a memory from Evening rounds")
+        waitFor("How was Evening rounds?")
+        waitFor("Add a photo or video")
+        waitFor("Take photo")
+        waitFor("Upload")
+        waitFor("Skip sharing")
+        assertNull(find("Save the post-training moments"))
+        assertNull(find("Caption · What happened on the mat? @tag a partner"))
     }
     fun testSavedDateIsRevealedAndCannotBeDeselected() {
         launch("calendar")

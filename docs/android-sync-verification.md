@@ -1,5 +1,35 @@
 # Android sync verification
 
+## December 5 — Unmerged memory redesign diagnosis and integration
+
+The reported old composer matches `main` at `321409d4ee89af2b465b1bf2d2642209496b443b`: the old media invitation and caption input remained in `CompleteScreen`. The completed redesign was already in unmerged [PR #245](https://github.com/tienmai56/mat-monkey/pull/245), branch `android/share-memory-composer`, original head `49661ccbb9559a0dc0b906f34125d89a8240b223`. Updating an installation built from main could not include that unmerged layout.
+
+Integrated the original PR with pinned main, then incorporated main `83afc4c1b5a939c2407269330b1152c3ebac8d48` after its Quick Log toggle and small training-action buttons landed during validation. Both versions of the parity ledger were retained. The new direct Past-card Share a memory action and the session-detail action both use the redesigned composer. The fixture now dates its completed session relative to the test run, preventing the 72-hour retention rule from hiding it; an added regression covers the direct card route and absence of the old media/caption copy.
+
+Verified Android source: `d9f14c908673a1c39f554a2aa6ed03d1b35e02f4`.
+
+- Generated tokens and whitespace checks pass. Actual JVM XML reports contain **168 passing tests**: 121 model, 29 network and 18 data; zero failures/errors/skips. The unchanged JVM checks remain UP-TO-DATE in the final integration build. App JVM tests are NO-SOURCE.
+- Both staging app and instrumentation APKs assemble, including the new direct-card regression. The four existing instrumentation deprecation warnings remain. Staging lint passes with zero errors and 25 warnings (15 UseKtx, 3 HardcodedText, 2 ModifierParameter, and one each UnusedAttribute, InflateParams, GradleDependency, ObsoleteSdkInt and IconLauncherShape).
+- Android CI passed for this exact source: [PR run](https://github.com/tienmai56/mat-monkey/actions/runs/47589573648/job/145892511404) and [branch run](https://github.com/tienmai56/mat-monkey/actions/runs/47589570569/job/145892593179). Database and Edge Function CI passed; iOS checks were still running at delivery.
+- Staging app: `android/app/build/outputs/apk/staging/debug/app-staging-debug.apk`, **58,659,195 bytes**, SHA-256 `a9a567dbf76455d99d5f372c901966ba1d12be9a90acbb99e5685985725c0489`. Package `com.tienmai.matmonkey.staging.debug`.
+- Instrumentation APK SHA-256: `22d628accede542cab62b4afdc1a5003b9be66222a84240950a62377b28d0f6f`.
+- APK v2 signature and 16 KB ZIP alignment pass. Every packaged native library (arm64-v8a, armeabi-v7a, x86 and x86_64) has `0x4000` alignment on every ELF LOAD segment.
+- This environment had no previous debug keystore. The diagnostic APK uses a new certificate: SHA-1 `ab429c66542bf2a83084ebdf34b1762a60957cd5`, SHA-256 `9f65c29a3d41f30a8fa51dfeccf8434874f46be04efd7bc2a9a8269747736832`. Rebuild with the original key for an in-place update to a differently signed existing debug install; do not uninstall to work around a signature mismatch without preserving local data. Google OAuth registration for this new key and real sign-in were not verified. The new key is retained outside source at `/workspace/android-tooling/debug.keystore`.
+- Local evidence: `/workspace/android-tooling/memory-final-build.log`, `memory-signing.txt`, `memory-alignment.txt`, JVM XML reports and the app lint report. The earlier validation against main `321409d4` was interrupted after unit tests and app compilation so that the newer main revision could be integrated; it is not claimed as a completed baseline.
+
+Runtime acceptance is incomplete for this integration. There is no KVM device; ADB fails with `Cannot mkdir '/home/agent/.android': Read-only file system`, including with an explicit additional write grant. Changing Android user-home settings did not resolve ADB's hard-coded directory. The earlier API 29 screenshot/test under **Past training memory composer** predates this integration. The updated instrumentation must still run from both Past-card and session-detail entry points. No new authenticated camera/upload/publish/audience-write checks, backend deployments or production writes were performed. The PR remains a draft under the repository sync skill's runtime-verification rule.
+
+## Past training memory composer
+
+Production iOS source `06d3b2365ea2764dd5667960341716175558aa26`. Android implementation `e40e2104817a5c328833e2e42893b4992372e0a1`.
+
+- The instrumentation test ran on an Android 10/API 29 emulator at 392 × 820. It opened a completed training through Training → Past, selected Share a memory, checked the empty media actions and public caption, opened and dismissed the audience menu, entered a caption, and returned to the same session using Skip. The screenshot shows the empty composer before editing.
+- Unit reports cover 111 model, 29 network, and 18 data tests with zero failures, errors or skips. App JVM tests had no sources. Staging lint reported zero errors and 25 warnings. Generated tokens and whitespace checks passed.
+- Staging APK SHA-256 `0f710eb00c31b439eb19396434bb435f894ee8c66e21f07545fcda2c2919a60c`. APK v2 signing, 16 KB ZIP alignment, and both packaged 64-bit ELF libraries passed. Certificate SHA-256 `9e8ab06ea8215f902837eabeeee8d5a7f13396424f895cef6be52ef57749a6f4`, Certificate SHA-1 `ca538a8b2b3eddf77770f1acbef2f0c43b1efcc6`.
+- Verification used an isolated completed-session fixture. Live camera capture, media upload, publishing, and server-side audience changes were untested. Android uses the existing publishing worker and its saved-gallery replacement behavior. No database or deployment changes were needed.
+
+[Emulator screenshot](images/android-share-memory/share-a-memory.png)
+
 ## Your rhythm calendar verification
 
 Production iOS reference `6d4ec1146d614dc23602223f3599e61b3ead03c9`. Android source `5b8df4fce8afdcf0f894ac81079b672bd2310f60`.

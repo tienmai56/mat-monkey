@@ -1154,6 +1154,7 @@ internal fun SetupButton(
     enabled: Boolean = true,
     height: Dp = 48.dp,
     textColor: Color? = null,
+    iconLeft: String? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -1185,12 +1186,15 @@ internal fun SetupButton(
             Modifier.matchParentSize().background(if (enabled) background else MMColor.ink100, CircleShape)
                 .then(if (variant == SetupButtonVariant.Secondary && enabled) Modifier.border(1.5.dp, setupBorder, CircleShape) else Modifier),
         )
-        Text(
-            text,
-            style = MaterialTheme.typography.labelLarge.copy(fontSize = if (height >= 56.dp) 17.sp else 16.sp),
-            color = if (enabled) foreground else MMColor.textDisabled,
-            maxLines = 1,
-        )
+        val color = if (enabled) foreground else MMColor.textDisabled
+        Row(
+            Modifier.then(if (iconLeft != null) Modifier.padding(horizontal = 20.dp) else Modifier),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (iconLeft != null) MMIcon(iconLeft, null, Modifier.size(18.dp), color)
+            Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = if (height >= 56.dp) 17.sp else 16.sp),
+                color = color, maxLines = 1)
+        }
     }
 }
 

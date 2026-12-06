@@ -245,6 +245,7 @@ import java.time.ZoneId
     navigationLabel: String = "Go back",
     navigationEnabled: Boolean = true,
     centerTitle: Boolean = false,
+    navigationText: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
@@ -255,7 +256,9 @@ import java.time.ZoneId
                 Modifier.fillMaxWidth().heightIn(min = MMSpacing.headerHeight).padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(back, enabled = navigationEnabled) { MMIcon(navigationIcon, navigationLabel) }
+                if (navigationText == null) IconButton(back, enabled = navigationEnabled) { MMIcon(navigationIcon, navigationLabel) }
+                else TextButton(back, Modifier.semantics { contentDescription = navigationLabel }, enabled = navigationEnabled,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MMColor.textPrimary)) { Text(navigationText) }
                 Text(
                     title,
                     Modifier.weight(1f),

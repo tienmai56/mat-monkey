@@ -1,5 +1,12 @@
 # Android synchronization with main
 
+## Share a memory from past training
+
+At iOS main revision `06d3b236`, the completed-session composer in `CompleteScreen.swift` presents a centered title, a session summary, a striped optional media panel, a public caption, and a host-controlled audience menu. Android now uses the same layout in the composer reached from Training → Past. An empty memory offers Skip sharing. A caption or media enables sharing and moves Skip to the header. The selected-media view provides a preview, thumbnail selection, and removal of draft media.
+
+[Verification and emulator screenshot](android-sync-verification.md#past-training-memory-composer)
+
+December 5 integration: PR #245 was still unmerged when the reported old screen was traced to main. The redesign now incorporates main `83afc4c1`, preserving small Past-card actions and the Quick Log day toggle. Both sharing entry points target this composer; the direct-card regression and a relative-date fixture guard against the new retention rule. All 168 JVM tests, staging lint and both APK builds pass; current device verification is blocked by ADB’s read-only home directory. [Diagnosis, artifact and verification](android-sync-verification.md#december-5--unmerged-memory-redesign-diagnosis-and-integration).
 ## December 5 Quick Log day toggle
 
 Implemented for both native clients and integrated with main `321409d4`, preserving yellow monkey stamps, confirmed-attendance history and private habit check-ins. Activity's current and older week dates now toggle a private tracked day instead of adding another session. Day count/removal badges are gone; accessibility describes tracked state and the matching action. Untracking clears historical duplicate quick logs on that date while preserving plans, attendance and posts. Per-day removal guards, pending-create ordering, optimistic rollback and deletion tombstones protect persistence. Existing create/delete contracts are reused; no backend change or deployment is needed.

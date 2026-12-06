@@ -1142,34 +1142,37 @@ internal fun SessionDetailFocus(
         if (completed) "Share a memory" else "Share the session",
         { nav.popBackStack() },
         footer = {
-            Surface(color = MMColor.bgApp, shadowElevation = 6.dp) {
-                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = MMSpacing.gutterScreen, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Surface(color = MMColor.bgApp) {
+                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = MMSpacing.gutterScreen, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (!canPublish && completed) {
-                        MMButton("Skip sharing", { nav.popBackStack() }, Modifier.fillMaxWidth(), enabled = !busy && loaded)
+                        SetupButton("Skip sharing", { nav.popBackStack() }, Modifier.fillMaxWidth(), height = 56.dp, enabled = !busy && loaded)
                     } else if (!canPublish && !completed && draft.attendees.containsAll(attendees)) {
-                        MMButton("Save session without sharing", {
+                        SetupButton("Save session without sharing", {
                             model.run(onSuccess = { nav.popBackStack() }) {
                                 check(model.completeTrainingSession(id)) { "Couldn’t mark training done. Try again." }
                             }
-                        }, Modifier.fillMaxWidth(), enabled = !busy && loaded)
+                        }, Modifier.fillMaxWidth(), height = 56.dp, enabled = !busy && loaded)
                     } else {
                         if (!completed) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             MMIcon(hint.first, null, Modifier.size(16.dp), hint.third)
                             Text(hint.second, style = MaterialTheme.typography.bodySmall, color = hint.third)
                         }
-                        MMButton(if (completed) "Share a memory" else "Complete & Share", {
+                        SetupButton(if (completed) "Share a memory" else "Complete & Share", {
                             model.run {
                                 model.enqueuePublish(id, draft.caption, draft.attendees + owner, SessionMedia.store(media), draft.job)
                                 model.message.value = "Sharing with the crew…"
                                 nav.popBackStack()
                             }
-                        }, Modifier.fillMaxWidth(), enabled = !busy && loaded && canPublish)
+                        }, Modifier.fillMaxWidth(), height = 56.dp, enabled = !busy && loaded && canPublish, iconLeft = "share-2")
                     }
                 }
             }
         },
         navigationIcon = "x",
-        navigationLabel = "Close",
+        navigationText = if (completed && canPublish) "Skip" else null,
+        navigationLabel = if (completed && canPublish) "Skip sharing" else "Close",
+        navigationEnabled = !busy,
+        centerTitle = true,
     ) {
         if (session == null) {
             MMEmpty("Training unavailable", "Refresh your training and try again.", action = "Refresh", onAction = model::refresh)
@@ -1183,24 +1186,23 @@ internal fun SessionDetailFocus(
                 model.saveFocus(id, FocusTree.update(focus, itemID) { it.copy(isCompleted = checked) })
             }
         }
-        if (media.isEmpty() && !savedMedia) MMCard(color = MMColor.paper2) {
-            Column(Modifier.fillMaxWidth().heightIn(min = 220.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text("Save the post-training moments", style = MaterialTheme.typography.titleLarge, color = MMColor.textPrimary)
-                Text("Add up to 5 photos and videos from the mat.", style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
-                Spacer(Modifier.height(16.dp))
-                MediaPicker(model, owner, media, { update(draft.copy(media = it, photo = null)) })
-            }
-        } else {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Photos & videos", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Text("${media.size.coerceAtLeast(if (savedMedia) 1 else 0)}/${SessionMedia.maxItems}", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
-            }
-            if (savedMedia && media.isEmpty()) Text("Your saved session media will be shared.", style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
-            MediaPicker(model, owner, media, { update(draft.copy(media = it, photo = null)) })
+        Column(Modifier.padding(top = 6.dp)) {
+            MediaPicker(model, owner, media, { update(draft.copy(media = it, photo = null)) },
+                singlePhoto = snapshot.session_media_available != true,
+                pickerContent = { takePhoto, upload ->
+                    MemoryMediaPanel(model, owner, media, snapshot.gallery(session), if (snapshot.session_media_available == true) SessionMedia.maxItems else 1, !busy && loaded, takePhoto, upload) {
+                        update(draft.copy(media = it, photo = null))
+                    }
+                })
         }
-        MMInput(draft.caption, { update(draft.copy(caption = it.take(4000))) }, "Caption · What happened on the mat? @tag a partner", Modifier.heightIn(min = 112.dp), singleLine = false)
-        MentionSuggestions(draft.caption, snapshot) { username -> update(draft.copy(caption = MentionParser.insert(draft.caption, username))) }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Public caption", style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp))
+            MMFormInput(draft.caption, { update(draft.copy(caption = it.take(4000))) },
+                if (media.isEmpty() && !savedMedia) "Share a moment with your crew" else "Add a few public words",
+                enabled = !busy && loaded, singleLine = false, rows = 2, accessibilityLabel = "Public caption", compact = true)
+        }
         PostAudience(model, snapshot, session, owner)
+        MentionSuggestions(draft.caption, snapshot) { username -> update(draft.copy(caption = MentionParser.insert(draft.caption, username))) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Who trained", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             Text("${draft.attendees.size} ${if (draft.attendees.size == 1) "person" else "people"}", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
@@ -1230,7 +1232,7 @@ internal fun SessionDetailFocus(
 
 @Composable private fun CompleteSessionSummary(snapshot: SocialSnapshot, owner: String, session: JsonObject) {
     val content = SessionNoteCodec.decode(session.text("note"))
-    MMCard {
+    MMCard(Modifier.padding(top = 4.dp)) {
         Text("How was ${session.text("title")}?", style = MaterialTheme.typography.titleLarge)
         CompleteSummaryRow("map-pin", session.text("venue"))
         CompleteSummaryRow("user", if (session.text("organizer") == owner) "Hosted by you" else "Hosted by ${snapshot.name(session.text("organizer"))}")
@@ -1243,8 +1245,8 @@ internal fun SessionDetailFocus(
 }
 
 @Composable private fun CompleteSummaryRow(icon: String, text: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-        MMIcon(icon, null, Modifier.size(16.dp), MMColor.textTertiary)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+        MMIcon(icon, null, Modifier.padding(top = 2.dp).size(16.dp), MMColor.textTertiary)
         Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MMColor.textSecondary)
     }
 }
@@ -1268,9 +1270,11 @@ internal fun SessionDetailFocus(
         } else Text("Posting will be available when the terms and privacy policy are configured for this build.")
     }
 }
-@Composable fun LocalPhoto(path: String) {
-    val bitmap = remember(path) { android.graphics.BitmapFactory.decodeFile(path) }
-    bitmap?.let { androidx.compose.foundation.Image(it.asImageBitmap(), "Selected training photo", Modifier.fillMaxWidth().heightIn(max = 280.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
+@Composable fun LocalPhoto(path: String, modifier: Modifier = Modifier) {
+    val bitmap by produceState<android.graphics.Bitmap?>(null, path) {
+        value = withContext(kotlinx.coroutines.Dispatchers.IO) { android.graphics.BitmapFactory.decodeFile(path) }
+    }
+    bitmap?.let { androidx.compose.foundation.Image(it.asImageBitmap(), "Selected training photo", modifier.fillMaxWidth().heightIn(max = 280.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
 }
 
 @Composable fun InvitationCard(model: MatMonkeyViewModel, invite: JsonObject, preview: JsonObject? = null, onDetails: () -> Unit = {}) {
