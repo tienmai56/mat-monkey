@@ -1,4 +1,6 @@
 begin;
+set local lock_timeout = '5s';
+set local statement_timeout = '60s';
 
 -- The dispatcher supplies authenticated ownership and an idempotency receipt.
 create function private.set_quick_log_day(payload jsonb) returns jsonb
@@ -62,7 +64,7 @@ begin
   execute $body$create function private.mobile_core() returns jsonb
    language sql stable security invoker set search_path='' set jit=off as $fn$
     select private.mobile_core_before_quick_log_day() || '{"quick_log_day_available":true}'::jsonb;
-   $fn$$body$;
+   $fn$; $body$;
   revoke all on function private.mobile_core() from public,anon;
   grant execute on function private.mobile_core() to authenticated;
  end if;
