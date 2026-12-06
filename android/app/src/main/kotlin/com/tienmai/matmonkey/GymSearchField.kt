@@ -42,6 +42,7 @@ internal data class GymSuggestion(
     label: String = "Your home gym",
     formStyle: Boolean = false,
     enabled: Boolean = true,
+    iconLeft: String? = null,
     onPick: (GymSuggestion) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -97,7 +98,7 @@ internal data class GymSuggestion(
         active = enabled && focus.isFocused
         sessionToken = if (enabled && focus.isFocused) sessionToken ?: AutocompleteSessionToken.newInstance() else null
     }
-    if (formStyle) MMFormInput(value, change, label, fieldModifier, enabled = enabled, accessibilityLabel = label)
+    if (formStyle) MMFormInput(value, change, label, fieldModifier, enabled = enabled, accessibilityLabel = label, compact = iconLeft != null, iconLeft = iconLeft)
     else MMInput(value, change, label, fieldModifier)
     if (active && value.trim().length >= 2) {
         val suggestions = (knownGyms.filter { it.contains(value, true) }.map(::GymSuggestion) + remoteSuggestions)

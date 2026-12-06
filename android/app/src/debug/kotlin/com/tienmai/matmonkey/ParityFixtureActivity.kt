@@ -113,6 +113,11 @@ class ParityFixtureActivity : ComponentActivity() {
                                 if (opened) Text("Opened private training log")
                             }
                         }
+                        "training-planner" -> {
+                            val model = viewModel<MatMonkeyViewModel> { MatMonkeyViewModel(application as MatMonkeyApplication) }
+                            val snapshot = remember { SocialSnapshot(profiles = listOf(jsonObject("id" to "planner-fixture", "gym" to "Rogue Jiu-Jitsu"))) }
+                            CreateScreen(model, snapshot, "planner-fixture", back = {}, created = { _, _ -> }, goalID = "planner-visual-fixture")
+                        }
                         "welcome" -> WelcomeContent(busy = false, onContinue = {})
                         "habit-onboarding" -> {
                             var finished by remember { mutableStateOf(false) }

@@ -39,7 +39,9 @@ import androidx.compose.ui.text.style.TextOverflow
 
 private fun JsonObject.commentIdentity() = text("client_id").ifBlank { id }
 
-@Composable fun PrivatePhoto(model: MatMonkeyViewModel, key: String, bucket: String = "session-photos", owner: String, modifier: Modifier = Modifier) {
+@Composable fun PrivatePhoto(model: MatMonkeyViewModel, key: String, bucket: String = "session-photos", owner: String, modifier: Modifier = Modifier,
+    description: String? = "Training memory", placeholder: (@Composable () -> Unit)? = null,
+) {
     var bitmap by remember(owner, bucket, key) { mutableStateOf<Bitmap?>(null) }
     var failed by remember(owner, bucket, key) { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
@@ -58,7 +60,8 @@ private fun JsonObject.commentIdentity() = text("client_id").ifBlank { id }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { failed = true }
     }
-    if (bitmap != null) Image(bitmap!!.asImageBitmap(), "Training memory", modifier.fillMaxWidth().heightIn(max = 320.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+    if (bitmap != null) Image(bitmap!!.asImageBitmap(), description, modifier.fillMaxWidth().heightIn(max = 320.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+    else if (placeholder != null) placeholder()
     else if (failed) TextButton({ retry++ }) { Text("Load photo again") }
     else LinearProgressIndicator(Modifier.fillMaxWidth())
 }
