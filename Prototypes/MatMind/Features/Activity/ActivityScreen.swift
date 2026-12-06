@@ -1794,7 +1794,7 @@ private struct QuickLogFollowUp: Equatable {
 }
 
 /// Activity's week strip and the older-week history card. A tap on any past or current
-/// day logs it straight away; planned days keep their calendar badge as a reminder only.
+/// day toggles its quick logs; planned days keep their calendar badge as a reminder only.
 struct TrainingWeekCard: View {
     @Environment(AppModel.self) private var mm
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1942,7 +1942,7 @@ struct TrainingWeekCard: View {
     private func header(planDays: Set<Date>) -> some View {
         if isActivity {
             let toast = mm.toast.flatMap { $0.inline ? $0 : nil }
-            // The count confirms a successful log; keep removal and failure feedback visible.
+            // The filled day confirms a successful log; keep removal and failure feedback visible.
             let confirmation = toast.flatMap { $0.message == "Training logged" ? nil : $0 }
             VStack(alignment: .leading, spacing: MMSpace.s2) {
                 // Original single title row: Undo, or Today on older weeks, sits beside the chevrons.
@@ -1986,9 +1986,9 @@ struct TrainingWeekCard: View {
 
     /// Older weeks carry their date range in the instruction line instead of a separate row.
     private var instruction: Text {
-        guard browsingHistory else { return Text("Tap a day you trained. It counts right away.") }
+        guard browsingHistory else { return Text("Tap to track a day. Tap again to untrack.") }
         return Text(weekRange).fontWeight(.semibold).foregroundColor(MMColor.paper)
-            + Text(" · Tap a day you trained.")
+            + Text(" · Tap to track. Tap again to untrack.")
     }
 
     private var todayButton: some View {
@@ -2106,57 +2106,35 @@ struct TrainingWeekCard: View {
         let today = TrainingCalendar.calendar.isDateInToday(date)
         let future = TrainingCalendar.calendar.startOfDay(for: date) > TrainingCalendar.calendar.startOfDay(for: Date())
         let planned = !mm.openPlans(date).isEmpty
-        // Count the same confirmed entries as Stats; open plans remain reminders only.
-        let count = mm.entryCount(date)
-        let removable = mm.canRemoveQuickLog(on: date)
+        let tracked = !mm.dayLogs(date).isEmpty
+        let trained = mm.entryCount(date) > 0
         let weekday = Text(date.formatted(.dateTime.weekday(.narrow)))
             .mmFont(.body, 11, .semibold, lineHeight: 1)
             .foregroundStyle(today ? MMColor.coral300 : future ? MMColor.ink400 : MMColor.ink300)
         return ZStack {
-            Button { log(date) } label: {
+            Button { toggleDay(date) } label: {
                 VStack(spacing: 7) {
                     weekday
-                    activityDayMarker(date, logged: count > 0, today: today, future: future, planned: planned)
+                    activityDayMarker(date, logged: trained, today: today, future: future, planned: planned)
                 }
                 .frame(maxWidth: .infinity, minHeight: 66)
                 .contentShape(Rectangle())
             }
             .buttonStyle(DayPressStyle())
-            .accessibilityLabel("\(date.formatted(.dateTime.weekday(.wide).month(.wide).day())), \(count) training \(count == 1 ? "session" : "sessions")\(planned ? ", planned session" : "")")
-            .accessibilityHint(future ? "Future day" : "Logs training now")
-            .accessibilityActions {
-                if removable {
-                    Button("Remove one quick log") { Task { await mm.removeLatestQuickLog(on: date, inline: true) } }
-                }
-            }
-            // Sibling controls keep badge taps from also triggering the date button.
-            // The hidden weekday keeps their circle aligned at larger text sizes.
+            .accessibilityLabel("\(date.formatted(.dateTime.weekday(.wide).month(.wide).day())), \(tracked ? "tracked" : "not tracked")\(planned ? ", planned session" : "")")
+            .accessibilityHint(future ? "Future day" : tracked ? "Untracks this day" : "Tracks this day")
+            // The calendar is a reminder; taps pass through to the day button.
             VStack(spacing: 7) {
                 weekday.hidden().accessibilityHidden(true).allowsHitTesting(false)
                 Color.clear.frame(width: 40, height: 40).allowsHitTesting(false)
-                    .overlay(alignment: .topTrailing) {
-                        if count > 0 {
-                            Button { Task { await mm.removeLatestQuickLog(on: date, inline: true) } } label: {
-                                MMIcon(removable ? "x" : "check", size: 14, color: MMColor.paper)
-                                    .frame(width: 44, height: 44).contentShape(Circle())
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(!removable)
-                            .accessibilityLabel(removable
-                                ? "Remove one quick log from \(date.formatted(.dateTime.month(.wide).day()))"
-                                : "Training on \(date.formatted(.dateTime.month(.wide).day()))")
-                            .accessibilityValue("\(count) training \(count == 1 ? "session" : "sessions")")
-                            .offset(x: 16, y: -16)
-                        }
-                    }
-                    .overlay(alignment: count > 0 ? .bottomTrailing : .topTrailing) {
+                    .overlay(alignment: trained ? .bottomTrailing : .topTrailing) {
                         if planned {
-                            // A reminder only: taps fall through to the day, which logs like any other.
+                            // A reminder only: taps fall through to the day, which toggles like any other.
                             MMIcon("calendar", size: 11, color: MMColor.paper)
                                 .frame(width: 18, height: 18)
                                 .background(MMColor.ink700, in: Circle())
                                 .background { Circle().fill(MMColor.ink900).padding(-2) }
-                                .offset(x: 6, y: count > 0 ? 6 : -6)
+                                .offset(x: 6, y: trained ? 6 : -6)
                                 .allowsHitTesting(false)
                                 .accessibilityHidden(true)
                         }
@@ -2164,18 +2142,27 @@ struct TrainingWeekCard: View {
             }
             .frame(maxWidth: .infinity, minHeight: 66)
         }
-        .disabled(mm.busy || mm.trainingTap(date, isActivity: true) == .disabled)
-        .modifier(TrainingPop(trigger: count))
+        .disabled(mm.busy || mm.isUntrackingQuickLogDay(date) || mm.trainingTap(date, isActivity: true) == .disabled)
+        .modifier(TrainingPop(trigger: tracked ? 1 : 0))
+    }
+
+    private func toggleDay(_ date: Date) {
+        guard !mm.isUntrackingQuickLogDay(date) else { return }
+        if !mm.dayLogs(date).isEmpty {
+            guard mm.untrackQuickLogDayNow(date) != nil else { return }
+            loggedTaps += 1
+        } else {
+            log(date)
+        }
     }
 
     private func activityDayMarker(_ date: Date, logged: Bool, today: Bool, future: Bool, planned: Bool) -> some View {
         let number = Text(date.formatted(.dateTime.day()))
         return ZStack {
-            Circle().fill(logged ? MMColor.accent : future ? .clear : MMColor.paper.opacity(0.10))
+            Circle().fill(logged ? MMColor.sun100 : future ? .clear : MMColor.paper.opacity(0.10))
             if logged {
                 TrainingMonkeyStamp(monkey: mm.me.monkey,
-                                    day: TrainingCalendar.calendar.component(.day, from: date),
-                                    onAccent: true)
+                                    day: TrainingCalendar.calendar.component(.day, from: date))
             } else {
                 number
                     .mmFont(.display, 16, lineHeight: 1)
@@ -2191,7 +2178,7 @@ struct TrainingWeekCard: View {
         }
         .overlay(alignment: .bottomLeading) {
             if logged {
-                // The count and planned-session badges use the two trailing corners.
+                // Keep the date clear of the decorative planned-session badge.
                 number
                     .mmFont(.body, 10, .bold, lineHeight: 1)
                     .foregroundStyle(MMColor.paper)

@@ -1,6 +1,6 @@
 # Past training actions and retirement
 
-Completed cards omit the Completed tag and use flat 24pt pills matching its former size: **Share a memory** for an unpublished session and **Check in** for the attendee's missing bad-habit outcome. They open the existing flows directly and resolve independently. A private note or legacy untracked habit is not a recorded outcome. Existing contribution and attendance permissions still apply.
+Completed cards omit the Completed tag and use the shared Button component in its small size (36pt height, 14pt display text and 14pt horizontal padding): **Share a memory** for an unpublished session and **Check in** for the attendee's missing bad-habit outcome. Share uses the primary filled button; Check in uses the secondary button. They open the existing flows directly and resolve independently. A private note or legacy untracked habit is not a recorded outcome. Existing contribution and attendance permissions still apply.
 
 After 72 hours from the session start, a card with neither a published memory nor the current attendee's recorded habit outcome leaves Past. A memory or habit outcome keeps it visible. Filtering happens only in the Training list: session, attendance, media, rhythm and Stats history remain available.
 

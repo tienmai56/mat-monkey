@@ -384,8 +384,15 @@ class ParityFixtureActivity : ComponentActivity() {
                             "quick-log" -> {
                                 var rows by remember { mutableStateOf(emptyList<kotlinx.serialization.json.JsonObject>()) }
                                 var undo by remember { mutableStateOf<String?>(null) }
-                                QuickLogWeekContent(SocialSnapshot(quick_logs = rows), "me", undo,
-                                    onLog = { day -> val id = java.util.UUID.randomUUID().toString(); rows = rows + jsonObject("id" to id, "logged_on" to day.toString()); undo = id; id },
+                                QuickLogWeekContent(SocialSnapshot(quick_logs = rows, quick_log_habit_check_ins = emptyList()), "me", undo,
+                                    onToggle = { day ->
+                                        if (rows.any { it.text("logged_on") == day.toString() }) {
+                                            rows = rows.filterNot { it.text("logged_on") == day.toString() }; undo = null; null
+                                        } else {
+                                            val id = java.util.UUID.randomUUID().toString()
+                                            rows = rows + jsonObject("id" to id, "logged_on" to day.toString()); undo = id; id
+                                        }
+                                    },
                                     onRemove = { id -> rows = rows.filterNot { it.id == id }; undo = rows.lastOrNull()?.id }, onHabits = {})
                                 Text("Private logs: ${rows.size}")
                             }

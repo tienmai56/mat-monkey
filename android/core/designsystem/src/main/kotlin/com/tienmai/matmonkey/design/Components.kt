@@ -73,6 +73,8 @@ val MonoFont = FontFamily(Font(R.font.jetbrains_mono))
         }
     }
 }
+enum class MMButtonSize { Small, Medium }
+
 @Composable fun MMButton(
     text: String,
     onClick: () -> Unit,
@@ -81,13 +83,20 @@ val MonoFont = FontFamily(Font(R.font.jetbrains_mono))
     primary: Boolean = true,
     foreground: Color? = null,
     iconLeft: String? = null,
+    size: MMButtonSize = MMButtonSize.Medium,
 ) {
     val content = foreground ?: if (primary) MMColor.textOnAccent else MMColor.ink900
+    val small = size == MMButtonSize.Small
+    val minHeight = if (small) 36.dp else 48.dp
+    val padding = if (small) PaddingValues(horizontal = 14.dp, vertical = 0.dp) else ButtonDefaults.ContentPadding
+    val smallTextStyle = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold)
+    val iconSize = if (small) 16.dp else 18.dp
     if (primary) Button(
         onClick,
-        modifier.heightIn(min = 48.dp),
+        modifier.heightIn(min = minHeight),
         enabled = enabled,
         shape = RoundedCornerShape(MMRadius.radiusPill),
+        contentPadding = padding,
         colors = ButtonDefaults.buttonColors(
             containerColor = MMColor.accent,
             contentColor = content,
@@ -95,16 +104,17 @@ val MonoFont = FontFamily(Font(R.font.jetbrains_mono))
         ),
     ) {
         if (iconLeft != null) {
-            MMIcon(iconLeft, null, Modifier.size(18.dp), content)
+            MMIcon(iconLeft, null, Modifier.size(iconSize), content)
             Spacer(Modifier.width(8.dp))
         }
-        Text(text)
+        Text(text, style = if (small) smallTextStyle else LocalTextStyle.current)
     }
     else OutlinedButton(
         onClick,
-        modifier.heightIn(min = 48.dp),
+        modifier.heightIn(min = minHeight),
         enabled = enabled,
         shape = RoundedCornerShape(MMRadius.radiusPill),
+        contentPadding = padding,
         border = BorderStroke(1.5.dp, content.copy(alpha = if (enabled) .72f else .32f)),
         colors = ButtonDefaults.outlinedButtonColors(
             contentColor = content,
@@ -112,10 +122,10 @@ val MonoFont = FontFamily(Font(R.font.jetbrains_mono))
         ),
     ) {
         if (iconLeft != null) {
-            MMIcon(iconLeft, null, Modifier.size(18.dp), content)
+            MMIcon(iconLeft, null, Modifier.size(iconSize), content)
             Spacer(Modifier.width(8.dp))
         }
-        Text(text)
+        Text(text, style = if (small) smallTextStyle else LocalTextStyle.current)
     }
 }
 

@@ -3276,6 +3276,40 @@ extension AppModel {
         quickTrainingLogEnabled && trainingTap(date) != .disabled
             && !removingQuickLogDays.contains(TrainingCalendar.key(date)) && !dayLogs(date).isEmpty
     }
+    func isUntrackingQuickLogDay(_ date: Date) -> Bool {
+        removingQuickLogDays.contains(TrainingCalendar.key(date))
+    }
+
+    /// Quick Log tracks days, so a second tap clears every private log on that date,
+    /// including duplicates from older versions. Plans and attendance stay untouched.
+    /// Hide all logs synchronously; only their persistence waits for pending creates.
+    @discardableResult func untrackQuickLogDayNow(_ date: Date) -> Task<Bool, Never>? {
+        guard !busy, !isLive || runtime != nil, canRemoveQuickLog(on: date) else { return nil }
+        let generation = trainingGeneration
+        let day = TrainingCalendar.key(date)
+        removingQuickLogDays.insert(day)
+        let deletions = dayLogs(date).map { beginDeletingQuickLog($0.id) }
+        if let id = trainingUndoQuickLogID, !quickLogs.contains(where: { $0.id == id }) {
+            trainingUndo = nil; trainingUndoToastID = nil; trainingUndoSessionID = nil; trainingUndoQuickLogID = nil
+            restoreActivityUndo()
+        }
+        return Task { [weak self] in
+            var saved = true
+            for deletion in deletions {
+                let removed = await deletion.value
+                saved = removed && saved
+            }
+            guard let self, generation == self.trainingGeneration else { return false }
+            self.removingQuickLogDays.remove(day)
+            if saved {
+                self.showToast("Day untracked", inline: true)
+            } else {
+                self.restoreActivityUndo()
+                self.showToast("Couldn't untrack the day. Try again.", .danger, inline: true)
+            }
+            return saved
+        }
+    }
     /// The strip removes one private log, never a planned session or confirmed attendance.
     @discardableResult func removeLatestQuickLog(on date: Date, inline: Bool = false) async -> Bool {
         guard !busy, !isLive || runtime != nil, canRemoveQuickLog(on: date),
