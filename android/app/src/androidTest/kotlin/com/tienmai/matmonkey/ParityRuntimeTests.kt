@@ -412,15 +412,15 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         tap("Post training proof from Evening rounds")
         tap("Publish test memory")
         waitFor("Checked in for Evening rounds. Review or edit check-in")
-        waitFor("View training proof from Evening rounds")
+        waitFor("View memory from Evening rounds")
         assertTrainingActionsOnOneRow(shared = true, checked = true)
         screenshot("completed-training-persistent-actions")
-        tap("View training proof from Evening rounds")
+        tap("View memory from Evening rounds")
         waitFor("Published memory opened")
     }
     private fun assertTrainingActionsOnOneRow(shared: Boolean, checked: Boolean) {
         val proof = android.graphics.Rect().also {
-            waitForVisible(if (shared) "View training proof from Evening rounds" else "Post training proof from Evening rounds").getBoundsInScreen(it)
+            waitForVisible(if (shared) "View memory from Evening rounds" else "Post training proof from Evening rounds").getBoundsInScreen(it)
         }
         val checkIn = android.graphics.Rect().also {
             waitForVisible(if (checked) "Checked in for Evening rounds. Review or edit check-in" else "Check in on bad habits for Evening rounds").getBoundsInScreen(it)

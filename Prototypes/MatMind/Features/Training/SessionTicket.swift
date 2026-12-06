@@ -138,8 +138,8 @@ struct SessionTicket: View {
     private func cardActions(compact: Bool) -> some View {
         if completionStatus != nil {
             if let onShareMemory {
-                cardAction(memoryShared ? (compact ? "View proof" : "View training proof") : "Post proof",
-                           label: memoryShared ? "View training proof from \(session.title)" : "Post training proof from \(session.title)",
+                cardAction(memoryShared ? "View memory" : "Post proof",
+                           label: memoryShared ? "View memory from \(session.title)" : "Post training proof from \(session.title)",
                            variant: memoryShared ? .secondary : .primary, compact: compact, action: onShareMemory)
             }
             if let onCheckIn {
