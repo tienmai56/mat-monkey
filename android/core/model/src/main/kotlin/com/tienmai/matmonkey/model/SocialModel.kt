@@ -167,6 +167,8 @@ object SessionNoteCodec {
 }
 @Serializable data class Invitation(val kind: String, val token: String)
 object InvitationLinks {
+    private val matMonkeyRoutes = setOf("goal", "session")
+
     fun parse(value: String, host: String?): Invitation? = runCatching {
         val uri = URI(value)
         if (uri.rawUserInfo != null || uri.port != -1) return null
@@ -179,7 +181,7 @@ object InvitationLinks {
                 if (uri.rawPath != "/$kind/$token") return null
             }
             "matmind", "matmonkey" -> {
-                if (uri.scheme.equals("matmonkey", ignoreCase = true) && uri.host != "goal") return null
+                if (uri.scheme.equals("matmonkey", ignoreCase = true) && uri.host !in matMonkeyRoutes) return null
                 if (parts.size != 1) return null
                 kind = uri.host ?: return null; token = parts[0]
                 if (uri.rawPath != "/$token") return null
@@ -190,7 +192,7 @@ object InvitationLinks {
     }.getOrNull()
     fun make(invitation: Invitation, host: String, httpsEnabled: Boolean): String {
         if (httpsEnabled) return "https://$host/${invitation.kind}/${invitation.token}"
-        val scheme = if (invitation.kind == "goal") "matmonkey" else "matmind"
+        val scheme = if (invitation.kind in matMonkeyRoutes) "matmonkey" else "matmind"
         return "$scheme://${invitation.kind}/${invitation.token}"
     }
 }

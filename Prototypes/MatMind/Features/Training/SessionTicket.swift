@@ -19,10 +19,13 @@ struct SessionTicket: View {
     var notchColor: Color = MMColor.bgApp
     /// Leaves room at the top right for an overlaid options ("…") button.
     var reservesMenuSpace = false
-    /// Past Training cards show the recorded attendance/publication state.
+    /// Keeps completed cards in the action layout without a redundant status tag.
     var completionStatus: TrainingCompletionStatus? = nil
     /// Training can replace the host label with a session-specific completion action.
     var onComplete: (() -> Void)? = nil
+    /// A missing memory and a missing private habit check-in are independent actions.
+    var onShareMemory: (() -> Void)? = nil
+    var onCheckIn: (() -> Void)? = nil
     /// Crew tickets use only the host name, matching the minimal Activity layout.
     var showsHostNameOnly = false
     var onTap: (() -> Void)?
@@ -85,7 +88,7 @@ struct SessionTicket: View {
                         .truncationMode(.tail)
                 }
                 Group {
-                    if onComplete != nil || completionStatus != nil {
+                    if onComplete != nil || onShareMemory != nil || onCheckIn != nil || completionStatus != nil {
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: MMSpace.s4) {
                                 MMAvatarStack(people: going, size: 28, ring: .white)
@@ -131,18 +134,35 @@ struct SessionTicket: View {
 
     @ViewBuilder
     private var completionAccessory: some View {
-        if let completionStatus {
-            MMBadge(completionStatus.rawValue, variant: .success)
-                .fixedSize()
-        } else if let onComplete {
-            Button(action: onComplete) {
-                Text("Complete & Share")
-                    .mmFont(.display, 12, .bold, tracking: -0.01, lineHeight: 1)
-            }
-            .buttonStyle(MMButtonStyle(variant: .primary, size: .sm, fullWidth: false))
-            .fixedSize(horizontal: true, vertical: false)
-            .disabled(mm.busy)
-            .accessibilityLabel("Complete and share \(session.title)")
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: MMSpace.s3) { cardActions }
+            VStack(alignment: .trailing, spacing: 0) { cardActions }
         }
+    }
+
+    @ViewBuilder
+    private var cardActions: some View {
+        if completionStatus != nil {
+            if let onShareMemory {
+                cardAction("Share a memory", label: "Share a memory from \(session.title)", variant: .soft, action: onShareMemory)
+            }
+            if let onCheckIn {
+                cardAction("Check in", label: "Check in on bad habits for \(session.title)", variant: .neutral, action: onCheckIn)
+            }
+        } else if let onComplete {
+            cardAction("Complete & Share", label: "Complete and share \(session.title)", variant: .soft, action: onComplete)
+        }
+    }
+
+    private func cardAction(_ title: String, label: String, variant: MMBadgeVariant, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            MMBadge(title, variant: variant)
+        }
+        .buttonStyle(.plain)
+        .frame(minHeight: MMLayout.tapTarget)
+        .contentShape(Rectangle())
+        .fixedSize(horizontal: true, vertical: false)
+        .disabled(mm.busy)
+        .accessibilityLabel(label)
     }
 }

@@ -1,5 +1,7 @@
 # Mat Monkey iOS
 
+**Past training actions:** completed cards omit the Completed tag and show badge-sized **Share a memory** and **Check in** pills for missing publication and bad-habit outcomes. Each opens its existing flow directly and resolves independently. After 72 hours, cards with neither a published memory nor your recorded habit outcome leave Past while remaining in rhythm/history. The history-preservation migration stops the old destructive cleanup. Requires new iOS/Android builds. See [regression checks](docs/quick-training-log-regression.md#past-training-memory-cta-checks).
+
 **Activity refresh:** pull down from the top of Activity to fetch a fresh snapshot, including on short feeds. A manual pull replaces an older background read. Memories stay newest-published first after detail loads and pagination; the date shown on a post still describes when training happened. This client fix requires a new iOS build. Regression tests cover a publication during a pending background read and stable ordering with backdated sessions and equal publication times.
 
 In **Training → Past**, organizers can open a planned session and tap the trash icon to **Delete session**. Confirmation removes only that session from everyone's schedule; other recurring dates stay saved. Details close only after a successful save, and failures can be retried. Completed sessions keep their existing deletion flow. This client change requires a new iOS build.

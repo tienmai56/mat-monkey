@@ -657,6 +657,8 @@ actor BackendClient {
 /// Enable HTTPS generation only after the host's association file and fallback
 /// routes are deployed and verified. Existing custom-scheme links still work.
 enum InvitationLinks {
+    private static let matMonkeyRoutes: Set<String> = ["goal", "session"]
+
     struct Destination: Equatable {
         let kind: String
         let token: String
@@ -682,8 +684,8 @@ enum InvitationLinks {
             kind = parts[0]; token = parts[1]
             guard url.path == "/\(kind)/\(token)" else { return nil }
         case "matmind", "matmonkey":
-            guard components.scheme?.lowercased() != "matmonkey" || components.host == "goal" else { return nil }
             guard parts.count == 1, let route = components.host else { return nil }
+            guard components.scheme?.lowercased() != "matmonkey" || matMonkeyRoutes.contains(route) else { return nil }
             kind = route; token = parts[0]
             guard url.path == "/\(token)" else { return nil }
         default: return nil
@@ -700,7 +702,7 @@ enum InvitationLinks {
             components.host = host
             components.path = "/" + kind + "/" + token
         } else {
-            components.scheme = kind == "goal" ? "matmonkey" : "matmind"
+            components.scheme = matMonkeyRoutes.contains(kind) ? "matmonkey" : "matmind"
             components.host = kind
             components.path = "/" + token
         }

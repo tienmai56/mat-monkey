@@ -40,6 +40,12 @@ import java.time.format.DateTimeFormatter
     val monday = CalendarWindow.monday(today).plusWeeks(week.toLong())
     val days = (0L..6L).map { monday.plusDays(it) }
     val me = snapshot.person(owner)
+    val logsByDay = remember(snapshot.quick_logs) {
+        snapshot.quick_logs.orEmpty().groupBy { it.text("logged_on") }
+    }
+    val trainedDays = remember(snapshot, owner, today) {
+        snapshot.trainingStampHistory(owner).mapTo(mutableSetOf()) { it.day }
+    }
     MMCard(color = MMColor.ink900) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(when (week) { 0 -> "This week"; -1 -> "Last week"; else -> "Earlier week" }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MMColor.paper)
@@ -49,12 +55,13 @@ import java.time.format.DateTimeFormatter
             IconButton({ page(1) }, enabled = week < 0) { MMIcon("chevron-right", "Next week", tint = if (week < 0) MMColor.paper else MMColor.ink400) }
         }
         Text(if (week == 0) "Tap a day you trained. It counts right away." else "${monday.format(DateTimeFormatter.ofPattern("MMM d"))} – ${days.last().format(DateTimeFormatter.ofPattern("MMM d, yyyy"))} · Tap a day you trained.", style = MaterialTheme.typography.bodySmall, color = MMColor.ink200)
-        var drag by remember { mutableFloatStateOf(0f) }
         Row(Modifier.fillMaxWidth().pointerInput(week) {
+            var drag = 0f
             detectHorizontalDragGestures(onDragStart = { drag = 0f }, onDragEnd = { if (kotlin.math.abs(drag) > 50.dp.toPx()) page(if (drag > 0) -1 else 1) }) { _, amount -> drag += amount }
         }, horizontalArrangement = Arrangement.SpaceBetween) {
             days.forEach { day ->
-                val logs = snapshot.quick_logs.orEmpty().filter { it.text("logged_on") == day.toString() }
+                val logs = logsByDay[day.toString()].orEmpty()
+                val trained = day in trainedDays
                 val removing = day.toString() in removingDays
                 val planned = snapshot.upcoming(owner, Instant.now()).any { it.instant("starts_at")?.atZone(ZoneId.systemDefault())?.toLocalDate() == day }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -63,9 +70,9 @@ import java.time.format.DateTimeFormatter
                         contentDescription = "${day.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))}, ${logs.size} training logs"
                         if (logs.isNotEmpty() && !removing) customActions = listOf(CustomAccessibilityAction("Remove one quick log") { onRemove(logs.maxBy { it.text("logged_at") }.id); true })
                     }.clickable(enabled = day <= today && day >= today.minusYears(1)) { followUp = onLog(day) }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(40.dp).background(if (logs.isNotEmpty()) MMColor.accent else MMColor.ink700, CircleShape), contentAlignment = Alignment.Center) {
-                            if (logs.isNotEmpty() && !me?.text("monkey").isNullOrBlank()) MMMonkey(me!!.text("monkey"), 28.dp, me.text("monkey_extras"))
-                            else Text(day.dayOfMonth.toString(), color = if (day > today) MMColor.ink400 else MMColor.paper)
+                        Box(Modifier.size(40.dp).background(if (trained) MMColor.sun100 else MMColor.ink700, CircleShape), contentAlignment = Alignment.Center) {
+                            if (trained && !me?.text("monkey").isNullOrBlank()) MMMonkey(me!!.text("monkey"), 28.dp, me.text("monkey_extras"))
+                            else Text(day.dayOfMonth.toString(), color = if (trained) MMColor.ink900 else if (day > today) MMColor.ink400 else MMColor.paper)
                         }
                         if (logs.isNotEmpty()) Box(
                             Modifier.align(Alignment.TopEnd)
@@ -79,15 +86,8 @@ import java.time.format.DateTimeFormatter
                                 .clickable(enabled = !removing) { onRemove(logs.maxBy { it.text("logged_at") }.id) },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Surface(Modifier.height(24.dp).widthIn(min = 24.dp), shape = CircleShape, color = if (removing) MMColor.ink500 else MMColor.ink900) {
-                                Box(Modifier.padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = if (logs.size > 1) "x${logs.size}" else "1",
-                                        color = Color.White,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                    )
-                                }
+                            Surface(Modifier.size(24.dp), shape = CircleShape, color = if (removing) MMColor.ink500 else MMColor.ink900) {
+                                Box(contentAlignment = Alignment.Center) { MMIcon("x", null, tint = MMColor.paper) }
                             }
                         }
                         if (planned) MMIcon("calendar", null, Modifier.size(12.dp).align(Alignment.BottomEnd), tint = MMColor.paper)

@@ -26,3 +26,4 @@ docker exec -i "$container" psql -U postgres -d matmind_test -v ON_ERROR_STOP=1 
 docker exec -i "$container" psql -U postgres -d matmind_test -v ON_ERROR_STOP=1 < supabase/tests/month_in_review.sql
 docker exec -i "$container" psql -U postgres -d matmind_test -v ON_ERROR_STOP=1 < supabase/tests/delete_completed_session.sql
 docker exec -i "$container" psql -U postgres -d matmind_test -v ON_ERROR_STOP=1 < supabase/tests/private_reflections.sql
+docker exec -i "$container" psql -U postgres -d matmind_test -v ON_ERROR_STOP=1 < supabase/tests/retired_training_history.sql

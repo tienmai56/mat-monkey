@@ -15,33 +15,36 @@ fun SocialSnapshot.profileHistory(owner: String, zone: ZoneId = ZoneId.systemDef
 }.sortedByDescending { it.post.text("occurred_at") }
 
 /** Personal stamps use confirmed training plus private logs; public profiles still use profileHistory. */
-fun SocialSnapshot.trainingStampHistory(owner: String, zone: ZoneId = ZoneId.systemDefault(), now: Instant = Instant.now()): List<ProfileSession> {
+fun SocialSnapshot.trainingStampHistory(owner: String, zone: ZoneId = ZoneId.systemDefault(), now: Instant = Instant.now(), includeQuickLogs: Boolean = true): List<ProfileSession> {
     val memories = profileHistory(owner, zone)
-    if (quick_logs == null) return memories
-    val confirmed = (sessions + rhythm_sessions.orEmpty()).distinctBy { it.id }.mapNotNull { session ->
+    val participantsBySession = participants.groupBy { it.text("session_id") }
+    val memoriesBySession = memories.groupBy { it.post.text("session_id") }
+    val confirmed = (sessions + rhythm_sessions.orEmpty() + activity_sessions.orEmpty()).distinctBy { it.id }.mapNotNull { session ->
         val start = session.instant("starts_at") ?: return@mapNotNull null
-        val people = participants.filter { it.text("session_id") == session.id } +
+        val people = participantsBySession[session.id].orEmpty() +
             (session["session_participants"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         if (start > now || session.text("status") !in setOf("planned", "completed") ||
             people.none { it.text("user_id") == owner && it.flag("attended") }) return@mapNotNull null
-        val memory = memories.firstOrNull { it.post.text("session_id") == session.id }
+        val memory = memoriesBySession[session.id]?.firstOrNull()
         memory ?: ProfileSession(
             jsonObject("id" to "session-${session.id}", "title" to session.text("title"), "venue" to session.text("venue"), "occurred_at" to start.toString()),
             start.atZone(zone).toLocalDate(), people.filter { it.flag("attended") }.map { it.text("user_id") }.filter { it != owner },
             unsharedSessionID = session.id,
         )
     }
-    val logs = quick_logs.orEmpty().filter { it.text("user_id").let { id -> id.isBlank() || id == owner } }.distinctBy { it.id }.mapNotNull { log ->
+    val logs = (if (includeQuickLogs) quick_logs.orEmpty() else emptyList()).filter { it.text("user_id").let { id -> id.isBlank() || id == owner } }.distinctBy { it.id }.mapNotNull { log ->
         val day = runCatching { LocalDate.parse(log.text("logged_on")) }.getOrNull() ?: return@mapNotNull null
         if (log.id.isBlank() || day > now.atZone(zone).toLocalDate()) return@mapNotNull null
         ProfileSession(jsonObject("id" to "quick-log-${log.id}", "title" to "Quick training log", "occurred_at" to day.atStartOfDay(zone).toInstant().toString()), day, emptyList(), quickLogID = log.id)
     }
-    return (confirmed + logs).sortedByDescending { it.post.text("occurred_at") }
+    val represented = confirmed.map { it.post.text("session_id").ifBlank { it.unsharedSessionID.orEmpty() } }.toSet()
+    val remainingMemories = memories.filter { it.post.text("session_id") !in represented }
+    return (confirmed + logs + remainingMemories).sortedByDescending { it.post.text("occurred_at") }
 }
 
 data class ProfileCalendar(val today: LocalDate, val history: List<ProfileSession>, val month: YearMonth = YearMonth.from(today), val picked: LocalDate? = null) {
     val firstMonth get() = minOf(YearMonth.from(today), history.minOfOrNull { YearMonth.from(it.day) } ?: YearMonth.from(today))
-    val byDay get() = history.filter { YearMonth.from(it.day) == month }.groupBy { it.day }
+    val byDay = history.filter { YearMonth.from(it.day) == month }.groupBy { it.day }
     val selected get() = picked?.takeIf { it in byDay } ?: byDay.keys.maxOrNull()
     fun page(delta: Long) = copy(month = month.plusMonths(delta).coerceIn(firstMonth, YearMonth.from(today)), picked = null)
     fun quip(name: (String) -> String): String {

@@ -263,7 +263,7 @@ class ParityFixtureActivity : ComponentActivity() {
                             val nav = rememberNavController()
                             val session = jsonObject(
                                 "id" to "completed-session", "organizer" to "me", "status" to "completed", "title" to "Evening rounds",
-                                "venue" to "Test academy", "starts_at" to "2026-12-03T18:00:00Z", "join_mode" to "friends",
+                                "venue" to "Test academy", "starts_at" to Instant.now().minusSeconds(7200).toString(), "join_mode" to "friends",
                             )
                             val snapshot = SocialSnapshot(
                                 sessions = listOf(session),

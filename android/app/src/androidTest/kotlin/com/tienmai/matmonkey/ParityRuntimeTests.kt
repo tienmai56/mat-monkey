@@ -365,6 +365,18 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("Share a memory")
         assertNull(find("How was Evening rounds?"))
     }
+    fun testPastCardOpensUpdatedMemoryComposerDirectly() {
+        launch("completed-sharing")
+        tap("Past")
+        tap("Share a memory from Evening rounds")
+        waitFor("How was Evening rounds?")
+        waitFor("Add a photo or video")
+        waitFor("Take photo")
+        waitFor("Upload")
+        waitFor("Skip sharing")
+        assertNull(find("Save the post-training moments"))
+        assertNull(find("Caption · What happened on the mat? @tag a partner"))
+    }
     fun testSavedDateIsRevealedAndCannotBeDeselected() {
         launch("calendar")
         waitFor("Selected: 2028-02-29")

@@ -10,6 +10,11 @@
     "token": "abababababababababababababababababababababababababababababababab"
   },
   {
+    "url": "matmonkey://session/AbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAbAb",
+    "kind": "session",
+    "token": "abababababababababababababababababababababababababababababababab"
+  },
+  {
     "url": "matmonkey://goal/abababababababababababababababababababababababababababababababab",
     "kind": "goal",
     "token": "abababababababababababababababababababababababababababababababab"

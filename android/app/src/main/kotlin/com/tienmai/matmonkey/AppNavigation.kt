@@ -36,6 +36,7 @@ import java.time.ZoneId
 @Serializable data class SharedGoal(val id: String)
 @Serializable data class PostDetail(val id: String)
 @Serializable data class Complete(val id: String)
+@Serializable data class ParticipantMemory(val id: String)
 @Serializable data class PrivateReflectionRoute(val id: String, val afterCompletion: Boolean = false)
 @Serializable data class BadHabitDetail(val id: String)
 @Serializable data object RollCall
@@ -176,6 +177,9 @@ import java.time.ZoneId
         composable<SharedGoal> { entry -> SharedGoalScreen(model, snapshot, owner, entry.toRoute<SharedGoal>().id) { nav.popBackStack() } }
         composable<PostDetail> { entry -> PostScreen(model, snapshot, owner, entry.toRoute<PostDetail>().id, nav) }
         composable<Complete> { entry -> CompleteScreen(model, snapshot, owner, entry.toRoute<Complete>().id, nav) }
+        composable<ParticipantMemory> { entry ->
+            ParticipantMemoryScreen(model, snapshot, owner, entry.toRoute<ParticipantMemory>().id) { nav.popBackStack() }
+        }
         composable<PrivateReflectionRoute> { entry ->
             val route = entry.toRoute<PrivateReflectionRoute>()
             PrivateReflectionScreen(model, snapshot, owner, route.id, route.afterCompletion, nav)
