@@ -10,10 +10,13 @@ extension AppModel {
         let calendar = TrainingCalendar.calendar
         var entries: [String: Int] = [:]
         if quickTrainingLogEnabled {
-            for day in WidgetCalendar.weeks(13, endingAt: now, calendar: calendar).joined()
-            where calendar.startOfDay(for: day) <= calendar.startOfDay(for: now) {
-                let count = dayLogs(day).count
-                if count > 0 { entries[WidgetCalendar.key(day, calendar: calendar)] = count }
+            let days = WidgetCalendar.weeks(13, endingAt: now, calendar: calendar)
+            let through = WidgetCalendar.key(now, calendar: calendar)
+            if let oldest = days.first?.first {
+                let from = WidgetCalendar.key(oldest, calendar: calendar)
+                for log in quickLogs where log.loggedOn >= from && log.loggedOn <= through {
+                    entries[log.loggedOn, default: 0] += 1
+                }
             }
         }
 

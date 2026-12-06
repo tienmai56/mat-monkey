@@ -29,6 +29,9 @@ fun JsonObject.instant(key: String): Instant? = runCatching { Instant.parse(text
 
 @Serializable
 data class SocialSnapshot(
+    val training_history_deferred: Boolean? = null,
+    val private_history_deferred: Boolean? = null,
+    val mobile_latency_v1: Boolean? = null,
     val server_time: String? = null,
     val session_media_available: Boolean? = null,
     val participant_photos_available: Boolean? = null,

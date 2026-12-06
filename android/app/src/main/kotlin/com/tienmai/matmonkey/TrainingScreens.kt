@@ -264,6 +264,7 @@ private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, or
     }
 }
 @Composable fun TrainingScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, nav: NavHostController) {
+    LaunchedEffect(owner, snapshot.server_time) { model.background { model.repository.loadTrainingHistory() } }
     var past by rememberSaveable { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<JsonObject?>(null) }
     var preparingShareID by remember { mutableStateOf<String?>(null) }
@@ -498,20 +499,36 @@ private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, or
         require(note.length <= 4000) { "Shorten your note or focus outline before saving." }
         val fields = jsonObject("title" to draft.submittedTitle, "starts_at" to starts.getValue(chosen.first()).toString(), "timezone" to (draft.frozenZone ?: model.timezone), "venue" to draft.gym.trim(), "note" to note, "invited" to if (draft.past) emptySet<String>() else draft.invited, "join_mode" to draft.privacy)
         if (editing == null) {
+            val atomicPast = draft.past && snapshot.mobile_latency_v1 == true && draft.created.isEmpty()
             var progress = draft.frozen(ZoneId.systemDefault()).copy(dates = chosen.toSet())
             update(progress, force = true)
             model.repository.saveDraft(draftKey, wireJson.encodeToString(PlanDraft.serializer(), progress))
+            val uncreated = chosen.filterNot(progress.created::containsKey)
+            if (snapshot.mobile_latency_v1 == true && uncreated.size > 1 && !draft.past && draft.intervalWeeks == 0) {
+                for (dates in uncreated.chunked(16)) {
+                    val items = dates.map { date ->
+                        val key = java.util.UUID.nameUUIDFromBytes("plan:${draft.intent}:$date".toByteArray()).toString()
+                        jsonObject("key" to key, "payload" to JsonObject(fields + jsonObject("starts_at" to starts.getValue(date).toString())))
+                    }
+                    val result = model.command("create_session_batch", jsonObject("items" to items), "batch:${draft.intent}:${dates.first()}", refresh = false)
+                    val ids = result.getValue("items").jsonArray.map { it.jsonObject.text("id") }
+                    require(ids.size == dates.size && ids.none(String::isBlank))
+                    progress = progress.copy(created = progress.created + dates.zip(ids))
+                    model.repository.saveDraft(draftKey, wireJson.encodeToString(PlanDraft.serializer(), progress))
+                    update(progress, force = true)
+                }
+            }
             for (date in chosen) {
                 var id = progress.created[date]
                 if (id == null) {
                     val perDay = JsonObject(fields + jsonObject("starts_at" to starts.getValue(date).toString()) +
                         if (draft.intervalWeeks > 0) jsonObject("interval_weeks" to draft.intervalWeeks, "ends_on" to draft.endsOn) else jsonObject())
-                    id = model.command(if (draft.intervalWeeks > 0) "create_recurring_session" else "create_session", perDay, "plan:${draft.intent}:$date", refresh = false).text("id")
+                    id = model.command(if (atomicPast) "create_past_session" else if (draft.intervalWeeks > 0) "create_recurring_session" else "create_session", if (atomicPast) JsonObject(perDay + jsonObject("attendees" to draft.invited)) else perDay, "plan:${draft.intent}:$date", refresh = false).text("id")
                     require(id.isNotBlank()) { "The session could not be saved. Try again." }
                     progress = progress.copy(created = progress.created + (date to id))
                     model.repository.saveDraft(draftKey, wireJson.encodeToString(PlanDraft.serializer(), progress)); update(progress, force = true)
                 }
-                if (draft.past) {
+                if (draft.past && !atomicPast) {
                     for (guest in draft.invited) model.command("manage_participant", jsonObject("session_id" to id, "user_id" to guest, "remove" to false), "past:${draft.intent}:$guest:$date", refresh = false)
                     model.command(
                         "mark_training_done",
@@ -521,7 +538,8 @@ private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, or
                     )
                 }
             }
-            model.repository.refresh(); model.repository.clearDraft(draftKey)
+            if (snapshot.mobile_latency_v1 == true && progress.created.values.all { model.snapshot.value?.session(it) != null }) model.background { model.repository.refresh() } else model.repository.refresh()
+            model.repository.clearDraft(draftKey)
             if (!draft.past && goalID != null) model.attachGoalToSessions(goalID, progress.created.values)
             created(progress.created.getValue(chosen.first()), draft.past)
         } else {
@@ -530,7 +548,7 @@ private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, or
                 command = { operation, payload, intent -> model.command(operation, payload, intent, refresh = false) },
                 persist = { progress -> model.repository.saveDraft(draftKey, wireJson.encodeToString(PlanDraft.serializer(), progress)); update(progress, force = true) },
             ).save(draft, editing, fields, guests, ZoneId.systemDefault())
-            model.repository.refresh()
+            if (snapshot.mobile_latency_v1 == true && !draft.originalSaved) model.background { model.repository.refresh() } else model.repository.refresh()
             model.repository.clearDraft(draftKey); created(editing.id, draft.past)
         }
     }
@@ -781,6 +799,9 @@ private fun CompactFocusField(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable fun SessionScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, id: String, nav: NavHostController) {
     val session = snapshot.session(id)
+    LaunchedEffect(owner, id) {
+        if (snapshot.mobile_latency_v1 == true) model.background { model.repository.hydrateTraining(id) }
+    }
     val pending = snapshot.pendingInvitations(owner).firstOrNull { it.id == id }
     val preview = snapshot.invitationPreview(id)
     // pendingInvitations merges the private preview with its organizer metadata.

@@ -36,6 +36,9 @@ protocol AppRuntime: AnyObject {
     func enableNotifications() async -> String?
     func create(_ draft: SessionDraft, key: UUID) async -> String?
     /// Reconcile locally applied creations with the server after the complete batch has presented.
+    func feedPreviews(_ post: String) async -> [String]
+    var supportsTrainingBatch: Bool { get }
+    func createBatch(_ requests: [SessionCreationRequest]) async -> [String]?
     func reconcileCreatedSessions()
     func saveSessionMedia(_ sessionID: String, media: [String]) async -> Bool
     func publish(_ sessionID: String, media: [String], caption: String, people: [String]) async -> PublishResult?
@@ -69,6 +72,10 @@ protocol AppRuntime: AnyObject {
 }
 
 extension AppRuntime {
+    func feedPreviews(_ post: String) async -> [String] { [] }
+    var supportsTrainingBatch: Bool { false }
+    func createBatch(_ requests: [SessionCreationRequest]) async -> [String]? { nil }
+
     func trainingMemoryPostID(_ sessionID: String) async -> String? { nil }
     func refreshActivity() async {}
     func reconcileCreatedSessions() {}
@@ -366,6 +373,7 @@ final class AppModel {
         var seen: Set<String> = []
         return sessions.filter { seen.insert($0.seriesID ?? $0.id).inserted }
     }
+    var hasOlderFeed = true
     var feedPosts: [Post] {
         posts.filter { $0.organizer == "me" || following.contains($0.organizer) || $0.participants.contains("me") || $0.participants.contains { following.contains($0) } }
     }
@@ -1723,6 +1731,20 @@ final class AppModel {
             if generation == creationGeneration {
                 creatingSessions = false
                 if needsReconciliation && !didReconcile { runtime?.reconcileCreatedSessions() }
+            }
+        }
+        let pending = requests.filter { createdSessions[$0.id] == nil }
+        if let runtime, runtime.supportsTrainingBatch, pending.count > 1,
+           pending.allSatisfy({ !$0.draft.past && $0.draft.recurrence == nil }) {
+            for start in stride(from: 0, to: pending.count, by: 16) {
+                guard generation == creationGeneration, !Task.isCancelled else { return false }
+                let batch = Array(pending[start..<min(start + 16, pending.count)])
+                guard let ids = await runtime.createBatch(batch), ids.count == batch.count, generation == creationGeneration else { return false }
+                needsReconciliation = true
+                for (request, id) in zip(batch, ids) {
+                    createdSessions[request.id] = id
+                    if let goalToAttach { setGoal(goalToAttach, forSession: id) }
+                }
             }
         }
         for request in requests {

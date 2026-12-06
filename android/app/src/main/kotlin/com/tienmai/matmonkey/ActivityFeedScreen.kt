@@ -21,9 +21,12 @@ import java.time.*
     ContactSuggestionSyncEffect(model, owner)
     val undo by model.undoLog.collectAsStateWithLifecycle()
     val undoTraining by model.undoTraining.collectAsStateWithLifecycle()
+    val moreFeed by model.repository.moreFeedAvailable.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val techniqueLog by model.techniqueLog.collectAsStateWithLifecycle()
     val accountCreatedAt by model.accountCreatedAt.collectAsStateWithLifecycle()
+    val interactions = remember(snapshot.likes, snapshot.comments, snapshot.tags) { FeedInteractions(snapshot) }
+    val orderedPosts = remember(snapshot.posts) { snapshot.posts.sortedByDescending { it.text("published_at") } }
     val now = Instant.now()
     val upcomingPlans = snapshot.upcoming(owner, now)
     val openCrewSessions = snapshot.openCrewSessions(owner, now)
@@ -78,8 +81,8 @@ import java.time.*
                     onLogPast = { nav.navigate(Create(past = true)) },
                 )
             }
-            items(snapshot.posts.sortedByDescending { it.text("published_at") }, key = { "post:${it.id}" }) { post -> PostCard(model, snapshot, owner, post, openPerson = { nav.navigate(FriendDetail(it)) }) { nav.navigate(PostDetail(post.id)) } }
-            if (snapshot.posts.size >= 30) item { MMButton("Load more memories", { model.run { model.repository.moreFeed() } }, primary = false) }
+            items(orderedPosts, key = { "post:${it.id}" }) { post -> PostCard(model, snapshot, owner, post, interactions = interactions, openPerson = { nav.navigate(FriendDetail(it)) }) { nav.navigate(PostDetail(post.id)) } }
+            if (moreFeed && snapshot.posts.size >= 30) item { MMButton("Load more memories", { model.background { model.repository.moreFeed() } }, primary = false) }
         }
     }
 }

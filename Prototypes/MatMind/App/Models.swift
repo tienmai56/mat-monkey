@@ -74,6 +74,7 @@ struct Post: Identifiable, Hashable {
     var participants: [String]
     var caption: String
     var likes: [String]
+    var extraComments: Int = 0
     var extraLikes: Int
     var comments: [Comment]
     var focusItems: [TrainingFocus] = []
@@ -85,6 +86,7 @@ struct Post: Identifiable, Hashable {
     /// Ordered photos and videos. Older posts keep using `photo`.
     var media: [String] = []
     /// Reserves the gallery's height before any private downloads have finished.
+    var previewKeys: [String] = []
     var expectedMediaCount: Int = 0
     var sessionID: String? = nil
     var audience: PostAudience = .friends

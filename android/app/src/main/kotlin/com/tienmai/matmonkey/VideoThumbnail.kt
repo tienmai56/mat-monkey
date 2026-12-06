@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
+import com.tienmai.matmonkey.model.text
 
 @Composable fun VideoThumbnail(path: String) {
     val bitmap by produceState<android.graphics.Bitmap?>(null, path) {
@@ -44,16 +45,26 @@ import kotlinx.coroutines.*
 
 @Composable fun PrivateVideoAttachment(model: MatMonkeyViewModel, key: String, bucket: String, owner: String) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    var requested by remember(owner, bucket, key) { mutableStateOf(false) }
+    if (!requested) {
+        androidx.compose.material3.TextButton({ requested = true }) { Text("Load video") }
+        return
+    }
     var retry by remember(owner, key) { mutableIntStateOf(0) }
     var failed by remember(owner, key) { mutableStateOf(false) }
     val path by produceState<String?>(null, owner, key, retry) {
         failed = false
         try {
             val file = java.io.File(java.io.File(context.cacheDir, "private-videos/$owner").apply { mkdirs() }, "${com.tienmai.matmonkey.data.SessionRepository.sha256("$bucket/$key".toByteArray())}.mp4")
-            if (!file.exists()) {
-                val bytes = model.repository.backend.image(key, bucket)
-                if (model.owner.value != owner) return@produceState
-                withContext(Dispatchers.IO) { file.writeBytes(bytes) }
+            val validated = model.repository.snapshotOwner.value == owner && model.repository.refreshRevision.value > 0 &&
+                model.repository.snapshot.value?.media?.any { it.text("object_key") == key } == true
+            if (!file.exists() || !validated) {
+                val temp = java.io.File.createTempFile("play-", ".tmp", file.parentFile)
+                try {
+                    model.repository.backend.download(key, bucket, owner, temp)
+                    if (model.owner.value != owner) return@produceState
+                    withContext(Dispatchers.IO) { check(temp.renameTo(file)) }
+                } finally { temp.delete() }
             }
             if (model.owner.value == owner) value = file.absolutePath
         } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true }

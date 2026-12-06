@@ -1,10 +1,12 @@
 import SwiftUI
 import SwiftData
+import os
 
 @MainActor @Observable final class SocialAppModel {
     let backend: BackendClient
     let archive = LocalArchiveModel()
-    var snapshot = SocialSnapshot()
+    private(set) var snapshotRevision = 0
+    var snapshot = SocialSnapshot() { didSet { snapshotRevision &+= 1 } }
     private(set) var fullyLoadedPhotoComments: Set<String> = []
     var userID: String?
     /// Runs for explicit logout, account deletion and session-expiry logout alike.
@@ -12,6 +14,7 @@ import SwiftData
     /// The account `snapshot` was read for, from the cache or the server. Nil while
     /// `snapshot` is still the empty placeholder, so a missing profile row there
     /// doesn't read as "no profile yet".
+    private(set) var validatedOwner: String?
     private(set) var snapshotOwner: String?
     var accountEmail: String?
     var accountCreatedAt: Date?
@@ -22,6 +25,7 @@ import SwiftData
     var tab = 0
     var pendingLink: URL?
     private var epoch = UUID()
+    private var trainingRevision = 0
     @ObservationIgnored private var refreshRequest: (id: UUID, likeRevision: Int, task: Task<SocialSnapshot, Error>)?
     private struct LocalLike {
         var liked: Bool
@@ -31,6 +35,10 @@ import SwiftData
     private var likeRevision = 0
     private var localLikes: [String: LocalLike] = [:]
     @ObservationIgnored private var likeTasks: [String: Task<Void, Never>] = [:]
+    private let latency = OSSignposter(subsystem: "com.tienmai.matmonkey", category: "Mobile latency")
+    @ObservationIgnored private let cacheStore = SocialCacheWriter()
+    @ObservationIgnored private var cacheTicket = UUID()
+    @ObservationIgnored private var cacheWriter: Task<Void, Never>?
     private var cache: ModelContainer?
     private let signIn = NativeCloudSignIn()
     init(backend: BackendClient = BackendClient()) {
@@ -50,14 +58,18 @@ import SwiftData
     func postPeople(_ id: String) -> [String] { snapshot.tags.filter { $0.text("post_id") == id }.map { $0.text("user_id") } }
     /// Restore local identity and content first; the root refreshes after showing the cache.
     func start() async {
-        await archive.discover()
+        let interval = latency.beginInterval("Restore account", id: latency.makeSignpostID())
+        defer { latency.endInterval("Restore account", interval) }
         userID = await backend.identity()
         await ProductTelemetry.shared.identify(userID)
         accountEmail = await backend.accountEmail()
         accountCreatedAt = await backend.accountCreatedAt()
-        if let userID { restoreCache(userID) }
+        if let userID { await restoreCache(userID) }
+        Task(priority: .utility) { await archive.discover() }
     }
     func refresh(force: Bool = false) async {
+        let interval = latency.beginInterval("Refresh", id: latency.makeSignpostID())
+        defer { latency.endInterval("Refresh", interval) }
         guard userID != nil else { return }
         if force { refreshRequest?.task.cancel(); refreshRequest = nil }
         let generation = epoch
@@ -80,7 +92,20 @@ import SwiftData
             accountCreatedAt = createdAt
             reconcileLikes(in: &latest, readRevision: request.likeRevision)
             fullyLoadedPhotoComments = []
+            latest.rhythm_sessions = snapshot.rhythm_sessions
+            feedRevision = UUID()
+            feedCursor = latest.posts.sorted(by: SocialRow.newestPostFirst).last
+            validatedOwner = userID
+            if latest.private_history_deferred == true {
+                latest.private_reflections_available = snapshot.private_reflections_available
+                latest.bad_habit_removal_available = snapshot.bad_habit_removal_available
+                latest.bad_habits = snapshot.bad_habits
+                latest.private_reflections = snapshot.private_reflections
+                latest.bad_habit_check_ins = snapshot.bad_habit_check_ins
+                latest.quick_log_habit_check_ins = snapshot.quick_log_habit_check_ins
+            }
             snapshot = latest; snapshotOwner = userID; moreFeed = latest.posts.count == 30; persistCache()
+            if latest.private_history_deferred == true { loadPrivateHistoryIfNeeded() }
         } catch {
             guard generation == epoch, refreshRequest?.id == request.id else { return }
             let failure = error as NSError
@@ -89,7 +114,35 @@ import SwiftData
             fail(error)
         }
     }
+    func hydrateTraining(_ id: String) async {
+        guard snapshot.mobile_latency_v1 == true else { await refresh(force: true); return }
+        let generation = epoch
+        let revision = trainingRevision
+        do {
+            let rows = try await backend.trainingDestination(id)
+            guard generation == epoch, revision == trainingRevision, !Task.isCancelled else { return }
+            refreshRequest?.task.cancel(); refreshRequest = nil
+            snapshot.invitation_previews = (snapshot.invitation_previews ?? []).filter { $0.id != id } + (rows["invitation_previews"] ?? [])
+            snapshot.training_invitations = (snapshot.training_invitations ?? []).filter { $0.id != id } + (rows["training_invitations"] ?? [])
+            let session = rows["sessions"]?.first
+            snapshot.sessions.removeAll { $0.id == id }
+            snapshot.activity_sessions?.removeAll { $0.id == id }
+            let participants = rows["participants"] ?? []
+            if let session {
+                if session.text("organizer") == userID || participants.contains(where: { $0.text("user_id") == userID }) {
+                    snapshot.sessions.append(session)
+                } else { snapshot.activity_sessions?.append(session) }
+            }
+            snapshot.participants.removeAll { $0.text("session_id") == id }
+            snapshot.participants += participants
+            snapshot.media.removeAll { $0.text("session_id") == id }
+            snapshot.media += rows["media"] ?? []
+            persistCache()
+        } catch { if generation == epoch { fail(error) } }
+    }
     func hydratePost(_ id: String) async {
+        let interval = latency.beginInterval("Open memory", id: latency.makeSignpostID())
+        defer { latency.endInterval("Open memory", interval) }
         let generation = epoch
         let readRevision = likeRevision
         do {
@@ -109,35 +162,40 @@ import SwiftData
                 snapshot.media.removeAll { hiddenMedia.contains($0.id) }
                 snapshot.photo_comments?.removeAll { hiddenMedia.contains($0.text("media_id")) }
                 persistCache()
+                await finishCacheWrite()
                 return
             }
-            func merged(_ old: [SocialRow], _ new: [SocialRow]) -> [SocialRow] { old.filter { item in !new.contains(where:{$0.id==item.id}) } + new }
-            snapshot.posts = merged(snapshot.posts,rows["posts"] ?? [])
-            snapshot.profiles = merged(snapshot.profiles,rows["profiles"] ?? [])
-            // Detail media is authoritative for current guest slots. Do not keep a
-            // replaced/removed contribution alive by merging its old cached row.
-            if let post = rows["posts"]?.first, !post.text("session_id").isEmpty {
-                snapshot.media.removeAll {
-                    $0.text("session_id") == post.text("session_id") && $0.flag("session_photo")
-                        && $0.text("owner") != post.text("author")
-                }
-            }
-            snapshot.media = merged(snapshot.media,rows["media"] ?? [])
-            snapshot.comments = merged(snapshot.comments,rows["comments"] ?? [])
-            if let comments = rows["photo_comments"] {
-                let mediaIDs = Set((rows["media"] ?? []).map(\.id))
-                fullyLoadedPhotoComments.subtract(mediaIDs)
-                snapshot.photo_comments = (snapshot.photo_comments ?? []).filter { !mediaIDs.contains($0.text("media_id")) } + comments
-            }
-            // Details are authoritative for this post, including an empty likes list.
-            var latest = snapshot
-            latest.likes = snapshot.likes.filter { $0.text("post_id") != id } + (rows["likes"] ?? [])
-            reconcileLikes(in: &latest, readRevision: readRevision, postID: id)
-            snapshot.likes = latest.likes
-            snapshot.tags = merged(snapshot.tags,rows["participants"] ?? [])
+            applyPostDetails(rows, post: id, revision: readRevision)
             persistCache()
         } catch { if generation == epoch { fail(error) } }
     }
+    private func applyPostDetails(_ rows: [String: [SocialRow]], post id: String, revision readRevision: Int) {
+        func merged(_ old: [SocialRow], _ new: [SocialRow]) -> [SocialRow] { old.filter { item in !new.contains(where:{$0.id==item.id}) } + new }
+        snapshot.posts = merged(snapshot.posts,rows["posts"] ?? [])
+        snapshot.profiles = merged(snapshot.profiles,rows["profiles"] ?? [])
+        // Detail media is authoritative for current guest slots. Do not keep a
+        // replaced/removed contribution alive by merging its old cached row.
+        if let post = rows["posts"]?.first, !post.text("session_id").isEmpty {
+            snapshot.media.removeAll {
+                $0.text("session_id") == post.text("session_id") && $0.flag("session_photo")
+                    && $0.text("owner") != post.text("author")
+            }
+        }
+        snapshot.media = merged(snapshot.media,rows["media"] ?? [])
+        snapshot.comments = merged(snapshot.comments,rows["comments"] ?? [])
+        if let comments = rows["photo_comments"] {
+            let mediaIDs = Set((rows["media"] ?? []).map(\.id))
+            fullyLoadedPhotoComments.subtract(mediaIDs)
+            snapshot.photo_comments = (snapshot.photo_comments ?? []).filter { !mediaIDs.contains($0.text("media_id")) } + comments
+        }
+        // Details are authoritative for this post, including an empty likes list.
+        var latest = snapshot
+        latest.likes = snapshot.likes.filter { $0.text("post_id") != id } + (rows["likes"] ?? [])
+        reconcileLikes(in: &latest, readRevision: readRevision, postID: id)
+        snapshot.likes = latest.likes
+        snapshot.tags = merged(snapshot.tags,rows["participants"] ?? [])
+    }
+
     /// A comment only changes one thread. Avoid waiting for a full snapshot (and
     /// fetching unrelated sessions, goals and notifications) after each send.
     func addComment(postID: String, body: String) async -> Bool {
@@ -163,21 +221,142 @@ import SwiftData
         } catch { if generation == epoch { fail(error) }; return nil }
     }
 
-    func loadMoreFeed() async {
-        guard !busy,let last = snapshot.posts.sorted(by: SocialRow.newestPostFirst).last else { return }
-        busy=true; defer {busy=false}
-        let generation=epoch
+    private var loadingPage = false
+    private var feedRevision = UUID()
+    private var privateHistoryRead: Task<Void, Never>?
+    private var historyReadAt = Date.distantPast
+    private var privateHistoryRevision = UUID()
+    private var feedCursor: SocialRow?
+
+    private func loadPrivateHistoryIfNeeded() {
+        guard privateHistoryRead == nil, Date().timeIntervalSince(historyReadAt) > 60, let owner = userID else { return }
+        let generation = epoch
+        let revision = privateHistoryRevision
+        privateHistoryRead = Task {
+            defer { if revision == privateHistoryRevision { privateHistoryRead = nil } }
+            guard let value = try? await backend.privateHistory(), !Task.isCancelled,
+                  userID == owner, epoch == generation, revision == privateHistoryRevision else { return }
+            snapshot.private_reflections_available = value.private_reflections_available
+            snapshot.bad_habit_removal_available = value.bad_habit_removal_available
+            snapshot.bad_habits = value.bad_habits
+            snapshot.private_reflections = value.private_reflections
+            snapshot.bad_habit_check_ins = value.bad_habit_check_ins
+            snapshot.quick_log_habit_check_ins = value.quick_log_habit_check_ins
+            historyReadAt = Date()
+            persistCache()
+        }
+    }
+    private func invalidatePrivateHistory() {
+        privateHistoryRevision = UUID()
+        privateHistoryRead?.cancel()
+        privateHistoryRead = nil
+        historyReadAt = .distantPast
+    }
+    func loadTrainingHistory() async {
+        guard snapshot.training_history_deferred == true, let owner = userID else { return }
+        let revision = feedRevision
+        let writes = trainingRevision
         do {
-            let rows=try await backend.feed(before:last)
-            guard generation==epoch else{return}
-            moreFeed=rows.count==30
-            for row in rows { await hydratePost(row.id) }
-        } catch { if generation==epoch { fail(error) } }
+            let history = try await backend.trainingHistory()
+            guard userID == owner, revision == feedRevision, writes == trainingRevision, !Task.isCancelled else { return }
+            snapshot.training_days = history.training_days
+            snapshot.shared_session_ids = history.shared_session_ids
+            snapshot.training_history_deferred = false
+            persistCache()
+        } catch { /* The visible week's schedule is still usable. */ }
+    }
+    func loadRhythm() async {
+        guard let owner = userID else { return }
+        let generation = epoch
+        let revision = trainingRevision
+        do {
+            let rows = try await backend.rhythmSessions(owner: owner)
+            guard generation == epoch, revision == trainingRevision, !Task.isCancelled else { return }
+            snapshot.rhythm_sessions = rows
+            persistCache()
+        } catch { /* Keep the previous history until Stats is opened again. */ }
+    }
+
+    func readInbox() async {
+        let ids = Set(snapshot.notifications.filter { $0.text("read_at").isEmpty }.map(\.id))
+        guard !ids.isEmpty else { return }
+        guard snapshot.mobile_latency_v1 == true else {
+            _ = await perform("read_notifications", [:])
+            return
+        }
+        let generation = epoch
+        do {
+            try await backend.markInboxRead(Array(ids))
+            guard generation == epoch else { return }
+            refreshRequest?.task.cancel()
+            refreshRequest = nil
+            let date = ISO8601DateFormatter().string(from: Date())
+            for index in snapshot.notifications.indices where ids.contains(snapshot.notifications[index].id) {
+                snapshot.notifications[index].values["read_at"] = .string(date)
+            }
+            persistCache()
+        } catch { if generation == epoch { fail(error) } }
+    }
+
+    func loadMoreFeed() async {
+        let interval = latency.beginInterval("Feed page", id: latency.makeSignpostID())
+        defer { latency.endInterval("Feed page", interval) }
+        guard moreFeed, !loadingPage,
+              let last = feedCursor ?? snapshot.posts.sorted(by: SocialRow.newestPostFirst).last else { return }
+        loadingPage = true
+        defer { loadingPage = false }
+        let generation = epoch
+        let revision = feedRevision
+        let likesAtStart = likeRevision
+        do {
+            if snapshot.mobile_latency_v1 == true {
+                let page = try await backend.feedCards(before: last)
+                guard generation == epoch, revision == feedRevision else { return }
+                let posts = page["posts"] ?? []
+                let ids = Set(posts.map(\.id))
+                func merge(_ existing: [SocialRow], _ key: String) -> [SocialRow] {
+                    let incoming = page[key] ?? []
+                    let incomingIDs = Set(incoming.map(\.id))
+                    return existing.filter { !incomingIDs.contains($0.id) } + incoming
+                }
+                var next = snapshot
+                next.posts = merge(next.posts, "posts")
+                next.profiles = merge(next.profiles, "profiles")
+                next.media = merge(next.media, "media")
+                next.comments = merge(next.comments.filter { !ids.contains($0.text("post_id")) }, "comments")
+                next.tags = merge(next.tags.filter { !ids.contains($0.text("post_id")) }, "participants")
+                next.likes = merge(next.likes.filter { !ids.contains($0.text("post_id")) }, "likes")
+                for id in ids { reconcileLikes(in: &next, readRevision: likesAtStart, postID: id) }
+                snapshot = next
+                feedCursor = posts.last
+                moreFeed = posts.count == 30
+                persistCache()
+            } else {
+                let rows = try await backend.feed(before: last)
+                for row in rows {
+                    guard generation == epoch, revision == feedRevision else { return }
+                    await hydratePost(row.id)
+                }
+                guard generation == epoch, revision == feedRevision else { return }
+                feedCursor = rows.last
+                moreFeed = rows.count == 30
+            }
+        } catch { if generation == epoch { fail(error) } }
     }
     func loadMoreComments(_ post: String) async {
         guard let last=snapshot.comments.filter({$0.text("post_id")==post}).sorted(by:{$0.text("created_at")<$1.text("created_at")}).first else{return}
         let generation=epoch
-        do { let rows=try await backend.comments(post:post,before:last); guard generation==epoch else{return}; snapshot.comments += rows.filter { row in !snapshot.comments.contains{$0.id==row.id} } }
+        do {
+            let rows = try await backend.comments(post: post, before: last)
+            guard generation == epoch else { return }
+            let existing = Set(snapshot.comments.map(\.id))
+            let added = rows.filter { !existing.contains($0.id) }
+            snapshot.comments += added
+            if let index = snapshot.posts.firstIndex(where: { $0.id == post }), snapshot.posts[index].values["extra_comments"] != nil {
+                let remaining = max(0, snapshot.posts[index].number("extra_comments") - added.count)
+                snapshot.posts[index].values["extra_comments"] = .number(Double(remaining))
+            }
+        }
         catch { if generation==epoch { fail(error) } }
     }
     func authenticate(_ provider: String) async {
@@ -206,7 +385,7 @@ import SwiftData
             resetLikes()
             refreshRequest?.task.cancel(); refreshRequest = nil
             snapshot = SocialSnapshot(); snapshotOwner = nil
-            if let userID { restoreCache(userID) }
+            if let userID { await restoreCache(userID) }
             await refresh()
         } catch {
             let code = ProductTelemetry.errorCode(error)
@@ -278,7 +457,8 @@ import SwiftData
     /// Make an acknowledged creation available to navigation without waiting for the much
     /// larger snapshot and rhythm-history reads. A background refresh remains authoritative.
     func applyConfirmedSession(_ session: SocialRow, participants: [SocialRow]) {
-        guard let owner = userID, session.text("organizer") == owner else { return }
+        guard userID != nil else { return }
+        if let previous = snapshot.sessions.first(where: { $0.id == session.id }), previous.number("version") > session.number("version") { return }
         // A read started before the command cannot be allowed to erase the confirmed row.
         refreshRequest?.task.cancel()
         refreshRequest = nil
@@ -292,7 +472,7 @@ import SwiftData
                 id: session.id,
                 starts_at: session.text("starts_at"),
                 status: session.text("status"),
-                organizer: owner,
+                organizer: session.text("organizer"),
                 session_participants: participants.map {
                     RhythmSession.Participation(user_id: $0.text("user_id"), rsvp: $0.text("rsvp"), attended: $0.flag("attended"))
                 }
@@ -320,15 +500,23 @@ import SwiftData
     /// `blocking: false` skips the save guard, for writes the UI has already applied optimistically.
     /// `refresh: false` skips the reload for writes already applied locally or with no visible change.
     @discardableResult func perform(_ operation: String, _ payload: [String:Any], key: UUID = UUID(), blocking: Bool = true, refresh reload: Bool = true) async -> [String:ArchiveValue]? {
+        let interval = latency.beginInterval("Write acknowledgement", id: latency.makeSignpostID())
+        defer { latency.endInterval("Write acknowledgement", interval) }
         if blocking { guard !busy else { return nil }; busy = true }
         error = nil
         let generation = epoch
         let result: [String:ArchiveValue]
+        let revision = likeRevision
+        let receipt = snapshot.mobile_latency_v1 == true && ["create_session", "create_recurring_session", "create_session_batch", "edit_session_focus", "edit_session_details", "create_past_session", "mark_training_done", "complete_and_publish", "save_session_media", "save_session_photo", "post_participant_photo", "remove_participant_photo"].contains(operation)
         do {
             defer { if blocking { busy = false } }
-            result = try await backend.command(operation,payload:payload,key:key)
+            result = try await backend.command(operation,payload:payload,key:key, trainingReceipt: receipt)
         } catch { if generation == epoch { fail(error) }; return nil }
         guard generation == epoch else { return nil }
+        if receipt || operation == "delete_completed_session" { trainingRevision &+= 1 }
+        if operation.contains("habit") || operation.contains("reflection") || operation == "delete_completed_session" {
+            invalidatePrivateHistory()
+        }
         if operation == "save_quick_log_habits", case .object(let log)? = result["log"],
            let id = log["id"]?.string, case .object(let outcomes)? = result["outcomes"] {
             // A newly tapped day may still exist only in the optimistic week card.
@@ -388,7 +576,42 @@ import SwiftData
             persistCache()
         }
         // A read begun before this write may contain the previous profile.
-        if reload { await refresh(force: true) }
+        func rows(_ value: ArchiveValue?) -> [SocialRow] {
+            guard case .array(let items)? = value else { return [] }
+            return items.compactMap { item in
+                guard case .object(let fields) = item else { return nil }
+                return SocialRow(values: fields)
+            }
+        }
+        if receipt, operation == "create_session_batch" {
+            for item in rows(result["items"]) {
+                if case .object(let data)? = item.values["session"] {
+                    applyConfirmedSession(SocialRow(values: data), participants: rows(item.values["participants"]))
+                }
+            }
+            persistCache()
+        } else if receipt, case .object(let data)? = result["session"] {
+            applyConfirmedSession(SocialRow(values: data), participants: rows(result["participants"]))
+            let guests = Dictionary(grouping: rows(result["occurrence_participants"])) { $0.text("session_id") }
+            for occurrence in rows(result["occurrences"]) {
+                applyConfirmedSession(occurrence, participants: guests[occurrence.id] ?? [])
+            }
+            if let media = result["media"], let id = data["id"]?.string {
+                snapshot.media.removeAll { $0.text("session_id") == id }
+                snapshot.media += rows(media)
+            }
+            if case .object(let details)? = result["post_details"], let id = result["id"]?.string {
+                applyPostDetails(details.mapValues { rows($0) }, post: id, revision: revision)
+                snapshot.credits.removeAll { $0.text("session_id") == data["id"]?.string }
+                snapshot.credits += rows(result["credits"])
+                if let sessionID = data["id"]?.string, snapshot.shared_session_ids != nil,
+                   snapshot.shared_session_ids?.contains(sessionID) == false { snapshot.shared_session_ids?.append(sessionID) }
+            }
+            persistCache()
+            if reload { Task { [weak self] in await self?.refresh(force: true) } }
+        } else if reload { await refresh(force: true) }
+        if receipt || operation.hasPrefix("delete_") { await finishCacheWrite() }
+        guard generation == epoch else { return nil }
         message = "Saved."
         return result
     }
@@ -406,14 +629,16 @@ import SwiftData
     func logout() async {
         await beforeSignOut?()
         error = nil; message = nil
+        invalidatePrivateHistory()
+        validatedOwner = nil
+        feedCursor = nil; feedRevision = UUID(); moreFeed = true
+        cacheWriter?.cancel(); cacheWriter = nil; cacheTicket = UUID()
         epoch = UUID(); let old = userID; userID = nil; accountEmail = nil; accountCreatedAt = nil; SocialPushCoordinator.pending = nil; snapshot = SocialSnapshot(); snapshotOwner = nil; pendingLink = nil
         resetLikes()
         refreshRequest?.task.cancel(); refreshRequest = nil
         if let cache, let old {
-            let context = ModelContext(cache)
             do {
-                for row in try context.fetch(FetchDescriptor<CachedSocialState>()) where row.owner == old { context.delete(row) }
-                try context.save()
+                try await cacheStore.clear(owner: old, container: cache)
             } catch { self.error = "Could not clear the local social cache: \(error.localizedDescription)" }
         }
         if let token = SocialPushCoordinator.token { _ = try? await backend.command("unregister_device", payload:["token":token]) }
@@ -430,7 +655,7 @@ import SwiftData
         do {
             let context = ModelContext(cache); let scoped = (userID ?? "guest") + ":" + key
             let data = try JSONEncoder().encode(value)
-            if let row = try context.fetch(FetchDescriptor<LocalSocialDraft>()).first(where:{$0.key == scoped}) { row.payload = data }
+            if let row = try context.fetch(FetchDescriptor<LocalSocialDraft>(predicate: #Predicate { $0.key == scoped })).first { row.payload = data }
             else { context.insert(LocalSocialDraft(key:scoped,payload:data)) }
             try context.save()
         } catch { self.error = "Could not save draft: \(error.localizedDescription)" }
@@ -439,7 +664,7 @@ import SwiftData
         guard let cache else { return nil }
         do {
             let scoped = (userID ?? "guest") + ":" + key
-            guard let row = try ModelContext(cache).fetch(FetchDescriptor<LocalSocialDraft>()).first(where:{$0.key == scoped}) else { return nil }
+            guard let row = try ModelContext(cache).fetch(FetchDescriptor<LocalSocialDraft>(predicate: #Predicate { $0.key == scoped })).first else { return nil }
             return try JSONDecoder().decode(type,from:row.payload)
         } catch { self.error = "Could not read saved draft: \(error.localizedDescription)"; return nil }
     }
@@ -447,24 +672,42 @@ import SwiftData
         guard let cache else { return }
         do {
             let context = ModelContext(cache); let scoped = (userID ?? "guest") + ":" + key
-            for row in try context.fetch(FetchDescriptor<LocalSocialDraft>()) where row.key == scoped { context.delete(row) }
+            for row in try context.fetch(FetchDescriptor<LocalSocialDraft>(predicate: #Predicate { $0.key == scoped })) { context.delete(row) }
             try context.save()
         } catch { self.error = error.localizedDescription }
     }
-    private func restoreCache(_ owner: String) {
+    private func restoreCache(_ owner: String) async {
         guard let cache else { return }
         do {
-            if let row = try ModelContext(cache).fetch(FetchDescriptor<CachedSocialState>()).first(where:{$0.owner==owner}) { snapshot = try JSONDecoder().decode(SocialSnapshot.self,from:row.payload); snapshotOwner = owner }
+            let generation = epoch
+            if let value = try await cacheStore.read(owner: owner, container: cache), userID == owner, epoch == generation {
+                snapshot = value
+                snapshotOwner = owner
+            }
         } catch { self.error = "Could not read cached social data: \(error.localizedDescription)" }
     }
     private func persistCache() {
         guard let cache, let owner = userID else { return }
-        do {
-            let context = ModelContext(cache); let data = try JSONEncoder().encode(snapshot)
-            if let row = try context.fetch(FetchDescriptor<CachedSocialState>()).first(where:{$0.owner==owner}) { row.payload = data }
-            else { context.insert(CachedSocialState(owner:owner,payload:data)) }
-            try context.save()
-        } catch { self.error = "Could not cache social data: \(error.localizedDescription)" }
+        cacheWriter?.cancel()
+        cacheTicket = UUID()
+        let value = snapshot
+        let generation = epoch
+        let store = cacheStore
+        cacheWriter = Task { [weak self] in
+            do {
+                await Task.yield()
+                try await store.write(value, owner: owner, container: cache)
+            } catch is CancellationError { }
+            catch { if self?.epoch == generation { self?.error = "Could not cache social data: \(error.localizedDescription)" } }
+        }
+    }
+
+    private func finishCacheWrite() async {
+        var ticket: UUID
+        repeat {
+            ticket = cacheTicket
+            await cacheWriter?.value
+        } while ticket != cacheTicket
     }
     func handle(_ url: URL) {
         guard InvitationLinks.parse(url, host: Bundle.main.object(forInfoDictionaryKey: "AppLinkHost") as? String) != nil else { return }
@@ -499,5 +742,32 @@ import SwiftData
             best = max(best,run); previous = date
         }
         return (current,best,buckets.count)
+    }
+}
+
+private actor SocialCacheWriter {
+    func read(owner: String, container: ModelContainer) throws -> SocialSnapshot? {
+        let context = ModelContext(container)
+        let query = FetchDescriptor<CachedSocialState>(predicate: #Predicate { $0.owner == owner })
+        guard let row = try context.fetch(query).first else { return nil }
+        return try JSONDecoder().decode(SocialSnapshot.self, from: row.payload)
+    }
+
+    func write(_ snapshot: SocialSnapshot, owner: String, container: ModelContainer) throws {
+        try Task.checkCancellation()
+        let data = try JSONEncoder().encode(snapshot)
+        try Task.checkCancellation()
+        let context = ModelContext(container)
+        let query = FetchDescriptor<CachedSocialState>(predicate: #Predicate { $0.owner == owner })
+        if let row = try context.fetch(query).first { row.payload = data }
+        else { context.insert(CachedSocialState(owner: owner, payload: data)) }
+        try context.save()
+    }
+
+    func clear(owner: String, container: ModelContainer) throws {
+        let context = ModelContext(container)
+        let query = FetchDescriptor<CachedSocialState>(predicate: #Predicate { $0.owner == owner })
+        for row in try context.fetch(query) { context.delete(row) }
+        try context.save()
     }
 }

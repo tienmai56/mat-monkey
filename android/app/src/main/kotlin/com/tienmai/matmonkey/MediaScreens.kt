@@ -20,6 +20,9 @@ import androidx.compose.ui.unit.dp
 import com.tienmai.matmonkey.data.*
 import com.tienmai.matmonkey.design.*
 import com.tienmai.matmonkey.model.*
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
@@ -185,16 +188,23 @@ import java.util.UUID
             Text("This replaces the session gallery. Published memories keep their original media.", style = MaterialTheme.typography.bodySmall)
             MediaPicker(model, owner, selection, { selection = it })
             MMButton("Save to session", { model.run {
-                val ids = mutableListOf<String>()
-                for ((index, path) in selection.withIndex()) {
-                    val prepared = model.command("prepare_session_media", jsonObject("session_id" to session.id, "content_type" to SessionMedia.contentType(path)), "session-media:${session.id}:$path:$index", refresh = false)
-                    val bytes = withContext(Dispatchers.IO) { File(path).readBytes() }
-                    try { model.repository.backend.upload(bytes, prepared.text("object_key"), contentType = SessionMedia.contentType(path)) }
-                    catch (e: Exception) { if (!model.repository.backend.image(prepared.text("object_key")).contentEquals(bytes)) throw e }
-                    ids += prepared.text("id")
+                val paths = selection.toList()
+                val requests = paths.mapIndexed { index, path ->
+                    "session-media:${session.id}:$path:$index" to jsonObject("session_id" to session.id, "content_type" to SessionMedia.contentType(path))
+                }
+                val prepared = if (requests.size > 1 && snapshot.mobile_latency_v1 == true) model.repository.reserveGallery(owner, requests)
+                    else requests.map { (intent, fields) -> model.command("prepare_session_media", fields, intent, refresh = false) }
+                val ids = coroutineScope {
+                    paths.indices.chunked(2).flatMap { indices -> indices.map { index -> async {
+                        val path = paths[index]
+                        model.repository.backend.uploadVerified(File(path), prepared[index].text("object_key"), SessionMedia.contentType(path), owner, model.app.cacheDir)
+                        prepared[index].id
+                    } }.awaitAll() }
                 }
                 model.command("save_session_media", jsonObject("session_id" to session.id, "media_ids" to ids))
-                withContext(Dispatchers.IO) { selection.forEach { File(it).delete() } }; selection = emptyList(); editing = false
+                selection = emptyList()
+                editing = false
+                model.finishGalleryPreviews(owner, if (snapshot.mobile_latency_v1 == true) prepared.map { it.text("object_key") } else emptyList(), paths)
             } })
         }
     }

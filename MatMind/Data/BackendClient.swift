@@ -91,7 +91,23 @@ struct OpenMatBoardRows: Decodable {
     var home_city: String? = nil
     var alerts: Bool? = nil
 }
+struct MobileTrainingHistory: Decodable {
+    let training_days: [SocialRow]
+    let shared_session_ids: [String]
+}
+struct MobilePrivateHistory: Decodable {
+    let private_reflections_available: Bool?
+    let bad_habit_removal_available: Bool?
+    let bad_habits: [SocialRow]?
+    let private_reflections: [SocialRow]?
+    let bad_habit_check_ins: [SocialRow]?
+    let quick_log_habit_check_ins: [SocialRow]?
+}
+
 struct SocialSnapshot: Codable, Equatable {
+    var training_history_deferred: Bool?
+    var private_history_deferred: Bool?
+    var mobile_latency_v1: Bool? = nil
     var session_media_available: Bool? = nil
     var participant_photos_available: Bool? = nil
     var participant_photo_comments_available: Bool? = nil
@@ -245,6 +261,7 @@ actor BackendClient {
     }
     private func accept(_ data: Data) async throws {
         let candidate = try JSONDecoder().decode(CloudCredential.self, from: data)
+        syncBaseline = nil; syncRequest = UUID()
         credential = candidate
         do {
             // Verify identity against the auth service rather than trusting a local ID.
@@ -258,21 +275,60 @@ actor BackendClient {
         } catch { credential = nil; throw error }
     }
     func signOut() async {
+        syncBaseline = nil; syncRequest = UUID()
+        if let owner = credential?.user.id { try? FileManager.default.removeItem(at: Self.uploadReceiptDirectory(owner)) }
         _ = try? await request(path:"auth/v1/logout",body:[:])
         credential = nil
         SecItemDelete(Self.keychainQuery() as CFDictionary)
     }
+    private struct SyncBaseline {
+        let owner: String
+        let sections: [String: Any]
+        let versions: [String: String]
+    }
+    private var syncBaseline: SyncBaseline?
+    private var syncRequest = UUID()
     private var recordedRestoration = false
     func snapshot() async throws -> SocialSnapshot {
-        var latest = try JSONDecoder().decode(SocialSnapshot.self, from: await request(path:"rest/v1/rpc/snapshot",body:[:]))
+        let owner = credential?.user.id
+        let attempt = UUID()
+        syncRequest = attempt
+        var sections: [String: Any]?
+        var versions: [String: String]?
+        if let previous = syncBaseline, previous.owner == owner {
+            var ids: [String: [String]] = [:]
+            for key in ["posts", "sessions", "profiles", "media"] {
+                ids[key] = (previous.sections[key] as? [[String: Any]])?.prefix(128).compactMap { $0["id"] as? String }
+            }
+            do {
+                let delta = try await request(path: "rest/v1/rpc/mobile_sync", body: ["known": previous.versions, "known_rows": ids])
+                if let envelope = try JSONSerialization.jsonObject(with: delta) as? [String: Any],
+                   let changed = envelope["changed"] as? [String: Any], let dropped = envelope["dropped"] as? [String],
+                   let next = envelope["versions"] as? [String: String] {
+                    var merged = previous.sections
+                    for key in dropped { merged.removeValue(forKey: key) }
+                    // Each changed section replaces its previous authorized membership, including removals.
+                    merged.merge(changed) { _, new in new }
+                    sections = merged
+                    versions = next
+                }
+            } catch let error as CloudError where error.status == 404 { /* A server rollback requires a fresh baseline. */ }
+        }
+        if sections == nil {
+            let full = try await request(path: "rest/v1/rpc/snapshot", body: [:])
+            sections = try JSONSerialization.jsonObject(with: full) as? [String: Any]
+            versions = sections?.removeValue(forKey: "mobile_versions") as? [String: String]
+        }
+        guard let sections, credential?.user.id == owner else { throw CancellationError() }
+        let latest = try JSONDecoder().decode(SocialSnapshot.self, from: JSONSerialization.data(withJSONObject: sections))
+        if syncRequest == attempt {
+            if let versions, let owner { syncBaseline = SyncBaseline(owner: owner, sections: sections, versions: versions) }
+            else { syncBaseline = nil }
+        }
         if !recordedRestoration {
             recordedRestoration = true
             await ProductTelemetry.shared.record("auth_succeeded", screen: "activity", properties: ["auth_mode": "restored", "auth_provider": "unknown"])
             Task { await self.flushTelemetry() }
-        }
-        if let owner = credential?.user.id, latest.profiles.contains(where: { $0.id == owner }) {
-            // Fetch minimal metadata through existing RLS. No migration, new table, or write operation.
-            latest.rhythm_sessions = try await rhythmSessions(owner: owner)
         }
         return latest
     }
@@ -337,9 +393,9 @@ actor BackendClient {
         if enabled { await ProductTelemetry.shared.lifecycle(active: true, screen: credential == nil ? "welcome" : "activity") }
         await flushTelemetry()
     }
-    func command(_ operation: String, payload: [String: Any], key: UUID = UUID()) async throws -> [String: ArchiveValue] {
+    func command(_ operation: String, payload: [String: Any], key: UUID = UUID(), trainingReceipt: Bool = false) async throws -> [String: ArchiveValue] {
         var telemetryContext: Any?
-        if ["create_session", "create_quick_log", "save_profile"].contains(operation),
+        if ["create_session", "create_past_session", "create_quick_log", "save_profile"].contains(operation),
            let context = await ProductTelemetry.shared.context(key: key, screen: operation == "create_quick_log" ? "quick_log" : operation == "save_profile" ? "profile_setup" : "create") {
             telemetryContext = try JSONSerialization.jsonObject(with: JSONEncoder().encode(context))
         }
@@ -347,7 +403,7 @@ actor BackendClient {
         do {
             var arguments: [String: Any] = ["operation": operation, "payload": payload, "idempotency_key": key.uuidString]
             if let telemetryContext { arguments["context"] = telemetryContext }
-            data = try await request(path: "rest/v1/rpc/" + (telemetryContext == nil ? "command" : "telemetry_command"), body: arguments)
+            data = try await request(path: "rest/v1/rpc/" + (trainingReceipt ? "training_write" : telemetryContext == nil ? "command" : "telemetry_command"), body: arguments)
         } catch {
             if ["create_session", "create_quick_log"].contains(operation) {
                 await ProductTelemetry.shared.record(operation == "create_session" ? "training_session_creation_failed" : "quick_log_failed", screen: operation == "create_session" ? "create" : "quick_log", properties: ["creation_attempt_id": key.uuidString.lowercased(), "error_code": ProductTelemetry.errorCode(error), "failure_stage": "server_request"])
@@ -361,6 +417,21 @@ actor BackendClient {
         }
         return result
     }
+    func reserveGallery(_ items: [[String: Any]], owner: String) async throws -> [[String: ArchiveValue]] {
+        guard credential?.user.id == owner else { throw CancellationError() }
+        return try JSONDecoder().decode([[String: ArchiveValue]].self, from: await request(path: "rest/v1/rpc/reserve_media_batch", body: ["items": items]))
+    }
+    func feedCards(before: SocialRow) async throws -> [String: [SocialRow]] {
+        let data = try await request(path: "rest/v1/rpc/feed_cards", body: [
+            "before_time": before.text("published_at"), "before_id": before.id
+        ])
+        return try JSONDecoder().decode([String: [SocialRow]].self, from: data)
+    }
+
+    func markInboxRead(_ ids: [String]) async throws {
+        _ = try await request(path: "rest/v1/rpc/read_inbox", body: ["ids": ids])
+    }
+
     func feed(before: SocialRow) async throws -> [SocialRow] {
         let data = try await request(path:"rest/v1/rpc/feed_page",body:["before_time":before.text("published_at"),"before_id":before.id])
         return try JSONDecoder().decode([SocialRow].self,from:data)
@@ -419,6 +490,15 @@ actor BackendClient {
     func partners(of person: String) async throws -> [SocialRow]? {
         try JSONDecoder().decode([SocialRow]?.self, from: await request(path:"rest/v1/rpc/partners_of", body:["person":person]))
     }
+    func trainingHistory() async throws -> MobileTrainingHistory {
+        try JSONDecoder().decode(MobileTrainingHistory.self, from: await request(path: "rest/v1/rpc/mobile_training_history", body: [:]))
+    }
+    func privateHistory() async throws -> MobilePrivateHistory {
+        try JSONDecoder().decode(MobilePrivateHistory.self, from: await request(path: "rest/v1/rpc/mobile_private_history", body: [:]))
+    }
+    func trainingDestination(_ id: String) async throws -> [String:[SocialRow]] {
+        try JSONDecoder().decode([String:[SocialRow]].self, from: await request(path: "rest/v1/rpc/training_destination", body: ["target": id]))
+    }
     func postDetails(_ id: String) async throws -> [String:[SocialRow]] {
         try JSONDecoder().decode([String:[SocialRow]].self,from:await request(path:"rest/v1/rpc/post_details",body:["post_id":id]))
     }
@@ -438,6 +518,31 @@ actor BackendClient {
     }
     func upload(_ data: Data, objectKey: String, bucket: String = "session-photos", contentType: String = "image/jpeg") async throws {
         _ = try await request(path:"storage/v1/object/\(bucket)/" + objectKey, body:nil, bytes:data, contentType:contentType)
+    }
+    func upload(_ jpeg: Data, objectKey: String, owner: String, metadata: [String: Int]) async throws {
+        guard credential?.user.id == owner else { throw CancellationError() }
+        let header = try JSONEncoder().encode(metadata).base64EncodedString()
+        _ = try await request(path: "storage/v1/object/session-photos/" + objectKey, body: nil, bytes: jpeg,
+                              contentType: "image/jpeg", storageMetadata: header)
+    }
+    func download(key: String, bucket: String = "session-photos", owner: String, to target: URL) async throws {
+        guard credential?.user.id == owner else { throw CancellationError() }
+        _ = try await request(path: "storage/v1/object/authenticated/\(bucket)/" + key, body: nil, downloadTo: target)
+    }
+    func upload(file: URL, objectKey: String, contentType: String, owner: String) async throws {
+        guard credential?.user.id == owner else { throw CancellationError() }
+        if contentType.hasPrefix("video/"), let length = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+           length > Self.uploadChunkSize {
+            do {
+                if try await resumableUpload(file: file, objectKey: objectKey, contentType: contentType, owner: owner, length: length) { return }
+            } catch let error as CloudError where [400, 409].contains(error.status ?? 0) {
+                throw error
+            } catch {
+                throw ResumableUploadInterruption(underlying: error)
+            }
+        }
+        _ = try await request(path: "storage/v1/object/session-photos/" + objectKey, body: nil,
+                              contentType: contentType, method: "POST", file: file)
     }
     func image(key: String, bucket: String = "session-photos") async throws -> Data {
         try await request(path:"storage/v1/object/authenticated/\(bucket)/" + key, body:nil)
@@ -484,7 +589,7 @@ actor BackendClient {
         return message.contains("\"exp\" claim timestamp check failed") || message.contains("jwt expired")
     }
 
-    private func request(path: String, body: [String: Any]?, authenticated: Bool = true, bytes: Data? = nil, contentType: String = "application/json", method: String? = nil, retry: Bool = true) async throws -> Data {
+    private func request(path: String, body: [String: Any]?, authenticated: Bool = true, bytes: Data? = nil, contentType: String = "application/json", method: String? = nil, retry: Bool = true, file: URL? = nil, downloadTo: URL? = nil, storageMetadata: String? = nil) async throws -> Data {
         guard let configuration else { throw CloudError(message:"Cloud services are not configured for this build. Local training data remains available in Settings.") }
         if authenticated, retry, let credential, credential.needsRefresh() {
             try await refreshCredential(rejected: credential)
@@ -494,16 +599,31 @@ actor BackendClient {
         let url = URL(string:configuration.url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn:"/")) + "/" + path)!
         var req = URLRequest(url:url); req.timeoutInterval = 30
         req.httpMethod = method ?? (body != nil || bytes != nil ? "POST" : "GET")
+        if path == "rest/v1/rpc/snapshot" || path == "rest/v1/rpc/mobile_sync" { req.setValue("cards-v1", forHTTPHeaderField: "x-matmonkey-feed") }
         req.setValue(configuration.key,forHTTPHeaderField:"apikey")
         if let sentCredential { req.setValue("Bearer " + sentCredential.access_token,forHTTPHeaderField:"Authorization") }
         req.setValue(contentType,forHTTPHeaderField:"Content-Type")
+        if let storageMetadata { req.setValue(storageMetadata, forHTTPHeaderField: "x-metadata") }
         req.httpBody = try bytes ?? body.map { try JSONSerialization.data(withJSONObject:$0) }
-        let (data,response) = try await session.data(for:req)
+        let data: Data
+        let response: URLResponse
+        if let downloadTo {
+            let (temporary, result) = try await session.download(for: req)
+            defer { try? FileManager.default.removeItem(at: temporary) }
+            response = result
+            if let http = result as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+                try Task.checkCancellation()
+                guard credential?.user.id == sentCredential?.user.id else { throw CancellationError() }
+                try FileManager.default.moveItem(at: temporary, to: downloadTo)
+                data = Data()
+            } else { data = try Data(contentsOf: temporary) }
+        } else if let file { (data, response) = try await session.upload(for: req, fromFile: file) }
+        else { (data, response) = try await session.data(for: req) }
         guard let http = response as? HTTPURLResponse else { throw CloudError(message:"No server response.") }
         if authenticated, retry, let sentCredential, Self.needsAuthRetry(status: http.statusCode, path: path, data: data) {
             try await refreshCredential(rejected: sentCredential)
             guard credential?.user.id == sentCredential.user.id else { throw CloudError(message: "Sign-in changed. Please try again.") }
-            return try await request(path:path,body:body,authenticated:authenticated,bytes:bytes,contentType:contentType,method:method,retry:false)
+            return try await request(path:path,body:body,authenticated:authenticated,bytes:bytes,contentType:contentType,method:method,retry:false,file:file,downloadTo:downloadTo,storageMetadata:storageMetadata)
         }
         guard (200..<300).contains(http.statusCode) else {
             let object = try? JSONSerialization.jsonObject(with:data) as? [String:Any]
@@ -865,5 +985,124 @@ actor ProductTelemetry {
         if ns.domain == NSURLErrorDomain { return "network" }
         if ns.domain == ASAuthorizationError.errorDomain && ns.code == ASAuthorizationError.canceled.rawValue { return "cancelled" }
         return "save_rejected"
+    }
+}
+
+private final class UploadRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+struct ResumableUploadInterruption: LocalizedError {
+    let underlying: Error
+    var errorDescription: String? { underlying.localizedDescription }
+}
+
+private extension BackendClient {
+    static let uploadChunkSize = 6 * 1024 * 1024
+
+    static func uploadReceiptDirectory(_ owner: String) -> URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("PendingUploadOffsets", isDirectory: true).appendingPathComponent(owner, isDirectory: true)
+    }
+
+    func resumableUpload(file: URL, objectKey: String, contentType: String, owner: String, length: Int) async throws -> Bool {
+        guard let configuration else { throw CloudError(message: "Cloud services are unavailable.") }
+        let endpoint = configuration.url.appendingPathComponent("storage/v1/upload/resumable")
+        func trustedLocation(_ location: String) -> URL? {
+            guard let url = URL(string: location, relativeTo: endpoint)?.absoluteURL,
+                  url.scheme == endpoint.scheme, url.port == endpoint.port, url.user == nil, url.password == nil,
+                  let host = endpoint.host, url.host == host || (host.hasSuffix(".supabase.co") &&
+                    url.host == String(host.dropLast(".supabase.co".count)) + ".storage.supabase.co"),
+                  url.standardized.path.hasPrefix(endpoint.path + "/") else { return nil }
+            return url
+        }
+
+        var directory = Self.uploadReceiptDirectory(owner)
+        let fm = FileManager.default
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        var attributes = URLResourceValues()
+        attributes.isExcludedFromBackup = true
+        try directory.setResourceValues(attributes)
+        let reader = try FileHandle(forReadingFrom: file)
+        defer { try? reader.close() }
+        var hash = SHA256()
+        hash.update(data: Data(objectKey.utf8))
+        while let data = try reader.read(upToCount: 65536), !data.isEmpty {
+            try Task.checkCancellation()
+            hash.update(data: data)
+        }
+        let record = directory.appendingPathComponent(hash.finalize().map { String(format: "%02x", $0) }.joined())
+        func send(_ method: String, _ url: URL, headers: [String: String] = [:], body: Data? = nil) async throws -> HTTPURLResponse {
+            for attempt in 0...1 {
+                guard let current = credential, current.user.id == owner else { throw CancellationError() }
+                if current.needsRefresh() { try await refreshCredential(rejected: current) }
+                guard let sent = credential, sent.user.id == owner else { throw CancellationError() }
+                var req = URLRequest(url: url)
+                req.httpMethod = method
+                req.httpBody = body
+                req.setValue(configuration.key, forHTTPHeaderField: "apikey")
+                req.setValue("Bearer " + sent.access_token, forHTTPHeaderField: "Authorization")
+                req.setValue("1.0.0", forHTTPHeaderField: "Tus-Resumable")
+                if method == "PATCH" { req.setValue("application/offset+octet-stream", forHTTPHeaderField: "Content-Type") }
+                for (key, value) in headers { req.setValue(value, forHTTPHeaderField: key) }
+                let (data, response) = try await session.data(for: req, delegate: UploadRedirectDelegate())
+                guard credential?.user.id == owner else { throw CancellationError() }
+                guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+                if attempt == 0 && Self.needsAuthRetry(status: http.statusCode, path: "storage/v1/upload/resumable", data: data) {
+                    try await refreshCredential(rejected: sent)
+                    continue
+                }
+                return http
+            }
+            throw CloudError.expired
+        }
+
+        func check(_ response: HTTPURLResponse) throws {
+            guard (200..<300).contains(response.statusCode) else {
+                throw CloudError(message: "Video upload failed (HTTP \(response.statusCode)).", status: response.statusCode)
+            }
+        }
+        var target = (try? String(contentsOf: record, encoding: .utf8)).flatMap(trustedLocation)
+        var offset = 0
+        if let targetURL = target {
+            let head = try await send("HEAD", targetURL)
+            if [404, 410].contains(head.statusCode) {
+                try? fm.removeItem(at: record)
+                target = nil
+            } else {
+                try check(head)
+                guard let value = head.value(forHTTPHeaderField: "Upload-Offset").flatMap(Int.init),
+                      (0...length).contains(value),
+                      head.value(forHTTPHeaderField: "Upload-Length").map({ Int($0) == length }) ?? true
+                else { throw URLError(.badServerResponse) }
+                offset = value
+            }
+        }
+        if target == nil {
+            let metadata = [("bucketName", "session-photos"), ("objectName", objectKey), ("contentType", contentType)]
+                .map { $0.0 + " " + Data($0.1.utf8).base64EncodedString() }.joined(separator: ",")
+            let opened = try await send("POST", endpoint, headers: ["Upload-Length": String(length), "Upload-Metadata": metadata])
+            if [404, 405, 501].contains(opened.statusCode) { return false }
+            try check(opened)
+            guard let url = opened.value(forHTTPHeaderField: "Location").flatMap(trustedLocation) else { throw URLError(.badServerResponse) }
+            try Data(url.absoluteString.utf8).write(to: record, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            target = url
+        }
+        guard let target else { throw URLError(.badServerResponse) }
+        try reader.seek(toOffset: UInt64(offset))
+        while offset < length {
+            try Task.checkCancellation()
+            let count = min(Self.uploadChunkSize, length - offset)
+            guard let chunk = try reader.read(upToCount: count), chunk.count == count else { throw URLError(.cannotOpenFile) }
+            let response = try await send("PATCH", target, headers: ["Upload-Offset": String(offset)], body: chunk)
+            try check(response)
+            offset += count
+            guard response.value(forHTTPHeaderField: "Upload-Offset").flatMap(Int.init) == offset else { throw URLError(.badServerResponse) }
+        }
+        try? fm.removeItem(at: record)
+        return true
     }
 }

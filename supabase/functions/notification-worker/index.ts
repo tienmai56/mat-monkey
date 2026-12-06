@@ -1,3 +1,4 @@
+const fetchWithDeadline = (url: string, init: RequestInit) => fetch(url, { ...init, signal: AbortSignal.timeout(8000) });
 const enc = new TextEncoder();
 const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 const pemBytes = (pem: string) => Uint8Array.from(atob(pem.replace(/\\n/g, '\n').replace(/-----[^-]+-----/g, '').replace(/\s/g, '')), c => c.charCodeAt(0));
@@ -22,7 +23,7 @@ async function fcmAuthorization(): Promise<{ token: string; project: string }> {
   const data = `${b64(enc.encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })))}.${b64(enc.encode(JSON.stringify({ iss: account.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 })))}`;
   const key = await crypto.subtle.importKey('pkcs8', pemBytes(account.private_key), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
   const sig = b64(new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, enc.encode(data))));
-  const result = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${data}.${sig}` }) });
+  const result = await fetchWithDeadline('https://oauth2.googleapis.com/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${data}.${sig}` }) });
   if (!result.ok) throw new Error('fcm:oauth_configuration_error');
   const payload = await result.json();
   if (typeof payload.access_token !== 'string') throw new Error('fcm:oauth_configuration_error');
@@ -43,7 +44,7 @@ Deno.serve(async (request: Request) => {
   const headers = { apikey: admin, authorization: `Bearer ${admin}`, 'content-type': 'application/json' };
   async function api(path: string, method = 'GET', body?: unknown): Promise<any> {
     const requestHeaders = path.startsWith('notification_deliveries?on_conflict=') ? { ...headers, prefer: 'resolution=ignore-duplicates,return=minimal' } : headers;
-    const response = await fetch(`${base}/rest/v1/${path}`, { method, headers: requestHeaders, body: body === undefined ? undefined : JSON.stringify(body) });
+    const response = await fetchWithDeadline(`${base}/rest/v1/${path}`, { method, headers: requestHeaders, body: body === undefined ? undefined : JSON.stringify(body) });
     if (!response.ok) throw new Error(`database:${response.status}`);
     const data = await response.text();
     return data ? JSON.parse(data) : null;
@@ -51,67 +52,51 @@ Deno.serve(async (request: Request) => {
   const failed_by_provider: Record<string, number> = { apns: 0, fcm: 0 };
   let delivered = 0;
   try {
-    // Cleanup is durable and independent of APNs configuration. Keep failed keys
-    // queued for the next scheduled invocation; the Storage API handles missing files.
-    const media = await api('session_media_deletions?select=object_key&order=created_at.asc&limit=100');
-    for (const row of media) {
-      try {
-        const removed = await fetch(`${base}/storage/v1/object/session-photos`, {
-          method: 'DELETE', headers, body: JSON.stringify({ prefixes: [row.object_key] })
-        });
-        if (removed.ok) await api(`session_media_deletions?object_key=eq.${query(row.object_key)}`, 'DELETE');
-      } catch { /* Retry on the next invocation, including after a worker crash. */ }
+    async function cleanMedia() {
+      const rows: { object_key: string }[] = await api('session_media_deletions?select=object_key&order=created_at.asc&limit=100');
+      if (!rows.length) return;
+      const keys = rows.map(row => row.object_key);
+      const removed = await fetchWithDeadline(`${base}/storage/v1/object/session-photos`, {
+        method: 'DELETE', headers, body: JSON.stringify({ prefixes: keys })
+      });
+      if (removed.ok) await api('rpc/ack_media_deletions', 'POST', { keys });
     }
-    const batch = await api('rpc/claim_notifications', 'POST', { batch_size: 25 });
-    // Load configuration only for devices actually being sent; a broken APNs key cannot block FCM.
     let apns: Promise<string> | undefined;
-    for (const job of batch) {
+    let fcm: ReturnType<typeof fcmAuthorization> | undefined;
+    let oldestQueueAgeMs = 0;
+    async function sendJob(job: { id: string; attempts: number; note: any; devices: any[]; previous: string[]; actor_name: string; actionable: boolean }, leaseDeadline: number) {
       let nextDelay = Math.min(3600, 30 * 2 ** Math.min(job.attempts, 7));
       try {
-        const [note] = await api(`notifications?id=eq.${query(job.id)}&select=*`);
-        if (!note) continue; // A deleted session also removes its queued notifications.
-        // Session-day reminders and "New open mat near you" are quiet pushes.
+        const { note, devices } = job;
+        if (!note) return;
+        const age = Date.now() - Date.parse(note.created_at);
+        if (Number.isFinite(age)) oldestQueueAgeMs = Math.max(oldestQueueAgeMs, age);
+        if (!job.actionable) {
+          await api(`notification_outbox?id=eq.${query(job.id)}`, 'PATCH', { delivered_at: new Date().toISOString(), last_error: null });
+          return;
+        }
         const quiet = note.kind === 'session_today' || note.kind === 'open_mat_nearby';
-        if (note.kind === 'open_mat_nearby') {
-          const [mat] = await api(`open_mats?id=eq.${query(note.entity_id)}&select=status`);
-          if (mat?.status !== 'live') {
-            await api(`notification_outbox?id=eq.${query(job.id)}`, 'PATCH', { delivered_at: new Date().toISOString(), last_error: null });
-            continue;
-          }
-        }
-        if (note.kind === 'session_today') {
-          const [session] = await api(`sessions?id=eq.${query(note.entity_id)}&select=status,starts_at`);
-          const [participant] = session?.status === 'planned' && Date.parse(session.starts_at) > Date.now()
-            ? await api(`session_participants?session_id=eq.${query(note.entity_id)}&user_id=eq.${query(note.recipient)}&select=rsvp`) : [];
-          if (participant?.rsvp !== 'going') {
-            await api(`notification_outbox?id=eq.${query(job.id)}`, 'PATCH', { delivered_at: new Date().toISOString(), last_error: null });
-            continue;
-          }
-        }
-        const [settings] = await api(`account_settings?user_id=eq.${query(note.recipient)}&select=push_enabled`);
-        const devices = settings?.push_enabled === false ? [] : await api(`device_tokens?user_id=eq.${query(note.recipient)}&select=*`);
-        const previous = devices.length ? await api(`notification_deliveries?notification_id=eq.${query(note.id)}&select=token`) : [];
-        const done = new Set(previous.map((row: { token: string }) => row.token));
-        const [actor] = note.actor ? await api(`profiles?id=eq.${query(note.actor)}&select=name`) : [];
-        const line = actor?.name ? `${actor.name} ${note.message}` : note.message;
+        const done = new Set(job.previous);
+        const line = job.actor_name ? `${job.actor_name} ${note.message}` : note.message;
         // A decline note (or any other quote) follows the line, as it does in the app.
         const body = note.quote ? `${line} · “${note.quote}”` : line;
         const failures: string[] = [];
         for (const device of devices) {
+          if (Date.now() >= leaseDeadline) throw new Error('delivery_deadline');
           if (done.has(device.token)) continue;
           const provider = device.provider || 'apns';
           try {
             let result: Response;
             const data = { kind: note.kind, entity_id: note.entity_id || '', actor: note.actor || '', recipient: note.recipient, notification_id: note.id };
             if (provider === 'fcm') {
-              const auth = await fcmAuthorization();
+              const auth = await (fcm ??= fcmAuthorization());
               const invites = ['invite', 'joined', 'declined', 'friend', 'goal_share'].includes(note.kind);
-              result = await fetch(`https://fcm.googleapis.com/v1/projects/${auth.project}/messages:send`, { method: 'POST', headers: { authorization: `Bearer ${auth.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ message: { token: device.token, notification: { title: note.title || 'Mat Monkey', body }, data, android: { priority: quiet ? 'NORMAL' : 'HIGH', collapse_key: job.id, notification: { channel_id: quiet ? 'session_reminders' : invites ? 'invites' : 'social', tag: job.id, click_action: 'OPEN_NOTIFICATION' } } } }) });
+              result = await fetchWithDeadline(`https://fcm.googleapis.com/v1/projects/${auth.project}/messages:send`, { method: 'POST', headers: { authorization: `Bearer ${auth.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ message: { token: device.token, notification: { title: note.title || 'Mat Monkey', body }, data, android: { priority: quiet ? 'NORMAL' : 'HIGH', collapse_key: job.id, notification: { channel_id: quiet ? 'session_reminders' : invites ? 'invites' : 'social', tag: job.id, click_action: 'OPEN_NOTIFICATION' } } } }) });
             } else if (provider === 'apns') {
               apns ??= apnsJWT();
               const jwt = await apns;
               const host = device.environment === 'production' ? 'api.push.apple.com' : 'api.sandbox.push.apple.com';
-              result = await fetch(`https://${host}/3/device/${query(device.token)}`, { method: 'POST', headers: { authorization: `bearer ${jwt}`, 'apns-topic': Deno.env.get('APNS_TOPIC')!, 'apns-push-type': 'alert', 'apns-collapse-id': job.id }, body: JSON.stringify({ aps: { alert: { title: note.title || 'Mat Monkey', body }, 'thread-id': note.kind, ...(quiet ? { 'interruption-level': 'passive' } : { sound: 'default' }) }, ...data }) });
+              result = await fetchWithDeadline(`https://${host}/3/device/${query(device.token)}`, { method: 'POST', headers: { authorization: `bearer ${jwt}`, 'apns-topic': Deno.env.get('APNS_TOPIC')!, 'apns-push-type': 'alert', 'apns-collapse-id': job.id }, body: JSON.stringify({ aps: { alert: { title: note.title || 'Mat Monkey', body }, 'thread-id': note.kind, ...(quiet ? { 'interruption-level': 'passive' } : { sound: 'default' }) }, ...data }) });
             } else throw new Error('unknown_provider');
             const failure = result.ok ? {} : await result.json().catch(() => ({}));
             const fcmCode = failure.error?.details?.find((item: { '@type'?: string; errorCode?: string }) => item['@type'] === 'type.googleapis.com/google.firebase.fcm.v1.FcmError')?.errorCode;
@@ -144,6 +129,20 @@ Deno.serve(async (request: Request) => {
           : { last_error: reason, next_attempt: new Date(Date.now() + nextDelay * 1000).toISOString() });
       }
     }
-    return Response.json({ processed: batch.length, delivered, failed_by_provider });
+    async function deliver() {
+      let processed = 0;
+      const stop = Date.now() + 45000;
+      while (processed < 25 && Date.now() < stop) {
+        const size = Math.min(4, 25 - processed);
+        const leaseDeadline = Date.now() + 240000;
+        const batch = await api('rpc/claim_notification_inputs', 'POST', { batch_size: size });
+        await Promise.all(batch.map((job: Parameters<typeof sendJob>[0]) => sendJob(job, leaseDeadline)));
+        processed += batch.length;
+        if (batch.length < size) break;
+      }
+      return processed;
+    }
+    const [processed] = await Promise.all([deliver(), cleanMedia().catch(() => undefined)]);
+    return Response.json({ processed, delivered, failed_by_provider, oldest_queue_age_ms: oldestQueueAgeMs });
   } catch { return new Response('Notification worker failed; check configuration and retry', { status: 500 }); }
 });

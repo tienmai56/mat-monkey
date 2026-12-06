@@ -3,6 +3,8 @@ package com.tienmai.matmonkey
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,14 +50,7 @@ private fun JsonObject.commentIdentity() = text("client_id").ifBlank { id }
     LaunchedEffect(owner, bucket, key, retry) {
         failed = false
         try {
-            val bytes = model.repository.backend.image(key, bucket)
-            val decoded = withContext(Dispatchers.Default) {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                var sample = 1
-                while (maxOf(bounds.outWidth,bounds.outHeight)/sample > 1024) sample *= 2
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-            }
+            val decoded = model.trainingPhotos.photo(owner, bucket, key)
             if (model.owner.value == owner) { bitmap = decoded; failed = decoded == null }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { failed = true }
@@ -65,7 +60,13 @@ private fun JsonObject.commentIdentity() = text("client_id").ifBlank { id }
     else if (failed) TextButton({ retry++ }) { Text("Load photo again") }
     else LinearProgressIndicator(Modifier.fillMaxWidth())
 }
-@Composable fun PostCard(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, post: JsonObject, showMedia: Boolean = true, openPerson: (String) -> Unit = {}, onOpen: () -> Unit) {
+class FeedInteractions(snapshot: SocialSnapshot) {
+    val likes = snapshot.likes.groupBy { it.text("post_id") }
+    val comments = snapshot.comments.groupBy { it.text("post_id") }
+    val tags = snapshot.tags.groupBy { it.text("post_id") }
+}
+
+@Composable fun PostCard(model: MatMonkeyViewModel, snapshot: SocialSnapshot, owner: String, post: JsonObject, showMedia: Boolean = true, interactions: FeedInteractions? = null, openPerson: (String) -> Unit = {}, onOpen: () -> Unit) {
     val context = LocalContext.current
     var commentsExpanded by rememberSaveable(post.id) { mutableStateOf(false) }
     var expanded by rememberSaveable(post.id) { mutableStateOf(false) }
@@ -80,7 +81,24 @@ private fun JsonObject.commentIdentity() = text("client_id").ifBlank { id }
         }
         Text(post.text("title"), style = MaterialTheme.typography.titleLarge)
         Text(post.text("venue"), style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
-        snapshot.gallery(post, post = true).takeIf { showMedia }.orEmpty().forEach { PrivateMedia(model, it, owner) }
+        val gallery = if (showMedia) snapshot.gallery(post, post = true) else emptyList()
+        if (gallery.isNotEmpty()) {
+            val pager = rememberPagerState(pageCount = { gallery.size })
+            val first = gallery.first()
+            val width = first.text("pixel_width").toFloatOrNull()
+            val height = first.text("pixel_height").toFloatOrNull()
+            val aspect = if (width != null && height != null && height > 0) (width / height).coerceIn(1f, 2f) else 1.4f
+            HorizontalPager(state = pager, key = { gallery[it].id }, modifier = Modifier.fillMaxWidth().aspectRatio(aspect)) { index ->
+                val asset = gallery[index]
+                Box(Modifier.fillMaxSize().clickable(onClick = onOpen), contentAlignment = Alignment.Center) {
+                    val key = asset.text("object_key")
+                    if (asset.flag("preview_ready")) PrivatePhoto(model, "$key.preview.jpg", owner = owner, modifier = Modifier.fillMaxSize())
+                    else if (!SessionMedia.isVideo(key)) PrivatePhoto(model, key, owner = owner, modifier = Modifier.fillMaxSize())
+                    if (SessionMedia.isVideo(key)) MMIcon("play", "Open video")
+                }
+            }
+            if (gallery.size > 1) Text("${pager.currentPage + 1} / ${gallery.size}", style = MaterialTheme.typography.bodySmall)
+        }
         if (post.text("caption").isNotBlank()) {
             Text(post.text("caption"), maxLines = if (expanded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
             if (post.text("caption").length > 120 || post.text("caption").count { it == '\n' } >= 3) TextButton({ expanded = !expanded }) { Text(if (expanded) "Show less" else "Read more") }
@@ -92,17 +110,22 @@ private fun JsonObject.commentIdentity() = text("client_id").ifBlank { id }
                 worked.forEachIndexed { index, focus -> Text("${index + 1}. ${focus.title}") }
             }
         }
-        val likes = snapshot.likes.filter { it.text("post_id") == post.id }
+        val likes = interactions?.likes?.get(post.id) ?: if (interactions == null) snapshot.likes.filter { it.text("post_id") == post.id } else emptyList()
+        val postComments = interactions?.comments?.get(post.id) ?: if (interactions == null) snapshot.comments.filter { it.text("post_id") == post.id } else emptyList()
+        val tags = interactions?.tags?.get(post.id) ?: if (interactions == null) snapshot.tags.filter { it.text("post_id") == post.id } else emptyList()
         val liked = likes.any { it.text("user_id") == owner }
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton({ model.setLike(post.id, !liked) }) { MMIcon("heart", if (liked) "Unlike memory" else "Like memory", tint = if (liked) MMColor.accent else MMColor.ink700) }
-            Text("${likes.size}", style = MaterialTheme.typography.bodySmall)
-            TextButton({ commentsExpanded = !commentsExpanded }) { Text("${snapshot.comments.count { it.text("post_id") == post.id }} comments") }
-            val attendees = snapshot.tags.filter { it.text("post_id") == post.id }.map { it.text("user_id") } + post.strings("participants") + post.text("author")
+            Text("${likes.size + post.number("other_likes")}", style = MaterialTheme.typography.bodySmall)
+            TextButton({
+                commentsExpanded = !commentsExpanded
+                if (commentsExpanded && post.number("extra_comments") > 0) model.background { model.repository.hydratePost(post.id) }
+            }) { Text("${postComments.size + post.number("extra_comments")} comments") }
+            val attendees = tags.map { it.text("user_id") } + post.strings("participants") + post.text("author")
             if (owner in attendees) IconButton({ model.run { shareStory(context, model, snapshot, post, owner) } }) { MMIcon("share-2", "Share to your story") }
         }
         if (showMedia) {
-            val comments = snapshot.comments.filter { it.text("post_id") == post.id }.sortedBy { it.text("created_at") }
+            val comments = postComments.sortedBy { it.text("created_at") }
             (if (commentsExpanded) comments else comments.take(1)).forEach { comment -> key(comment.commentIdentity()) {
                 Text(androidx.compose.ui.text.buildAnnotatedString {
                     val author = comment.text("author")
@@ -505,7 +528,7 @@ private fun PartnerListRow(
 }
 @Composable fun NotificationsScreen(model: MatMonkeyViewModel, snapshot: SocialSnapshot, nav: NavHostController) {
     var invitesOnly by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) { model.run { model.command("read_notifications", jsonObject()) } }
+    LaunchedEffect(Unit) { model.background { model.repository.readInbox() } }
     ScreenContent("Notifications", { nav.popBackStack() }) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MMChoiceChip(!invitesOnly, { invitesOnly = false }, "All")
