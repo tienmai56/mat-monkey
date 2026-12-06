@@ -7,7 +7,7 @@ cd android
 cp -r app/build/outputs/androidTest-results/connected /tmp/habit-sheet-fixed
 cd ..
 # The fixture and test stay identical; only the production sheet reverts.
-git show HEAD^:"$component" > "$component"
+git show 317f7d92c08d6736e2f6e76b8137b12cdd973cda:"$component" > "$component"
 cd android
 set +e
 ./gradlew --no-daemon :app:connectedStagingDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$test_name"
