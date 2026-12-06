@@ -93,12 +93,6 @@ import java.time.format.DateTimeFormatter
                                             if (person?.text("monkey").isNullOrBlank()) MMLogo(Modifier.size(24.dp))
                                             else MMMonkey(person!!.text("monkey"), 26.dp, person.text("monkey_extras"))
                                         }
-                                        if (sessions.size > 1) Text(
-                                            "x${sessions.size}",
-                                            Modifier.align(Alignment.TopEnd).background(MMColor.ink900, CircleShape).padding(horizontal = 3.dp),
-                                            color = MMColor.surfaceCard,
-                                            style = MaterialTheme.typography.labelSmall,
-                                        )
                                     }
                                     Text(number.toString(), style = MaterialTheme.typography.bodySmall, color = MMColor.textPrimary)
                                 }
