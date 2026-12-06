@@ -24,7 +24,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -77,23 +76,20 @@ private fun sessionTicketHue(session: JsonObject, snapshot: SocialSnapshot, owne
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
     ) {
-        if (share != null) SessionCardAction("Share a memory", "Share a memory from $title", MMColor.coral100, MMColor.coral700, enabled, share)
-        if (checkIn != null) SessionCardAction("Check in", "Check in on bad habits for $title", MMColor.paper2, MMColor.textSecondary, enabled, checkIn)
+        if (share != null) SessionCardAction("Share a memory", "Share a memory from $title", true, enabled, share)
+        if (checkIn != null) SessionCardAction("Check in", "Check in on bad habits for $title", false, enabled, checkIn)
     }
 }
 
-/** A badge-sized visible pill with a full touch target around it. */
-@Composable private fun SessionCardAction(title: String, label: String, background: Color, foreground: Color, enabled: Boolean, action: () -> Unit) {
-    Box(
-        Modifier.heightIn(min = MMSpacing.tapTarget)
-            .clickable(enabled = enabled, role = Role.Button, onClick = action)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.heightIn(min = 24.dp).background(background, CircleShape).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-            Text(title, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold), color = foreground.copy(alpha = if (enabled) 1f else .5f))
-        }
-    }
+@Composable private fun SessionCardAction(title: String, label: String, primary: Boolean, enabled: Boolean, action: () -> Unit) {
+    MMButton(
+        text = title,
+        onClick = action,
+        modifier = Modifier.semantics { contentDescription = label },
+        enabled = enabled,
+        primary = primary,
+        size = MMButtonSize.Small,
+    )
 }
 
 @Composable fun SessionTicket(
