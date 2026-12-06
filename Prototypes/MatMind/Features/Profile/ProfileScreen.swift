@@ -29,7 +29,7 @@ struct ProfileScreen: View {
         let me = mm.me
         let galleryHistory = ProfileHistory(posts: mm.posts.filter { $0.participants.contains("me") })
         let history = mm.trainingStampHistory()
-        MMScreen(tabPadding: true) {
+        return MMScreen(tabPadding: true) {
             MMHeader(title: "Stats", large: true, showMark: false, trailing: {
                 MMIconButton("settings", variant: .filled, label: "Settings") { openSettings() }
             })
