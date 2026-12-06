@@ -23,9 +23,11 @@ struct SessionTicket: View {
     var completionStatus: TrainingCompletionStatus? = nil
     /// Training can replace the host label with a session-specific completion action.
     var onComplete: (() -> Void)? = nil
-    /// A missing memory and a missing private habit check-in are independent actions.
+    /// Memory and private check-in actions remain available after they are completed.
     var onShareMemory: (() -> Void)? = nil
     var onCheckIn: (() -> Void)? = nil
+    var memoryShared = false
+    var checkedIn = false
     /// Crew tickets use only the host name, matching the minimal Activity layout.
     var showsHostNameOnly = false
     var onTap: (() -> Void)?
@@ -144,18 +146,22 @@ struct SessionTicket: View {
     private var cardActions: some View {
         if completionStatus != nil {
             if let onShareMemory {
-                cardAction("Share a memory", label: "Share a memory from \(session.title)", variant: .primary, action: onShareMemory)
+                cardAction(memoryShared ? "View memory" : "Share a memory",
+                           label: memoryShared ? "View memory from \(session.title)" : "Share a memory from \(session.title)",
+                           variant: memoryShared ? .secondary : .primary, action: onShareMemory)
             }
             if let onCheckIn {
-                cardAction("Check in", label: "Check in on bad habits for \(session.title)", variant: .secondary, action: onCheckIn)
+                cardAction(checkedIn ? "Checked in" : "Check in",
+                           label: checkedIn ? "Checked in for \(session.title). Review or edit check-in" : "Check in on bad habits for \(session.title)",
+                           variant: checkedIn ? .success : .secondary, icon: checkedIn ? "check" : nil, action: onCheckIn)
             }
         } else if let onComplete {
             cardAction("Complete & Share", label: "Complete and share \(session.title)", variant: .primary, action: onComplete)
         }
     }
 
-    private func cardAction(_ title: String, label: String, variant: MMButtonVariant, action: @escaping () -> Void) -> some View {
-        MMButton(title, variant: variant, size: .sm, action: action)
+    private func cardAction(_ title: String, label: String, variant: MMButtonVariant, icon: String? = nil, action: @escaping () -> Void) -> some View {
+        MMButton(title, variant: variant, size: .sm, iconLeft: icon, action: action)
         .frame(minHeight: MMLayout.tapTarget)
         .contentShape(Rectangle())
         .fixedSize(horizontal: true, vertical: false)

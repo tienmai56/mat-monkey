@@ -5930,7 +5930,7 @@ final class TrainingCalendarTests: XCTestCase {
         XCTAssertTrue(ui.canShareTrainingMemory(guestSession, now: now))
         let posted = await ui.postParticipantPhoto(session.id, photo: "guest-photo", replacing: nil)
         XCTAssertTrue(posted)
-        XCTAssertFalse(ui.canShareTrainingMemory(guestSession, now: now), "Use the latest contribution even when the card is stale")
+        XCTAssertTrue(ui.canShareTrainingMemory(guestSession, now: now), "A saved contribution can still be reopened for replacement")
         XCTAssertEqual(ui.trainingCompletionStatus(guestSession), .completed)
 
         ui.completedSessions = [guestSession]
@@ -5960,6 +5960,7 @@ final class TrainingCalendarTests: XCTestCase {
         XCTAssertTrue(ui.canCheckInTraining(session, now: now))
         ui.sharedSessionIDs = [session.id]
         XCTAssertFalse(ui.canShareTrainingMemory(session, now: now))
+        XCTAssertTrue(ui.canViewTrainingMemory(session, now: now))
         XCTAssertTrue(ui.canCheckInTraining(session, now: now), "Publishing does not resolve a private habit check-in")
         let noteSaved = await ui.savePrivateReflection(sessionID: session.id, note: "Private note only", outcomes: [:], newHabits: [])
         XCTAssertTrue(noteSaved)
@@ -5967,7 +5968,8 @@ final class TrainingCalendarTests: XCTestCase {
         let habit = BadHabit(id: "frames", title: "Late frames", createdAt: now)
         let checkedIn = await ui.savePrivateReflection(sessionID: session.id, note: "", outcomes: [habit.id: .caughtMyself], newHabits: [habit])
         XCTAssertTrue(checkedIn)
-        XCTAssertFalse(ui.canCheckInTraining(session, now: now))
+        XCTAssertTrue(ui.canCheckInTraining(session, now: now), "A saved check-in stays available for review and editing")
+        XCTAssertFalse(try XCTUnwrap(ui.reflection(forSession: session.id)).checkIns.isEmpty)
         ui.sharedSessionIDs = []
         XCTAssertTrue(ui.canShareTrainingMemory(session, now: now), "A habit check-in does not publish a memory")
         ui.privateReflections = []
@@ -5976,6 +5978,51 @@ final class TrainingCalendarTests: XCTestCase {
         ui.completedSessions = [session]
         ui.privateReflectionsAvailable = false
         XCTAssertFalse(ui.canCheckInTraining(session, now: now))
+    }
+
+    @MainActor func testViewTrainingMemoryOpensCachedAndPaginatedPost() async throws {
+        let ui = AppModel(live: false), now = Date()
+        let session = Session(id: "memory-session", title: "Past rolls", day: "Wed", date: 4, month: "Nov", time: "19:00", gym: "Gym", organizer: "me",
+                              people: [Attendee(id: "me", status: .going, attended: true)], startsAt: now.addingTimeInterval(-60))
+        ui.upcoming = []; ui.drafts = []; ui.toComplete = nil; ui.posts = []
+        ui.completedSessions = [session]; ui.sharedSessionIDs = []
+        XCTAssertFalse(ui.canViewTrainingMemory(session, now: now))
+        _ = try XCTUnwrap(ui.publish(session.id, photo: nil, caption: "Good rounds", people: ["me"]))
+        let post = try XCTUnwrap(ui.posts.first)
+        XCTAssertTrue(ui.canViewTrainingMemory(session, now: now))
+        await ui.openTrainingMemory(session)
+        XCTAssertEqual(ui.path.last, .post(id: post.id))
+        ui.path = []; ui.posts = []
+        let runtime = TrainingRuntimeStub()
+        runtime.memoryLookup = { id in XCTAssertEqual(id, session.id); return post.id }
+        ui.runtime = runtime
+        await ui.openTrainingMemory(session)
+        XCTAssertEqual(ui.path.last, .post(id: post.id), "View memory resolves posts outside the current feed")
+        ui.path = []
+        runtime.memoryLookup = { _ in nil }
+        await ui.openTrainingMemory(session)
+        XCTAssertTrue(ui.path.isEmpty)
+        XCTAssertEqual(ui.toast?.message, "Couldn't open the memory. Try again.")
+    }
+
+    @MainActor func testViewTrainingMemoryDoesNotNavigateAfterAccountClearing() async {
+        let ui = AppModel(live: false), now = Date(), runtime = TrainingRuntimeStub()
+        let session = Session(id: "memory-session", title: "Past rolls", day: "Wed", date: 4, month: "Nov", time: "19:00", gym: "Gym", organizer: "me",
+                              people: [Attendee(id: "me", status: .going, attended: true)], startsAt: now.addingTimeInterval(-60))
+        ui.upcoming = []; ui.drafts = []; ui.toComplete = nil; ui.posts = []
+        ui.completedSessions = [session]; ui.sharedSessionIDs = [session.id]; ui.runtime = runtime
+        let started = expectation(description: "Post lookup started")
+        var pending: CheckedContinuation<String?, Never>?
+        runtime.memoryLookup = { _ in
+            started.fulfill()
+            return await withCheckedContinuation { pending = $0 }
+        }
+        let lookup = Task { await ui.openTrainingMemory(session) }
+        await fulfillment(of: [started], timeout: 1)
+        ui.clearLiveData()
+        pending?.resume(returning: "old-account-post")
+        await lookup.value
+        XCTAssertTrue(ui.path.isEmpty)
     }
 
     @MainActor func testPastCardRetirementKeepsRhythmAndSessionHistory() throws {
@@ -6122,6 +6169,8 @@ extension TrainingCalendarTests {
 
 @MainActor
 private final class TrainingRuntimeStub: AppRuntime {
+    var memoryLookup: @MainActor (String) async -> String? = { _ in nil }
+    func trainingMemoryPostID(_ sessionID: String) async -> String? { await memoryLookup(sessionID) }
     var busy = false
     var command: @MainActor (String, [String: Any]) async -> Bool = { _, _ in false }
     func perform(_ operation: String, _ payload: [String: Any]) async -> Bool { await command(operation, payload) }

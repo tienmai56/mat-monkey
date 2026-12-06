@@ -2,7 +2,7 @@ package com.tienmai.matmonkey.model
 
 import java.time.Instant
 
-enum class TrainingMemoryAction { Publish, ParticipantPhoto }
+enum class TrainingMemoryAction { Publish, ParticipantPhoto, View }
 
 /** Use session and publication records, so feed pagination never restores a sharing CTA. */
 fun SocialSnapshot.trainingMemoryAction(sessionID: String, owner: String, now: Instant = Instant.now()): TrainingMemoryAction? {
@@ -12,19 +12,17 @@ fun SocialSnapshot.trainingMemoryAction(sessionID: String, owner: String, now: I
     val published = sessionID in shared_session_ids.orEmpty() || posts.any { it.text("session_id") == sessionID }
     val completed = session.text("status") == "completed" || mine.flag("attended") || published
     val past = session.text("status") == "completed" || session.instant("starts_at")?.isAfter(now) == false
-    if (!past || !completed || published) return null
+    if (!past || !completed) return null
+    if (published) return TrainingMemoryAction.View
     if (session.text("organizer") == owner) return TrainingMemoryAction.Publish
-    val contributed = media.any {
-        it.text("session_id") == sessionID && it.text("owner") == owner && it.flag("session_photo") && it.text("state") == "ready"
-    }
-    return if (PhotoDiscussion.canContribute(this, session, owner, now) && !contributed) TrainingMemoryAction.ParticipantPhoto else null
+    return if (PhotoDiscussion.canContribute(this, session, owner, now)) TrainingMemoryAction.ParticipantPhoto else null
 }
 
-/** Sharing and habit tracking resolve independently. Notes and untracked habits are not check-ins. */
+/** Keep the private check-in available for reviewing and editing saved outcomes. */
 fun SocialSnapshot.canCheckInTraining(sessionID: String, owner: String, now: Instant = Instant.now()): Boolean {
     val session = session(sessionID) ?: return false
     if (session.text("status") !in setOf("planned", "completed") || session.instant("starts_at")?.isAfter(now) != false) return false
-    return canReflect(owner, sessionID) && reflection(sessionID)?.checkIns.isNullOrEmpty()
+    return canReflect(owner, sessionID)
 }
 
 /** Presentation only: keep session/attendance rows available to rhythm, Stats and history. */

@@ -203,6 +203,7 @@ struct TrainingScreen: View {
         let showsMenu = s.organizer == "me" && !mm.isCompleted(s)
         let canComplete = section == "past" && mm.canCompleteTraining(s, now: now)
         let canShareMemory = section == "past" && mm.canShareTrainingMemory(s, now: now)
+        let canViewMemory = section == "past" && mm.canViewTrainingMemory(s, now: now)
         let canCheckIn = section == "past" && mm.canCheckInTraining(s, now: now)
         return VStack(alignment: .leading, spacing: 8) {
             SessionTicket(session: s, reservesMenuSpace: showsMenu,
@@ -210,11 +211,14 @@ struct TrainingScreen: View {
                           onComplete: canComplete ? {
                               Task { await mm.completeTrainingAndContinue(s) }
                           } : nil,
-                          onShareMemory: canShareMemory ? {
-                              if s.organizer == "me" { mm.go(.complete(id: s.id)) }
-                              else { memoryPhotoDraft = ParticipantPhotoDraft(sessionID: s.id, replacingPhotoID: nil) }
+                          onShareMemory: (canShareMemory || canViewMemory) ? {
+                              if canViewMemory { Task { await mm.openTrainingMemory(s) } }
+                              else if s.organizer == "me" { mm.go(.complete(id: s.id)) }
+                              else { memoryPhotoDraft = ParticipantPhotoDraft(sessionID: s.id, replacingPhotoID: mm.findSession(s.id)?.sessionPhotos.first { $0.author == "me" }?.id) }
                           } : nil,
                           onCheckIn: canCheckIn ? { mm.go(.reflection(id: s.id, afterCompletion: false)) } : nil,
+                          memoryShared: canViewMemory,
+                          checkedIn: mm.reflection(forSession: s.id)?.checkIns.isEmpty == false,
                           onTap: { mm.go(.session(id: s.id)) })
                 .overlay(alignment: .topTrailing) {
                     if showsMenu { sessionMenu(s) }

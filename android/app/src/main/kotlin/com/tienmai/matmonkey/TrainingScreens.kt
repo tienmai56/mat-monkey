@@ -71,17 +71,25 @@ private fun sessionTicketHue(session: JsonObject, snapshot: SocialSnapshot, owne
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable private fun SessionCardActions(title: String, share: (() -> Unit)?, checkIn: (() -> Unit)?, enabled: Boolean) {
+@Composable private fun SessionCardActions(title: String, share: (() -> Unit)?, checkIn: (() -> Unit)?, enabled: Boolean, memoryShared: Boolean, checkedIn: Boolean) {
     FlowRow(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
     ) {
-        if (share != null) SessionCardAction("Share a memory", "Share a memory from $title", true, enabled, share)
-        if (checkIn != null) SessionCardAction("Check in", "Check in on bad habits for $title", false, enabled, checkIn)
+        if (share != null) SessionCardAction(
+            if (memoryShared) "View memory" else "Share a memory",
+            if (memoryShared) "View memory from $title" else "Share a memory from $title",
+            !memoryShared, enabled, share,
+        )
+        if (checkIn != null) SessionCardAction(
+            if (checkedIn) "Checked in" else "Check in",
+            if (checkedIn) "Checked in for $title. Review or edit check-in" else "Check in on bad habits for $title",
+            false, enabled, checkIn, checkedIn,
+        )
     }
 }
 
-@Composable private fun SessionCardAction(title: String, label: String, primary: Boolean, enabled: Boolean, action: () -> Unit) {
+@Composable private fun SessionCardAction(title: String, label: String, primary: Boolean, enabled: Boolean, action: () -> Unit, checkedIn: Boolean = false) {
     MMButton(
         text = title,
         onClick = action,
@@ -89,6 +97,9 @@ private fun sessionTicketHue(session: JsonObject, snapshot: SocialSnapshot, owne
         enabled = enabled,
         primary = primary,
         size = MMButtonSize.Small,
+        iconLeft = if (checkedIn) "check" else null,
+        foreground = if (checkedIn) MMColor.mint700 else null,
+        container = if (checkedIn) MMColor.mint100 else null,
     )
 }
 
@@ -102,6 +113,8 @@ private fun sessionTicketHue(session: JsonObject, snapshot: SocialSnapshot, owne
     onComplete: (() -> Unit)? = null,
     onShareMemory: (() -> Unit)? = null,
     onCheckIn: (() -> Unit)? = null,
+    memoryShared: Boolean = false,
+    checkedIn: Boolean = false,
     actionsEnabled: Boolean = true,
     onClick: (() -> Unit)? = null,
 ) {
@@ -200,7 +213,7 @@ private fun sessionTicketHue(session: JsonObject, snapshot: SocialSnapshot, owne
                         }
                     }
                     if (onShareMemory != null || onCheckIn != null) {
-                        SessionCardActions(session.text("title"), onShareMemory, onCheckIn, actionsEnabled)
+                        SessionCardActions(session.text("title"), onShareMemory, onCheckIn, actionsEnabled, memoryShared, checkedIn)
                     }
                 }
             }
@@ -311,10 +324,26 @@ private fun SessionTicketAvatars(ids: List<String>, snapshot: SocialSnapshot, or
                         }) { check(model.completeTrainingSession(session.id)) { "Couldn’t mark training done. Try again." } }
                     }) else null,
                     onShareMemory = memoryAction?.let { action -> {
-                        if (action == TrainingMemoryAction.Publish) nav.navigate(Complete(session.id))
-                        else nav.navigate(ParticipantMemory(session.id))
+                        when (action) {
+                            TrainingMemoryAction.Publish -> nav.navigate(Complete(session.id))
+                            TrainingMemoryAction.ParticipantPhoto -> nav.navigate(ParticipantMemory(session.id))
+                            TrainingMemoryAction.View -> {
+                                val cached = snapshot.posts.firstOrNull { it.text("session_id") == session.id }?.id
+                                if (cached != null) nav.navigate(PostDetail(cached))
+                                else {
+                                    val origin = nav.currentBackStackEntry
+                                    model.run {
+                                        val id = model.trainingMemoryPostID(session.id)
+                                        checkNotNull(id) { "Couldn't open the memory. Try again." }
+                                        if (nav.currentBackStackEntry === origin) nav.navigate(PostDetail(id))
+                                    }
+                                }
+                            }
+                        }
                     } },
                     onCheckIn = if (canCheckIn) ({ nav.navigate(PrivateReflectionRoute(session.id)) }) else null,
+                    memoryShared = memoryAction == TrainingMemoryAction.View,
+                    checkedIn = snapshot.reflection(session.id)?.checkIns?.isNotEmpty() == true,
                 ) { nav.navigate(TrainingDetail(session.id)) }
                 if (showsMenu) {
                     var menu by remember(session.id) { mutableStateOf(false) }

@@ -14,6 +14,19 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.util.concurrent.TimeUnit
 
 class BackendClientTests {
+    @Test fun publishedMemoryLookupUsesAuthenticatedSessionFilterWithoutFeedPagination() = runBlocking {
+        val api = client(MemoryCredentialStore(credential()))
+        val sessionID = "79995a80-d518-47ed-b2fc-af78f13ee5db"
+        server.enqueue(response("[{\"id\":\"published-post\"}]"))
+        assertEquals("published-post", api.trainingMemoryPostID(sessionID))
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals("/rest/v1/posts?session_id=eq.$sessionID&select=id&limit=1", request.path)
+        assertEquals("Bearer valid", request.getHeader("Authorization"))
+        server.enqueue(response("[]"))
+        assertNull(api.trainingMemoryPostID(sessionID))
+    }
+
     @Test fun gymSuggestionRpcDoesNotSendGymOrSearchBroaderProfiles() = runBlocking {
         val api = client(MemoryCredentialStore(credential()))
         server.enqueue(response("[{\"id\":\"partner\",\"username\":\"partner_user\"}]"))

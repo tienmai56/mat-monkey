@@ -84,6 +84,7 @@ enum class MMButtonSize { Small, Medium }
     foreground: Color? = null,
     iconLeft: String? = null,
     size: MMButtonSize = MMButtonSize.Medium,
+    container: Color? = null,
 ) {
     val content = foreground ?: if (primary) MMColor.textOnAccent else MMColor.ink900
     val small = size == MMButtonSize.Small
@@ -98,7 +99,7 @@ enum class MMButtonSize { Small, Medium }
         shape = RoundedCornerShape(MMRadius.radiusPill),
         contentPadding = padding,
         colors = ButtonDefaults.buttonColors(
-            containerColor = MMColor.accent,
+            containerColor = container ?: MMColor.accent,
             contentColor = content,
             disabledContentColor = content.copy(alpha = .48f),
         ),
@@ -117,6 +118,7 @@ enum class MMButtonSize { Small, Medium }
         contentPadding = padding,
         border = BorderStroke(1.5.dp, content.copy(alpha = if (enabled) .72f else .32f)),
         colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = container ?: Color.Transparent,
             contentColor = content,
             disabledContentColor = content.copy(alpha = .42f),
         ),

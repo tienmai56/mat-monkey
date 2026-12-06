@@ -279,6 +279,12 @@ private struct LiveProfileSetup: View {
 
 @MainActor
 final class LiveMatMindRuntime: AppRuntime {
+    func trainingMemoryPostID(_ sessionID: String) async -> String? {
+        let owner = model.userID
+        guard owner != nil else { return nil }
+        let id = try? await model.backend.trainingMemoryPostID(sessionID)
+        return model.userID == owner ? id : nil
+    }
     let model: SocialAppModel
     unowned let ui: AppModel
     private var photos: [String: String] = [:]

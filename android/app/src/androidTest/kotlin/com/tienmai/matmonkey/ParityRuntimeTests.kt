@@ -365,6 +365,25 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("Share a memory")
         assertNull(find("How was Evening rounds?"))
     }
+    fun testCompletedCardKeepsCheckedInAndViewMemoryActionsTappable() {
+        launch("completed-actions")
+        tap("Past")
+        waitFor("Share a memory from Evening rounds")
+        tap("Check in on bad habits for Evening rounds")
+        waitFor("New check-in")
+        tap("Save test check-in")
+        waitFor("Share a memory from Evening rounds")
+        tap("Checked in for Evening rounds. Review or edit check-in")
+        waitFor("Saved check-in")
+        tap("Save test check-in")
+        tap("Share a memory from Evening rounds")
+        tap("Publish test memory")
+        waitFor("Checked in for Evening rounds. Review or edit check-in")
+        waitFor("View memory from Evening rounds")
+        screenshot("completed-training-persistent-actions")
+        tap("View memory from Evening rounds")
+        waitFor("Published memory opened")
+    }
     fun testPastCardOpensUpdatedMemoryComposerDirectly() {
         launch("completed-sharing")
         tap("Past")

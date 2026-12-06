@@ -263,6 +263,39 @@ class ParityFixtureActivity : ComponentActivity() {
                                 }
                             }
                         }
+                        "completed-actions" -> {
+                            val model = viewModel<MatMonkeyViewModel> { MatMonkeyViewModel(application as MatMonkeyApplication) }
+                            val nav = rememberNavController()
+                            var shared by remember { mutableStateOf(false) }
+                            var checked by remember { mutableStateOf(false) }
+                            val session = remember { jsonObject(
+                                "id" to "completed-session", "organizer" to "me", "status" to "completed", "title" to "Evening rounds",
+                                "venue" to "Test academy", "starts_at" to Instant.now().minusSeconds(7200).toString(),
+                            ) }
+                            val snapshot = SocialSnapshot(
+                                sessions = listOf(session),
+                                participants = listOf(jsonObject("session_id" to session.id, "user_id" to "me", "rsvp" to "going", "attended" to true)),
+                                shared_session_ids = if (shared) listOf(session.id) else emptyList(),
+                                posts = if (shared) listOf(jsonObject("id" to "memory", "session_id" to session.id)) else emptyList(),
+                                private_reflections_available = true, bad_habits = emptyList(),
+                                private_reflections = if (checked) listOf(jsonObject("id" to "reflection", "session_id" to session.id)) else emptyList(),
+                                bad_habit_check_ins = if (checked) listOf(jsonObject("session_id" to session.id, "habit_id" to "habit", "outcome" to "caught_myself")) else emptyList(),
+                            )
+                            NavHost(nav, startDestination = Home) {
+                                composable<Home> { TrainingScreen(model, snapshot, "me", nav) }
+                                composable<Complete> {
+                                    ScreenContent("Memory composer") {
+                                        MMButton("Publish test memory", { shared = true; nav.popBackStack() })
+                                    }
+                                }
+                                composable<PrivateReflectionRoute> {
+                                    ScreenContent(if (checked) "Saved check-in" else "New check-in", { nav.popBackStack() }) {
+                                        MMButton("Save test check-in", { checked = true; nav.popBackStack() })
+                                    }
+                                }
+                                composable<PostDetail> { ScreenContent("Published memory opened", { nav.popBackStack() }) {} }
+                            }
+                        }
                         "completed-sharing" -> {
                             val model = viewModel<MatMonkeyViewModel> { MatMonkeyViewModel(application as MatMonkeyApplication) }
                             val nav = rememberNavController()

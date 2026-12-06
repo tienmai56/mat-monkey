@@ -501,6 +501,15 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         TrainingWidgets.update(app)
     }
 
+    suspend fun trainingMemoryPostID(sessionID: String): String? {
+        val uid = owner.value ?: return null
+        val value = snapshot.value ?: return null
+        if (value.trainingMemoryAction(sessionID, uid) != TrainingMemoryAction.View) return null
+        val id = value.posts.firstOrNull { it.text("session_id") == sessionID }?.id
+            ?: repository.backend.trainingMemoryPostID(sessionID)
+        return id?.takeIf { owner.value == uid }
+    }
+
     /** Complete attendance before offering the private reflection or public share flow. */
     suspend fun completeTrainingSession(id: String): Boolean {
         val uid = owner.value ?: return false

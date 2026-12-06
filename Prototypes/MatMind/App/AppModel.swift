@@ -10,6 +10,7 @@ protocol AppRuntime: AnyObject {
     func authenticate() async
     func signOut() async
     func refreshActivity() async
+    func trainingMemoryPostID(_ sessionID: String) async -> String?
     func perform(_ operation: String, _ payload: [String: Any]) async -> Bool
     func setLike(_ postID: String, liked: Bool)
     func submitComment(_ postID: String, text: String) -> CommentSubmission?
@@ -68,6 +69,7 @@ protocol AppRuntime: AnyObject {
 }
 
 extension AppRuntime {
+    func trainingMemoryPostID(_ sessionID: String) async -> String? { nil }
     func refreshActivity() async {}
     func reconcileCreatedSessions() {}
     func prepareSessionInvitation(_ sessionID: String) async {}
@@ -931,7 +933,7 @@ final class AppModel {
     }
 
     /// Completion and sharing are separate: a checked-in session can still need a memory.
-    /// Once a session has a published memory, its card no longer prompts for sharing.
+    /// Published memories use the separate View memory action.
     func canShareTrainingMemory(_ session: Session, now: Date = Date()) -> Bool {
         guard let current = findSession(session.id), current.status(of: "me") == .going,
               trainingCompletionStatus(current) == .completed,
@@ -940,15 +942,34 @@ final class AppModel {
         if current.organizer == "me" {
             return quickTrainingLogEnabled
         }
-        return canPostParticipantPhoto(current, now: now) && !current.sessionPhotos.contains { $0.author == "me" }
+        return canPostParticipantPhoto(current, now: now)
     }
 
-    /// Only a recorded habit outcome resolves this action; a private note alone does not.
+    func canViewTrainingMemory(_ session: Session, now: Date = Date()) -> Bool {
+        guard let current = findSession(session.id), current.status(of: "me") == .going,
+              trainingCompletionStatus(current) == .completed,
+              trainingSessions(past: true, relativeTo: now).contains(where: { $0.id == current.id }) else { return false }
+        return sharedSessionIDs.contains(current.id) || posts.contains { $0.sessionID == current.id }
+    }
+
+    func openTrainingMemory(_ session: Session) async {
+        guard canViewTrainingMemory(session) else { return }
+        let generation = trainingGeneration, startingPath = path, startingTab = tab
+        let cached = posts.first { $0.sessionID == session.id }?.id
+        let id: String?
+        if let cached { id = cached }
+        else { id = await runtime?.trainingMemoryPostID(session.id) }
+        guard generation == trainingGeneration, path == startingPath, tab == startingTab else { return }
+        guard let id else { showToast("Couldn't open the memory. Try again.", .danger); return }
+        go(.post(id: id))
+    }
+
+    /// Keep the private check-in available for reviewing and editing saved outcomes.
     func canCheckInTraining(_ session: Session, now: Date = Date()) -> Bool {
         guard let current = findSession(session.id), canReflect(on: current),
               current.people.contains(where: { $0.id == "me" && $0.attended }),
               trainingSessions(past: true, relativeTo: now).contains(where: { $0.id == current.id }) else { return false }
-        return reflection(forSession: current.id)?.checkIns.isEmpty != false
+        return true
     }
 
     /// Retirement only affects the Past list, never the sessions behind rhythm or history.

@@ -1,6 +1,12 @@
 # Past training actions and retirement
 
-Completed cards omit the Completed tag and use the shared Button component in its small size (36pt height, 14pt display text and 14pt horizontal padding): **Share a memory** for an unpublished session and **Check in** for the attendee's missing bad-habit outcome. Share uses the primary filled button; Check in uses the secondary button. They open the existing flows directly and resolve independently. A private note or legacy untracked habit is not a recorded outcome. Existing contribution and attendance permissions still apply.
+Completed cards retain two independent actions using the shared small Button component (36pt visible height, 14pt display text and 14pt horizontal padding):
+
+- **Share a memory** uses primary coral for an unpublished session. Once published, it becomes secondary **View memory**, opening the published post even when it has left the loaded Activity feed. The clients resolve the post ID with an authenticated, session-filtered read of the existing posts table; normal row-level visibility rules still apply.
+- **Check in** opens the private habit editor. A saved habit outcome changes it to **[check] Checked in** with mint-100/mint-700 styling. It stays enabled for review and editing. A private note or legacy untracked habit is not a recorded outcome.
+
+Existing contribution, attendance and backend capability checks still apply. A guest’s unpublished contribution can be reopened for replacement. Sharing and check-in status remain independent. Buttons wrap on narrow screens; the rest of the card opens session details. No backend migration or deployment is required.
+
 
 After 72 hours from the session start, a card with neither a published memory nor the current attendee's recorded habit outcome leaves Past. A memory or habit outcome keeps it visible. Filtering happens only in the Training list: session, attendance, media, rhythm and Stats history remain available.
 
@@ -22,3 +28,7 @@ Applied December 4, 2026: staging migration `20261204194604`, production migrati
 - The full disposable-database regression suite passed, including the new retirement test. All 121 Android model tests passed. iOS tests require macOS/Xcode.
 
 New iOS and Android builds are required for card presentation and filtering.
+
+## Persistent-action verification
+
+Regression coverage now includes the four shared/checked-in combinations, revisiting a guest contribution, published-post lookup outside the feed, account clearing during lookup, and an isolated Android card flow that reopens Checked in and View memory. Source whitespace and generated-token checks pass. Native suites were not executed in this Cloud workspace: Xcode is unavailable and the Gradle bootstrap fails with `UnknownHostException: services.gradle.org`.
