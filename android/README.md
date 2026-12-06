@@ -4,6 +4,8 @@ Completed past training cards omit the Completed tag and show independent small 
 
 Native Kotlin / Jetpack Compose client alongside the existing iOS app. Android 10+ (API 29), target/compile API 36, JDK 21. Staging builds load the checked-in public Supabase URL, publishable key, Google Web client ID and privacy URL from `config/staging.properties.example`. Hosted provider settings and Android OAuth registration still need device verification. The repository contains no service-role keys, sample users or fake network actions.
 
+After sign-in, a neutral loading screen stays visible until the first account snapshot finishes loading. The reconnect screen appears only if that load fails, and the saved-training banner appears only when cached content exists. This client fix requires a new Android build. Verify on a slow connection with both an existing profile and a new account; a failed load should still offer Retry and Sign out.
+
 ## Run
 
 Open this directory in Android Studio, select `stagingDebug`, and run on a device with Google Play services. Or:
