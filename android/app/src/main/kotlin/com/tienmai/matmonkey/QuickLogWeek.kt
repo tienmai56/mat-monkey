@@ -11,7 +11,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -25,14 +24,14 @@ import java.time.format.DateTimeFormatter
     val undo by model.undoLog.collectAsStateWithLifecycle()
     val removing by model.removingQuickLogDays.collectAsStateWithLifecycle()
     DisposableEffect(owner) { onDispose { model.clearActivityUndo() } }
-    QuickLogWeekContent(snapshot, owner, undo, onLog = model::quickLog,
+    QuickLogWeekContent(snapshot, owner, undo, onToggle = model::toggleQuickLogDay,
         onRemove = model::undoQuickLog,
         onHabits = { if (snapshot.quickLogHabitsAvailable) model.habitLog.value = it },
         removingDays = removing,
     )
 }
 
-@Composable fun QuickLogWeekContent(snapshot: SocialSnapshot, owner: String, undo: String?, onLog: (LocalDate) -> String?, onRemove: (String) -> Unit, onHabits: (String) -> Unit, removingDays: Set<String> = emptySet()) {
+@Composable fun QuickLogWeekContent(snapshot: SocialSnapshot, owner: String, undo: String?, onToggle: (LocalDate) -> String?, onRemove: (String) -> Unit, onHabits: (String) -> Unit, removingDays: Set<String> = emptySet()) {
     var week by rememberSaveable(owner) { mutableIntStateOf(0) }
     var followUp by rememberSaveable(owner) { mutableStateOf<String?>(null) }
     fun page(delta: Int) { week = (week + delta).coerceIn(-52, 0); followUp = null }
@@ -54,7 +53,7 @@ import java.time.format.DateTimeFormatter
             IconButton({ page(-1) }, enabled = week > -52) { MMIcon("chevron-left", "Previous week", tint = MMColor.paper) }
             IconButton({ page(1) }, enabled = week < 0) { MMIcon("chevron-right", "Next week", tint = if (week < 0) MMColor.paper else MMColor.ink400) }
         }
-        Text(if (week == 0) "Tap a day you trained. It counts right away." else "${monday.format(DateTimeFormatter.ofPattern("MMM d"))} – ${days.last().format(DateTimeFormatter.ofPattern("MMM d, yyyy"))} · Tap a day you trained.", style = MaterialTheme.typography.bodySmall, color = MMColor.ink200)
+        Text(if (week == 0) "Tap to track a day. Tap again to untrack." else "${monday.format(DateTimeFormatter.ofPattern("MMM d"))} – ${days.last().format(DateTimeFormatter.ofPattern("MMM d, yyyy"))} · Tap to track. Tap again to untrack.", style = MaterialTheme.typography.bodySmall, color = MMColor.ink200)
         Row(Modifier.fillMaxWidth().pointerInput(week) {
             var drag = 0f
             detectHorizontalDragGestures(onDragStart = { drag = 0f }, onDragEnd = { if (kotlin.math.abs(drag) > 50.dp.toPx()) page(if (drag > 0) -1 else 1) }) { _, amount -> drag += amount }
@@ -67,28 +66,12 @@ import java.time.format.DateTimeFormatter
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(day.dayOfWeek.name.take(1), style = MaterialTheme.typography.bodySmall, color = MMColor.ink300)
                     Box(Modifier.size(52.dp).semantics {
-                        contentDescription = "${day.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))}, ${logs.size} training logs"
-                        if (logs.isNotEmpty() && !removing) customActions = listOf(CustomAccessibilityAction("Remove one quick log") { onRemove(logs.maxBy { it.text("logged_at") }.id); true })
-                    }.clickable(enabled = day <= today && day >= today.minusYears(1)) { followUp = onLog(day) }, contentAlignment = Alignment.Center) {
+                        contentDescription = "${day.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))}, ${if (logs.isNotEmpty()) "tracked" else "not tracked"}${if (planned) ", planned session" else ""}"
+                        stateDescription = if (logs.isNotEmpty()) "Tracked" else "Not tracked"
+                    }.clickable(enabled = !removing && day <= today && day >= today.minusYears(1), onClickLabel = if (logs.isNotEmpty()) "Untrack day" else "Track day") { followUp = onToggle(day) }, contentAlignment = Alignment.Center) {
                         Box(Modifier.size(40.dp).background(if (trained) MMColor.sun100 else MMColor.ink700, CircleShape), contentAlignment = Alignment.Center) {
                             if (trained && !me?.text("monkey").isNullOrBlank()) MMMonkey(me!!.text("monkey"), 28.dp, me.text("monkey_extras"))
                             else Text(day.dayOfMonth.toString(), color = if (trained) MMColor.ink900 else if (day > today) MMColor.ink400 else MMColor.paper)
-                        }
-                        if (logs.isNotEmpty()) Box(
-                            Modifier.align(Alignment.TopEnd)
-                                // Keep the required 44dp remove target, but park it outside the
-                                // center of the day. Previously it covered almost the entire 52dp
-                                // log target, so a second physical tap removed instead of logging.
-                                .offset(x = 20.dp, y = (-20).dp)
-                                .size(MMSpacing.tapTarget)
-                                .zIndex(1f)
-                                .semantics { contentDescription = "Remove one quick log from ${day.format(DateTimeFormatter.ofPattern("MMMM d"))}" }
-                                .clickable(enabled = !removing) { onRemove(logs.maxBy { it.text("logged_at") }.id) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Surface(Modifier.size(24.dp), shape = CircleShape, color = if (removing) MMColor.ink500 else MMColor.ink900) {
-                                Box(contentAlignment = Alignment.Center) { MMIcon("x", null, tint = MMColor.paper) }
-                            }
                         }
                         if (planned) MMIcon("calendar", null, Modifier.size(12.dp).align(Alignment.BottomEnd), tint = MMColor.paper)
                     }

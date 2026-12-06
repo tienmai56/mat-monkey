@@ -7260,6 +7260,87 @@ extension TrainingCalendarTests {
         return (ui, runtime)
     }
 
+    @MainActor func testUntrackDayClearsLegacyDuplicatesAndHitsButKeepsPlansAndAttendance() async throws {
+        let ui = AppModel(live: false)
+        let day = Date()
+        let otherDay = TrainingCalendar.calendar.date(byAdding: .day, value: -1, to: day)!
+        let plan = Session(id: "plan", title: "Rolls", day: "Mon", date: 1, month: "Dec", time: "18:00", gym: "Gym", organizer: "me",
+                           people: [Attendee(id: "me", status: .going)], startsAt: day)
+        let attended = Session(id: "attended", title: "Class", day: "Mon", date: 1, month: "Dec", time: "17:00", gym: "Gym", organizer: "me",
+                               people: [Attendee(id: "me", status: .going, attended: true)], startsAt: day)
+        ui.upcoming = [plan]; ui.completedSessions = [attended]; ui.toComplete = nil; ui.drafts = []
+        ui.quickLogs = [
+            QuickLog(id: "old", loggedOn: TrainingCalendar.key(day), loggedAt: day.addingTimeInterval(-60), timezone: "UTC"),
+            QuickLog(id: "new", loggedOn: TrainingCalendar.key(day), loggedAt: day, timezone: "UTC"),
+            QuickLog(id: "other", loggedOn: TrainingCalendar.key(otherDay), loggedAt: otherDay, timezone: "UTC"),
+        ]
+        ui.setQuickLogHits("old", counts: ["heel-hook": 2])
+        let removal = try XCTUnwrap(ui.untrackQuickLogDayNow(day))
+        XCTAssertTrue(ui.dayLogs(day).isEmpty, "One tap clears all quick logs immediately")
+        XCTAssertEqual(ui.dayLogs(otherDay).map(\.id), ["other"])
+        let saved = await removal.value
+        XCTAssertTrue(saved)
+        XCTAssertNil(ui.quickLogHitsByID["old"])
+        XCTAssertEqual(ui.upcoming, [plan])
+        XCTAssertEqual(ui.daySessions(day).map(\.id), [attended.id])
+        XCTAssertFalse(ui.isUntrackingQuickLogDay(day))
+        XCTAssertNotNil(ui.logTrainingNow(day), "The cleared day can be tracked again")
+        XCTAssertEqual(ui.dayLogs(day).count, 1)
+    }
+
+    @MainActor func testUntrackDayWaitsForPendingCreateAndIgnoresRepeatRemoval() async throws {
+        let (ui, runtime) = liveQuickLogModel()
+        let createStarted = expectation(description: "Create started")
+        var resumeCreate: CheckedContinuation<Bool, Never>?
+        var operations: [String] = []
+        runtime.command = { operation, _ in
+            operations.append(operation)
+            if operation == "create_quick_log" {
+                createStarted.fulfill()
+                return await withCheckedContinuation { resumeCreate = $0 }
+            }
+            return true
+        }
+        let day = Date()
+        let log = try XCTUnwrap(ui.logTrainingNow(day))
+        await fulfillment(of: [createStarted], timeout: 1)
+        let removal = try XCTUnwrap(ui.untrackQuickLogDayNow(day))
+        XCTAssertTrue(ui.dayLogs(day).isEmpty)
+        XCTAssertFalse(ui.canUndoActivityTraining)
+        XCTAssertTrue(ui.isUntrackingQuickLogDay(day))
+        XCTAssertNil(ui.untrackQuickLogDayNow(day))
+        XCTAssertFalse(ui.busy)
+        ui.applyServerQuickLogs([log])
+        XCTAssertTrue(ui.dayLogs(day).isEmpty, "A stale snapshot cannot re-track the day")
+        resumeCreate?.resume(returning: true)
+        let saved = await removal.value
+        XCTAssertTrue(saved)
+        XCTAssertEqual(operations, ["create_quick_log", "delete_quick_log"])
+        XCTAssertFalse(ui.isUntrackingQuickLogDay(day))
+        XCTAssertTrue(ui.dayLogs(day).isEmpty)
+    }
+
+    @MainActor func testFailedUntrackRestoresLogsAndHitsAndAllowsRetry() async throws {
+        let (ui, runtime) = liveQuickLogModel()
+        let day = Date()
+        ui.quickLogs = [QuickLog(id: "saved", loggedOn: TrainingCalendar.key(day), loggedAt: day, timezone: "UTC")]
+        ui.quickLogHitsByID["saved"] = [QuickLogHit(id: "heel-hook", name: "Heel hook", count: 2)]
+        runtime.command = { _, _ in false }
+        let removal = try XCTUnwrap(ui.untrackQuickLogDayNow(day))
+        XCTAssertTrue(ui.dayLogs(day).isEmpty)
+        let saved = await removal.value
+        XCTAssertFalse(saved)
+        XCTAssertEqual(ui.dayLogs(day).map(\.id), ["saved"])
+        XCTAssertEqual(ui.quickLogHitsByID["saved"]?.first?.count, 2)
+        XCTAssertTrue(ui.canRemoveQuickLog(on: day))
+        XCTAssertEqual(ui.toast?.message, "Couldn't untrack the day. Try again.")
+        runtime.command = { _, _ in true }
+        let retry = try XCTUnwrap(ui.untrackQuickLogDayNow(day))
+        let retried = await retry.value
+        XCTAssertTrue(retried)
+        XCTAssertTrue(ui.dayLogs(day).isEmpty)
+    }
+
     @MainActor func testOneTapLogAppearsBeforeTheLiveSaveFinishesAndRapidTapsEachCount() async throws {
         let (ui, runtime) = liveQuickLogModel()
         var pending: [CheckedContinuation<Bool, Never>] = []
