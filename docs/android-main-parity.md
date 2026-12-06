@@ -1,5 +1,12 @@
 # Android synchronization with main
 
+## December 5 — Find me by number settings
+
+Compared production iOS at `34df1237f63db76db91f2950e085973ce51687aa`; Android implementation `120865fcc4b79af042f37a63b2b24b4a7dfc91cb`. Account now opens the same separate two-step number-confirmation sheet, uses the coral/warm 52×32 switch, privacy sheet, helper and confirmed-number row, and enables the switch only after verified server opt-in. Cancel, changing numbers, inline errors and retry after an accepted OTP preserve the correct state. ViewModel-owned saves survive closing Account or rotation; reopening refreshes server state and older loads cannot overwrite a successful save. No backend deployment or contract change.
+
+Generated-token/whitespace checks, 178 JVM tests, staging lint (0 errors, 25 existing warnings), both APK builds, signature and 16 KB ZIP/native-library alignment pass. Five focused API 29 UI tests pass through direct ADB execution, including actual 1.3× settings and 1.5× introduction text. Live SMS and Google sign-in remain device acceptance checks; this artifact uses a new debug certificate because the previous key was unavailable. [Report, screenshots, signing and artifact details](android-phone-settings-verification.md).
+
+
 ## Share a memory from past training
 
 At iOS main revision `06d3b236`, the completed-session composer in `CompleteScreen.swift` presents a centered title, a session summary, a striped optional media panel, a public caption, and a host-controlled audience menu. Android now uses the same layout in the composer reached from Training → Past. An empty memory offers Skip sharing. A caption or media enables sharing and moves Skip to the header. The selected-media view provides a preview, thumbnail selection, and removal of draft media.
