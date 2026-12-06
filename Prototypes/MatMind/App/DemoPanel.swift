@@ -50,7 +50,7 @@ struct DemoPanel: View {
         (.habitIntroduction, "Bad habits · Interactive introduction"),
         (.calendarStampAnnouncement, "Calendar stamps · Stats Activity monkey stamps"),
         (.monthReview, "A month in review · entry on Activity"),
-        (.onboardingRollCall, "Onboarding · home-screen widgets → stamps"),
+        (.onboardingRollCall, "Onboarding · widgets → bad habits → stamps"),
     ]
 
     var body: some View {

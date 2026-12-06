@@ -404,13 +404,13 @@ final class AppModel {
     var contactDiscoveryChecked = false
     @ObservationIgnored var contactDiscoverySyncing = false
     @ObservationIgnored var contactDiscoveryGeneration = UUID()
-    /// Profile onboarding stays active through the widget and monkey-stamp introductions.
+    /// Profile onboarding stays active through the widget, habit and monkey-stamp introductions.
     /// Contact matching happens after these sheets finish and never adds another onboarding screen.
     var onboardingRollCall = false
     /// Retained for older preview fixtures; live onboarding confirms and stores the number before this point.
     var onboardingPhone: String?
 
-    enum OnboardingIntroduction: Equatable { case widgets, stamps }
+    enum OnboardingIntroduction: Equatable { case widgets, habits, stamps }
     private(set) var onboardingIntroduction: OnboardingIntroduction = .widgets
     var onboardingIntroductionVisible = false
     @ObservationIgnored private var onboardingIntroductionAccount: String?
@@ -433,26 +433,38 @@ final class AppModel {
     func continueOnboardingAfterWidgets() {
         guard isCurrentOnboardingIntroduction, onboardingIntroduction == .widgets else { return }
         runtime?.track("onboarding_step_completed", screen: "widgets", properties: ["step_id": "widgets"])
-        runtime?.track("onboarding_step_viewed", screen: "stamps", properties: ["step_id": "stamps"])
         answerWidgetPrompt()
+        runtime?.track("onboarding_step_viewed", screen: "bad_habits", properties: ["step_id": "bad_habits"])
+        onboardingIntroduction = .habits
+    }
+
+    func continueOnboardingAfterHabits() {
+        guard isCurrentOnboardingIntroduction, onboardingIntroduction == .habits else { return }
+        finishHabitIntroduction(showStats: false)
+        runtime?.track("onboarding_step_completed", screen: "bad_habits", properties: ["step_id": "bad_habits"])
+        runtime?.track("onboarding_step_viewed", screen: "stamps", properties: ["step_id": "stamps"])
         onboardingIntroduction = .stamps
     }
 
-    /// A swipe on widgets still leads to stamps after the current sheet closes.
     /// The return value tells the view to re-present the next step after dismissal.
     func dismissOnboardingIntroduction(showStamps: Bool = false) -> Bool {
         guard isCurrentOnboardingIntroduction else { return false }
-        if onboardingIntroduction == .widgets {
+        switch onboardingIntroduction {
+        case .widgets:
             continueOnboardingAfterWidgets()
             return true
+        case .habits:
+            continueOnboardingAfterHabits()
+            return true
+        case .stamps:
+            finishProfileOnboarding(showStamps: showStamps)
+            return false
         }
-        finishProfileOnboarding(showStamps: showStamps)
-        return false
     }
 
     func resumeOnboardingIntroduction(account: String?) {
         guard isCurrentOnboardingIntroduction, onboardingIntroductionAccount == account,
-              onboardingIntroduction == .stamps else { return }
+              onboardingIntroduction != .widgets else { return }
         onboardingIntroductionVisible = true
     }
 
@@ -1339,7 +1351,7 @@ final class AppModel {
         phoneDiscoveryPromptAnswered = UserDefaults.standard.bool(forKey: Self.phoneDiscoveryPromptKey(account))
         openMatsWaitlisted = UserDefaults.standard.bool(forKey: Self.openMatsWaitlistKey(account))
         loadFollowSuggestionState(account: account)
-        // Someone setting up meets extras in the builder, then widgets and stamps.
+        // Someone setting up meets extras in the builder, then widgets, bad habits and stamps.
         // Suppress what's-new sheets while that onboarding flow is in progress.
         if settingUp { answerExtrasPrompt(); announcedThisLaunch = true }
     }

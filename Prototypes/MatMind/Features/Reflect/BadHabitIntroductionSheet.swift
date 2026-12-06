@@ -3,8 +3,9 @@ import SwiftUI
 /// Practice data lives in the sheet. Only the final navigation action reaches the app.
 struct BadHabitIntroductionSheet: View {
     let monkey: MMMonkeyLook?
+    var onboarding = false
     let onClose: () -> Void
-    let onShowStats: () -> Void
+    let onFinish: () -> Void
 
     private enum Step: Int {
         case name = 1, checkIn, history
@@ -45,7 +46,7 @@ struct BadHabitIntroductionSheet: View {
                 .disabled(step == .name)
                 .accessibilityHidden(step == .name)
                 Spacer()
-                Text("What’s new")
+                Text(onboarding ? "Your training guide" : "What’s new")
                     .mmFont(.body, 12, .bold)
                     .foregroundStyle(MMColor.textAccent)
                 Spacer()
@@ -96,7 +97,7 @@ struct BadHabitIntroductionSheet: View {
             .scrollDismissesKeyboard(.interactively)
             .scrollBounceBehavior(.basedOnSize)
 
-            MMButton(step.action, size: .lg, fullWidth: true, action: advance)
+            MMButton(onboarding && step == .history ? "Continue to stamps" : step.action, size: .lg, fullWidth: true, action: advance)
                 .padding(.horizontal, MMLayout.gutter)
                 .padding(.vertical, MMSpace.s5)
         }
@@ -122,7 +123,7 @@ struct BadHabitIntroductionSheet: View {
         switch step {
         case .name: step = .checkIn
         case .checkIn: step = .history
-        case .history: onShowStats()
+        case .history: onFinish()
         }
     }
 
@@ -135,9 +136,9 @@ struct BadHabitIntroductionSheet: View {
                         Text(["M", "T", "W", "T", "F", "S", "S"][day - 1])
                             .mmFont(.body, 12, .bold).foregroundStyle(MMColor.ink300)
                         ZStack {
-                            Circle().fill(day == 5 ? MMColor.coral500 : MMColor.paper.opacity(0.1))
+                            Circle().fill(day == 5 ? MMColor.sun100 : MMColor.paper.opacity(0.1))
                             if day == 5 {
-                                TrainingMonkeyStamp(monkey: monkey, day: day, onAccent: true)
+                                TrainingMonkeyStamp(monkey: monkey, day: day)
                             } else {
                                 Text("\(day)").mmFont(.display, 14)
                             }

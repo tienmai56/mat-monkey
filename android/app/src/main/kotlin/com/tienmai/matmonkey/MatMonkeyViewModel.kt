@@ -648,7 +648,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     val isOnboardingIntroduction get() = onboardingIntroductions
     fun answerAnnouncement(kind: String) {
         owner.value?.let { uid -> announcements.edit().putBoolean(if (kind == "phone") "$uid:phone" else AnnouncementPolicy.preferenceKey(uid, kind), true).apply() }
-        announcement.value = if (onboardingIntroductions && kind == "widget") "stamps" else null
+        announcement.value = if (onboardingIntroductions) AnnouncementPolicy.nextOnboardingStep(kind) else null
         if (kind == "stamps") { onboardingIntroductions = false; requestContactPermission.value = true }
     }
     fun completedProfileSetup() { showOnboardingContacts.value = false; announcementShown = true; answerAnnouncement("monkey"); onboardingIntroductions = true; announcement.value = "widget" }

@@ -43,7 +43,7 @@ private fun BadHabitOutcome.chipColor(): Color = when (this) {
 }
 
 @Composable
-private fun HabitOutcomeChoices(
+internal fun HabitOutcomeChoices(
     selection: BadHabitOutcome?,
     enabled: Boolean = true,
     onSelect: (BadHabitOutcome?) -> Unit,
@@ -332,7 +332,7 @@ fun BadHabitStatsSection(
 }
 
 @Composable
-private fun HabitLegend() {
+internal fun HabitLegend() {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(MMSpacing.space6), verticalArrangement = Arrangement.spacedBy(MMSpacing.space3)) {
         BadHabitOutcome.entries.forEach { outcome ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MMSpacing.space3)) {
@@ -344,7 +344,7 @@ private fun HabitLegend() {
 }
 
 @Composable
-private fun HabitMark(outcome: BadHabitOutcome, modifier: Modifier, circle: Boolean = false) {
+internal fun HabitMark(outcome: BadHabitOutcome, modifier: Modifier, circle: Boolean = false) {
     val shape = if (circle) CircleShape else RoundedCornerShape(MMRadius.radiusXs)
     Box(
         modifier.background(outcome.markColor(), shape).then(

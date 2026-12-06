@@ -64,7 +64,7 @@ struct MMAppShell: View {
     }
 }
 
-/// Profile setup flows directly into widgets and monkey stamps. Contact matching runs
+/// Profile setup flows directly into widgets, bad habits and monkey stamps. Contact matching runs
 /// afterward in the background and feeds Activity's existing suggestion card.
 private struct ProfileOnboardingPresentation: ViewModifier {
     @Environment(AppModel.self) private var mm
@@ -100,6 +100,10 @@ private struct ProfileOnboardingIntroduction: View {
         switch mm.onboardingIntroduction {
         case .widgets:
             WidgetPromptSheet(onDone: { mm.continueOnboardingAfterWidgets() })
+        case .habits:
+            BadHabitIntroductionSheet(monkey: mm.me.monkey, onboarding: true,
+                                     onClose: mm.continueOnboardingAfterHabits,
+                                     onFinish: mm.continueOnboardingAfterHabits)
         case .stamps:
             CalendarStampPromptSheet(onboarding: true, onShowCalendar: onShowStamps, onLater: onLater)
         }
@@ -193,7 +197,7 @@ private struct MonkeyPresentation: ViewModifier {
             }) {
                 BadHabitIntroductionSheet(monkey: mm.me.monkey, onClose: {
                     mm.habitIntroductionVisible = false
-                }, onShowStats: {
+                }, onFinish: {
                     showHabitsAfterPrompt = true
                     mm.habitIntroductionVisible = false
                 })
