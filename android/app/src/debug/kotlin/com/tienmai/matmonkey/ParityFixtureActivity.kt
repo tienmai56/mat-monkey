@@ -46,15 +46,14 @@ class ParityFixtureActivity : ComponentActivity() {
                                 onDismissRequest = { sheetDismissed = true; open = false },
                                 dismissEnabled = sheetDismissAllowed,
                                 skipPartiallyExpanded = true,
-                                modifier = Modifier.onGloballyPositioned { coordinates ->
-                                    sheetTop = coordinates.positionInWindow().y
-                                    if (!sheetBaseline.isNaN()) {
-                                        sheetMaxDrift = maxOf(sheetMaxDrift, kotlin.math.abs(sheetTop - sheetBaseline))
-                                    }
-                                },
                             ) {
                                 Column(Modifier.fillMaxWidth().height(300.dp).padding(24.dp)) {
-                                    Text("Bad habits saving regression")
+                                    Text("Bad habits saving regression", Modifier.onGloballyPositioned { coordinates ->
+                                        sheetTop = coordinates.positionInWindow().y
+                                        if (!sheetBaseline.isNaN()) {
+                                            sheetMaxDrift = maxOf(sheetMaxDrift, kotlin.math.abs(sheetTop - sheetBaseline))
+                                        }
+                                    })
                                     Text(if (sheetDismissAllowed) "Ready" else "Saving…")
                                 }
                             }
