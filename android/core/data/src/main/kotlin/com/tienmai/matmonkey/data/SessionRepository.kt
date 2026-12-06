@@ -47,6 +47,7 @@ class SessionRepository(val backend: BackendClient, private val dao: LocalDao, p
     private val likeOverrides = mutableMapOf<String, Boolean>()
     private val focusOverrides = mutableMapOf<String, String>()
     private val localLogs = mutableMapOf<String, JsonObject>()
+    private val pendingDayRows = mutableMapOf<String, List<JsonObject>>()
     private val deletedLogs = mutableSetOf<String>()
     private val localComments = mutableMapOf<String, JsonObject>()
     private fun reconcile(value: SocialSnapshot): SocialSnapshot {
@@ -56,10 +57,19 @@ class SessionRepository(val backend: BackendClient, private val dao: LocalDao, p
             likes = likes.filterNot { it.text("post_id") == post && it.text("user_id") == uid }
             if (liked) likes = likes + jsonObject("post_id" to post, "user_id" to uid)
         } }
-        val logs = value.quick_logs?.let { rows -> synchronized(localLogs) { (rows + localLogs.values).distinctBy { it.id }.filterNot { it.id in deletedLogs } } }
-        val days = value.training_days?.map { row ->
-            val hidden = synchronized(localLogs) { value.quick_logs.orEmpty().count { it.id in deletedLogs && it.text("logged_on") == row.text("day") } }
-            JsonObject(row + jsonObject("quick_log_count" to (row.number("quick_log_count") - hidden).coerceAtLeast(0)))
+        val logs = value.quick_logs?.let { rows -> synchronized(localLogs) {
+            (rows + localLogs.values).distinctBy { it.id }
+                .filterNot { it.id in deletedLogs || it.text("logged_on") in pendingDayRows } + pendingDayRows.values.flatten()
+        } }
+        val days = synchronized(localLogs) {
+            val hiddenByDay = value.quick_logs.orEmpty().asSequence().filter { it.id in deletedLogs }
+                .groupingBy { it.text("logged_on") }.eachCount()
+            value.training_days?.map { row ->
+                val day = row.text("day")
+                val count = pendingDayRows[day]?.size
+                    ?: (row.number("quick_log_count") - hiddenByDay.getOrDefault(day, 0)).coerceAtLeast(0)
+                JsonObject(row + jsonObject("quick_log_count" to count))
+            }
         }
         var comments = value.comments
         synchronized(localComments) {
@@ -82,6 +92,30 @@ class SessionRepository(val backend: BackendClient, private val dao: LocalDao, p
     fun optimisticLog(row: JsonObject) { synchronized(localLogs) { localLogs[row.id] = row; deletedLogs.remove(row.id) }; state.value = state.value?.let(::reconcile) }
     fun hideLog(id: String) { synchronized(localLogs) { localLogs.remove(id); deletedLogs.add(id) }; state.value = state.value?.let(::reconcile) }
     fun finishLog(id: String, clearDeletion: Boolean = true) { synchronized(localLogs) { localLogs.remove(id); if (clearDeletion) deletedLogs.remove(id) } }
+    /** Apply one day in a single emission, including legacy duplicates and rollback. */
+    fun projectQuickLogDay(day: String, rows: List<JsonObject>, removed: Set<String>, pending: Boolean = false) {
+        val old = state.value ?: return
+        val oldRows = old.quick_logs.orEmpty()
+        val dayRows = oldRows.filter { it.text("logged_on") == day }
+        val visible = rows.mapTo(mutableSetOf()) { it.id }
+        synchronized(localLogs) {
+            if (pending) pendingDayRows[day] = rows else pendingDayRows.remove(day)
+            for (id in (removed + dayRows.map { it.id }) - visible) {
+                deletedLogs.add(id)
+                localLogs.remove(id)
+            }
+            for (row in rows) {
+                deletedLogs.remove(row.id)
+                localLogs[row.id] = row
+            }
+        }
+        state.value = old.copy(
+            quick_logs = oldRows.filterNot { it.text("logged_on") == day } + rows,
+            training_days = old.training_days?.map { entry ->
+                if (entry.text("day") == day) JsonObject(entry + jsonObject("quick_log_count" to rows.size)) else entry
+            },
+        )
+    }
     fun optimisticFocus(id: String, note: String) { synchronized(focusOverrides) { focusOverrides[id] = note }; state.value = state.value?.let(::reconcile) }
     fun finishFocus(id: String) { synchronized(focusOverrides) { focusOverrides.remove(id) } }
     /** Install an acknowledged private habit when the follow-up snapshot is offline. */
@@ -218,6 +252,7 @@ class SessionRepository(val backend: BackendClient, private val dao: LocalDao, p
                     bad_habits = previous?.bad_habits, private_reflections = previous?.private_reflections,
                     bad_habit_check_ins = previous?.bad_habit_check_ins, quick_log_habit_check_ins = previous?.quick_log_habit_check_ins,
                 ) else latest
+                synchronized(localLogs) { latest.quick_logs.orEmpty().forEach { localLogs.remove(it.id) } }
                 state.value = reconcile(hydrated.copy(rhythm_sessions = previous?.rhythm_sessions))
                 feedCursor = latest.posts.minWithOrNull(compareBy<JsonObject> { it.instant("published_at") }.thenBy { it.id })
                 moreFeedAvailable.value = latest.posts.size == 30
@@ -455,7 +490,7 @@ class SessionRepository(val backend: BackendClient, private val dao: LocalDao, p
     }
     suspend fun clearSession(delete: Boolean = false, beforeSignOut: suspend () -> Unit = {}) {
         val previous = backend.identity
-        generation.incrementAndGet(); historyReadAt = 0; feedCursor = null; moreFeedAvailable.value = true; state.value = null; snapshotOwner.value = null; refreshRevision.value = 0L; synchronized(likeOverrides) { likeOverrides.clear() }; synchronized(focusOverrides) { focusOverrides.clear() }; synchronized(localLogs) { localLogs.clear(); deletedLogs.clear() }; synchronized(localComments) { localComments.clear() }; ownerState.value = null; accountCreatedAtState.value = null; offlineState.value = false
+        generation.incrementAndGet(); historyReadAt = 0; feedCursor = null; moreFeedAvailable.value = true; state.value = null; snapshotOwner.value = null; refreshRevision.value = 0L; synchronized(likeOverrides) { likeOverrides.clear() }; synchronized(focusOverrides) { focusOverrides.clear() }; synchronized(localLogs) { localLogs.clear(); deletedLogs.clear(); pendingDayRows.clear() }; synchronized(localComments) { localComments.clear() }; ownerState.value = null; accountCreatedAtState.value = null; offlineState.value = false
         try { beforeSignOut(); if (delete) backend.deleteAccount() else backend.signOut() }
         catch (error: Exception) { if (delete) { ownerState.value = backend.identity; accountCreatedAtState.value = backend.accountCreatedAt; throw error } }
         finally { previous?.let { cacheLock.withLock { dao.clearAccount(it) }; if (delete && backend.identity == null) dao.clearPrivateData(it) } }

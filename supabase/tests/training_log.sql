@@ -17,6 +17,35 @@ do $$begin
  raise exception 'Training data exposed outside the authorized dispatcher';
  end if;
 end$$;
+-- Queued taps use receipts so replaying a lost track response cannot undo a later untrack.
+do $$
+declare
+ day date:=current_date-3;
+ id1 uuid:=gen_random_uuid();
+ id2 uuid:=gen_random_uuid();
+ other_id uuid:=gen_random_uuid();
+ request_key uuid:=gen_random_uuid();
+ payload jsonb:=jsonb_build_object('tracked',true,'logged_on',day,'timezone','UTC','id',id1,'removed','[]'::jsonb);
+ result jsonb;
+begin
+ if (public.snapshot()->>'quick_log_day_available')::boolean is distinct from true then raise exception 'Missing day capability'; end if;
+ result:=public.command('set_quick_log_day',payload,request_key);
+ if (result->'log'->>'id')::uuid is distinct from id1 then raise exception 'Missing tracked log'; end if;
+ result:=public.command('set_quick_log_day',payload || jsonb_build_object('id',other_id),gen_random_uuid());
+ if (result->'log'->>'id')::uuid is distinct from id1 then raise exception 'Concurrent track created a duplicate'; end if;
+ perform public.command('create_quick_log',jsonb_build_object('id',id2,'logged_on',day,'timezone','UTC'),gen_random_uuid());
+ result:=public.command('set_quick_log_day',payload || jsonb_build_object('tracked',false,'only_removed',true,'removed',jsonb_build_array(id2)),gen_random_uuid());
+ if (result->'log'->>'id')::uuid is distinct from id1 then raise exception 'Undo cleared an independent log'; end if;
+ perform public.command('create_quick_log',jsonb_build_object('id',id2,'logged_on',day,'timezone','UTC'),gen_random_uuid());
+ result:=public.command('set_quick_log_day',payload || '{"tracked":false}',gen_random_uuid());
+ if jsonb_array_length(result->'removed')<>2 or result->'log' is distinct from 'null'::jsonb then raise exception 'Failed to clear duplicate logs'; end if;
+ perform public.command('set_quick_log_day',payload,request_key);
+ if exists(select 1 from public.quick_logs where logged_on=day) then raise exception 'Replay revived a deleted day'; end if;
+ perform public.command('set_quick_log_day',payload || jsonb_build_object('id',other_id),gen_random_uuid());
+ result:=public.command('set_quick_log_day',payload || jsonb_build_object('removed',jsonb_build_array(other_id)),gen_random_uuid());
+ if (result->'log'->>'id')::uuid is distinct from id1 or not (result->'removed' ? other_id::text) then raise exception 'Failed to apply coalesced off/on'; end if;
+ perform public.command('set_quick_log_day',payload || '{"tracked":false}',gen_random_uuid());
+end $$;
 select public.command('create_quick_log',jsonb_build_object('id','30000000-0000-0000-0000-000000000001','logged_on',current_date,'timezone','UTC'),gen_random_uuid());
 do $$begin
  if exists(select 1 from public.quick_log_settings) then raise exception 'Legacy quick log blocked device-cache migration'; end if;

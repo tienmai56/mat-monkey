@@ -1,3 +1,4 @@
+import os.signpost
 import Observation
 import SwiftUI
 
@@ -552,6 +553,10 @@ final class AppModel {
         focusCheckSaves = [:]; pendingFocusChecks = [:]
         quickLogTechniques = QuickLogTechnique.defaults
         quickLogHitsByID = [:]
+        for worker in dayWorkers.values { worker.cancel() }
+        dayWorkers = [:]
+        pendingDays = [:]
+        quickLogDayAvailable = false
         quickLogAccount = nil
         quickLogTechniqueSave?.cancel(); quickLogTechniqueSave = nil
         for task in quickLogHitSaves.values { task.cancel() }
@@ -584,6 +589,9 @@ final class AppModel {
     var goals: [MatGoal] = []
     /// Private reflection data. Live accounts receive only their own rows through RLS.
     var privateReflectionsAvailable = false
+    var quickLogDayAvailable = false
+    @ObservationIgnored private var pendingDays: [String: PendingQuickLogDay] = [:]
+    @ObservationIgnored private var dayWorkers: [String: Task<Void, Never>] = [:]
     var quickLogHabitsAvailable = false
     var matchedHabitOutcomes: [String: [String: BadHabitOutcome]] = [:]
     var badHabitRemovalAvailable = false
@@ -694,6 +702,7 @@ final class AppModel {
     func saveQuickLogHabits(_ logID: String, original: [String: BadHabitOutcome],
                            outcomes: [String: BadHabitOutcome], newHabit: BadHabit?) async -> Bool {
         let generation = trainingGeneration
+        if let day = quickLogs.first(where: { $0.id == logID })?.loggedOn { await dayWorkers[day]?.value }
         guard quickLogHabitsAvailable, await quickLogSaves[logID]?.value != false,
               generation == trainingGeneration, let index = quickLogs.firstIndex(where: { $0.id == logID }),
               !outcomes.values.contains(.untracked) else { return false }
@@ -2789,7 +2798,10 @@ extension AppModel {
         return (upcoming + completedSessions + drafts + (toComplete.map { [$0] } ?? []))
             .filter { seen.insert($0.id).inserted }
     }
-    func dayLogs(_ date: Date) -> [QuickLog] { quickLogs.filter { $0.loggedOn == TrainingCalendar.key(date) } }
+    func dayLogs(_ date: Date) -> [QuickLog] {
+        let day = TrainingCalendar.key(date)
+        return quickLogs.filter { $0.loggedOn == day }
+    }
     func isQuickLogDayTracked(_ date: Date) -> Bool {
         let day = TrainingCalendar.key(date)
         return quickLogs.contains { $0.loggedOn == day }
@@ -2905,6 +2917,12 @@ extension AppModel {
     }
 
     private func undoQuickLogNow(_ logID: String) -> Task<Void, Never> {
+        if quickLogDayAvailable, let log = quickLogs.first(where: { $0.id == logID }),
+           quickLogs.lazy.filter({ $0.loggedOn == log.loggedOn }).prefix(2).count == 1,
+           let date = TrainingCalendar.dayFormatter().date(from: log.loggedOn) {
+            _ = toggleQueuedDay(date, undo: true)
+            return dayWorkers[log.loggedOn] ?? Task {}
+        }
         let generation = trainingGeneration
         let inline = activityUndoLogIDs.contains(logID) || toast?.inline == true
         let undoWindowID = activityUndoWindowID
@@ -2975,10 +2993,16 @@ extension AppModel {
             activityLogHistory = []
             trainingUndoQuickLogID = nil
             trainingGeneration = UUID()
+            localQuickLogs = [:]
+            quickLogSaves = [:]
             savingTraining = false
             trainingUndo = nil; trainingUndoToastID = nil; trainingUndoSessionID = nil
             deletedQuickLogIDs = []; quickLogDeletes = [:]; removingQuickLogDays = []
         }
+        for worker in dayWorkers.values { worker.cancel() }
+        dayWorkers = [:]
+        pendingDays = defaults.data(forKey: "quick-log-days." + account)
+            .flatMap { try? JSONDecoder().decode([String: PendingQuickLogDay].self, from: $0) } ?? [:]
         quickLogAccount = account
         quickLogDefaults = defaults
         let stored = defaults.data(forKey: Self.quickLogKey(account))
@@ -3239,12 +3263,17 @@ extension AppModel {
         // so even a read started before the delete cannot bring an undone log back.
         quickLogs = (logs + localQuickLogs.values.sorted { $0.loggedAt == $1.loggedAt ? $0.id < $1.id : $0.loggedAt < $1.loggedAt })
             .filter { !deletedQuickLogIDs.contains($0.id) }
+        for (day, pending) in pendingDays {
+            projectDay(day, rows: pending.latest.row.map { [$0] } ?? [], removed: pending.latest.removed)
+            if quickLogDayAvailable { startDayWorker(day) }
+        }
         if serverDetailsAuthoritative {
             for log in logs where quickLogHitSaves[log.id] == nil && !deletedQuickLogIDs.contains(log.id) {
                 quickLogHitsByID[log.id] = log.hits.isEmpty ? nil : log.hits
             }
             let liveIDs = Set(quickLogs.map(\.id))
-            for id in Array(quickLogHitsByID.keys) where !liveIDs.contains(id) && quickLogHitSaves[id] == nil {
+            let pendingRemoval = Set(pendingDays.values.flatMap { $0.confirmed.map(\.id) })
+            for id in Array(quickLogHitsByID.keys) where !liveIDs.contains(id) && !pendingRemoval.contains(id) && quickLogHitSaves[id] == nil {
                 quickLogHitsByID[id] = nil
             }
             persistQuickLogTechniques()
@@ -3600,3 +3629,136 @@ extension AppModel {
     }
 }
 
+
+let quickLogPerformance = OSLog(subsystem: "com.tienmai.matmonkey", category: "QuickLog")
+
+struct QuickLogDayWrite: Codable {
+    let key: UUID
+    let day: String
+    let timezone: String
+    let row: QuickLog?
+    var removed: Set<String>
+    var onlyRemoved: Bool? = nil
+    var tappedAt: Date? = Date()
+}
+
+private struct PendingQuickLogDay: Codable {
+    var confirmed: [QuickLog]
+    var first: QuickLogDayWrite
+    var latest: QuickLogDayWrite
+}
+
+enum QuickLogDaySave {
+    case accepted(QuickLog?, Set<String>)
+    case retry
+    case rejected
+}
+
+@MainActor protocol QuickLogDayRuntime: AnyObject {
+    func saveQuickLogDay(_ write: QuickLogDayWrite, owner: String) async -> QuickLogDaySave
+}
+
+extension AppModel {
+    private func persistDayQueue() {
+        guard let account = quickLogAccount else { return }
+        quickLogDefaults.set(try? JSONEncoder().encode(pendingDays), forKey: "quick-log-days." + account)
+    }
+
+    private func projectDay(_ day: String, rows: [QuickLog], removed: Set<String>) {
+        let visible = Set(rows.map(\.id))
+        let hidden = removed.union(quickLogs.filter { $0.loggedOn == day }.map(\.id)).subtracting(visible)
+        deletedQuickLogIDs.formUnion(hidden)
+        for id in hidden { localQuickLogs[id] = nil }
+        for log in rows {
+            deletedQuickLogIDs.remove(log.id)
+            localQuickLogs[log.id] = log
+            if !log.hits.isEmpty { quickLogHitsByID[log.id] = log.hits }
+        }
+        quickLogs = quickLogs.filter { $0.loggedOn != day } + rows
+    }
+
+    func toggleQueuedDay(_ date: Date, undo: Bool = false) -> QuickLog? {
+        guard quickLogDayAvailable, quickTrainingLogEnabled, trainingTap(date) != .disabled,
+              quickLogAccount != nil else { return nil }
+        let day = TrainingCalendar.key(date)
+        let current = dayLogs(date)
+        let zone = TimeZone.current.identifier
+        let log = current.isEmpty ? QuickLog(id: UUID().uuidString.lowercased(), loggedOn: day, loggedAt: Date(), timezone: zone) : nil
+        let removed = (pendingDays[day]?.latest.removed ?? []).union(current.map(\.id))
+        let write = QuickLogDayWrite(key: UUID(), day: day, timezone: zone, row: log, removed: removed, onlyRemoved: undo ? true : nil)
+        if pendingDays[day] == nil {
+            pendingDays[day] = PendingQuickLogDay(confirmed: current, first: write, latest: write)
+        } else {
+            pendingDays[day]?.latest = write
+        }
+        persistDayQueue()
+        projectDay(day, rows: log.map { [$0] } ?? [], removed: removed)
+        if let log {
+            activityLogHistory.append(log.id)
+            beginActivityTrainingUndoWindow()
+        } else if let id = trainingUndoQuickLogID, removed.contains(id) {
+            trainingUndoQuickLogID = nil
+            trainingUndo = nil
+            if toast?.id == trainingUndoToastID { toast = nil }
+        }
+        restoreActivityUndo()
+        startDayWorker(day)
+        return log
+    }
+
+    private func startDayWorker(_ day: String) {
+        guard dayWorkers[day] == nil, let account = quickLogAccount,
+              let service = runtime as? QuickLogDayRuntime else { return }
+        let generation = trainingGeneration
+        dayWorkers[day] = Task { [weak self] in
+            guard let self else { return }
+            var delay = 1
+            while !Task.isCancelled, self.trainingGeneration == generation, let pending = self.pendingDays[day] {
+                for id in pending.first.removed {
+                    _ = await self.quickLogSaves[id]?.value
+                    await self.quickLogHitSaves[id]?.value
+                }
+                guard !Task.isCancelled, self.trainingGeneration == generation else { return }
+                let interval = OSSignpostID(log: quickLogPerformance)
+                os_signpost(.begin, log: quickLogPerformance, name: "Day save", signpostID: interval)
+                let result = await service.saveQuickLogDay(pending.first, owner: account)
+                os_signpost(.end, log: quickLogPerformance, name: "Day save", signpostID: interval)
+                guard !Task.isCancelled, self.trainingGeneration == generation, var current = self.pendingDays[day] else { return }
+                var confirmed = current.confirmed
+                var removed = current.latest.removed
+                switch result {
+                case .retry:
+                    try? await Task.sleep(for: .seconds(delay))
+                    delay = min(delay * 2, 60)
+                    continue
+                case .accepted(let row, let deleted):
+                    if let tappedAt = current.first.tappedAt {
+                        os_signpost(.event, log: quickLogPerformance, name: "Day confirmed",
+                                    "Milliseconds since tap %{public}.1f", Date().timeIntervalSince(tappedAt) * 1000)
+                    }
+                    confirmed = row.map { [$0] } ?? []
+                    removed.formUnion(deleted)
+                    self.deletedQuickLogIDs.formUnion(deleted)
+                    for id in deleted { self.quickLogHitsByID[id] = nil }
+                case .rejected:
+                    if current.first.key == current.latest.key {
+                        self.showToast("Couldn't save the day. Tap to try again.", .danger, inline: true)
+                    }
+                }
+                if current.first.key == current.latest.key {
+                    self.projectDay(day, rows: confirmed, removed: removed)
+                    self.pendingDays[day] = nil
+                } else {
+                    current.confirmed = confirmed
+                    current.latest.removed.formUnion(removed)
+                    current.latest.removed.formUnion(confirmed.map(\.id).filter { $0 != current.latest.row?.id })
+                    current.first = current.latest
+                    self.pendingDays[day] = current
+                }
+                self.persistDayQueue()
+                delay = 1
+            }
+            if self.trainingGeneration == generation { self.dayWorkers[day] = nil }
+        }
+    }
+}

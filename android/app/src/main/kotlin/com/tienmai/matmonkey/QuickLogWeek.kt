@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.pointer.pointerInput
@@ -54,6 +55,9 @@ import java.time.format.DateTimeFormatter
             }
             Text(if (week == 0) "Tap to track a day. Tap again to untrack." else "${monday.format(DateTimeFormatter.ofPattern("MMM d"))} – ${days.last().format(DateTimeFormatter.ofPattern("MMM d, yyyy"))} · Tap to track. Tap again to untrack.", style = MaterialTheme.typography.bodySmall, color = MMColor.ink200)
         }
+        val plannedDays = snapshot.upcoming(owner, Instant.now()).mapNotNull {
+            it.instant("starts_at")?.atZone(ZoneId.systemDefault())?.toLocalDate()
+        }.toSet()
         Row(Modifier.fillMaxWidth().pointerInput(week) {
             var drag = 0f
             detectHorizontalDragGestures(onDragStart = { drag = 0f }, onDragEnd = { if (kotlin.math.abs(drag) > 50.dp.toPx()) page(if (drag > 0) -1 else 1) }) { _, amount -> drag += amount }
@@ -61,13 +65,27 @@ import java.time.format.DateTimeFormatter
             days.forEach { day ->
                 val tracked = !logsByDay[day.toString()].isNullOrEmpty()
                 val removing = day.toString() in removingDays
-                val planned = snapshot.upcoming(owner, Instant.now()).any { it.instant("starts_at")?.atZone(ZoneId.systemDefault())?.toLocalDate() == day }
+                val planned = day in plannedDays
+                val sample = remember(day, owner) { LongArray(2) }
+                val frameTiming = if (!BuildConfig.DEBUG) Modifier else Modifier.drawWithContent {
+                    drawContent()
+                    if (sample[0] != 0L && tracked == (sample[1] == 1L)) {
+                        android.util.Log.d("QuickLog", "tap to stamp draw ms=" + (System.nanoTime() - sample[0]) / 1_000_000.0)
+                        sample[0] = 0
+                    }
+                }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(day.dayOfWeek.name.take(1), style = MaterialTheme.typography.bodySmall, color = MMColor.ink300)
-                    Box(Modifier.size(52.dp).semantics {
+                    Box(Modifier.size(52.dp).then(frameTiming).semantics {
                         contentDescription = "${day.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))}, ${if (tracked) "tracked" else "not tracked"}${if (planned) ", planned session" else ""}"
                         stateDescription = if (tracked) "Tracked" else "Not tracked"
-                    }.clickable(enabled = !removing && day <= today && day >= today.minusYears(1), onClickLabel = if (tracked) "Untrack day" else "Track day") { followUp = onToggle(day) }, contentAlignment = Alignment.Center) {
+                    }.clickable(enabled = !removing && day <= today && day >= today.minusYears(1), onClickLabel = if (tracked) "Untrack day" else "Track day") {
+                        if (BuildConfig.DEBUG) {
+                            sample[0] = System.nanoTime()
+                            sample[1] = if (tracked) 0L else 1L
+                        }
+                        followUp = onToggle(day)
+                    }, contentAlignment = Alignment.Center) {
                         Box(Modifier.size(40.dp).background(if (tracked) MMColor.sun100 else MMColor.ink700, CircleShape), contentAlignment = Alignment.Center) {
                             if (tracked && !me?.text("monkey").isNullOrBlank()) MMMonkey(me!!.text("monkey"), 28.dp, me.text("monkey_extras"))
                             else Text(day.dayOfMonth.toString(), color = if (tracked) MMColor.ink900 else if (day > today) MMColor.ink400 else MMColor.paper)

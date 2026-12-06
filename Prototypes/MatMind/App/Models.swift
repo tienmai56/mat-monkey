@@ -781,7 +781,7 @@ struct QuickLogHit: Identifiable, Codable, Hashable {
 }
 
 /// Private training marker, deliberately unrelated to sessions and posts.
-struct QuickLog: Identifiable, Hashable {
+struct QuickLog: Identifiable, Codable, Hashable {
     var id: String
     var loggedOn: String
     var loggedAt: Date

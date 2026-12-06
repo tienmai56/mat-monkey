@@ -305,7 +305,7 @@ private struct LiveProfileSetup: View {
 }
 
 @MainActor
-final class LiveMatMindRuntime: AppRuntime {
+final class LiveMatMindRuntime: AppRuntime, QuickLogDayRuntime {
     func trainingMemoryPostID(_ sessionID: String) async -> String? {
         let owner = model.userID
         guard owner != nil else { return nil }
@@ -559,6 +559,7 @@ final class LiveMatMindRuntime: AppRuntime {
             let id = row.text("id"), name = row.text("name")
             return id.isEmpty || name.isEmpty ? nil : QuickLogTechnique(id: id, name: name)
         }
+        ui.quickLogDayAvailable = hasProfile && model.snapshot.quick_log_day_available == true
         ui.quickLogHabitsAvailable = hasProfile && model.snapshot.quick_log_habit_check_ins != nil
         var quickMarks: [String: [String: BadHabitOutcome]] = [:]
         var matchedMarks: [String: [String: BadHabitOutcome]] = [:]
@@ -1174,6 +1175,50 @@ final class LiveMatMindRuntime: AppRuntime {
         await loadPhotos()
     }
 
+    func saveQuickLogDay(_ write: QuickLogDayWrite, owner: String) async -> QuickLogDaySave {
+        guard model.userID == owner else { return .rejected }
+        var payload: [String: Any] = ["logged_on": write.day, "timezone": write.timezone,
+                                      "tracked": write.row != nil, "removed": write.removed.sorted()]
+        if write.onlyRemoved == true { payload["only_removed"] = true }
+        if let row = write.row {
+            payload["id"] = row.id
+            await ProductTelemetry.shared.record("quick_log_tapped", screen: "quick_log",
+                                                properties: ["creation_attempt_id": write.key.uuidString.lowercased()], eventID: write.key)
+        }
+        do {
+            let result = try await model.backend.command("set_quick_log_day", payload: payload, key: write.key, expectedOwner: owner)
+            guard model.userID == owner else { return .rejected }
+            var deleted = Set<String>()
+            if case .array(let ids)? = result["removed"] { deleted = Set(ids.compactMap(\.string)) }
+            model.snapshot.quick_logs?.removeAll { deleted.contains($0.id) }
+            model.snapshot.quick_log_habit_check_ins?.removeAll { deleted.contains($0.text("quick_log_id")) }
+            scheduleQuickLogRefresh()
+            guard case .object(let fields)? = result["log"] else { return .accepted(nil, deleted) }
+            let row = SocialRow(values: fields)
+            model.snapshot.quick_logs?.removeAll { $0.id == row.id }
+            model.snapshot.quick_logs?.append(row)
+            return .accepted(QuickLog(id: row.id, loggedOn: write.day, loggedAt: row.date("logged_at") ?? Date(),
+                                      timezone: row.text("timezone"), hits: quickLogHits(row),
+                                      habitOutcomes: ui.quickLogs.first { $0.id == row.id }?.habitOutcomes ?? [:]), deleted)
+        } catch let error as CloudError {
+            if error.sessionExpired {
+                let identity = await model.backend.identity()
+                if model.userID == owner && (identity == nil || identity == owner) {
+                    await signOut()
+                    model.error = error.localizedDescription
+                }
+                return .retry
+            }
+            if let status = error.status, [408, 409, 429].contains(status) || status >= 500 { return .retry }
+            if error.message == "Too many requests. Try again shortly" { return .retry }
+            return .rejected
+        } catch is URLError {
+            return .retry
+        } catch {
+            return .rejected
+        }
+    }
+
     func perform(_ operation: String, _ payload: [String: Any]) async -> Bool {
         if operation == "add_comment", let id = payload["post_id"] as? String, let body = payload["body"] as? String {
             let saved = await model.addComment(postID: id, body: body)
@@ -1183,7 +1228,11 @@ final class LiveMatMindRuntime: AppRuntime {
         if operation == "sign_in_apple" { await authenticate(provider: "apple"); return model.userID != nil }
         if operation == "enable_notifications" { return await enableNotifications() == nil }
         if operation == "delete_account" {
+            let owner = model.userID
             await model.deleteAccount()
+            if model.userID == nil, let owner {
+                UserDefaults.standard.removeObject(forKey: "quick-log-days." + owner)
+            }
             sync(); return model.userID == nil
         }
         if operation == "read_notifications" { await model.readInbox(); return true }

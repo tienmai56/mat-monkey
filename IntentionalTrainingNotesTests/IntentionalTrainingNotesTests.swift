@@ -6206,7 +6206,11 @@ extension TrainingCalendarTests {
 #endif
 
 @MainActor
-private final class TrainingRuntimeStub: AppRuntime {
+private final class TrainingRuntimeStub: AppRuntime, QuickLogDayRuntime {
+    var daySave: @MainActor (QuickLogDayWrite) async -> QuickLogDaySave = { _ in .rejected }
+    func saveQuickLogDay(_ write: QuickLogDayWrite, owner: String) async -> QuickLogDaySave {
+        await daySave(write)
+    }
     var memoryLookup: @MainActor (String) async -> String? = { _ in nil }
     func trainingMemoryPostID(_ sessionID: String) async -> String? { await memoryLookup(sessionID) }
     var busy = false
@@ -7413,6 +7417,51 @@ extension TrainingCalendarTests {
         ui.runtime = runtime
         ui.quickTrainingLogBackendAvailable = true
         return (ui, runtime)
+    }
+
+    @MainActor func testDayQueueReplaysFirstRequestAndKeepsLatestTapVisible() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let account = UUID().uuidString, day = Date()
+        let (ui, runtime) = liveQuickLogModel()
+        ui.loadQuickLogTechniques(account: account, defaults: defaults)
+        ui.quickLogDayAvailable = true
+        let started = expectation(description: "First write started")
+        var held: CheckedContinuation<QuickLogDaySave, Never>?
+        var original: QuickLogDayWrite?
+        runtime.daySave = { write in
+            original = write
+            started.fulfill()
+            return await withCheckedContinuation { held = $0 }
+        }
+        let first = try XCTUnwrap(ui.toggleQueuedDay(day))
+        await fulfillment(of: [started], timeout: 1)
+        XCTAssertNil(ui.toggleQueuedDay(day))
+        let latest = try XCTUnwrap(ui.toggleQueuedDay(day))
+        ui.applyServerQuickLogs([first])
+        XCTAssertEqual(ui.dayLogs(day), [latest])
+
+        ui.resetTrainingActions()
+        held?.resume(returning: .accepted(first, []))
+        let (restored, transport) = liveQuickLogModel()
+        restored.loadQuickLogTechniques(account: account, defaults: defaults)
+        restored.quickLogDayAvailable = true
+        let drained = expectation(description: "First and latest writes replayed")
+        var writes: [QuickLogDayWrite] = []
+        transport.daySave = { write in
+            writes.append(write)
+            if writes.count == 2 { drained.fulfill() }
+            return .accepted(write.row, write.removed)
+        }
+        restored.applyServerQuickLogs([])
+        XCTAssertEqual(restored.dayLogs(day), [latest])
+        await fulfillment(of: [drained], timeout: 1)
+        XCTAssertEqual(writes.map { $0.row?.id }, [first.id, latest.id])
+        XCTAssertEqual(writes.first?.key, original?.key)
+        XCTAssertTrue(writes.last?.removed.contains(first.id) == true)
+        restored.applyServerQuickLogs([first])
+        XCTAssertEqual(restored.dayLogs(day), [latest])
     }
 
     @MainActor func testUntrackDayClearsLegacyDuplicatesAndHitsButKeepsPlansAndAttendance() async throws {

@@ -39,6 +39,7 @@ data class SocialSnapshot(
     val session_photo_comments_available: Boolean? = null,
     val photo_comments: List<JsonObject> = emptyList(),
     val quick_logs: List<JsonObject>? = null,
+    val quick_log_day_available: Boolean = false,
     val quick_log_details_available: Boolean? = null,
     val quick_log_techniques: List<JsonObject>? = null,
     val private_reflections_available: Boolean? = null,

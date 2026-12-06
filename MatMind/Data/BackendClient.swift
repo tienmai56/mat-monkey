@@ -125,6 +125,7 @@ struct SocialSnapshot: Codable, Equatable {
     var quick_logs: [SocialRow]? = nil
     /// Optional rollout fields. A present `available` flag with nil techniques means
     /// this account has not migrated its device cache to the server yet.
+    var quick_log_day_available: Bool? = nil
     var quick_log_details_available: Bool? = nil
     var quick_log_techniques: [SocialRow]? = nil
     var log_matches: [SocialRow]? = nil
@@ -393,19 +394,21 @@ actor BackendClient {
         if enabled { await ProductTelemetry.shared.lifecycle(active: true, screen: credential == nil ? "welcome" : "activity") }
         await flushTelemetry()
     }
-    func command(_ operation: String, payload: [String: Any], key: UUID = UUID(), trainingReceipt: Bool = false) async throws -> [String: ArchiveValue] {
+    func command(_ operation: String, payload: [String: Any], key: UUID = UUID(), trainingReceipt: Bool = false, expectedOwner: String? = nil) async throws -> [String: ArchiveValue] {
+        if let expectedOwner, credential?.user.id != expectedOwner { throw CloudError.expired }
         var telemetryContext: Any?
-        if ["create_session", "create_past_session", "create_quick_log", "save_profile"].contains(operation),
-           let context = await ProductTelemetry.shared.context(key: key, screen: operation == "create_quick_log" ? "quick_log" : operation == "save_profile" ? "profile_setup" : "create") {
+        let creatingQuickLog = operation == "create_quick_log" || (operation == "set_quick_log_day" && payload["tracked"] as? Bool == true)
+        if creatingQuickLog || ["create_session", "create_past_session", "save_profile"].contains(operation),
+           let context = await ProductTelemetry.shared.context(key: key, screen: creatingQuickLog ? "quick_log" : operation == "save_profile" ? "profile_setup" : "create") {
             telemetryContext = try JSONSerialization.jsonObject(with: JSONEncoder().encode(context))
         }
         let data: Data
         do {
             var arguments: [String: Any] = ["operation": operation, "payload": payload, "idempotency_key": key.uuidString]
             if let telemetryContext { arguments["context"] = telemetryContext }
-            data = try await request(path: "rest/v1/rpc/" + (trainingReceipt ? "training_write" : telemetryContext == nil ? "command" : "telemetry_command"), body: arguments)
+            data = try await request(path: "rest/v1/rpc/" + (trainingReceipt ? "training_write" : telemetryContext == nil ? "command" : "telemetry_command"), body: arguments, expectedOwner: expectedOwner)
         } catch {
-            if ["create_session", "create_quick_log"].contains(operation) {
+            if creatingQuickLog || ["create_session", "create_past_session"].contains(operation) {
                 await ProductTelemetry.shared.record(operation == "create_session" ? "training_session_creation_failed" : "quick_log_failed", screen: operation == "create_session" ? "create" : "quick_log", properties: ["creation_attempt_id": key.uuidString.lowercased(), "error_code": ProductTelemetry.errorCode(error), "failure_stage": "server_request"])
                 Task { await self.flushTelemetry() }
             }
@@ -589,12 +592,13 @@ actor BackendClient {
         return message.contains("\"exp\" claim timestamp check failed") || message.contains("jwt expired")
     }
 
-    private func request(path: String, body: [String: Any]?, authenticated: Bool = true, bytes: Data? = nil, contentType: String = "application/json", method: String? = nil, retry: Bool = true, file: URL? = nil, downloadTo: URL? = nil, storageMetadata: String? = nil) async throws -> Data {
+    private func request(path: String, body: [String: Any]?, authenticated: Bool = true, bytes: Data? = nil, contentType: String = "application/json", method: String? = nil, retry: Bool = true, file: URL? = nil, downloadTo: URL? = nil, storageMetadata: String? = nil, expectedOwner: String? = nil) async throws -> Data {
         guard let configuration else { throw CloudError(message:"Cloud services are not configured for this build. Local training data remains available in Settings.") }
         if authenticated, retry, let credential, credential.needsRefresh() {
             try await refreshCredential(rejected: credential)
         }
         guard !authenticated || credential != nil else { throw CloudError(message:"Sign in to use shared training.") }
+        if let expectedOwner, credential?.user.id != expectedOwner { throw CloudError.expired }
         let sentCredential = authenticated ? credential : nil
         let url = URL(string:configuration.url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn:"/")) + "/" + path)!
         var req = URLRequest(url:url); req.timeoutInterval = 30
@@ -623,7 +627,7 @@ actor BackendClient {
         if authenticated, retry, let sentCredential, Self.needsAuthRetry(status: http.statusCode, path: path, data: data) {
             try await refreshCredential(rejected: sentCredential)
             guard credential?.user.id == sentCredential.user.id else { throw CloudError(message: "Sign-in changed. Please try again.") }
-            return try await request(path:path,body:body,authenticated:authenticated,bytes:bytes,contentType:contentType,method:method,retry:false,file:file,downloadTo:downloadTo,storageMetadata:storageMetadata)
+            return try await request(path:path,body:body,authenticated:authenticated,bytes:bytes,contentType:contentType,method:method,retry:false,file:file,downloadTo:downloadTo,storageMetadata:storageMetadata,expectedOwner:expectedOwner)
         }
         guard (200..<300).contains(http.statusCode) else {
             let object = try? JSONSerialization.jsonObject(with:data) as? [String:Any]

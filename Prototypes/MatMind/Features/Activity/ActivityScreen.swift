@@ -1,4 +1,5 @@
 import SwiftUI
+import os.signpost
 
 /// Tab 1: open upcoming plans and completed memories from your crew.
 struct ActivityScreen: View {
@@ -2160,9 +2161,18 @@ struct TrainingWeekCard: View {
         }
         .disabled(mm.busy || mm.isUntrackingQuickLogDay(date) || mm.trainingTap(date, isActivity: true) == .disabled)
         .modifier(TrainingPop(trigger: tracked ? 1 : 0))
+        .onChange(of: tracked) { _, _ in
+            os_signpost(.event, log: quickLogPerformance, name: "Day stamp changed")
+        }
     }
 
     private func toggleDay(_ date: Date) {
+        os_signpost(.event, log: quickLogPerformance, name: "Day tap")
+        if mm.quickLogDayAvailable {
+            followUp = mm.toggleQueuedDay(date).map { QuickLogFollowUp(logID: $0.id, date: date) }
+            loggedTaps += 1
+            return
+        }
         guard !mm.isUntrackingQuickLogDay(date) else { return }
         if mm.isQuickLogDayTracked(date) {
             guard mm.untrackQuickLogDayNow(date) != nil else { return }

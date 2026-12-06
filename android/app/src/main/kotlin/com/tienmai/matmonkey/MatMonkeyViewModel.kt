@@ -453,10 +453,32 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         }
         return id
     }
+    private val dayQueue = QuickLogDayQueue(app, repository, viewModelScope, { id -> logSaves[id]?.join() }) { id ->
+        if (id != null) {
+            undoLog.value = activityUndo.removed(id, android.os.SystemClock.elapsedRealtime())
+            if (habitLog.value == id) habitLog.value = null
+        }
+        message.value = "Couldn't save the day. Tap to try again."
+    }
+
     fun toggleQuickLogDay(day: LocalDate): String? {
         if (day.toString() in removingQuickLogDays.value) return null
         if (snapshot.value?.quick_logs == null || day > LocalDate.now() || day < LocalDate.now().minusYears(1)) return null
         val logs = snapshot.value?.quick_logs.orEmpty().filter { it.text("logged_on") == day.toString() }
+        if (snapshot.value?.quick_log_day_available == true) {
+            val uid = owner.value ?: return null
+            val id = dayQueue.toggle(uid, day.toString(), logs)
+            if (id != null) {
+                undoTraining.value = null
+                activityUndo.added(id, android.os.SystemClock.elapsedRealtime())
+                undoLog.value = id
+                expireActivityUndo(id)
+            } else for (log in logs) {
+                undoLog.value = activityUndo.removed(log.id, android.os.SystemClock.elapsedRealtime())
+                if (habitLog.value == log.id) habitLog.value = null
+            }
+            return id
+        }
         if (logs.isEmpty()) return quickLog(day)
         removeQuickLogs(logs)
         return null
@@ -464,7 +486,14 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
 
     fun undoQuickLog(id: String) {
         val log = snapshot.value?.quick_logs.orEmpty().firstOrNull { it.id == id } ?: return
-        removeQuickLogs(listOf(log))
+        val day = log.text("logged_on")
+        if (snapshot.value?.quick_log_day_available == true &&
+            snapshot.value?.quick_logs.orEmpty().count { it.text("logged_on") == day } == 1) {
+            val uid = owner.value ?: return
+            dayQueue.toggle(uid, day, listOf(log), undo = true)
+            undoLog.value = activityUndo.removed(id, android.os.SystemClock.elapsedRealtime())
+            if (habitLog.value == id) habitLog.value = null
+        } else removeQuickLogs(listOf(log))
     }
 
     /** Untracking clears legacy duplicates too, without touching plans or attendance. */
@@ -581,6 +610,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     ): Boolean {
         val uid = owner.value ?: return false
         if (snapshot.value?.quickLogHabitsAvailable != true || outcomes.values.any { it == BadHabitOutcome.Untracked }) return false
+        snapshot.value?.quick_logs?.firstOrNull { it.id == logID }?.let { dayQueue.awaitDay(it.text("logged_on")) }
         logSaves[logID]?.join()
         if (owner.value != uid || snapshot.value?.quick_logs.orEmpty().none { it.id == logID }) return false
         val edited = (original.keys + outcomes.keys).filter { original[it] != outcomes[it] }
@@ -857,6 +887,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             }
         }
         viewModelScope.launch { owner.collect { uid ->
+            if (uid == null) dayQueue.attach(null)
             openMatRequest++; openMatBoard.value = null; openMatError.value = null; openMatGym = null; openMatCity = null; clearActivityUndo(); removingQuickLogDays.value = emptySet()
             techniqueListVersion++; techniqueHitVersions.clear(); techniqueHitLocks.clear()
             onboardingIntroductions = false; gymMates.value = emptyList(); contactSuggestions.value = emptyList(); suggestionsLoaded = null
@@ -867,12 +898,17 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             if (uid == null) { showOnboardingContacts.value = false; announcement.value = null }
             else viewModelScope.launch { loadContactDiscovery() }
         } }
-        viewModelScope.launch { snapshot.collect { value ->
+        var detailsRevision: Pair<String, Long>? = null
+        viewModelScope.launch { snapshot.collectLatest { value ->
             if (value != null && repository.snapshotOwner.value == owner.value) {
                 ready.value = true
                 val uid = owner.value
+                if (uid != null && value.quick_log_day_available) dayQueue.attach(uid)
+                kotlinx.coroutines.delay(120)
                 if (uid != null) syncAccountCalendar(uid)
-                if (uid != null && quickDetailsSync?.isActive != true) {
+                val revision = uid?.let { it to repository.refreshRevision.value }
+                if (uid != null && revision != detailsRevision && quickDetailsSync?.isActive != true) {
+                    detailsRevision = revision
                     quickDetailsSync = viewModelScope.launch { try { syncQuickLogDetails(value, uid) } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Keep the local recovery copy; a later snapshot or edit retries. */ } }
                 }
             }
@@ -999,6 +1035,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         repository.clearSession(delete = true) { PushCoordinator.unregister(app) }
         accountCalendar.cleanupInactive(null)
         if (previous != null) {
+            app.deleteSharedPreferences("quick-log-days-$previous")
             waitlistPreferences.edit().remove(previous).apply()
             announcements.edit().apply { announcements.all.keys.filter { it.startsWith("$previous:") }.forEach { remove(it) } }.apply()
             WorkManager.getInstance(app).cancelAllWorkByTag("account:$previous")

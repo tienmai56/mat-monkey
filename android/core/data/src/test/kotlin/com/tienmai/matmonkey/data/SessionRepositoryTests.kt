@@ -100,6 +100,26 @@ class SessionRepositoryTests {
             assertEquals("me", repo.snapshotOwner.value)
         }
     }
+    @Test fun newerDayIntentSurvivesAStaleSnapshotAndCanRestoreConfirmedDetails() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val day = "2026-12-01"
+            val original = jsonObject("id" to "first", "logged_on" to day, "note" to "private details")
+            val next = jsonObject("id" to "next", "logged_on" to day)
+            val base = SocialSnapshot(quick_logs = listOf(original))
+            val repo = SessionRepository(BackendClient(BackendConfiguration(server.url("/").toString(), "public"), MemoryCredentialStore(credential())), Dao(), Links())
+            server.enqueue(response(base))
+            repo.restore()
+            repo.projectQuickLogDay(day, emptyList(), setOf(original.id), pending = true)
+            repo.projectQuickLogDay(day, listOf(next), setOf(original.id), pending = true)
+            server.enqueue(response(base))
+            repo.refresh()
+            assertEquals(listOf(next), repo.snapshot.value!!.quick_logs)
+            repo.projectQuickLogDay(day, listOf(original), setOf(next.id))
+            assertEquals(listOf(original), repo.snapshot.value!!.quick_logs)
+        }
+    }
+
     @Test fun staleRefreshCannotUndoPendingLikeOrPrivateLogDeletion() = runBlocking {
         MockWebServer().use { server ->
             server.start()
