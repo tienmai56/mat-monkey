@@ -4,6 +4,8 @@ Completed past training cards omit the Completed tag and show independent small 
 
 Native Kotlin / Jetpack Compose client alongside the existing iOS app. Android 10+ (API 29), target/compile API 36, JDK 21. Staging builds load the checked-in public Supabase URL, publishable key, Google Web client ID and privacy URL from `config/staging.properties.example`. Hosted provider settings and Android OAuth registration still need device verification. The repository contains no service-role keys, sample users or fake network actions.
 
+After sign-in, a neutral loading screen stays visible until the first account snapshot finishes loading. The reconnect screen appears only if that load fails, and the saved-training banner appears only when cached content exists. This client fix requires a new Android build. Verify on a slow connection with both an existing profile and a new account; a failed load should still offer Retry and Sign out.
+
 ## Run
 
 Open this directory in Android Studio, select `stagingDebug`, and run on a device with Google Play services. Or:
@@ -71,5 +73,7 @@ For the isolated emulator acceptance suite, select its class explicitly. The leg
 ```sh
 ./gradlew :app:connectedStagingDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.tienmai.matmonkey.ParityRuntimeTests
 ```
+
+The December 5 Find me by number correction matches the production iOS Account confirmation flow. See [phone settings verification](../docs/android-phone-settings-verification.md) for the APK hash, five passing device checks, screenshots, new debug-certificate fingerprints and installation/OAuth requirements.
 
 The focused `ParityRuntimeTests#testSheetDoesNotReopenWhenSavingChangesDismissalGuard` regression checks that the rendered sheet stays in place across both saving transitions, blocks Back while saving, and allows dismissal afterward.

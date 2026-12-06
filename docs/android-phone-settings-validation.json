@@ -1,0 +1,101 @@
+{
+  "source_ios_sha": "34df1237f63db76db91f2950e085973ce51687aa",
+  "android_code_commit": "120865fcc4b79af042f37a63b2b24b4a7dfc91cb",
+  "jvm": {
+    "model": {
+      "tests": 131,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "network": {
+      "tests": 29,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "data": {
+      "tests": 18,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "lint": {
+    "severity_counts": {
+      "Warning": 25
+    },
+    "issue_ids": {
+      "UnusedAttribute": 1,
+      "InflateParams": 1,
+      "GradleDependency": 1,
+      "ModifierParameter": 2,
+      "ObsoleteSdkInt": 1,
+      "IconLauncherShape": 1,
+      "UseKtx": 15,
+      "HardcodedText": 3
+    }
+  },
+  "artifact": {
+    "sha256": "c3075c5f21028b5d7e1d16a683a2aa01aea19ce2c92ec85a783d5c6a728c3c9c",
+    "bytes": 63205941,
+    "native_libraries": [
+      {
+        "name": "lib/arm64-v8a/libandroidx.graphics.path.so",
+        "load_alignments": [
+          16384,
+          16384,
+          16384
+        ],
+        "aligned_16kb": true
+      },
+      {
+        "name": "lib/x86_64/libandroidx.graphics.path.so",
+        "load_alignments": [
+          16384,
+          16384,
+          16384
+        ],
+        "aligned_16kb": true
+      }
+    ],
+    "certificate_sha1": "abf90efbd96f9729ddab3d405063867ead05cc2b",
+    "certificate_sha256": "ac8293be4875c18210c956a5449b0982f5a9d8c8264b781d4a5c0083baef6918"
+  },
+  "runtime": {
+    "runner": "adb shell am instrument (framework InstrumentationTestRunner)",
+    "api": 29,
+    "android": "10",
+    "emulator": "34.2.16, software emulation without KVM",
+    "viewport_pixels": [
+      480,
+      1040
+    ],
+    "density_dpi": 200,
+    "font_scales": [
+      1.0,
+      1.3,
+      1.5
+    ],
+    "tests": 5,
+    "failures": 0,
+    "errors": 0,
+    "passed_cases": [
+      "testPhoneDiscoveryConfirmsThenShowsEnabledSwitchAndSupportsChangingNumber",
+      "testPhoneDiscoveryCancelPrivacyAndDifferentNumberAtLargeText",
+      "testPhoneDiscoverySaveFailureKeepsConfirmationOpenAndSwitchOff",
+      "testPhoneDiscoveryIntroVerificationRetryAndCompletion",
+      "testPhoneDiscoveryLargeTextCanPostponeWithoutVerification"
+    ],
+    "seconds": 215.069,
+    "app_anrs": 0,
+    "crash_buffer_empty": true,
+    "live_sms_verified": false,
+    "google_signin_verified": false,
+    "earlier_attempts": [
+      "Gradle installer misread emulator API as 1: zero tests executed.",
+      "System UI ANR blocked accessibility; interrupted run.",
+      "First direct run: two existing tests passed, three new tests errored due to selector/readiness assumptions. Helpers corrected, then all five rerun successfully."
+    ]
+  }
+}

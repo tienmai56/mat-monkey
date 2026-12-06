@@ -492,3 +492,7 @@ cd android
 ```
 
 This workspace uses JDK 21, SDK 36, build-tools 35.0.0 and Gradle 8.13. Local signing/configuration and proxy/trust-store settings are intentionally excluded from source. Production/optimized release signing is not configured and was not built. Xcode/iOS device checks were not run on this Linux environment.
+
+## December 5 — Find me by number settings
+
+The Account control now follows the separate two-step iOS confirmation flow at `34df1237`, including switch styling, privacy, cancellation, confirmed-number display and safe retries. All 178 JVM tests and five focused API 29 device checks pass; staging lint has zero errors and 25 existing warnings. See [the dedicated verification report](android-phone-settings-verification.md) for screenshots, exact source revision, artifact/signing evidence and the remaining live SMS/OAuth acceptance checks.
