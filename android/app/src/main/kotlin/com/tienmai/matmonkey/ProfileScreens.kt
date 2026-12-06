@@ -3,7 +3,6 @@ package com.tienmai.matmonkey
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -102,14 +101,6 @@ import java.util.UUID
             AccountAction(if (waiting > 0) "Open mat review ($waiting waiting)" else "Open mat review", "shield", !busy) { leave(review) }
         }
         AccountCalendarSetting(model, owner)
-        AccountAction("Export local sessions", "download") { model.run {
-            val uid = model.owner.value ?: return@run
-            val export = jsonObject("quick_logs" to model.snapshot.value?.quick_logs.orEmpty(), "local_goals" to model.repository.draft("local-goals"), "private_techniques" to model.repository.draft("private-techniques"))
-            val file = withContext(Dispatchers.IO) { java.io.File(java.io.File(context.cacheDir, "exports/$uid").apply { mkdirs() }, "mat-monkey-${java.util.UUID.randomUUID()}.json").also { it.writeText(export.toString()) } }
-            require(model.owner.value == uid) { "Sign-in changed. Try again." }
-            val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Export local training"))
-        } }
         AccountAction("Delete account", "trash-2", !busy) { confirm = ""; delete = true }
         AccountAction("Sign out", "log-out", !busy) { model.run {
             if (dirty) saveProfile(me.text("avatar_key").ifBlank { null })

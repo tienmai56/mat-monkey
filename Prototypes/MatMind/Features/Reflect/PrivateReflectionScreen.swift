@@ -271,16 +271,7 @@ struct BadHabitDetailScreen: View {
                         .accessibilityLabel(entry.outcome.title)
                 }
             }
-            MMFlowLayout(spacing: MMSpace.s6, lineSpacing: MMSpace.s3) {
-                ForEach(BadHabitOutcome.allCases, id: \.self) { outcome in
-                    HStack(spacing: MMSpace.s3) {
-                        outcome.mark(Circle()).frame(width: 7, height: 7)
-                        Text(outcome.title)
-                            .mmFont(.body, 12, .medium, lineHeight: 1)
-                            .foregroundStyle(MMColor.textTertiary)
-                    }
-                }
-            }
+            HabitOutcomeLegend()
         }
     }
 
@@ -410,6 +401,21 @@ extension BadHabitOutcome {
         case .didAgain: MMColor.danger500
         case .caughtMyself: MMColor.mint500
         case .untracked: MMColor.white
+        }
+    }
+}
+
+struct HabitOutcomeLegend: View {
+    var body: some View {
+        MMFlowLayout(spacing: MMSpace.s6, lineSpacing: MMSpace.s3) {
+            ForEach(BadHabitOutcome.allCases, id: \.self) { outcome in
+                HStack(spacing: MMSpace.s3) {
+                    outcome.mark(Circle()).frame(width: 7, height: 7)
+                    Text(outcome.title)
+                        .mmFont(.body, 12, .medium, lineHeight: 1)
+                        .foregroundStyle(MMColor.textTertiary)
+                }
+            }
         }
     }
 }

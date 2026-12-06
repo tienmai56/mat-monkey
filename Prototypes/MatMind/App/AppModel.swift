@@ -10,6 +10,7 @@ protocol AppRuntime: AnyObject {
     func authenticate() async
     func signOut() async
     func refreshActivity() async
+    func trainingMemoryPostID(_ sessionID: String) async -> String?
     func perform(_ operation: String, _ payload: [String: Any]) async -> Bool
     func setLike(_ postID: String, liked: Bool)
     func submitComment(_ postID: String, text: String) -> CommentSubmission?
@@ -68,6 +69,7 @@ protocol AppRuntime: AnyObject {
 }
 
 extension AppRuntime {
+    func trainingMemoryPostID(_ sessionID: String) async -> String? { nil }
     func refreshActivity() async {}
     func reconcileCreatedSessions() {}
     func prepareSessionInvitation(_ sessionID: String) async {}
@@ -289,6 +291,7 @@ final class AppModel {
         widgetPromptVisible = false; widgetPromptAnswered = true; hasRhythmWidget = nil; announcedThisLaunch = false
         phoneDiscoveryPromptVisible = false; phoneDiscoveryPromptAnswered = true
         calendarStampPromptVisible = false; calendarStampPromptAnswered = true; profileActivityRequest = nil
+        habitIntroductionVisible = false; habitIntroductionAnswered = true; badHabitStatsRequest = nil
         openMatsWaitlisted = false; savingOpenMatsWaitlist = false; openMatsConfirmationVisible = false
         openMatBoard = OpenMatBoard(); openMatCity = nil; openMatCityGym = nil; savingOpenMat = false; openMatPreviewSeeded = false
         goals = []; sessionGoals = [:]; goalAccount = nil
@@ -403,13 +406,13 @@ final class AppModel {
     var contactDiscoveryChecked = false
     @ObservationIgnored var contactDiscoverySyncing = false
     @ObservationIgnored var contactDiscoveryGeneration = UUID()
-    /// Profile onboarding stays active through the widget and monkey-stamp introductions.
+    /// Profile onboarding stays active through the widget, habit and monkey-stamp introductions.
     /// Contact matching happens after these sheets finish and never adds another onboarding screen.
     var onboardingRollCall = false
     /// Retained for older preview fixtures; live onboarding confirms and stores the number before this point.
     var onboardingPhone: String?
 
-    enum OnboardingIntroduction: Equatable { case widgets, stamps }
+    enum OnboardingIntroduction: Equatable { case widgets, habits, stamps }
     private(set) var onboardingIntroduction: OnboardingIntroduction = .widgets
     var onboardingIntroductionVisible = false
     @ObservationIgnored private var onboardingIntroductionAccount: String?
@@ -432,26 +435,38 @@ final class AppModel {
     func continueOnboardingAfterWidgets() {
         guard isCurrentOnboardingIntroduction, onboardingIntroduction == .widgets else { return }
         runtime?.track("onboarding_step_completed", screen: "widgets", properties: ["step_id": "widgets"])
-        runtime?.track("onboarding_step_viewed", screen: "stamps", properties: ["step_id": "stamps"])
         answerWidgetPrompt()
+        runtime?.track("onboarding_step_viewed", screen: "bad_habits", properties: ["step_id": "bad_habits"])
+        onboardingIntroduction = .habits
+    }
+
+    func continueOnboardingAfterHabits() {
+        guard isCurrentOnboardingIntroduction, onboardingIntroduction == .habits else { return }
+        finishHabitIntroduction(showStats: false)
+        runtime?.track("onboarding_step_completed", screen: "bad_habits", properties: ["step_id": "bad_habits"])
+        runtime?.track("onboarding_step_viewed", screen: "stamps", properties: ["step_id": "stamps"])
         onboardingIntroduction = .stamps
     }
 
-    /// A swipe on widgets still leads to stamps after the current sheet closes.
     /// The return value tells the view to re-present the next step after dismissal.
     func dismissOnboardingIntroduction(showStamps: Bool = false) -> Bool {
         guard isCurrentOnboardingIntroduction else { return false }
-        if onboardingIntroduction == .widgets {
+        switch onboardingIntroduction {
+        case .widgets:
             continueOnboardingAfterWidgets()
             return true
+        case .habits:
+            continueOnboardingAfterHabits()
+            return true
+        case .stamps:
+            finishProfileOnboarding(showStamps: showStamps)
+            return false
         }
-        finishProfileOnboarding(showStamps: showStamps)
-        return false
     }
 
     func resumeOnboardingIntroduction(account: String?) {
         guard isCurrentOnboardingIntroduction, onboardingIntroductionAccount == account,
-              onboardingIntroduction == .stamps else { return }
+              onboardingIntroduction != .widgets else { return }
         onboardingIntroductionVisible = true
     }
 
@@ -918,7 +933,7 @@ final class AppModel {
     }
 
     /// Completion and sharing are separate: a checked-in session can still need a memory.
-    /// Once a session has a published memory, its card no longer prompts for sharing.
+    /// Published memories use the separate View memory action.
     func canShareTrainingMemory(_ session: Session, now: Date = Date()) -> Bool {
         guard let current = findSession(session.id), current.status(of: "me") == .going,
               trainingCompletionStatus(current) == .completed,
@@ -927,15 +942,34 @@ final class AppModel {
         if current.organizer == "me" {
             return quickTrainingLogEnabled
         }
-        return canPostParticipantPhoto(current, now: now) && !current.sessionPhotos.contains { $0.author == "me" }
+        return canPostParticipantPhoto(current, now: now)
     }
 
-    /// Only a recorded habit outcome resolves this action; a private note alone does not.
+    func canViewTrainingMemory(_ session: Session, now: Date = Date()) -> Bool {
+        guard let current = findSession(session.id), current.status(of: "me") == .going,
+              trainingCompletionStatus(current) == .completed,
+              trainingSessions(past: true, relativeTo: now).contains(where: { $0.id == current.id }) else { return false }
+        return sharedSessionIDs.contains(current.id) || posts.contains { $0.sessionID == current.id }
+    }
+
+    func openTrainingMemory(_ session: Session) async {
+        guard canViewTrainingMemory(session) else { return }
+        let generation = trainingGeneration, startingPath = path, startingTab = tab
+        let cached = posts.first { $0.sessionID == session.id }?.id
+        let id: String?
+        if let cached { id = cached }
+        else { id = await runtime?.trainingMemoryPostID(session.id) }
+        guard generation == trainingGeneration, path == startingPath, tab == startingTab else { return }
+        guard let id else { showToast("Couldn't open the memory. Try again.", .danger); return }
+        go(.post(id: id))
+    }
+
+    /// Keep the private check-in available for reviewing and editing saved outcomes.
     func canCheckInTraining(_ session: Session, now: Date = Date()) -> Bool {
         guard let current = findSession(session.id), canReflect(on: current),
               current.people.contains(where: { $0.id == "me" && $0.attended }),
               trainingSessions(past: true, relativeTo: now).contains(where: { $0.id == current.id }) else { return false }
-        return reflection(forSession: current.id)?.checkIns.isEmpty != false
+        return true
     }
 
     /// Retirement only affects the Past list, never the sessions behind rhythm or history.
@@ -1185,6 +1219,34 @@ final class AppModel {
     /// Open Stats → Activity after the introduction closes. Never changes training history.
     var profileActivityRequest: UUID?
 
+    var habitIntroductionVisible = false
+    private(set) var habitIntroductionAnswered = true
+    var badHabitStatsRequest: UUID?
+
+    private var habitIntroductionPending: Bool {
+        !habitIntroductionAnswered && quickTrainingLogEnabled && quickLogHabitsAvailable && privateReflectionsAvailable
+    }
+
+    var shouldIntroduceHabits: Bool {
+        habitIntroductionPending && isSignedIn && !me.name.isEmpty && contactDiscoveryReadyForAnnouncements
+            && !phoneDiscoveryAnnouncementPending && !calendarStampAnnouncementPending && !announcedThisLaunch
+            && path.isEmpty && tab == .activity && !busy && !onboardingRollCall && !showDemoPanel
+            && !editingMonkey && !phoneDiscoveryPromptVisible && !calendarStampPromptVisible
+            && !monkeyPromptVisible && !extrasPromptVisible && !widgetPromptVisible && widgetQuickLogRequest == nil
+    }
+
+    func finishHabitIntroduction(showStats: Bool) {
+        habitIntroductionAnswered = true
+        if isLive, let monkeyAccount {
+            UserDefaults.standard.set(true, forKey: Self.habitIntroductionKey(monkeyAccount))
+        }
+        guard showStats, tab == .activity, path.isEmpty else { return }
+        profileActivityRequest = nil
+        widgetProfileSectionRequest = nil
+        badHabitStatsRequest = UUID()
+        setTab(.profile)
+    }
+
     private var calendarStampAnnouncementPending: Bool {
         !calendarStampPromptAnswered
     }
@@ -1259,7 +1321,7 @@ final class AppModel {
         isSignedIn && !me.name.isEmpty && me.monkey == nil && !monkeyPromptAnswered
             && path.isEmpty && tab == .activity && !editingMonkey && !announcedThisLaunch
             && contactDiscoveryReadyForAnnouncements && !phoneDiscoveryAnnouncementPending
-            && !calendarStampAnnouncementPending
+            && !calendarStampAnnouncementPending && !habitIntroductionPending
     }
 
     /// Ask once, on Activity with nothing pushed, if their monkey has no extras yet.
@@ -1269,7 +1331,7 @@ final class AppModel {
             && path.isEmpty && tab == .activity && !editingMonkey && !monkeyPromptVisible
             && !announcedThisLaunch
             && contactDiscoveryReadyForAnnouncements && !phoneDiscoveryAnnouncementPending
-            && !calendarStampAnnouncementPending
+            && !calendarStampAnnouncementPending && !habitIntroductionPending
     }
 
     /// Existing members (or an interrupted setup) hear about Your rhythm after the monkey
@@ -1282,7 +1344,7 @@ final class AppModel {
             && (me.monkey?.hasExtras != false || extrasPromptAnswered)
             && path.isEmpty && tab == .activity && !editingMonkey && !onboardingRollCall
             && !monkeyPromptVisible && !extrasPromptVisible
-            && !calendarStampAnnouncementPending
+            && !calendarStampAnnouncementPending && !habitIntroductionPending
     }
 
     private static func monkeyPromptKey(_ account: String) -> String { "matmonkeys.monkeyPrompt.\(account)" }
@@ -1291,6 +1353,7 @@ final class AppModel {
     // Give eligible members one invitation again, then persist their answer here.
     private static func extrasPromptKey(_ account: String) -> String { "matmonkeys.extrasPrompt.v2.\(account)" }
     private static func widgetPromptKey(_ account: String) -> String { "matmonkeys.widgetPrompt.\(account)" }
+    private static func habitIntroductionKey(_ account: String) -> String { "matmonkeys.badHabitIntroduction.v1.\(account)" }
     private static func calendarStampPromptKey(_ account: String) -> String { "matmonkeys.profileStampPrompt.v1.\(account)" }
     private static func phoneDiscoveryPromptKey(_ account: String) -> String { "matmonkeys.phoneDiscoveryPrompt.v1.\(account)" }
     private static func openMatsWaitlistKey(_ account: String) -> String { "matmonkeys.openMatsWaitlist.\(account)" }
@@ -1305,10 +1368,11 @@ final class AppModel {
         extrasPromptAnswered = UserDefaults.standard.bool(forKey: Self.extrasPromptKey(account))
         widgetPromptAnswered = UserDefaults.standard.bool(forKey: Self.widgetPromptKey(account))
         calendarStampPromptAnswered = UserDefaults.standard.bool(forKey: Self.calendarStampPromptKey(account))
+        habitIntroductionAnswered = UserDefaults.standard.bool(forKey: Self.habitIntroductionKey(account))
         phoneDiscoveryPromptAnswered = UserDefaults.standard.bool(forKey: Self.phoneDiscoveryPromptKey(account))
         openMatsWaitlisted = UserDefaults.standard.bool(forKey: Self.openMatsWaitlistKey(account))
         loadFollowSuggestionState(account: account)
-        // Someone setting up meets extras in the builder, then widgets and stamps.
+        // Someone setting up meets extras in the builder, then widgets, bad habits and stamps.
         // Suppress what's-new sheets while that onboarding flow is in progress.
         if settingUp { answerExtrasPrompt(); announcedThisLaunch = true }
     }
@@ -2593,13 +2657,16 @@ final class AppModel {
         calendarStampPromptVisible = false
         calendarStampPromptAnswered = true
         profileActivityRequest = nil
+        habitIntroductionVisible = false
+        habitIntroductionAnswered = true
+        badHabitStatsRequest = nil
         openMatBoard = OpenMatBoard(); openMatCity = nil; openMatCityGym = nil; savingOpenMat = false; openMatPreviewSeeded = false
     }
 
     /// Deep links from the web prototype's review panel (`index.html#…`).
     enum Preset: String, CaseIterable, Identifiable {
         case welcome, activity, training, create, complete, friends, qr, profile, notifications
-        case people, person, monkeyExtras, widgetAnnouncement, calendarStampAnnouncement, onboardingRollCall
+        case people, person, monkeyExtras, widgetAnnouncement, calendarStampAnnouncement, habitIntroduction, onboardingRollCall
         case monthReview
         case empty, firstSession, awaitingPhoto, focusPlan, participantPhotos, invite, active, broken, scan, post
         var id: String { rawValue }
@@ -2662,6 +2729,9 @@ final class AppModel {
             widgetPromptAnswered = false
             hasRhythmWidget = false
             setTab(.activity)
+        case .habitIntroduction:
+            habitIntroductionAnswered = false
+            setTab(.activity)
         case .calendarStampAnnouncement:
             monkeyPromptAnswered = true
             me.monkey = MMMonkeyLook(mood: .happy, head: .earguards, eyes: .specs)
@@ -2698,7 +2768,11 @@ extension AppModel {
             .filter { seen.insert($0.id).inserted }
     }
     func dayLogs(_ date: Date) -> [QuickLog] { quickLogs.filter { $0.loggedOn == TrainingCalendar.key(date) } }
-    /// The same confirmed records feed the home log and the profile stamps.
+    func isQuickLogDayTracked(_ date: Date) -> Bool {
+        let day = TrainingCalendar.key(date)
+        return quickLogs.contains { $0.loggedOn == day }
+    }
+    /// Confirmed sessions contribute to training history.
     var confirmedTrainingSessions: [Session] {
         calendarSessions.filter { $0.startsAt != nil && $0.people.contains { $0.id == "me" && $0.attended } }
     }
@@ -3237,7 +3311,7 @@ extension AppModel {
     }
     func canRemoveQuickLog(on date: Date) -> Bool {
         quickTrainingLogEnabled && trainingTap(date) != .disabled
-            && !removingQuickLogDays.contains(TrainingCalendar.key(date)) && !dayLogs(date).isEmpty
+            && !removingQuickLogDays.contains(TrainingCalendar.key(date)) && isQuickLogDayTracked(date)
     }
     func isUntrackingQuickLogDay(_ date: Date) -> Bool {
         removingQuickLogDays.contains(TrainingCalendar.key(date))

@@ -76,12 +76,13 @@ import java.time.ZoneId
         Scaffold(containerColor = MMColor.bgApp, snackbarHost = { SnackbarHost(snack) }) { insets ->
             Column(Modifier.fillMaxSize().padding(insets)) {
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MMColor.accent)
-                if (offline && owner != null) Row(Modifier.fillMaxWidth().background(MMColor.sun100).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (offline && owner != null && snapshot != null) Row(Modifier.fillMaxWidth().background(MMColor.sun100).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Showing saved training", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                     TextButton(model::refresh) { Text("Retry") }
                 }
                 when {
-                    !ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    // Sign-in publishes the account before its first snapshot arrives.
+                    !ready || (owner != null && snapshot == null && busy) -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     owner == null -> WelcomeScreen(model)
                     snapshot == null -> ScreenContent("Your training") { MMEmpty("Let's reconnect", "Your training could not load. Check your connection and try again.", action = "Try again", onAction = model::refresh); MMButton("Sign out", model::signOut, primary = false) }
                     snapshot!!.person(owner!!) == null -> ProfileSetupScreen(model, snapshot!!)

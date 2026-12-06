@@ -13,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -24,6 +26,11 @@ import java.time.*
 
 /** Isolated, non-exported debug fixtures; never an authentication path or release screen. */
 class ParityFixtureActivity : ComponentActivity() {
+    var sheetDismissAllowed by mutableStateOf(true)
+    @Volatile var sheetTop = Float.NaN
+    @Volatile var sheetBaseline = Float.NaN
+    @Volatile var sheetMaxDrift = 0f
+    @Volatile var sheetDismissed = false
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -33,6 +40,24 @@ class ParityFixtureActivity : ComponentActivity() {
                     androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MMColor.bgApp) {
                     val fixture = intent.getStringExtra("fixture")
                     when (fixture) {
+                        "sheet-saving-transition" -> {
+                            var open by remember { mutableStateOf(true) }
+                            if (open) MMSheet(
+                                onDismissRequest = { sheetDismissed = true; open = false },
+                                dismissEnabled = sheetDismissAllowed,
+                                skipPartiallyExpanded = true,
+                            ) {
+                                Column(Modifier.fillMaxWidth().height(300.dp).padding(24.dp)) {
+                                    Text("Bad habits saving regression", Modifier.onGloballyPositioned { coordinates ->
+                                        sheetTop = coordinates.positionInWindow().y
+                                        if (!sheetBaseline.isNaN()) {
+                                            sheetMaxDrift = maxOf(sheetMaxDrift, kotlin.math.abs(sheetTop - sheetBaseline))
+                                        }
+                                    })
+                                    Text(if (sheetDismissAllowed) "Ready" else "Saving…")
+                                }
+                            }
+                        }
                         "retired-extras" -> {
                             val model = viewModel<MatMonkeyViewModel> { MatMonkeyViewModel(application as MatMonkeyApplication) }
                             val announcement by model.announcement.collectAsState()
@@ -89,6 +114,11 @@ class ParityFixtureActivity : ComponentActivity() {
                             }
                         }
                         "welcome" -> WelcomeContent(busy = false, onContinue = {})
+                        "habit-onboarding" -> {
+                            var finished by remember { mutableStateOf(false) }
+                            if (finished) Text("Stamp introduction")
+                            else BadHabitIntroduction("happy.ink-900.clean", "") { finished = true }
+                        }
                         "widget-prompt" -> WidgetIntroduction(onDone = {})
                         "monkey-editor" -> {
                             var editing by remember { mutableStateOf(false) }
@@ -259,6 +289,45 @@ class ParityFixtureActivity : ComponentActivity() {
                                 }
                             }
                         }
+                        "completed-actions", "completed-actions-narrow" -> {
+                            val model = viewModel<MatMonkeyViewModel> { MatMonkeyViewModel(application as MatMonkeyApplication) }
+                            val nav = rememberNavController()
+                            var shared by remember { mutableStateOf(false) }
+                            var checked by remember { mutableStateOf(false) }
+                            val session = remember { jsonObject(
+                                "id" to "completed-session", "organizer" to "me", "status" to "completed", "title" to "Evening rounds",
+                                "venue" to "Test academy", "starts_at" to Instant.now().minusSeconds(7200).toString(),
+                            ) }
+                            val snapshot = SocialSnapshot(
+                                sessions = listOf(session),
+                                participants = listOf(jsonObject("session_id" to session.id, "user_id" to "me", "rsvp" to "going", "attended" to true)),
+                                shared_session_ids = if (shared) listOf(session.id) else emptyList(),
+                                posts = if (shared) listOf(jsonObject("id" to "memory", "session_id" to session.id)) else emptyList(),
+                                private_reflections_available = true, bad_habits = emptyList(),
+                                private_reflections = if (checked) listOf(jsonObject("id" to "reflection", "session_id" to session.id)) else emptyList(),
+                                bad_habit_check_ins = if (checked) listOf(jsonObject("session_id" to session.id, "habit_id" to "habit", "outcome" to "caught_myself")) else emptyList(),
+                            )
+                            NavHost(nav, startDestination = Home) {
+                                composable<Home> {
+                                    Box(Modifier.fillMaxWidth()) {
+                                        Box(if (fixture == "completed-actions-narrow") Modifier.width(320.dp) else Modifier.fillMaxWidth()) {
+                                            TrainingScreen(model, snapshot, "me", nav)
+                                        }
+                                    }
+                                }
+                                composable<Complete> {
+                                    ScreenContent("Memory composer") {
+                                        MMButton("Publish test memory", { shared = true; nav.popBackStack() })
+                                    }
+                                }
+                                composable<PrivateReflectionRoute> {
+                                    ScreenContent(if (checked) "Saved check-in" else "New check-in", { nav.popBackStack() }) {
+                                        MMButton("Save test check-in", { checked = true; nav.popBackStack() })
+                                    }
+                                }
+                                composable<PostDetail> { ScreenContent("Published memory opened", { nav.popBackStack() }) {} }
+                            }
+                        }
                         "completed-sharing" -> {
                             val model = viewModel<MatMonkeyViewModel> { MatMonkeyViewModel(application as MatMonkeyApplication) }
                             val nav = rememberNavController()
@@ -406,10 +475,12 @@ class ParityFixtureActivity : ComponentActivity() {
                                 TechniqueSheetFixture()
                             }
                             "empty-calendar" -> ProfileActivityCalendar(SocialSnapshot(), "me") {}
-                            "stamps" -> {
+                            "stamps", "stamps-onboarding" -> {
                                 var opened by remember { mutableStateOf(false) }
+                                var dismissed by remember { mutableStateOf(false) }
                                 if (opened) Text("Stats Activity opened")
-                                else StampIntroduction("happy.ink-900.clean", { opened = true }, {})
+                                else if (dismissed) Text("Stamp introduction dismissed")
+                                else StampIntroductionSheet("happy.ink-900.clean", { opened = true }, { dismissed = true }, onboarding = fixture == "stamps-onboarding")
                             }
                             "photo" -> PhotoContribution({ Text("Test photo author") }, { Text("Great rounds together") }, { Text("Test photograph") })
                             "video" -> VideoThumbnail(intent.getStringExtra("videoPath").orEmpty())

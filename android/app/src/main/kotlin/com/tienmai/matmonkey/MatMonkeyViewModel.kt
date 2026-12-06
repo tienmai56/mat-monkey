@@ -508,6 +508,15 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         TrainingWidgets.update(app)
     }
 
+    suspend fun trainingMemoryPostID(sessionID: String): String? {
+        val uid = owner.value ?: return null
+        val value = snapshot.value ?: return null
+        if (value.trainingMemoryAction(sessionID, uid) != TrainingMemoryAction.View) return null
+        val id = value.posts.firstOrNull { it.text("session_id") == sessionID }?.id
+            ?: repository.backend.trainingMemoryPostID(sessionID)
+        return id?.takeIf { owner.value == uid }
+    }
+
     /** Complete attendance before offering the private reflection or public share flow. */
     suspend fun completeTrainingSession(id: String): Boolean {
         val uid = owner.value ?: return false
@@ -655,7 +664,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     val isOnboardingIntroduction get() = onboardingIntroductions
     fun answerAnnouncement(kind: String) {
         owner.value?.let { uid -> announcements.edit().putBoolean(if (kind == "phone") "$uid:phone" else AnnouncementPolicy.preferenceKey(uid, kind), true).apply() }
-        announcement.value = if (onboardingIntroductions && kind == "widget") "stamps" else null
+        announcement.value = if (onboardingIntroductions) AnnouncementPolicy.nextOnboardingStep(kind) else null
         if (kind == "stamps") { onboardingIntroductions = false; requestContactPermission.value = true }
     }
     fun completedProfileSetup() { showOnboardingContacts.value = false; announcementShown = true; answerAnnouncement("monkey"); onboardingIntroductions = true; announcement.value = "widget" }

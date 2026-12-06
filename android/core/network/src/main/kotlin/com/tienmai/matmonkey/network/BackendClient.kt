@@ -156,6 +156,11 @@ class BackendClient(
     suspend fun gymMates(): List<JsonObject> = rpc("gym_mates", jsonObject()).jsonArray.map { it.jsonObject }
     suspend fun photoComments(media: String, before: JsonObject? = null): List<JsonObject> = rpc("session_photo_comment_page", jsonObject("target_media" to media, "before_id" to before?.id)).jsonArray.map { it.jsonObject }
     suspend fun postDetails(id: String) = rpc("post_details", jsonObject("post_id" to id)).jsonObject
+    suspend fun trainingMemoryPostID(sessionID: String): String? {
+        val id = UUID.fromString(sessionID).toString()
+        return wireJson.parseToJsonElement(request("rest/v1/posts?session_id=eq.$id&select=id&limit=1").decodeToString())
+            .jsonArray.firstOrNull()?.jsonObject?.id
+    }
     suspend fun comments(post: String, before: JsonObject) = rpc("comment_page", jsonObject("target_post" to post, "before_time" to before.text("created_at"), "before_id" to before.id)).jsonArray.map { it.jsonObject }
     suspend fun partners(person: String): List<JsonObject>? = rpc("partners_of", jsonObject("person" to person)).let { if (it == JsonNull) null else it.jsonArray.map { row -> row.jsonObject } }
     /** Names the one new topic in a month; null is a valid "nothing new" answer. */

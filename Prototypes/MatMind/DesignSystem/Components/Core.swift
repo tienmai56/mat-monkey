@@ -48,7 +48,7 @@ struct MMIcon: View {
 // MARK: - Button
 
 enum MMButtonVariant {
-    case primary, secondary, soft, ghost, inverse, danger
+    case primary, secondary, soft, ghost, inverse, danger, success
 
     fileprivate var spec: (bg: Color, fg: Color, border: Color?, edge: Color?) {
         switch self {
@@ -58,6 +58,7 @@ enum MMButtonVariant {
         case .ghost: (Color.clear, MMColor.textPrimary, nil, nil)
         case .inverse: (MMColor.ink900, MMColor.paper, nil, Color(mmHex: 0x000000))
         case .danger: (MMColor.dangerTint, MMColor.danger500, nil, nil)
+        case .success: (MMColor.mint100, MMColor.mint700, nil, nil)
         }
     }
 }

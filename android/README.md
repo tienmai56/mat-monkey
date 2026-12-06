@@ -1,8 +1,10 @@
 # Mat Monkey for Android
 
-Completed past training cards omit the Completed tag and show independent small design-system **Share a memory** and **Check in** buttons while publication or a bad-habit outcome is missing. Actions open the existing sharing or private habit flow directly. After 72 hours, cards with neither a memory nor your habit outcome leave Past while their underlying history and rhythm remain. Apply the history-preservation migration and install a new Android build. `TrainingMemoryTests` covers publication, independent habit check-ins, saved unpublished media, guest contributions, attendance, permissions and feed pagination.
+Completed past training cards omit the Completed tag and show independent small design-system **Post proof** / **View memory** and **Check in** / **Checked in** buttons in one row while publication or a bad-habit outcome is missing. Actions open the existing sharing or private habit flow directly. After 72 hours, cards with neither a memory nor your habit outcome leave Past while their underlying history and rhythm remain. Apply the history-preservation migration and install a new Android build. `TrainingMemoryTests` covers publication, independent habit check-ins, saved unpublished media, guest contributions, attendance, permissions and feed pagination.
 
 Native Kotlin / Jetpack Compose client alongside the existing iOS app. Android 10+ (API 29), target/compile API 36, JDK 21. Staging builds load the checked-in public Supabase URL, publishable key, Google Web client ID and privacy URL from `config/staging.properties.example`. Hosted provider settings and Android OAuth registration still need device verification. The repository contains no service-role keys, sample users or fake network actions.
+
+After sign-in, a neutral loading screen stays visible until the first account snapshot finishes loading. The reconnect screen appears only if that load fails, and the saved-training banner appears only when cached content exists. This client fix requires a new Android build. Verify on a slow connection with both an existing profile and a new account; a failed load should still offer Retry and Sign out.
 
 ## Run
 
@@ -17,6 +19,10 @@ adb install -r app/build/outputs/apk/staging/debug/app-staging-debug.apk
 Package: `com.tienmai.matmonkey.staging.debug`. Production: `com.tienmai.matmonkey`. Staging release: `com.tienmai.matmonkey.staging`. Confirm the permanent production ID before uploading to Play.
 
 The separate staging backend is `kwqqglnpoqresgqttkbr` in `us-east-1`. Its authenticated schema and Edge Functions are deployed. The website-only anonymous preview is omitted from staging. No production connection settings are bundled. Never put service-role keys or FCM service-account JSON into this project.
+
+Profile **Follow** uses the same username-bound connection command as Search and suggestions, so a teammate found through their username, contacts or home gym can be followed without an existing mutual training connection. Unfollow keeps its confirmation and removes the connection for both people. This fix requires a new Android build; no backend migration is needed.
+
+Modal sheets retain their state when saving temporarily blocks dismissal. This prevents the quick-log **Bad habits** sheet from replaying its opening animation when a check-in is saved. This fix requires a new Android build; no backend migration is needed.
 
 ## Configuration
 
@@ -69,3 +75,5 @@ For the isolated emulator acceptance suite, select its class explicitly. The leg
 ```
 
 The December 5 Find me by number correction matches the production iOS Account confirmation flow. See [phone settings verification](../docs/android-phone-settings-verification.md) for the APK hash, five passing device checks, screenshots, new debug-certificate fingerprints and installation/OAuth requirements.
+
+The focused `ParityRuntimeTests#testSheetDoesNotReopenWhenSavingChangesDismissalGuard` regression checks that the rendered sheet stays in place across both saving transitions, blocks Back while saving, and allows dismissal afterward.

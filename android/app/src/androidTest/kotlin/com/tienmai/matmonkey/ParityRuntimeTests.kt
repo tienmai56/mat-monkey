@@ -65,6 +65,37 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         try { File(directory, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         finally { image.recycle() }
     }
+    fun testSheetDoesNotReopenWhenSavingChangesDismissalGuard() {
+        launch("sheet-saving-transition")
+        waitForVisible("Bad habits saving regression")
+        Thread.sleep(600) // Let the initial opening animation finish.
+        val fixture = activity as ParityFixtureActivity
+        assertFalse(fixture.sheetTop.isNaN())
+        instrumentation.runOnMainSync {
+            fixture.sheetBaseline = fixture.sheetTop
+            fixture.sheetMaxDrift = 0f
+            fixture.sheetDismissAllowed = false
+        }
+        waitFor("Saving…")
+        Thread.sleep(600)
+        assertTrue("Sheet moved or reopened when saving started: ${fixture.sheetMaxDrift}px", fixture.sheetMaxDrift < 2f)
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        instrumentation.waitForIdleSync()
+        Thread.sleep(400)
+        assertFalse("Saving must still block dismissal", fixture.sheetDismissed)
+        instrumentation.runOnMainSync {
+            fixture.sheetMaxDrift = 0f
+            fixture.sheetDismissAllowed = true
+        }
+        waitFor("Ready")
+        Thread.sleep(600)
+        assertTrue("Sheet moved or reopened when saving finished: ${fixture.sheetMaxDrift}px", fixture.sheetMaxDrift < 2f)
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        instrumentation.waitForIdleSync()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!fixture.sheetDismissed && System.currentTimeMillis() < deadline) Thread.sleep(50)
+        assertTrue("Dismissal must use the latest enabled value", fixture.sheetDismissed)
+    }
     fun testRetiredExtrasAnnouncementLeavesMonkeyEditorAvailable() {
         launch("retired-extras")
         waitForVisible("Retired announcement loaded")
@@ -486,10 +517,55 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("Share a memory")
         assertNull(find("How was Evening rounds?"))
     }
+    fun testCompletedCardKeepsCheckedInAndViewMemoryActionsTappable() {
+        launch("completed-actions")
+        tap("Past")
+        waitFor("Post training proof from Evening rounds")
+        assertTrainingActionsOnOneRow(shared = false, checked = false)
+        tap("Check in on bad habits for Evening rounds")
+        waitFor("New check-in")
+        tap("Save test check-in")
+        waitFor("Post training proof from Evening rounds")
+        assertTrainingActionsOnOneRow(shared = false, checked = true)
+        tap("Checked in for Evening rounds. Review or edit check-in")
+        waitFor("Saved check-in")
+        tap("Save test check-in")
+        tap("Post training proof from Evening rounds")
+        tap("Publish test memory")
+        waitFor("Checked in for Evening rounds. Review or edit check-in")
+        waitFor("View memory from Evening rounds")
+        assertTrainingActionsOnOneRow(shared = true, checked = true)
+        screenshot("completed-training-persistent-actions")
+        tap("View memory from Evening rounds")
+        waitFor("Published memory opened")
+    }
+    private fun assertTrainingActionsOnOneRow(shared: Boolean, checked: Boolean) {
+        val proof = android.graphics.Rect().also {
+            waitForVisible(if (shared) "View memory from Evening rounds" else "Post training proof from Evening rounds").getBoundsInScreen(it)
+        }
+        val checkIn = android.graphics.Rect().also {
+            waitForVisible(if (checked) "Checked in for Evening rounds. Review or edit check-in" else "Check in on bad habits for Evening rounds").getBoundsInScreen(it)
+        }
+        assertTrue("Both actions need nonempty bounds", proof.width() > 0 && checkIn.width() > 0)
+        assertTrue("Actions must share a row", kotlin.math.abs(proof.centerY() - checkIn.centerY()) <= 2)
+        assertTrue("Actions must not overlap", proof.right <= checkIn.left)
+    }
+    fun testCompletedCardActionsStayOnOneRowAt320dpWithLargerText() {
+        launch("completed-actions-narrow", 1.5f)
+        tap("Past")
+        assertTrainingActionsOnOneRow(shared = false, checked = false)
+        tap("Post training proof from Evening rounds")
+        tap("Publish test memory")
+        assertTrainingActionsOnOneRow(shared = true, checked = false)
+        tap("Check in on bad habits for Evening rounds")
+        tap("Save test check-in")
+        assertTrainingActionsOnOneRow(shared = true, checked = true)
+        screenshot("completed-training-actions-one-row-320dp")
+    }
     fun testPastCardOpensUpdatedMemoryComposerDirectly() {
         launch("completed-sharing")
         tap("Past")
-        tap("Share a memory from Evening rounds")
+        tap("Post training proof from Evening rounds")
         waitFor("How was Evening rounds?")
         waitFor("Add a photo or video")
         waitFor("Take photo")
@@ -806,24 +882,53 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("No photos yet from sessions with you or your training partners.")
     }
     fun testStampIntroductionOpensCalendarAtLargeText() {
-        launch("stamps", 1.3f)
-        waitFor("Your monkey. Every mat memory.")
+        launch("stamps", 1.5f)
+        waitForVisible("Track your training with a quick stamp everyday")
+        assertNull(find("Your monkey. Every mat memory."))
+        assertNull(find("Your training memories now wear your monkey. Browse each month in Stats → Activity, and tap a stamp to revisit that day's sessions."))
+        waitForVisible("See my stamps")
+        waitForVisible("Maybe later")
         screenshot("stamp-introduction")
-        repeat(5) {
-            if (find("See my stamps") == null) {
-                val root = instrumentation.uiAutomation.rootInActiveWindow
-                fun scroll(node: AccessibilityNodeInfo?): Boolean {
-                    if (node == null) return false
-                    if (node.isScrollable && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
-                    return (0 until node.childCount).any { scroll(node.getChild(it)) }
-                }
-                scroll(root); Thread.sleep(200)
-            }
+        fun scroll(node: AccessibilityNodeInfo?): Boolean {
+            if (node == null) return false
+            if (node.isScrollable && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
+            return (0 until node.childCount).any { scroll(node.getChild(it)) }
         }
+        scroll(instrumentation.uiAutomation.rootInActiveWindow)
+        instrumentation.waitForIdleSync()
+        waitForVisible("See my stamps")
+        waitForVisible("Maybe later")
         screenshot("stamp-introduction-actions")
         tap("See my stamps")
         waitFor("Stats Activity opened")
     }
+    fun testStampOnboardingCanBeDismissedAtLargeText() {
+        launch("stamps-onboarding", 1.5f)
+        waitForVisible("Your training story")
+        waitForVisible("Track your training with a quick stamp everyday")
+        waitForVisible("See my stamps")
+        waitForVisible("Maybe later")
+        tap("Maybe later")
+        waitFor("Stamp introduction dismissed")
+    }
+    fun testOnboardingHabitExampleCanBeCorrectedOrLeftUntracked() {
+        launch("habit-onboarding")
+        tap("Try a check-in")
+        tap("Planned session")
+        waitFor("Gi fundamentals")
+        tap("Corrected it")
+        tap("See my example")
+        waitFor("5 of 6 sessions tracked")
+        tap("Previous step")
+        tap("Quick log")
+        waitFor("This week")
+        tap("Corrected it")
+        tap("See my example")
+        waitFor("4 of 6 sessions tracked")
+        tap("Continue to stamps")
+        waitFor("Stamp introduction")
+    }
+
     fun testWidgetIntroductionProgressesToVisualAndroidStepsAtLargeText() {
         launch("widget-prompt", 1.3f)
         waitFor("The Your rhythm widget, with a Log training button")

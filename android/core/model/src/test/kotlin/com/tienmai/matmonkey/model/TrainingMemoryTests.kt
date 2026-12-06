@@ -23,16 +23,16 @@ class TrainingMemoryTests {
     @Test fun publicationSurvivesPhotoNoteOnlyAndPaginatedFeed() {
         val s = snapshot()
         for (caption in listOf("", "Great rounds")) {
-            assertNull(s.copy(posts = listOf(jsonObject("session_id" to "training", "caption" to caption))).action())
+            assertEquals(TrainingMemoryAction.View, s.copy(posts = listOf(jsonObject("session_id" to "training", "caption" to caption))).action())
         }
-        assertNull(s.copy(shared_session_ids = listOf("training"), posts = emptyList()).action())
+        assertEquals(TrainingMemoryAction.View, s.copy(shared_session_ids = listOf("training"), posts = emptyList()).action())
     }
-    @Test fun guestSharingPromptEndsWhenSessionIsPublishedOrTheirPhotoIsSaved() {
+    @Test fun guestCanViewPublishedMemoryAndReopenUnpublishedContribution() {
         val s = snapshot(host = "host")
         assertEquals(TrainingMemoryAction.ParticipantPhoto, s.action())
-        assertNull(s.copy(shared_session_ids = listOf("training")).action())
+        assertEquals(TrainingMemoryAction.View, s.copy(shared_session_ids = listOf("training")).action())
         val photo = jsonObject("session_id" to "training", "owner" to "me", "session_photo" to true, "state" to "ready")
-        assertNull(s.copy(media = listOf(photo)).action())
+        assertEquals(TrainingMemoryAction.ParticipantPhoto, s.copy(media = listOf(photo)).action())
         assertEquals(TrainingMemoryAction.ParticipantPhoto, s.copy(media = listOf(JsonObject(photo + ("owner" to JsonPrimitive("other"))))).action())
     }
     @Test fun guestsNeedAttendanceAcceptanceAndBackendSupport() {
@@ -55,13 +55,16 @@ class TrainingMemoryTests {
         val s = snapshot().withHabitTracking()
         assertTrue(s.canCheckInTraining("training", "me", now))
         val shared = s.copy(shared_session_ids = listOf("training"))
-        assertNull(shared.action())
+        assertEquals(TrainingMemoryAction.View, shared.action())
         assertTrue(shared.canCheckInTraining("training", "me", now))
         val checked = s.copy(
             private_reflections = listOf(jsonObject("id" to "reflection", "session_id" to "training")),
             bad_habit_check_ins = listOf(jsonObject("id" to "check", "session_id" to "training", "habit_id" to "habit", "outcome" to "caught_myself")),
         )
-        assertFalse(checked.canCheckInTraining("training", "me", now))
+        assertTrue(checked.canCheckInTraining("training", "me", now))
+        assertTrue(checked.reflection("training")!!.checkIns.isNotEmpty())
+        assertTrue(checked.copy(shared_session_ids = listOf("training")).canCheckInTraining("training", "me", now))
+        assertEquals(TrainingMemoryAction.View, checked.copy(shared_session_ids = listOf("training")).action())
         assertEquals(TrainingMemoryAction.Publish, checked.action())
     }
     @Test fun noteOnlyAndLegacyUntrackedEntriesStillNeedHabitCheckIn() {

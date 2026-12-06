@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.contentDescription
@@ -84,6 +85,7 @@ enum class MMButtonSize { Small, Medium }
     foreground: Color? = null,
     iconLeft: String? = null,
     size: MMButtonSize = MMButtonSize.Medium,
+    container: Color? = null,
 ) {
     val content = foreground ?: if (primary) MMColor.textOnAccent else MMColor.ink900
     val small = size == MMButtonSize.Small
@@ -98,7 +100,7 @@ enum class MMButtonSize { Small, Medium }
         shape = RoundedCornerShape(MMRadius.radiusPill),
         contentPadding = padding,
         colors = ButtonDefaults.buttonColors(
-            containerColor = MMColor.accent,
+            containerColor = container ?: MMColor.accent,
             contentColor = content,
             disabledContentColor = content.copy(alpha = .48f),
         ),
@@ -107,7 +109,8 @@ enum class MMButtonSize { Small, Medium }
             MMIcon(iconLeft, null, Modifier.size(iconSize), content)
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = if (small) smallTextStyle else LocalTextStyle.current)
+        Text(text, style = if (small) smallTextStyle else LocalTextStyle.current,
+            maxLines = if (small) 1 else Int.MAX_VALUE, overflow = if (small) TextOverflow.Ellipsis else TextOverflow.Clip)
     }
     else OutlinedButton(
         onClick,
@@ -117,6 +120,7 @@ enum class MMButtonSize { Small, Medium }
         contentPadding = padding,
         border = BorderStroke(1.5.dp, content.copy(alpha = if (enabled) .72f else .32f)),
         colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = container ?: Color.Transparent,
             contentColor = content,
             disabledContentColor = content.copy(alpha = .42f),
         ),
@@ -125,7 +129,8 @@ enum class MMButtonSize { Small, Medium }
             MMIcon(iconLeft, null, Modifier.size(iconSize), content)
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = if (small) smallTextStyle else LocalTextStyle.current)
+        Text(text, style = if (small) smallTextStyle else LocalTextStyle.current,
+            maxLines = if (small) 1 else Int.MAX_VALUE, overflow = if (small) TextOverflow.Ellipsis else TextOverflow.Clip)
     }
 }
 
@@ -217,14 +222,21 @@ fun MMSheet(
     containerColor: Color = MMColor.white,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val currentDismissEnabled by rememberUpdatedState(dismissEnabled)
+    // Material 3 keys SheetState on this callback. Keep it stable across saves
+    // so changing the dismissal guard does not recreate and reopen the sheet.
+    val confirmValueChange: (SheetValue) -> Boolean = remember {
+        { currentDismissEnabled || it != SheetValue.Hidden }
+    }
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = skipPartiallyExpanded,
-        confirmValueChange = { dismissEnabled || it != SheetValue.Hidden },
+        confirmValueChange = confirmValueChange,
     )
     ModalBottomSheet(
         onDismissRequest = { if (dismissEnabled) onDismissRequest() },
         modifier = modifier,
         sheetState = sheetState,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = dismissEnabled),
         shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl),
         containerColor = containerColor,
         contentColor = MMColor.textPrimary,

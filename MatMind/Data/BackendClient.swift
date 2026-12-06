@@ -422,6 +422,12 @@ actor BackendClient {
     func postDetails(_ id: String) async throws -> [String:[SocialRow]] {
         try JSONDecoder().decode([String:[SocialRow]].self,from:await request(path:"rest/v1/rpc/post_details",body:["post_id":id]))
     }
+    func trainingMemoryPostID(_ sessionID: String) async throws -> String? {
+        guard let id = UUID(uuidString: sessionID) else { return nil }
+        let rows = try JSONDecoder().decode([SocialRow].self, from: await request(
+            path: "rest/v1/posts?session_id=eq.\(id.uuidString.lowercased())&select=id&limit=1", body: nil))
+        return rows.first?.id
+    }
     func photoComments(media: String, beforeTime: String, beforeID: String) async throws -> [SocialRow] {
         try JSONDecoder().decode([SocialRow].self, from: await request(path: "rest/v1/rpc/session_photo_comment_page",
             body: ["target_media": media, "before_time": beforeTime, "before_id": beforeID]))

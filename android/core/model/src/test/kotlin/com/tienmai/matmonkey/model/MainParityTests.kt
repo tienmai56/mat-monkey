@@ -23,6 +23,11 @@ class MainParityTests {
             }
         }
     }
+    @Test fun newMembersMeetHabitsAfterWidgetsAndStillFinishWithStamps() {
+        assertEquals("habits", AnnouncementPolicy.nextOnboardingStep("widget"))
+        assertEquals("stamps", AnnouncementPolicy.nextOnboardingStep("habits"))
+        assertNull(AnnouncementPolicy.nextOnboardingStep("stamps"))
+    }
     @Test fun launchPlaceholderCannotReadOrConsumeAnnouncements() {
         assertNull(AnnouncementPolicy.next("me", null, me, emptySet(), true, false, false))
         assertNull(AnnouncementPolicy.next("me", "other", me, emptySet(), true, false, false))
