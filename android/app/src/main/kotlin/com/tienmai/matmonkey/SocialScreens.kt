@@ -260,7 +260,7 @@ private fun JsonObject.commentIdentity() = text("client_id").ifBlank { id }
             onPartners = { nav.navigate(PartnerList(id)) },
             onFollow = {
                 if (following) confirmUnfollow = true
-                else model.run { model.command("set_follow", jsonObject("user_id" to id, "follow" to true)) }
+                else model.run { model.command("follow_username", jsonObject("username" to person.text("username"), "user_id" to id)) }
             },
             onInvite = { nav.navigate(Create(friendID = id)) },
         )

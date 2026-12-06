@@ -18,6 +18,8 @@ Package: `com.tienmai.matmonkey.staging.debug`. Production: `com.tienmai.matmonk
 
 The separate staging backend is `kwqqglnpoqresgqttkbr` in `us-east-1`. Its authenticated schema and Edge Functions are deployed. The website-only anonymous preview is omitted from staging. No production connection settings are bundled. Never put service-role keys or FCM service-account JSON into this project.
 
+Profile **Follow** uses the same username-bound connection command as Search and suggestions, so a teammate found through their username, contacts or home gym can be followed without an existing mutual training connection. Unfollow keeps its confirmation and removes the connection for both people. This fix requires a new Android build; no backend migration is needed.
+
 ## Configuration
 
 `config/staging.properties.example` supplies safe public defaults so `stagingDebug` works from a clean checkout. To override a staging value locally, copy that file to the ignored `config/staging.properties` and edit the copy. `config/prod.properties` remains ignored and has no bundled defaults. Register Android OAuth clients for each package/signing-certificate SHA-1 and configure Supabase Google Auth with the same web client ID. Enable **Places API (New)** in Google Cloud and set `GOOGLE_PLACES_API_KEY` to an Android-restricted key for the matching package and signing-certificate SHA-1. Gym autocomplete uses Google Places when configured and falls back to Android's system geocoder when it is not. Credential Manager receives a hashed nonce; Supabase receives the original nonce. Cancellation returns to Welcome.
