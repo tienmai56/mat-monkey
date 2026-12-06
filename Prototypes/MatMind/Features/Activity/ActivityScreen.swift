@@ -2106,8 +2106,7 @@ struct TrainingWeekCard: View {
         let today = TrainingCalendar.calendar.isDateInToday(date)
         let future = TrainingCalendar.calendar.startOfDay(for: date) > TrainingCalendar.calendar.startOfDay(for: Date())
         let planned = !mm.openPlans(date).isEmpty
-        let tracked = !mm.dayLogs(date).isEmpty
-        let trained = mm.entryCount(date) > 0
+        let tracked = mm.isQuickLogDayTracked(date)
         let weekday = Text(date.formatted(.dateTime.weekday(.narrow)))
             .mmFont(.body, 11, .semibold, lineHeight: 1)
             .foregroundStyle(today ? MMColor.coral300 : future ? MMColor.ink400 : MMColor.ink300)
@@ -2115,7 +2114,7 @@ struct TrainingWeekCard: View {
             Button { toggleDay(date) } label: {
                 VStack(spacing: 7) {
                     weekday
-                    activityDayMarker(date, logged: trained, today: today, future: future, planned: planned)
+                    activityDayMarker(date, logged: tracked, today: today, future: future, planned: planned)
                 }
                 .frame(maxWidth: .infinity, minHeight: 66)
                 .contentShape(Rectangle())
@@ -2127,14 +2126,14 @@ struct TrainingWeekCard: View {
             VStack(spacing: 7) {
                 weekday.hidden().accessibilityHidden(true).allowsHitTesting(false)
                 Color.clear.frame(width: 40, height: 40).allowsHitTesting(false)
-                    .overlay(alignment: trained ? .bottomTrailing : .topTrailing) {
+                    .overlay(alignment: tracked ? .bottomTrailing : .topTrailing) {
                         if planned {
                             // A reminder only: taps fall through to the day, which toggles like any other.
                             MMIcon("calendar", size: 11, color: MMColor.paper)
                                 .frame(width: 18, height: 18)
                                 .background(MMColor.ink700, in: Circle())
                                 .background { Circle().fill(MMColor.ink900).padding(-2) }
-                                .offset(x: 6, y: trained ? 6 : -6)
+                                .offset(x: 6, y: tracked ? 6 : -6)
                                 .allowsHitTesting(false)
                                 .accessibilityHidden(true)
                         }
@@ -2148,7 +2147,7 @@ struct TrainingWeekCard: View {
 
     private func toggleDay(_ date: Date) {
         guard !mm.isUntrackingQuickLogDay(date) else { return }
-        if !mm.dayLogs(date).isEmpty {
+        if mm.isQuickLogDayTracked(date) {
             guard mm.untrackQuickLogDayNow(date) != nil else { return }
             loggedTaps += 1
         } else {
