@@ -113,12 +113,19 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Optional on legacy/offline backends. */ }
     }
+    private var contactDiscoveryRevision = 0L
+    fun publishContactDiscovery(status: JsonObject) {
+        contactDiscoveryRevision++
+        contactDiscovery.value = status
+        contactDiscoveryLoaded.value = true
+    }
     suspend fun loadContactDiscovery(force: Boolean = false) {
         val uid = owner.value ?: return
         if (contactDiscoveryLoaded.value && !force) return
+        val revision = contactDiscoveryRevision
         try {
             val value = repository.backend.rpc("contact_discovery", jsonObject(), uid).jsonObject
-            if (owner.value == uid) { contactDiscovery.value = value; contactDiscoveryLoaded.value = true }
+            if (owner.value == uid && revision == contactDiscoveryRevision) { contactDiscovery.value = value; contactDiscoveryLoaded.value = true }
         } catch (e: CancellationException) { throw e } catch (_: Exception) {
             if (owner.value == uid) contactDiscoveryLoaded.value = true
         }

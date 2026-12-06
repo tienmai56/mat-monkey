@@ -13,6 +13,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.tienmai.matmonkey.design.*
 import com.tienmai.matmonkey.model.CalendarWindow
 import java.time.LocalDate
@@ -37,13 +38,13 @@ import kotlinx.coroutines.delay
     val visible = days.toSet()
     val elsewhere = selected.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.filterNot(visible::contains)
         .groupingBy { it.month }.eachCount().entries.sortedBy { it.key.value }
-    MMCard {
+    MMCard(contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp), spacing = 0.dp) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            Text(title, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleMedium)
             IconButton({ window = window.page(-1) }, enabled = window.page(-1) != window) { MMIcon("chevron-left", "Earlier dates") }
             IconButton({ window = window.page(1) }, enabled = window.page(1) != window) { MMIcon("chevron-right", "Later dates") }
         }
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp)) {
             listOf("M", "T", "W", "T", "F", "S", "S").forEach {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Text(it, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = MMColor.textSecondary) }
             }
@@ -52,7 +53,7 @@ import kotlinx.coroutines.delay
             Row(Modifier.fillMaxWidth()) { week.forEach { day ->
                 val chosen = day.toString() in selected
                 val pickable = enabled && window.contains(day)
-                Box(Modifier.weight(1f).height(48.dp), contentAlignment = Alignment.BottomCenter) {
+                Box(Modifier.weight(1f).height(46.dp), contentAlignment = Alignment.Center) {
                     if (!window.expanded && day.dayOfMonth == 1) Text(day.month.name.take(3), Modifier.align(Alignment.TopCenter), style = MaterialTheme.typography.labelSmall, color = MMColor.coral700)
                     Box(Modifier.size(40.dp).clip(CircleShape)
                         .background(if (chosen) MMColor.ink900 else MMColor.white)
@@ -62,7 +63,7 @@ import kotlinx.coroutines.delay
                         val key = day.toString()
                         onSelect(if (single || editingDate != null || past) setOf(key) else if (chosen) selected - key else selected + key)
                         }, contentAlignment = Alignment.Center) {
-                        Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.titleSmall,
+                        Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp), fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (chosen) MMColor.paper else if (pickable) MMColor.textPrimary else MMColor.textDisabled)
                     }
                 }

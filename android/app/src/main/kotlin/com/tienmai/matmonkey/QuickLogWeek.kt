@@ -11,6 +11,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -43,14 +44,16 @@ import java.time.format.DateTimeFormatter
         snapshot.quick_logs.orEmpty().groupBy { it.text("logged_on") }
     }
     MMCard(color = MMColor.ink900) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(when (week) { 0 -> "This week"; -1 -> "Last week"; else -> "Earlier week" }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MMColor.paper)
-            if (undo != null) TextButton({ onRemove(undo!!); followUp = null }) { Text("Undo", color = MMColor.paper) }
-            else if (week < 0) TextButton({ week = 0; followUp = null }) { Text("Today", color = MMColor.paper) }
-            IconButton({ page(-1) }, enabled = week > -52) { MMIcon("chevron-left", "Previous week", tint = MMColor.paper) }
-            IconButton({ page(1) }, enabled = week < 0) { MMIcon("chevron-right", "Next week", tint = if (week < 0) MMColor.paper else MMColor.ink400) }
+        Column(verticalArrangement = Arrangement.spacedBy(MMSpacing.space2)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(when (week) { 0 -> "This week"; -1 -> "Last week"; else -> "Earlier week" }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MMColor.paper)
+                if (undo != null) TextButton({ onRemove(undo!!); followUp = null }, modifier = Modifier.compactWeekHeaderAction()) { Text("Undo", color = MMColor.paper) }
+                else if (week < 0) TextButton({ week = 0; followUp = null }, modifier = Modifier.compactWeekHeaderAction()) { Text("Today", color = MMColor.paper) }
+                IconButton({ page(-1) }, modifier = Modifier.compactWeekHeaderAction(), enabled = week > -52) { MMIcon("chevron-left", "Previous week", tint = MMColor.paper) }
+                IconButton({ page(1) }, modifier = Modifier.compactWeekHeaderAction(), enabled = week < 0) { MMIcon("chevron-right", "Next week", tint = if (week < 0) MMColor.paper else MMColor.ink400) }
+            }
+            Text(if (week == 0) "Tap to track a day. Tap again to untrack." else "${monday.format(DateTimeFormatter.ofPattern("MMM d"))} – ${days.last().format(DateTimeFormatter.ofPattern("MMM d, yyyy"))} · Tap to track. Tap again to untrack.", style = MaterialTheme.typography.bodySmall, color = MMColor.ink200)
         }
-        Text(if (week == 0) "Tap to track a day. Tap again to untrack." else "${monday.format(DateTimeFormatter.ofPattern("MMM d"))} – ${days.last().format(DateTimeFormatter.ofPattern("MMM d, yyyy"))} · Tap to track. Tap again to untrack.", style = MaterialTheme.typography.bodySmall, color = MMColor.ink200)
         Row(Modifier.fillMaxWidth().pointerInput(week) {
             var drag = 0f
             detectHorizontalDragGestures(onDragStart = { drag = 0f }, onDragEnd = { if (kotlin.math.abs(drag) > 50.dp.toPx()) page(if (drag > 0) -1 else 1) }) { _, amount -> drag += amount }
@@ -111,5 +114,15 @@ import java.time.format.DateTimeFormatter
                 }
             }
         }
+    }
+}
+
+// Like iOS TrainingWeekCard, let the full button touch areas bleed into the
+// surrounding space instead of making the title-to-instruction gap taller.
+private fun Modifier.compactWeekHeaderAction(): Modifier = layout { measurable, constraints ->
+    val button = measurable.measure(constraints)
+    val bleed = 10.dp.roundToPx()
+    layout(button.width, (button.height - bleed * 2).coerceAtLeast(0)) {
+        button.placeRelative(0, -bleed)
     }
 }

@@ -24,6 +24,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import com.tienmai.matmonkey.design.*
 import com.tienmai.matmonkey.model.*
@@ -42,14 +44,14 @@ import java.time.format.DateTimeFormatter
 ) {
     var choosing by rememberSaveable { mutableStateOf(false) }
     var chosen by rememberSaveable { mutableStateOf(time) }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         (presets + time).distinct().forEach { value ->
-            MMChoiceChip(time == value, { select(value) }, LocalTime.parse(value).format(DateTimeFormatter.ofPattern("h:mm a")), enabled = enabled && PlanTime.allowed(value, latest))
+            MMChoiceChip(time == value, { select(value) }, LocalTime.parse(value).format(DateTimeFormatter.ofPattern("h:mm a")), enabled = enabled && PlanTime.allowed(value, latest), compact = true)
         }
         MMChoiceChip(false, {
             chosen = latest?.let { minOf(LocalTime.parse(time), it).toString() } ?: time
             choosing = true
-        }, "Other", enabled = enabled)
+        }, "Other", enabled = enabled, compact = true, icon = "clock")
     }
     if (choosing) MMSheet(onDismissRequest = { choosing = false }, skipPartiallyExpanded = true) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 34.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -74,7 +76,7 @@ import java.time.format.DateTimeFormatter
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun SessionInvitePicker(snapshot: SocialSnapshot, owner: String, people: List<String>, invited: Set<String>, enabled: Boolean, select: (Set<String>) -> Unit) {
+@Composable fun SessionInvitePicker(snapshot: SocialSnapshot, owner: String, people: List<String>, invited: Set<String>, enabled: Boolean, avatarPhoto: @Composable (String) -> Unit, select: (Set<String>) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     var focusSearch by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -83,39 +85,45 @@ import java.time.format.DateTimeFormatter
         return
     }
     val streaks = remember(snapshot.friendships, snapshot.credits, people, owner) { people.associateWith { inviteStreak(snapshot, owner, it) } }
-    val ranked = remember(people, invited, streaks, snapshot.sessions, snapshot.participants) {
+    val ranked = remember(people, streaks, snapshot.sessions, snapshot.participants) {
         people.distinct().sortedWith(
-            compareByDescending<String> { it in invited }
-                .thenByDescending { streaks[it] ?: 0 }
+            compareByDescending<String> { streaks[it] ?: 0 }
                 .thenByDescending { lastTrainingWith(snapshot, owner, it) }
                 .thenBy { snapshot.name(it).lowercase() },
         )
     }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(MMSpacing.space4)) {
-        if (people.size > 8) InviteUtilityTile("search", "Search") { focusSearch = true; expanded = true }
-        ranked.take(8).forEach { id ->
+    val first = ranked.take(8)
+    val shown = invited.filter { it !in first } + first
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(MMSpacing.space4)) {
+        if (people.size > 8) InviteUtilityTile("search", "Search", enabled) { focusSearch = true; expanded = true }
+        shown.forEach { id ->
             val picked = id in invited
             Column(
                 Modifier.width(64.dp).clip(RoundedCornerShape(MMRadius.radiusMd)).clickable(enabled = enabled) { select(if (picked) invited - id else invited + id) },
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(MMSpacing.space2),
+                verticalArrangement = Arrangement.spacedBy(MMSpacing.space3),
             ) {
                 Box {
-                    MMAvatar(snapshot.name(id), Modifier.size(52.dp).then(if (picked) Modifier.border(2.dp, MMColor.accent, CircleShape) else Modifier))
-                    if (picked) Box(Modifier.align(Alignment.BottomEnd).size(20.dp).background(MMColor.accent, CircleShape), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(52.dp).clip(CircleShape)) {
+                        MMAvatar(snapshot.name(id), Modifier.fillMaxSize())
+                        snapshot.person(id)?.text("avatar_key")?.takeIf(String::isNotBlank)?.let { avatarPhoto(it) }
+                        if (picked) Box(Modifier.matchParentSize().border(2.dp, MMColor.accent, CircleShape))
+                    }
+                    if (picked) Box(Modifier.align(Alignment.BottomEnd).size(24.dp).background(MMColor.accent, CircleShape), contentAlignment = Alignment.Center) {
                         MMIcon("check", "${snapshot.name(id)} selected", Modifier.size(13.dp), MMColor.white)
                     } else if ((streaks[id] ?: 0) > 0) Row(
-                        Modifier.align(Alignment.BottomEnd).background(MMColor.flame100, CircleShape).padding(horizontal = 4.dp, vertical = 2.dp),
+                        Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).height(22.dp).background(MMColor.flame100, CircleShape).padding(horizontal = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         MMIcon("flame", null, Modifier.size(11.dp), MMColor.flame500)
-                        Text(streaks.getValue(id).toString(), style = MaterialTheme.typography.labelSmall, color = MMColor.flame500)
+                        Text(streaks.getValue(id).toString(), style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp), fontWeight = FontWeight.Bold, color = MMColor.coral700)
                     }
                 }
                 Text(snapshot.name(id).substringBefore(' '), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
         }
-        if (people.size > 8) InviteUtilityTile("plus", "+${people.size - 8}\nSee all") { focusSearch = false; expanded = true }
+        if (people.size > 8) InviteUtilityTile("users", "See all", enabled, count = ranked.size - shown.size) { focusSearch = false; expanded = true }
     }
     if (expanded) MMSheet(onDismissRequest = { expanded = false; query = "" }) {
         val requester = remember { FocusRequester() }
@@ -165,12 +173,14 @@ import java.time.format.DateTimeFormatter
     }
 }
 
-@Composable private fun InviteUtilityTile(icon: String, label: String, action: () -> Unit) {
-    Surface(onClick = action, modifier = Modifier.width(64.dp).height(82.dp), shape = RoundedCornerShape(MMRadius.radiusMd), color = MMColor.paper2) {
-        Column(Modifier.padding(MMSpacing.space3), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            MMIcon(icon, null, Modifier.size(22.dp), MMColor.textSecondary)
-            Text(label, style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary, maxLines = 2)
+@Composable private fun InviteUtilityTile(icon: String, label: String, enabled: Boolean, count: Int = 0, action: () -> Unit) {
+    Column(Modifier.width(64.dp).clickable(enabled = enabled, onClick = action), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(52.dp).background(MMColor.surfaceSunken, CircleShape), contentAlignment = Alignment.Center) {
+            if (count > 0) Text("+$count", style = MaterialTheme.typography.titleSmall, color = MMColor.textSecondary)
+            else MMIcon(icon, null, Modifier.size(20.dp), MMColor.textSecondary)
         }
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
     }
 }
 
@@ -207,9 +217,9 @@ private fun lastTrainingWith(snapshot: SocialSnapshot, owner: String, id: String
             horizontalArrangement = Arrangement.spacedBy(MMSpacing.space5),
         ) {
             MMIcon("repeat-2", null, Modifier.size(22.dp))
-            Text("Repeat", style = MaterialTheme.typography.titleSmall)
+            Text("Repeat", style = MaterialTheme.typography.titleSmall.copy(fontSize = 17.sp))
             Spacer(Modifier.weight(1f))
-            Text(when (weeks) { 1 -> "Every week"; 2 -> "Every 2 weeks"; else -> "Doesn't repeat" }, color = MMColor.textSecondary)
+            Text(when (weeks) { 1 -> "Every week"; 2 -> "Every 2 weeks"; else -> "Doesn't repeat" }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             MMIcon("chevron-right", null, Modifier.size(18.dp), MMColor.textSecondary)
         }
         if (weeks > 0) {
