@@ -2,6 +2,12 @@
 
 Database migration `20261105212524_quick_training_log.sql` is deployed to Mat Mind. The source and regression suite match the validated deployment.
 
+## Quick-log queue deployment (December 6, 2026)
+
+Source migration `20261206180000_set_quick_log_day.sql` is deployed as `20261206205309_set_quick_log_day` on Mat Monkey Staging (`kwqqglnpoqresgqttkbr`) and `20261206205330_set_quick_log_day` on production Mat Mind (`cmiqavyrazypmulrfezj`). Both full snapshots and incremental mobile sync advertise `quick_log_day_available`.
+
+Rollback-only hosted smoke tests passed track/untrack/retrack, receipt replay, legacy duplicate removal, targeted Undo and account isolation on both projects. Security, performance and health advisor findings match their pre-deployment baselines. Device latency measurement and full Xcode verification remain pending.
+
 ## Current day-toggle acceptance (December 5, 2026)
 
 These checks replace the older repeated-add/count-badge behavior described below for Activity on iOS and Android.
