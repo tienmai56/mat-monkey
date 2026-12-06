@@ -70,9 +70,9 @@ import java.time.format.DateTimeFormatter
                         contentDescription = "${day.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))}, ${logs.size} training logs"
                         if (logs.isNotEmpty() && !removing) customActions = listOf(CustomAccessibilityAction("Remove one quick log") { onRemove(logs.maxBy { it.text("logged_at") }.id); true })
                     }.clickable(enabled = day <= today && day >= today.minusYears(1)) { followUp = onLog(day) }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(40.dp).background(if (trained) MMColor.accent else MMColor.ink700, CircleShape), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(40.dp).background(if (trained) MMColor.sun100 else MMColor.ink700, CircleShape), contentAlignment = Alignment.Center) {
                             if (trained && !me?.text("monkey").isNullOrBlank()) MMMonkey(me!!.text("monkey"), 28.dp, me.text("monkey_extras"))
-                            else Text(day.dayOfMonth.toString(), color = if (day > today) MMColor.ink400 else MMColor.paper)
+                            else Text(day.dayOfMonth.toString(), color = if (trained) MMColor.ink900 else if (day > today) MMColor.ink400 else MMColor.paper)
                         }
                         if (logs.isNotEmpty()) Box(
                             Modifier.align(Alignment.TopEnd)

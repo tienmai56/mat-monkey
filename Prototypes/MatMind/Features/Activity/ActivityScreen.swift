@@ -2171,11 +2171,10 @@ struct TrainingWeekCard: View {
     private func activityDayMarker(_ date: Date, logged: Bool, today: Bool, future: Bool, planned: Bool) -> some View {
         let number = Text(date.formatted(.dateTime.day()))
         return ZStack {
-            Circle().fill(logged ? MMColor.accent : future ? .clear : MMColor.paper.opacity(0.10))
+            Circle().fill(logged ? MMColor.sun100 : future ? .clear : MMColor.paper.opacity(0.10))
             if logged {
                 TrainingMonkeyStamp(monkey: mm.me.monkey,
-                                    day: TrainingCalendar.calendar.component(.day, from: date),
-                                    onAccent: true)
+                                    day: TrainingCalendar.calendar.component(.day, from: date))
             } else {
                 number
                     .mmFont(.display, 16, lineHeight: 1)
