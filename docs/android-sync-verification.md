@@ -1,5 +1,26 @@
 # Android sync verification
 
+## Training planner form
+
+The comparison uses production SwiftUI on `501551cee2b4ff89392c305ce8ea205cab7955d4` and Android implementation `2bba2c3f402103501f0d16aacb2a0c4f132036ab`. All changes are client-side.
+
+| Check | Result |
+| --- | --- |
+| Generated tokens and whitespace | Passed |
+| JVM tests | 122 model, 30 network and 18 data tests passed. No failures, errors or skips. The app unit-test task reported NO-SOURCE. |
+| Staging lint | Zero errors and 26 warnings |
+| Staging debug artifacts | App APK and instrumentation APK assembled |
+| Signing and alignment | APK Signature Scheme v2 verified. ZIP alignment passed at 16 KB. Every LOAD segment of the arm64-v8a and x86_64 libraries is aligned to 16 KB. |
+| APK SHA-256 | `574096d4356d451ebae61c00bce9af1fd38969ba2aa7b727eebdebf0633ea578` |
+| Debug certificate SHA-1 | `1283056e7a202620bcd6c6cfe42156404ee48e09` |
+| Debug certificate SHA-256 | `f78538d13bef9fd0d0d2d0274544ca707c58e9e6b88f2d72b510e08d5912d50b` |
+
+On a 720 × 1600 Android 11 (API 30) emulator, the real planner opened with an empty selection, a prefilled gym and no friends. Scrolling kept the centered header and disabled send action visible. The description surface measured `#FFFFFF` and the surrounding canvas measured `#FAF6EF`. Focusing the description showed a coral border, entered text occupied two lines, and selecting **Anyone with link** moved the selected tab and showed the link-sharing explanation. [Android capture](images/android-training-planner-fields.png)
+
+The standalone fixture rendered successfully. On two automated runs the software emulator timed out dispatching input to the fixture, first on focus and then on scroll. The pixel values above come from the manually captured image. The manual keyboard run displayed two lines but did not reproduce the entire injected string, so the automated multiline round-trip remains unverified. The empty invitation state was exercised. Populated goal and friend lists and larger system font settings remain unverified on-device.
+
+The previous signing key was unavailable in this checkout. The staging APK uses a new debug certificate. Installing an update over a differently signed build requires rebuilding with its original key. Google sign-in requires a matching OAuth certificate registration and was outside the planner fixture.
+
 ## December 5 — Unmerged memory redesign diagnosis and integration
 
 The reported old composer matches `main` at `321409d4ee89af2b465b1bf2d2642209496b443b`: the old media invitation and caption input remained in `CompleteScreen`. The completed redesign was already in unmerged [PR #245](https://github.com/tienmai56/mat-monkey/pull/245), branch `android/share-memory-composer`, original head `49661ccbb9559a0dc0b906f34125d89a8240b223`. Updating an installation built from main could not include that unmerged layout.

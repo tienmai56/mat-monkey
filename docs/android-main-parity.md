@@ -1,5 +1,11 @@
 # Android synchronization with main
 
+## Plan a training form
+
+The Android planner follows the production SwiftUI form at `501551cee2b4ff89392c305ce8ea205cab7955d4`. Location and Description use white rounded inputs on the paper canvas. Description has a three-line editing area, an inline placeholder, a coral focus border and a persistent accessibility label. The form uses a centered title, compact calendar, time and goal chips, a rounded focus checkbox, photo or initial invite tiles with streak badges, and a 56 dp sticky action. An empty friend list still shows the invitation hint. The client uses the existing session, goal and avatar data.
+
+[Build and device verification](android-sync-verification.md#training-planner-form)
+
 ## Share a memory from past training
 
 At iOS main revision `06d3b236`, the completed-session composer in `CompleteScreen.swift` presents a centered title, a session summary, a striped optional media panel, a public caption, and a host-controlled audience menu. Android now uses the same layout in the composer reached from Training → Past. An empty memory offers Skip sharing. A caption or media enables sharing and moves Skip to the header. The selected-media view provides a preview, thumbnail selection, and removal of draft media.
