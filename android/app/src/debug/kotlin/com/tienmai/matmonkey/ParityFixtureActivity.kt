@@ -108,6 +108,7 @@ class ParityFixtureActivity : ComponentActivity() {
                             }
                         }
                         "profile-setup" -> ProfileSetupParityFixture()
+                        "phone-discovery-setting", "phone-discovery-save-error" -> PhoneDiscoveryFixture(fixture == "phone-discovery-save-error")
                         "activity-empty" -> ActivityMemoryEmptyState(false, {}, {}, {})
                         "training-empty" -> EmptyTabFixture("Training", 1) {
                             MMTabs(listOf("Upcoming", "Past"), 0, {}, Modifier.padding(horizontal = MMSpacing.gutterScreen))
@@ -482,6 +483,23 @@ class ParityFixtureActivity : ComponentActivity() {
             }
         }
     }
+}
+
+@Composable private fun PhoneDiscoveryFixture(failSave: Boolean) {
+    val flow = remember {
+        ContactDiscoveryFlow(ContactDiscoveryStatus(false, false), { true },
+            sendCode = { kotlinx.coroutines.delay(100) },
+            confirmCode = { _, code ->
+                kotlinx.coroutines.delay(100)
+                require(code == "123456") { "Invalid code. Try again." }
+            },
+            saveDiscovery = { enabled ->
+                kotlinx.coroutines.delay(100)
+                check(!failSave) { "Couldn't save that. Try again." }
+                ContactDiscoveryStatus(true, enabled, "2671")
+            }, onSaved = { _, _ -> })
+    }
+    AccountModal(onClose = {}) { ContactDiscoveryContent(flow) }
 }
 
 @Composable

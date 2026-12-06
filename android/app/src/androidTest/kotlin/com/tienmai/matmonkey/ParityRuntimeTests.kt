@@ -177,6 +177,103 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("0 parts")
         waitFor("Single leg finish")
     }
+    private fun discoverySwitch(): AccessibilityNodeInfo {
+        fun search(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            if (node == null) return null
+            if (node.isCheckable && node.contentDescription?.toString() == "Find me by number") return node
+            for (i in 0 until node.childCount) search(node.getChild(i))?.let { return it }
+            return null
+        }
+        return search(instrumentation.uiAutomation.rootInActiveWindow) ?: throw AssertionError("Missing discovery switch")
+    }
+    private fun enterPhoneText(label: String, value: String) {
+        fun search(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            if (node == null) return null
+            if (node.isEditable && node.contentDescription?.toString() == label) return node
+            for (i in 0 until node.childCount) search(node.getChild(i))?.let { return it }
+            return null
+        }
+        val field = search(instrumentation.uiAutomation.rootInActiveWindow) ?: throw AssertionError("Missing editable $label")
+        val args = android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value) }
+        assertTrue(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))
+        instrumentation.waitForIdleSync()
+    }
+    fun testPhoneDiscoveryConfirmsThenShowsEnabledSwitchAndSupportsChangingNumber() {
+        launch("phone-discovery-setting")
+        waitFor("Teammates with your number can see you in suggestions. Your number stays private.")
+        assertFalse(discoverySwitch().isChecked)
+        assertNull(find("Cancel"))
+        screenshot("phone-discovery-settings-off")
+        assertTrue(discoverySwitch().performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        waitFor("Add your number")
+        waitFor("Step 1 of 2")
+        screenshot("phone-discovery-number-sheet")
+        enterPhoneText("Mobile number", "+14155552671")
+        tap("Send code")
+        waitFor("Check your texts")
+        waitFor("Step 2 of 2")
+        enterPhoneText("Code", "000000")
+        tap("Confirm my number")
+        waitFor("Invalid code. Try again.")
+        enterPhoneText("Code", "123456")
+        screenshot("phone-discovery-code-sheet")
+        tap("Confirm my number")
+        waitFor("Number ending 2671")
+        assertTrue(discoverySwitch().isChecked)
+        assertNull(find("Check your texts"))
+        screenshot("phone-discovery-settings-on")
+        assertTrue(discoverySwitch().performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        instrumentation.waitForIdleSync()
+        Thread.sleep(300)
+        assertFalse(discoverySwitch().isChecked)
+        assertTrue(discoverySwitch().performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        Thread.sleep(300)
+        assertTrue(discoverySwitch().isChecked)
+        tap("Change")
+        waitFor("Add your number")
+        tap("Cancel")
+        waitFor("Number ending 2671")
+        assertTrue(discoverySwitch().isChecked)
+    }
+    fun testPhoneDiscoveryCancelPrivacyAndDifferentNumberAtLargeText() {
+        launch("phone-discovery-setting", 1.3f)
+        waitFor("Find me by number")
+        tap("About finding you by number")
+        waitFor("Teammates who have your number can see you in their Activity suggestions. They see your name, gym and belt, never your number.")
+        screenshot("phone-discovery-privacy-large-text")
+        tap("Done")
+        waitFor("Find me by number")
+        assertTrue(discoverySwitch().performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        waitFor("Add your number")
+        tap("Cancel")
+        waitFor("Find me by number")
+        assertFalse(discoverySwitch().isChecked)
+        assertNull(find("Mobile number"))
+        assertTrue(discoverySwitch().performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        waitFor("Add your number")
+        enterPhoneText("Mobile number", "+14155552671")
+        tap("Send code")
+        waitFor("Check your texts")
+        tap("Use a different number")
+        waitFor("Add your number")
+        assertNull(find("Confirm my number"))
+        screenshot("phone-discovery-number-large-text")
+    }
+    fun testPhoneDiscoverySaveFailureKeepsConfirmationOpenAndSwitchOff() {
+        launch("phone-discovery-save-error")
+        waitFor("Find me by number")
+        assertTrue(discoverySwitch().performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        waitFor("Add your number")
+        enterPhoneText("Mobile number", "+14155552671")
+        tap("Send code")
+        waitFor("Check your texts")
+        enterPhoneText("Code", "123456")
+        tap("Confirm my number")
+        waitFor("Couldn't save that. Try again.")
+        waitFor("Check your texts")
+        assertNull(find("Number ending 2671"))
+        screenshot("phone-discovery-save-error")
+    }
     fun testContactSuggestionsSurviveSignOutButNotAccountDeletion() = kotlinx.coroutines.runBlocking {
         val app = instrumentation.targetContext.applicationContext as MatMonkeyApplication
         val dao = app.database.dao()
