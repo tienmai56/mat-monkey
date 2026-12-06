@@ -405,10 +405,12 @@ class ParityFixtureActivity : ComponentActivity() {
                                 TechniqueSheetFixture()
                             }
                             "empty-calendar" -> ProfileActivityCalendar(SocialSnapshot(), "me") {}
-                            "stamps" -> {
+                            "stamps", "stamps-onboarding" -> {
                                 var opened by remember { mutableStateOf(false) }
+                                var dismissed by remember { mutableStateOf(false) }
                                 if (opened) Text("Stats Activity opened")
-                                else StampIntroduction("happy.ink-900.clean", { opened = true }, {})
+                                else if (dismissed) Text("Stamp introduction dismissed")
+                                else StampIntroductionSheet("happy.ink-900.clean", { opened = true }, { dismissed = true }, onboarding = fixture == "stamps-onboarding")
                             }
                             "photo" -> PhotoContribution({ Text("Test photo author") }, { Text("Great rounds together") }, { Text("Test photograph") })
                             "video" -> VideoThumbnail(intent.getStringExtra("videoPath").orEmpty())
