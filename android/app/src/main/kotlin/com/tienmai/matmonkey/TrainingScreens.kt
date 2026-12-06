@@ -97,7 +97,7 @@ private fun sessionTicketHue(session: JsonObject, snapshot: SocialSnapshot, owne
     ) {
         val actionModifier = if (compact) Modifier.weight(1f) else Modifier
         if (share != null) SessionCardAction(
-            if (memoryShared) (if (compact) "View proof" else "View training proof") else (if (compact) "Post proof" else "Proof you train"),
+            if (memoryShared) (if (compact) "View proof" else "View training proof") else "Post proof",
             if (memoryShared) "View training proof from $title" else "Post training proof from $title",
             !memoryShared, enabled, share, modifier = actionModifier,
         )
