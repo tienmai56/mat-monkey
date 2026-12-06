@@ -368,26 +368,52 @@ class ParityRuntimeTests : InstrumentationTestCase() {
     fun testCompletedCardKeepsCheckedInAndViewMemoryActionsTappable() {
         launch("completed-actions")
         tap("Past")
-        waitFor("Share a memory from Evening rounds")
+        waitFor("Post training proof from Evening rounds")
+        assertTrainingActionsOnOneRow(shared = false, checked = false)
         tap("Check in on bad habits for Evening rounds")
         waitFor("New check-in")
         tap("Save test check-in")
-        waitFor("Share a memory from Evening rounds")
+        waitFor("Post training proof from Evening rounds")
+        assertTrainingActionsOnOneRow(shared = false, checked = true)
         tap("Checked in for Evening rounds. Review or edit check-in")
         waitFor("Saved check-in")
         tap("Save test check-in")
-        tap("Share a memory from Evening rounds")
+        tap("Post training proof from Evening rounds")
         tap("Publish test memory")
         waitFor("Checked in for Evening rounds. Review or edit check-in")
-        waitFor("View memory from Evening rounds")
+        waitFor("View training proof from Evening rounds")
+        assertTrainingActionsOnOneRow(shared = true, checked = true)
         screenshot("completed-training-persistent-actions")
-        tap("View memory from Evening rounds")
+        tap("View training proof from Evening rounds")
         waitFor("Published memory opened")
+    }
+    private fun assertTrainingActionsOnOneRow(shared: Boolean, checked: Boolean) {
+        val proof = android.graphics.Rect().also {
+            waitForVisible(if (shared) "View training proof from Evening rounds" else "Post training proof from Evening rounds").getBoundsInScreen(it)
+        }
+        val checkIn = android.graphics.Rect().also {
+            waitForVisible(if (checked) "Checked in for Evening rounds. Review or edit check-in" else "Check in on bad habits for Evening rounds").getBoundsInScreen(it)
+        }
+        assertTrue("Both actions need nonempty bounds", proof.width() > 0 && checkIn.width() > 0)
+        assertTrue("Actions must share a row", kotlin.math.abs(proof.centerY() - checkIn.centerY()) <= 2)
+        assertTrue("Actions must not overlap", proof.right <= checkIn.left)
+    }
+    fun testCompletedCardActionsStayOnOneRowAt320dpWithLargerText() {
+        launch("completed-actions-narrow", 1.5f)
+        tap("Past")
+        assertTrainingActionsOnOneRow(shared = false, checked = false)
+        tap("Post training proof from Evening rounds")
+        tap("Publish test memory")
+        assertTrainingActionsOnOneRow(shared = true, checked = false)
+        tap("Check in on bad habits for Evening rounds")
+        tap("Save test check-in")
+        assertTrainingActionsOnOneRow(shared = true, checked = true)
+        screenshot("completed-training-actions-one-row-320dp")
     }
     fun testPastCardOpensUpdatedMemoryComposerDirectly() {
         launch("completed-sharing")
         tap("Past")
-        tap("Share a memory from Evening rounds")
+        tap("Post training proof from Evening rounds")
         waitFor("How was Evening rounds?")
         waitFor("Add a photo or video")
         waitFor("Take photo")
