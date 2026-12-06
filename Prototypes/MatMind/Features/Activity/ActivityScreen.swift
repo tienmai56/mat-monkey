@@ -77,7 +77,7 @@ struct ActivityScreen: View {
                 ForEach(mm.feedPosts) { post in
                     PostCard(post: post, highlight: post.id == mm.highlight)
                 }
-                if mm.isLive && !mm.feedPosts.isEmpty {
+                if mm.isLive && mm.hasOlderFeed && !mm.feedPosts.isEmpty {
                     MMButton("Load older memories", variant: .ghost) {
                         Task { _ = await mm.runtime?.perform("load_more_feed", [:]) }
                     }.padding(.horizontal, 16)
@@ -976,6 +976,7 @@ struct PostCard: View {
     let post: Post
     var highlight = false
 
+    @State private var previewSources: [String] = []
     @State private var showMenu = false
     @State private var showStoryShare = false
     @State private var burst = false
@@ -1017,10 +1018,23 @@ struct PostCard: View {
                         .frame(height: 300 + (post.expectedMediaCount > 1 ? 52 : 0))
                         .clipShape(RoundedRectangle(cornerRadius: MMRadius.md))
                 }
-                MMSessionGallery(sources: post.gallery, gym: post.gym,
+                MMSessionGallery(sources: previewSources.isEmpty ? post.gallery : previewSources, gym: post.gym,
                                  onPhotoTap: { mm.go(.post(id: post.id)) }, onPhotoDoubleTap: { doubleTap() })
                     .frame(minHeight: post.expectedMediaCount > 0 ? 300 + (post.expectedMediaCount > 1 ? 52 : 0) : 0, alignment: .top)
             }
+                .task(id: post.previewKeys) {
+                    previewSources = []
+                    guard let runtime = mm.runtime else { return }
+                    let sources = await runtime.feedPreviews(post.id)
+                    if !Task.isCancelled { previewSources = sources }
+                }
+                .overlay {
+                    if post.expectedMediaCount > 0 && post.gallery.isEmpty && previewSources.isEmpty {
+                        Button { mm.go(.post(id: post.id)) } label: {
+                            Color.clear.contentShape(Rectangle())
+                        }.accessibilityLabel("Open memory")
+                    }
+                }
                 .overlay {
                     MMIcon("heart", size: 88, filled: true, color: .white)
                         .shadow(color: .black.opacity(0.2), radius: 8)
@@ -1054,7 +1068,7 @@ struct PostCard: View {
                 }
                 .accessibilityValue(commentsExpanded ? "Expanded" : "Collapsed")
                 .accessibilityIdentifier("comments-toggle-\(post.id)")
-                Text("\(post.comments.count)").mmFont(.body, 14, .bold, lineHeight: 1).foregroundStyle(MMColor.textPrimary)
+                Text("\((post.comments.count + post.extraComments))").mmFont(.body, 14, .bold, lineHeight: 1).foregroundStyle(MMColor.textPrimary)
                     .padding(.trailing, MMSpace.s4)
                 // Only people who trained can put the memory on their story.
                 if post.participants.contains("me") {
@@ -1128,9 +1142,9 @@ struct PostCard: View {
                         return .systemAction
                     })
                     .accessibilityHint("Tap the name to view the profile or the comment to expand comments")
-                if post.comments.count > 1 {
+                if (post.comments.count + post.extraComments) > 1 {
                     Button { toggleComments() } label: {
-                        Text("View all \(post.comments.count) comments").mmFont(.body, 13, .medium, lineHeight: 1).foregroundStyle(MMColor.textTertiary)
+                        Text("View all \((post.comments.count + post.extraComments)) comments").mmFont(.body, 13, .medium, lineHeight: 1).foregroundStyle(MMColor.textTertiary)
                             .frame(minHeight: MMLayout.tapTarget)
                     }
                     .buttonStyle(.plain)
@@ -1167,6 +1181,9 @@ struct PostCard: View {
     }
 
     private func toggleComments() {
+        if !commentsExpanded, post.extraComments > 0, mm.isLive {
+            Task { _ = await mm.runtime?.perform("hydrate_post", ["post_id": post.id]) }
+        }
         commentPreviewVisible = false
         if commentsExpanded {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)

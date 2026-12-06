@@ -129,14 +129,18 @@ import java.util.UUID
             require(captionAvailable || draft.comment.isBlank()) { "Comments aren't available yet. Keep your draft and try again later." }
             val path = requireNotNull(draft.path)
             val prepared = model.command("prepare_participant_photo", jsonObject("session_id" to session.id, "content_type" to "image/jpeg"), "photo-prepare:${draft.intent}:$path", refresh = false)
-            val bytes = withContext(Dispatchers.IO) { File(path).readBytes() }
-            try { model.repository.backend.upload(bytes, prepared.text("object_key")) }
-            catch (e: Exception) { if (!model.repository.backend.image(prepared.text("object_key")).contentEquals(bytes)) throw e }
+            model.repository.backend.uploadVerified(File(path), prepared.text("object_key"), "image/jpeg", owner, model.app.cacheDir)
             model.command("post_participant_photo", jsonObject("session_id" to session.id, "media_id" to prepared.text("id"), "expected_media_id" to draft.expected, "comment" to draft.comment.trim()), "photo-post:${draft.intent}", refresh = false)
             model.repository.clearDraft(draftKey); stored = null; editing = false
-            withContext(Dispatchers.IO) { File(path).delete() }
-            model.repository.refresh()
-            publishedPost?.let { model.repository.hydratePost(it) }
+            model.finishGalleryPreviews(owner, if (snapshot.mobile_latency_v1 == true) listOf(prepared.text("object_key")) else emptyList(), listOf(path))
+            if (snapshot.mobile_latency_v1 == true) model.background {
+                if (model.owner.value == owner) {
+                    if (publishedPost != null) model.repository.hydratePost(publishedPost) else model.repository.refresh()
+                }
+            } else {
+                model.repository.refresh()
+                publishedPost?.let { model.repository.hydratePost(it) }
+            }
         } }, enabled = !busy && draft.path != null && PhotoDiscussion.valid(draft.comment, optional = true))
         TextButton({ if (composerOnly) onClose() else editing = false }, enabled = !busy) { Text("Keep draft for later") }
         TextButton({ model.run(onSuccess = { if (composerOnly) onClose() }) {

@@ -203,6 +203,9 @@ final class CalendarSync {
 
     /// The member's upcoming plans from the latest server snapshot.
     func update(_ events: [CalendarSyncEvent], now: Date = Date()) {
+        // Feed-only revisions can arrive several times during one foreground refresh.
+        if isOn, !cleanupPending, case .synced = status, latest == events,
+           (0..<60).contains(now.timeIntervalSince(latestNow)) { return }
         latest = events
         latestNow = now
         if cleanupPending {

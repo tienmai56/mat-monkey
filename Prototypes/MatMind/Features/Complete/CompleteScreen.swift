@@ -2,6 +2,7 @@ import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
 import UIKit
+import ImageIO
 
 /// What a shared session needs before it can be published: a photo, a public caption, or both.
 /// The session focus is copied from the plan and never counts on its own, and a caption
@@ -288,19 +289,28 @@ struct CompleteScreen: View {
     }
 
     private func storePhoto(_ image: UIImage) {
-        let scale = min(1, 1600 / max(image.size.width, image.size.height))
-        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-        let format = UIGraphicsImageRendererFormat(); format.scale = 1
-        let normalized = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
-        guard let data = normalized.jpegData(compressionQuality: 0.8) else { return }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("training-\(UUID().uuidString).jpg")
-        do {
-            guard media.count < mediaLimit else { return }
-            try data.write(to: url, options: .atomic)
-            media.append(url.path); selectedMedia = media.count - 1
-            if !loadingMedia { saveMedia() }
+        guard media.count < mediaLimit, !loadingMedia else { return }
+        loadingMedia = true
+        Task {
+            let url = await Task.detached(priority: .userInitiated) {
+                let scale = min(1, 1600 / max(image.size.width, image.size.height))
+                let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = 1
+                let normalized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+                    image.draw(in: CGRect(origin: .zero, size: size))
+                }
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("training-\(UUID().uuidString).jpg")
+                guard let bytes = normalized.jpegData(compressionQuality: 0.8),
+                      (try? bytes.write(to: url, options: .atomic)) != nil else { return nil as URL? }
+                return url
+            }.value
+            loadingMedia = false
+            guard let url else { mm.showToast("Could not save that photo. Please try again."); return }
+            media.append(url.path)
+            selectedMedia = media.count - 1
+            saveMedia()
         }
-        catch { mm.showToast("Could not save that photo. Please try again.") }
     }
 
     private var supportsGallery: Bool { !mm.isLive || mm.sessionMediaAvailable }
@@ -331,12 +341,15 @@ struct CompleteScreen: View {
                     let destination = FileManager.default.temporaryDirectory
                         .appendingPathComponent("session-\(UUID().uuidString).\(movie.file.url.pathExtension)")
                     do {
-                        try FileManager.default.copyItem(at: movie.file.url, to: destination)
+                        try await Task.detached(priority: .userInitiated) {
+                            try FileManager.default.moveItem(at: movie.file.url, to: destination)
+                        }.value
                         media.append(destination.path); selectedMedia = media.count - 1
                     } catch { mm.showToast("That video couldn't be read") }
                 } else { mm.showToast("Choose an MP4, MOV or M4V video under 50 MB") }
-            } else if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
-                storePhoto(image)
+            } else if let photo = try? await item.loadTransferable(type: TrainingPickedPhoto.self) {
+                media.append(photo.url.path)
+                selectedMedia = media.count - 1
             } else { mm.showToast("That photo couldn't be read") }
         }
         pickerItems = []
@@ -591,6 +604,27 @@ struct MMTrainingCamera: UIViewControllerRepresentable {
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { completed(nil) }
         func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
             completed(info[.originalImage] as? UIImage)
+        }
+    }
+}
+
+private struct TrainingPickedPhoto: Transferable {
+    let url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .image) { received in
+            let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                           kCGImageSourceCreateThumbnailWithTransform: true,
+                           kCGImageSourceThumbnailMaxPixelSize: 1600] as CFDictionary
+            guard let source = CGImageSourceCreateWithURL(received.file as CFURL, nil),
+                  let picture = CGImageSourceCreateThumbnailAtIndex(source, 0, options)
+            else { throw CocoaError(.fileReadCorruptFile) }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("training-\(UUID().uuidString).jpg")
+            guard let encoder = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
+            else { throw CocoaError(.fileWriteUnknown) }
+            CGImageDestinationAddImage(encoder, picture, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
+            guard CGImageDestinationFinalize(encoder) else { throw CocoaError(.fileWriteUnknown) }
+            return TrainingPickedPhoto(url: url)
         }
     }
 }

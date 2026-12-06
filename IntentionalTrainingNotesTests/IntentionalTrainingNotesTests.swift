@@ -4501,6 +4501,28 @@ final class BackendSessionTests: XCTestCase {
         XCTAssertNil(model.error)
     }
 
+    func testLargeVideoResumesFromServerOffsetAfterInterruption() async throws {
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data())
+        let owner = UUID().uuidString
+        let credential = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: owner))
+        let (backend, _) = try makeClient(credential: credential, fixture: fixture)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("resume-\(owner).mp4")
+        let chunk = 6 * 1024 * 1024
+        try Data(repeating: 7, count: chunk + 5).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        do {
+            try await backend.upload(file: file, objectKey: owner + "/clip.mp4", contentType: "video/mp4", owner: owner)
+            XCTFail("Expected the final chunk to be interrupted")
+        } catch let error as ResumableUploadInterruption {
+            XCTAssertEqual((error.underlying as? CloudError)?.status, 503)
+        }
+        try await backend.upload(file: file, objectKey: owner + "/clip.mp4", contentType: "video/mp4", owner: owner)
+        let requests = await fixture.requests
+        XCTAssertEqual(requests.compactMap(\.httpMethod), ["POST", "PATCH", "PATCH", "HEAD", "PATCH"])
+        XCTAssertEqual(requests.last?.value(forHTTPHeaderField: "Upload-Offset"), String(chunk))
+        XCTAssertEqual(requests.last?.httpBody?.count, 5)
+    }
+
     private func makeClient(credential: CloudCredential = CloudCredential(access_token: "old-token", refresh_token: "old-refresh", user: CloudUser(id: "owner")), fixture: BackendHTTPFixture) throws -> (BackendClient, BackendCredentialStore) {
         let host = UUID().uuidString.lowercased() + ".example.com"
         BackendURLProtocol.register(host: host, fixture: fixture)
@@ -4696,6 +4718,17 @@ private actor BackendHTTPFixture {
         if request.value(forHTTPHeaderField: "Authorization") != "Bearer fresh-token" || rejectFreshToken {
             return (failureStatus, failureBody)
         }
+        if request.url?.path.hasPrefix("/storage/v1/upload/resumable") == true {
+            switch request.httpMethod {
+            case "POST": return (201, Data())
+            case "HEAD": return (200, Data())
+            case "PATCH":
+                let finalChunk = request.value(forHTTPHeaderField: "Upload-Offset") == "6291456"
+                let resumed = requests.contains { $0.httpMethod == "HEAD" }
+                return (finalChunk && !resumed ? 503 : 204, Data())
+            default: return (405, Data())
+            }
+        }
         if request.url?.path == "/rest/v1/sessions" {
             let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let offset = Int(items.first { $0.name == "offset" }?.value ?? "0") ?? 0
@@ -4851,7 +4884,12 @@ private final class BackendURLProtocol: URLProtocol {
         responseTask = Task {
             do {
                 let (status, data) = try await fixture.respond(to: request)
-                let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+                var headers = ["Content-Type": "application/json"]
+                if url.path.hasPrefix("/storage/v1/upload/resumable") {
+                    headers["Location"] = "/storage/v1/upload/resumable/fixture"
+                    headers["Upload-Offset"] = request.value(forHTTPHeaderField: "Upload-Offset") == "6291456" ? "6291461" : "6291456"
+                }
+                let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 client?.urlProtocol(self, didLoad: data)
                 client?.urlProtocolDidFinishLoading(self)

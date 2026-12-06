@@ -53,11 +53,15 @@ select public.command('cancel_session',jsonb_build_object('session_id',(select i
 reset role;
 select public.materialize_recurring_training(now()+interval '22 days');
 select pg_temp.assert_true((select count(*)=1 from public.sessions where series_id=:'series' and status='cancelled'),'worker does not resurrect a deleted occurrence');
+-- Compare against the actual materialization boundary. The last existing class
+-- can be at 10 AM on the horizon date, several hours after the worker's test clock.
+select max(starts_at) as before_unfollow from public.sessions where series_id=:'series' \gset
 -- Unfollowing removes the invitee from later occurrences, without changing history.
 update public.friendships set active=false where a='00000000-0000-0000-0000-000000000091';
 select public.materialize_recurring_training(now()+interval '50 days');
+select pg_temp.assert_true(exists(select 1 from public.sessions where series_id=:'series' and starts_at>:'before_unfollow'::timestamptz),'worker creates new occurrences after unfollow');
 select pg_temp.assert_true(not exists(select 1 from public.session_participants p join public.sessions s on s.id=p.session_id
- where s.series_id=:'series' and s.starts_at>now()+interval '50 days' and p.user_id='00000000-0000-0000-0000-000000000092'),'future dates respect unfollowing');
+ where s.series_id=:'series' and s.starts_at>:'before_unfollow'::timestamptz and p.user_id='00000000-0000-0000-0000-000000000092'),'future dates respect unfollowing');
 update public.sessions set starts_at=now()-interval '1 hour' where id=(select id from public.sessions where series_id=:'series' order by starts_at limit 1);
 set local role authenticated;
 select public.command('stop_recurring_session',jsonb_build_object('series_id',:'series'),gen_random_uuid());

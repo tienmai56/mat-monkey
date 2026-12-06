@@ -14,6 +14,12 @@ globalThis.Deno = { env: { get: name => env[name] }, serve: callback => { handle
 await import('../supabase/functions/notification-worker/index.ts');
 const request = () => new Request('https://example.invalid/worker', { headers: { 'x-worker-secret': env.NOTIFICATION_WORKER_SECRET } });
 
+const apnsDevice = { token: 'device-token', environment: 'sandbox' };
+function claim(note, changes = {}) {
+  return Response.json([{ id: note.id, attempts: 1, actionable: true, devices: [apnsDevice],
+    previous: [], actor_name: null, note, ...changes }]);
+}
+
 test('worker rejects unauthenticated requests before reading notifications', async t => {
   t.mock.method(globalThis, 'fetch', () => { throw new Error('No requests expected'); });
   assert.equal((await handler(new Request('https://example.invalid/worker'))).status, 401);
@@ -31,7 +37,6 @@ for (const note of [
  for (const enabled of [true, false]) {
   test(`${note.kind}${note.quote ? ' with a quote' : ''} push ${enabled ? 'delivers with the entity to open' : 'respects disabled notifications'}`, async t => {
     let pushes = 0;
-    let deviceReads = 0;
     let delivered = false;
     t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
       const { hostname, pathname } = new URL(url);
@@ -47,10 +52,8 @@ for (const note of [
         return new Response(null, { status: 200 });
       }
       switch (pathname) {
-        case '/rest/v1/rpc/claim_notifications': return Response.json([{ id: 'note-id', attempts: 1 }]);
-        case '/rest/v1/notifications': return Response.json([{ id: 'note-id', recipient: 'hippo', actor: 'sarah', ...note }]);
-        case '/rest/v1/account_settings': return Response.json([{ push_enabled: enabled }]);
-        case '/rest/v1/device_tokens': deviceReads++; return Response.json([{ token: 'device-token', environment: 'sandbox' }]);
+        case '/rest/v1/rpc/claim_notification_inputs': return claim({ id: 'note-id', recipient: 'hippo', actor: 'sarah', ...note },
+          { actor_name: 'Sarah', devices: enabled ? [apnsDevice] : [] });
         case '/rest/v1/notification_deliveries': return options.method === 'POST' ? new Response(null, { status: 201 }) : Response.json([]);
         case '/rest/v1/profiles': return Response.json([{ name: 'Sarah' }]);
         case '/rest/v1/notification_outbox':
@@ -63,7 +66,6 @@ for (const note of [
     });
     assert.equal((await handler(request())).status, 200);
     assert.equal(pushes, enabled ? 1 : 0);
-    assert.equal(deviceReads, enabled ? 1 : 0);
     assert.ok(delivered);
   });
  }
@@ -96,13 +98,10 @@ function mixedMock(t, { statuses = [200], errorCode = 'UNAVAILABLE', attempts = 
     }
     switch (target.pathname) {
       case '/rest/v1/session_media_deletions': return Response.json([]);
-      case '/rest/v1/rpc/claim_notifications': return Response.json([{id:'mixed-note',attempts}]);
-      case '/rest/v1/notifications': return Response.json([{id:'mixed-note',recipient:'recipient',actor:'actor',kind,entity_id:'session-id',message:'invited you to train'}]);
-      case '/rest/v1/open_mats': return Response.json(matStatus ? [{status:matStatus}] : []);
-      case '/rest/v1/sessions': return Response.json([{status:'planned',starts_at:new Date(Date.now()+3600000).toISOString()}]);
-      case '/rest/v1/session_participants': return Response.json([{rsvp:'going'}]);
-      case '/rest/v1/account_settings': return Response.json([{push_enabled:true}]);
-      case '/rest/v1/profiles': return Response.json([{name:'Training partner'}]);
+      case '/rest/v1/rpc/claim_notification_inputs': return claim(
+        { id:'mixed-note',recipient:'recipient',actor:'actor',kind,entity_id:'session-id',message:'invited you to train' },
+        { attempts, actor_name:'Training partner', previous:[...state.receipts], actionable:kind !== 'open_mat_nearby' || matStatus === 'live',
+          devices:[{provider:'apns',token:'apns-token',environment:'sandbox'},{provider:'fcm',token:'fcm-token',environment:'production'}] });
       case '/rest/v1/device_tokens':
         if (options.method === 'DELETE') { state.deleted.push(target.searchParams.get('token')); return new Response(null,{status:204}); }
         return Response.json([{provider:'apns',token:'apns-token',environment:'sandbox'},{provider:'fcm',token:'fcm-token',environment:'production'}]);
@@ -121,7 +120,7 @@ test('mixed providers receive the correct payload and separate channels',async t
   assert.equal(result.status,200);
   assert.equal(state.apns,1); assert.equal(state.fcm,1); assert.equal(state.receipts.size,2);
   assert.equal(state.payload.message.android.notification.channel_id,'invites');
-  assert.deepEqual(await result.json(),{processed:1,delivered:2,failed_by_provider:{apns:0,fcm:0}});
+  assert.deepEqual(await result.json(),{processed:1,delivered:2,failed_by_provider:{apns:0,fcm:0},oldest_queue_age_ms:0});
 });
 test('missing APNs secrets do not block Android delivery',async t => {
   const state = mixedMock(t,{apnsConfigured:false});
@@ -169,13 +168,8 @@ test('session-day reminder uses its own title, no actor and arrives quietly', as
     if (pathname === '/rest/v1/session_media_deletions') return Response.json([]);
     if (hostname === 'api.sandbox.push.apple.com') { payload = JSON.parse(options.body); return new Response(null, { status: 200 }); }
     switch (pathname) {
-      case '/rest/v1/rpc/claim_notifications': return Response.json([{ id: 'note-id', attempts: 0 }]);
-      case '/rest/v1/notifications': return Response.json([{ id: 'note-id', recipient: 'hippo', actor: null, kind: 'session_today', entity_id: 'session-id',
-        title: 'Today: Open mat', message: '6:30 PM at Atos SF. Cancel plans, not training.' }]);
-      case '/rest/v1/sessions': return Response.json([{ status: 'planned', starts_at: '2099-03-15T01:30:00Z' }]);
-      case '/rest/v1/session_participants': return Response.json([{ rsvp: 'going' }]);
-      case '/rest/v1/account_settings': return Response.json([{ push_enabled: true }]);
-      case '/rest/v1/device_tokens': return Response.json([{ token: 'device-token', environment: 'sandbox' }]);
+      case '/rest/v1/rpc/claim_notification_inputs': return claim({ id:'note-id', recipient:'hippo', actor:null, kind:'session_today', entity_id:'session-id',
+        title:'Today: Open mat', message:'6:30 PM at Atos SF. Cancel plans, not training.' });
       case '/rest/v1/notification_deliveries': return options.method === 'POST' ? new Response(null, { status: 201 }) : Response.json([]);
       case '/rest/v1/notification_outbox': return new Response(null, { status: 204 });
       default: throw new Error(`Unexpected request: ${url}`);
@@ -199,24 +193,13 @@ for (const scenario of [
   { name: 'removed participant', session: { status: 'planned', starts_at: '2099-03-15T01:30:00Z' }, participants: [] },
 ]) {
   test(`session-day retry skips a ${scenario.name} and completes the outbox job`, async t => {
-    let pushes = 0, deviceReads = 0, completed = false;
+    let pushes = 0, completed = false;
     t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
       const { hostname, pathname, searchParams } = new URL(url);
       if (pathname === '/rest/v1/session_media_deletions') return Response.json([]);
       if (hostname === 'api.sandbox.push.apple.com') { pushes++; return new Response(null, { status: 200 }); }
       switch (pathname) {
-        case '/rest/v1/rpc/claim_notifications': return Response.json([{ id: 'note-id', attempts: 4 }]);
-        case '/rest/v1/notifications': return Response.json([{ id: 'note-id', recipient: 'hippo', actor: null, kind: 'session_today', entity_id: 'session-id',
-          title: 'Today: Open mat', message: '6:30 PM at Atos SF.' }]);
-        case '/rest/v1/sessions':
-          assert.equal(searchParams.get('id'), 'eq.session-id');
-          return Response.json(scenario.session ? [scenario.session] : []);
-        case '/rest/v1/session_participants':
-          assert.equal(searchParams.get('session_id'), 'eq.session-id');
-          assert.equal(searchParams.get('user_id'), 'eq.hippo');
-          return Response.json(scenario.participants);
-        case '/rest/v1/account_settings': return Response.json([{ push_enabled: true }]);
-        case '/rest/v1/device_tokens': deviceReads++; return Response.json([{ token: 'device-token', environment: 'sandbox' }]);
+        case '/rest/v1/rpc/claim_notification_inputs': return claim({ id:'note-id', kind:'session_today' }, { actionable:false });
         case '/rest/v1/notification_outbox':
           const patch = JSON.parse(options.body);
           assert.equal(options.method, 'PATCH');
@@ -229,7 +212,6 @@ for (const scenario of [
     });
     assert.equal((await handler(request())).status, 200);
     assert.equal(pushes, 0);
-    assert.equal(deviceReads, 0);
     assert.ok(completed);
   });
 }
@@ -242,21 +224,18 @@ test('session-day eligibility read failures retry before checking cancellation a
     if (pathname === '/rest/v1/session_media_deletions') return Response.json([]);
     if (hostname === 'api.sandbox.push.apple.com') { pushes++; return new Response(null, { status: 200 }); }
     switch (pathname) {
-      case '/rest/v1/rpc/claim_notifications': return Response.json([{ id: 'note-id', attempts: 4 }]);
-      case '/rest/v1/notifications': return Response.json([{ id: 'note-id', recipient: 'hippo', actor: null, kind: 'session_today', entity_id: 'session-id' }]);
-      case '/rest/v1/sessions': return unavailable ? new Response(null, { status: 503 }) : Response.json([{ status: 'cancelled' }]);
+      case '/rest/v1/rpc/claim_notification_inputs': return unavailable ? new Response(null,{status:503}) :
+        claim({id:'note-id',kind:'session_today'}, {actionable:false});
       case '/rest/v1/notification_outbox': patches.push(JSON.parse(options.body)); return new Response(null, { status: 204 });
       default: throw new Error(`Unexpected request: ${url}`);
     }
   });
-  assert.equal((await handler(request())).status, 200);
-  assert.equal(patches[0].delivered_at, undefined);
-  assert.match(patches[0].last_error, /503/);
-  assert.ok(Date.parse(patches[0].next_attempt) > Date.now());
+  assert.equal((await handler(request())).status, 500);
+  assert.equal(patches.length, 0); // The failed claim transaction leaves the job available.
   unavailable = false;
   assert.equal((await handler(request())).status, 200);
-  assert.ok(patches[1].delivered_at);
-  assert.equal(patches[1].last_error, null);
+  assert.ok(patches[0].delivered_at);
+  assert.equal(patches[0].last_error, null);
   assert.equal(pushes, 0);
 });
 
@@ -267,10 +246,7 @@ test('other pushes keep the Mat Monkey title and sound', async t => {
     if (pathname === '/rest/v1/session_media_deletions') return Response.json([]);
     if (hostname === 'api.sandbox.push.apple.com') { payload = JSON.parse(options.body); return new Response(null, { status: 200 }); }
     switch (pathname) {
-      case '/rest/v1/rpc/claim_notifications': return Response.json([{ id: 'note-id', attempts: 0 }]);
-      case '/rest/v1/notifications': return Response.json([{ id: 'note-id', recipient: 'hippo', actor: 'sarah', kind: 'like', entity_id: 'post-id', title: null, message: 'liked your memory' }]);
-      case '/rest/v1/account_settings': return Response.json([{ push_enabled: true }]);
-      case '/rest/v1/device_tokens': return Response.json([{ token: 'device-token', environment: 'sandbox' }]);
+      case '/rest/v1/rpc/claim_notification_inputs': return claim({ id:'note-id',recipient:'hippo',actor:'sarah',kind:'like',entity_id:'post-id',title:null,message:'liked your memory' },{actor_name:'Sarah'});
       case '/rest/v1/notification_deliveries': return options.method === 'POST' ? new Response(null, { status: 201 }) : Response.json([]);
       case '/rest/v1/profiles': return Response.json([{ name: 'Sarah' }]);
       case '/rest/v1/notification_outbox': return new Response(null, { status: 204 });
@@ -297,14 +273,8 @@ for (const status of ['live', 'archived', null]) {
       if (pathname === '/rest/v1/session_media_deletions') return Response.json([]);
       if (hostname === 'api.sandbox.push.apple.com') { payload = JSON.parse(options.body); return new Response(null, { status: 200 }); }
       switch (pathname) {
-        case '/rest/v1/rpc/claim_notifications': return Response.json([{ id: 'note-id', attempts: 0 }]);
-        case '/rest/v1/notifications': return Response.json([{ id: 'note-id', recipient: 'hippo', actor: null, kind: 'open_mat_nearby', entity_id: 'mat-id',
-          title: 'New open mat near you', message: 'Saturday open mat at Rogue Jiu-Jitsu · Every Saturday, 11:00 AM' }]);
-        case '/rest/v1/open_mats':
-          assert.equal(searchParams.get('id'), 'eq.mat-id');
-          return Response.json(status ? [{ status }] : []);
-        case '/rest/v1/account_settings': return Response.json([{ push_enabled: true }]);
-        case '/rest/v1/device_tokens': return Response.json([{ token: 'device-token', environment: 'sandbox' }]);
+        case '/rest/v1/rpc/claim_notification_inputs': return claim({ id:'note-id',recipient:'hippo',actor:null,kind:'open_mat_nearby',entity_id:'mat-id',
+          title:'New open mat near you', message:'Saturday open mat at Rogue Jiu-Jitsu · Every Saturday, 11:00 AM' },{actionable:status==='live'});
         case '/rest/v1/notification_deliveries': return options.method === 'POST' ? new Response(null, {status:201}) : Response.json([]);
         case '/rest/v1/notification_outbox': completed = true; return new Response(null, { status: 204 });
         default: throw new Error(`Unexpected request: ${url}`);
@@ -343,7 +313,10 @@ for (const failure of ['none', 'storage', 'network', 'acknowledgement']) {
     t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
       const { pathname } = new URL(url);
       if (pathname === '/rest/v1/session_media_deletions') {
-        if (options.method !== 'DELETE') return Response.json(keys.map(object_key => ({ object_key })));
+        return Response.json(keys.map(object_key => ({ object_key })));
+      }
+      if (pathname === '/rest/v1/rpc/ack_media_deletions') {
+        assert.deepEqual(JSON.parse(options.body), { keys });
         ackCalls++;
         if (failure === 'acknowledgement') return new Response(null, { status: 503 });
         return new Response(null, { status: 204 });
@@ -351,16 +324,17 @@ for (const failure of ['none', 'storage', 'network', 'acknowledgement']) {
       if (pathname === '/storage/v1/object/session-photos') {
         assert.equal(options.method, 'DELETE');
         assert.equal(options.headers.authorization, `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`);
-        assert.deepEqual(JSON.parse(options.body), { prefixes: [keys[storageCalls++]] });
+        storageCalls++;
+        assert.deepEqual(JSON.parse(options.body), { prefixes: keys });
         if (failure === 'network') throw new Error('offline');
         return Response.json({}, { status: failure === 'storage' ? 503 : 200 });
       }
-      if (pathname === '/rest/v1/rpc/claim_notifications') return Response.json([]);
+      if (pathname === '/rest/v1/rpc/claim_notification_inputs') return Response.json([]);
       throw new Error(`Unexpected request: ${url}`);
     });
     assert.equal((await handler(request())).status, 200);
-    assert.equal(storageCalls, 2);
-    assert.equal(ackCalls, ['none', 'acknowledgement'].includes(failure) ? 2 : 0);
+    assert.equal(storageCalls, 1);
+    assert.equal(ackCalls, ['none', 'acknowledgement'].includes(failure) ? 1 : 0);
   });
 }
 
@@ -368,9 +342,27 @@ test('a session deleted after claiming its notification produces no push', async
   t.mock.method(globalThis, 'fetch', async url => {
     const { pathname } = new URL(url);
     if (pathname === '/rest/v1/session_media_deletions') return Response.json([]);
-    if (pathname === '/rest/v1/rpc/claim_notifications') return Response.json([{ id: 'deleted-note' }]);
+    if (pathname === '/rest/v1/rpc/claim_notification_inputs') return Response.json([]);
     if (pathname === '/rest/v1/notifications') return Response.json([]);
     throw new Error(`Unexpected request: ${url}`);
   });
   assert.equal((await handler(request())).status, 200);
+});
+
+test('a blocked storage deletion does not delay provider delivery', async t => {
+  const sent = Promise.withResolvers();
+  let cleanupTimedOut = false;
+  const timer = setTimeout(() => { cleanupTimedOut = true; sent.resolve(); }, 1500);
+  t.after(() => clearTimeout(timer));
+  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+    const { hostname, pathname } = new URL(url);
+    if (pathname === '/rest/v1/session_media_deletions') return Response.json([{object_key:'old.jpg'}]);
+    if (pathname === '/storage/v1/object/session-photos') { await sent.promise; return new Response(); }
+    if (pathname === '/rest/v1/rpc/claim_notification_inputs') return claim({id:'note-id',kind:'like',message:'liked',recipient:'me'});
+    if (hostname === 'api.sandbox.push.apple.com') { sent.resolve(); return new Response(); }
+    if (pathname === '/rest/v1/rpc/ack_media_deletions' || pathname === '/rest/v1/notification_deliveries' || pathname === '/rest/v1/notification_outbox') return new Response();
+    throw new Error('Unexpected request ' + url);
+  });
+  assert.equal((await handler(request())).status, 200);
+  assert.equal(cleanupTimedOut, false);
 });

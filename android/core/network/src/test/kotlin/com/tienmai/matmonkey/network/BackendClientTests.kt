@@ -14,6 +14,74 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.util.concurrent.TimeUnit
 
 class BackendClientTests {
+    @Test fun bootstrapOptsIntoCardsAndReturnsBeforeHistoricalResources() = runBlocking {
+        val api = client(MemoryCredentialStore(credential()))
+        server.enqueue(response("""{"mobile_latency_v1":true,"training_history_deferred":true,"profiles":[{"id":"owner"}]}"""))
+        val snapshot = api.snapshot()
+        assertEquals(true, snapshot.training_history_deferred)
+        assertEquals("cards-v1", server.takeRequest().getHeader("x-matmonkey-feed"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun incrementalRefreshReplacesRemovedPostsAndRetainsUnchangedProfiles() = runBlocking {
+        val api = client(MemoryCredentialStore(credential()))
+        server.enqueue(response("""{"mobile_versions":{"posts":"v1","profiles":"a"},"posts":[{"id":"p"}],"profiles":[{"id":"me"}]}"""))
+        api.snapshot()
+        server.takeRequest()
+        server.enqueue(response("""{"changed":{"posts":[]},"dropped":[],"removed":{"posts":["p"]},"versions":{"posts":"v2","profiles":"a"}}"""))
+        val refreshed = api.snapshot()
+        val request = server.takeRequest()
+        assertEquals("/rest/v1/rpc/mobile_sync", request.path)
+        assertTrue(request.body.readUtf8().contains("v1"))
+        assertEquals("me", refreshed.profiles.single().id)
+        assertTrue(refreshed.posts.isEmpty())
+    }
+
+    @Test fun streamDownloadPreservesBytesAndOwner() = runBlocking {
+        val api = client(MemoryCredentialStore(credential()))
+        val file = java.io.File.createTempFile("memory", ".mp4")
+        try {
+            server.enqueue(response("video-fixture"))
+            api.download("owner/clip.mp4", "session-photos", api.identity!!, file)
+            assertEquals("video-fixture", file.readText())
+            assertEquals("Bearer valid", server.takeRequest().getHeader("Authorization"))
+        } finally { file.delete() }
+        Unit
+    }
+
+    @Test fun interruptedVideoUploadResumesFromAcknowledgedOffset() = runBlocking {
+        val api = client(MemoryCredentialStore(credential()))
+        val folder = java.nio.file.Files.createTempDirectory("upload-test").toFile()
+        val chunk = 6 * 1024 * 1024
+        val clip = java.io.File(folder, "clip.mp4")
+        java.io.RandomAccessFile(clip, "rw").use { it.setLength(chunk + 5L) }
+        val path = "/storage/v1/upload/resumable/fixture"
+        try {
+            server.enqueue(response("", 201).setHeader("Location", path))
+            server.enqueue(response("", 204).setHeader("Upload-Offset", chunk))
+            server.enqueue(response("temporarily unavailable", 503))
+            try {
+                api.uploadVerified(clip, "me/clip.mp4", "video/mp4", "me", folder)
+                fail("Expected interrupted transfer")
+            } catch (failure: CloudError) { assertEquals(503, failure.status) }
+            assertEquals("POST", server.takeRequest().method)
+            assertEquals(chunk.toLong(), server.takeRequest().bodySize)
+            assertEquals(chunk.toString(), server.takeRequest().getHeader("Upload-Offset"))
+            server.enqueue(response("").setHeader("Upload-Offset", chunk).setHeader("Upload-Length", clip.length()))
+            server.enqueue(response("", 204).setHeader("Upload-Offset", clip.length()))
+            api.uploadVerified(clip, "me/clip.mp4", "video/mp4", "me", folder)
+            val head = server.takeRequest()
+            assertEquals("HEAD", head.method)
+            assertEquals(path, head.path)
+            val patch = server.takeRequest()
+            assertEquals("PATCH", patch.method)
+            assertEquals(chunk.toString(), patch.getHeader("Upload-Offset"))
+            assertEquals(5L, patch.bodySize)
+            assertTrue(java.io.File(folder, "resumable/me").listFiles()!!.isEmpty())
+        } finally { folder.deleteRecursively() }
+        Unit
+    }
+
     @Test fun publishedMemoryLookupUsesAuthenticatedSessionFilterWithoutFeedPagination() = runBlocking {
         val api = client(MemoryCredentialStore(credential()))
         val sessionID = "79995a80-d518-47ed-b2fc-af78f13ee5db"

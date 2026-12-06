@@ -1,5 +1,6 @@
 package com.tienmai.matmonkey
 
+import com.tienmai.matmonkey.data.uploadTrainingPreview
 import android.content.Context
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -34,6 +35,7 @@ import kotlinx.coroutines.sync.withLock
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     val repository = app.sessions
+    internal val trainingPhotos = TrainingPhotoCache(java.io.File(app.cacheDir, "training-photos"), repository)
     val snapshot = repository.snapshot
     val owner = repository.owner
     internal val accountCalendar = AccountCalendar(app)
@@ -163,7 +165,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         focusLocks.getOrPut(id) { Mutex() }.withLock {
             if (owner.value != uid || repository.backend.identity != uid) throw CloudError.expired()
             if (snapshot.value?.session(id)?.text("organizer") != uid) throw CloudError("Only the organizer can edit the focus plan.")
-            try {
+            val receipt = try {
                 repository.command("edit_session_focus", draft.payload(id), draft.intent)
             } catch (error: CloudError) {
                 if (error.message.contains("Session changed", ignoreCase = true) && owner.value == uid) {
@@ -172,7 +174,9 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
                 }
                 throw error
             }
-            if (owner.value == uid) repository.refresh()
+            if (owner.value == uid) {
+                if (receipt["session"] is JsonObject) background { refreshConfirmed(uid) } else repository.refresh()
+            }
         }
     }
 
@@ -365,7 +369,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     private var announcementShown = false
     private val announcements get() = app.getSharedPreferences("announcements", Context.MODE_PRIVATE)
     private val backgroundJobs = mutableSetOf<Job>()
-    private fun background(action: suspend () -> Unit): Job {
+    internal fun background(action: suspend () -> Unit): Job {
         val job = viewModelScope.launch {
             try { action() } catch (e: CancellationException) { throw e } catch (e: Exception) { handle(e) }
         }
@@ -521,14 +525,14 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         }
         if (!eligible && session.text("status") == "completed") return true
         val action = UUID.randomUUID().toString()
-        repository.command(
+        val receipt = repository.command(
             "mark_training_done",
             jsonObject("session_id" to id, "action_id" to action, "timezone" to timezone),
             "done:$action",
         )
         if (owner.value != uid) return false
         repository.confirmTrainingDone(id, uid)
-        refreshConfirmed(uid)
+        if (receipt["session"] is JsonObject) background { refreshConfirmed(uid) } else refreshConfirmed(uid)
         undoLog.value = null
         undoTraining.value = action
         expireActivityUndo(action)
@@ -823,6 +827,28 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
     }
     val jobs = owner.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else app.database.dao().jobs(id) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     init {
+        viewModelScope.launch {
+            var previous = repository.owner.value
+            repository.owner.collect { current ->
+                val departed = previous
+                previous = current
+                if (departed != null && departed != current) withContext(Dispatchers.IO) {
+                    java.io.File(app.cacheDir, "resumable/$departed").deleteRecursively()
+                    trainingPhotos.clear(departed)
+                    java.io.File(app.cacheDir, "private-videos/$departed").deleteRecursively()
+                }
+            }
+        }
+        viewModelScope.launch {
+            repository.refreshRevision.collect { revision ->
+                if (revision > 0) {
+                    repository.owner.value?.let { trainingPhotos.retain(it) }
+                    try { repository.refreshPrivateHistory() }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { /* Keep cached history and retry with the next refresh. */ }
+                }
+            }
+        }
         viewModelScope.launch { owner.collect { uid ->
             openMatRequest++; openMatBoard.value = null; openMatError.value = null; openMatGym = null; openMatCity = null; clearActivityUndo(); removingQuickLogDays.value = emptySet()
             techniqueListVersion++; techniqueHitVersions.clear(); techniqueHitLocks.clear()
@@ -927,6 +953,16 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         } catch (_: GetCredentialCancellationException) { /* Explicit cancellation returns to Welcome. */ }
         catch (_: NoCredentialException) { throw CloudError("Add a Google account to your device, then try signing in again.") }
     }
+    fun finishGalleryPreviews(owner: String, keys: List<String>, paths: List<String>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            paths.forEachIndexed { index, path ->
+                val file = java.io.File(path)
+                try { keys.getOrNull(index)?.let { repository.uploadTrainingPreview(file, it, owner, app.cacheDir) } }
+                finally { file.delete() }
+            }
+        }
+    }
+
     suspend fun command(operation: String, payload: JsonObject, intent: String = UUID.randomUUID().toString(), refresh: Boolean = true): JsonObject {
         val uid = owner.value
         val result = repository.command(operation, payload, intent)
@@ -935,7 +971,8 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             gymMates.value = gymMates.value.filterNot { it.id == target }
             saveContactSuggestions(contactSuggestions.value.filterNot { it.id == target }, uid)
         }
-        if (refresh) repository.refresh()
+        if (refresh && result["session"] is JsonObject) background { repository.refresh() }
+        else if (refresh) repository.refresh()
         return result
     }
     fun signOut() = run { signOutSession() }
@@ -946,7 +983,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         repository.clearSession { PushCoordinator.unregister(app) }
         accountCalendar.cleanupInactive(null)
         TrainingWidgets.update(app)
-        previous?.let { withContext(Dispatchers.IO) { java.io.File(app.noBackupFilesDir, "photos/$it").deleteRecursively(); java.io.File(app.cacheDir, "private-videos/$it").deleteRecursively(); java.io.File(app.cacheDir, "camera").deleteRecursively(); java.io.File(app.cacheDir, "stories/$previous").deleteRecursively(); java.io.File(app.cacheDir, "exports/$previous").deleteRecursively() } }
+        previous?.let { withContext(Dispatchers.IO) { java.io.File(app.noBackupFilesDir, "photos/$it").deleteRecursively(); trainingPhotos.clear(it); java.io.File(app.cacheDir, "resumable/$it").deleteRecursively(); java.io.File(app.cacheDir, "private-videos/$it").deleteRecursively(); java.io.File(app.cacheDir, "camera").deleteRecursively(); java.io.File(app.cacheDir, "stories/$previous").deleteRecursively(); java.io.File(app.cacheDir, "exports/$previous").deleteRecursively() } }
         runCatching { CredentialManager.create(app).clearCredentialState(ClearCredentialStateRequest()) }
     }
     fun deleteAccount(onSuccess: () -> Unit = {}) = run(onSuccess) {
@@ -958,7 +995,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             waitlistPreferences.edit().remove(previous).apply()
             announcements.edit().apply { announcements.all.keys.filter { it.startsWith("$previous:") }.forEach { remove(it) } }.apply()
             WorkManager.getInstance(app).cancelAllWorkByTag("account:$previous")
-            withContext(Dispatchers.IO) { java.io.File(app.noBackupFilesDir, "photos/$previous").deleteRecursively(); java.io.File(app.noBackupFilesDir, "goals/$previous").deleteRecursively(); java.io.File(app.cacheDir, "private-videos/$previous").deleteRecursively(); java.io.File(app.cacheDir, "camera").deleteRecursively(); java.io.File(app.cacheDir, "stories/$previous").deleteRecursively(); java.io.File(app.cacheDir, "exports/$previous").deleteRecursively() }
+            withContext(Dispatchers.IO) { java.io.File(app.noBackupFilesDir, "photos/$previous").deleteRecursively(); java.io.File(app.noBackupFilesDir, "goals/$previous").deleteRecursively(); trainingPhotos.clear(previous); java.io.File(app.cacheDir, "private-videos/$previous").deleteRecursively(); java.io.File(app.cacheDir, "camera").deleteRecursively(); java.io.File(app.cacheDir, "stories/$previous").deleteRecursively(); java.io.File(app.cacheDir, "exports/$previous").deleteRecursively() }
         }
         runCatching { CredentialManager.create(app).clearCredentialState(ClearCredentialStateRequest()) }
     }

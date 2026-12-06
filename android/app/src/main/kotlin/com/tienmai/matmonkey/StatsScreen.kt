@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -60,6 +61,8 @@ fun StatsScreen(
     section: Int,
     onSection: (Int) -> Unit,
 ) {
+    LaunchedEffect(owner, snapshot.server_time) { model.background { model.repository.loadTrainingHistory() } }
+    LaunchedEffect(owner) { model.background { model.repository.refreshRhythm(owner) } }
     var accountOpen by rememberSaveable(owner) { mutableStateOf(false) }
     if (accountOpen) AccountSheet(model, snapshot, owner, dismiss = { accountOpen = false },
         editMonkey = { nav.navigate(EditMonkey()) }, review = { nav.navigate(OpenMatReview) },
