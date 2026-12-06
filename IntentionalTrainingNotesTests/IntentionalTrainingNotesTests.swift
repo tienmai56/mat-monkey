@@ -7391,8 +7391,9 @@ extension TrainingCalendarTests {
     @MainActor func testFailedUntrackRestoresLogsAndHitsAndAllowsRetry() async throws {
         let (ui, runtime) = liveQuickLogModel()
         let day = Date()
-        ui.quickLogs = [QuickLog(id: "saved", loggedOn: TrainingCalendar.key(day), loggedAt: day, timezone: "UTC")]
-        ui.quickLogHitsByID["saved"] = [QuickLogHit(id: "heel-hook", name: "Heel hook", count: 2)]
+        let log = QuickLog(id: "saved", loggedOn: TrainingCalendar.key(day), loggedAt: day, timezone: "UTC",
+                           hits: [QuickLogHit(id: "heel-hook", name: "Heel hook", count: 2)])
+        ui.applyServerQuickLogs([log], serverDetailsAuthoritative: true)
         runtime.command = { _, _ in false }
         let removal = try XCTUnwrap(ui.untrackQuickLogDayNow(day))
         XCTAssertTrue(ui.dayLogs(day).isEmpty)
