@@ -289,6 +289,7 @@ final class AppModel {
         widgetPromptVisible = false; widgetPromptAnswered = true; hasRhythmWidget = nil; announcedThisLaunch = false
         phoneDiscoveryPromptVisible = false; phoneDiscoveryPromptAnswered = true
         calendarStampPromptVisible = false; calendarStampPromptAnswered = true; profileActivityRequest = nil
+        habitIntroductionVisible = false; habitIntroductionAnswered = true; badHabitStatsRequest = nil
         openMatsWaitlisted = false; savingOpenMatsWaitlist = false; openMatsConfirmationVisible = false
         openMatBoard = OpenMatBoard(); openMatCity = nil; openMatCityGym = nil; savingOpenMat = false; openMatPreviewSeeded = false
         goals = []; sessionGoals = [:]; goalAccount = nil
@@ -403,13 +404,13 @@ final class AppModel {
     var contactDiscoveryChecked = false
     @ObservationIgnored var contactDiscoverySyncing = false
     @ObservationIgnored var contactDiscoveryGeneration = UUID()
-    /// Profile onboarding stays active through the widget and monkey-stamp introductions.
+    /// Profile onboarding stays active through the widget, habit and monkey-stamp introductions.
     /// Contact matching happens after these sheets finish and never adds another onboarding screen.
     var onboardingRollCall = false
     /// Retained for older preview fixtures; live onboarding confirms and stores the number before this point.
     var onboardingPhone: String?
 
-    enum OnboardingIntroduction: Equatable { case widgets, stamps }
+    enum OnboardingIntroduction: Equatable { case widgets, habits, stamps }
     private(set) var onboardingIntroduction: OnboardingIntroduction = .widgets
     var onboardingIntroductionVisible = false
     @ObservationIgnored private var onboardingIntroductionAccount: String?
@@ -432,26 +433,38 @@ final class AppModel {
     func continueOnboardingAfterWidgets() {
         guard isCurrentOnboardingIntroduction, onboardingIntroduction == .widgets else { return }
         runtime?.track("onboarding_step_completed", screen: "widgets", properties: ["step_id": "widgets"])
-        runtime?.track("onboarding_step_viewed", screen: "stamps", properties: ["step_id": "stamps"])
         answerWidgetPrompt()
+        runtime?.track("onboarding_step_viewed", screen: "bad_habits", properties: ["step_id": "bad_habits"])
+        onboardingIntroduction = .habits
+    }
+
+    func continueOnboardingAfterHabits() {
+        guard isCurrentOnboardingIntroduction, onboardingIntroduction == .habits else { return }
+        finishHabitIntroduction(showStats: false)
+        runtime?.track("onboarding_step_completed", screen: "bad_habits", properties: ["step_id": "bad_habits"])
+        runtime?.track("onboarding_step_viewed", screen: "stamps", properties: ["step_id": "stamps"])
         onboardingIntroduction = .stamps
     }
 
-    /// A swipe on widgets still leads to stamps after the current sheet closes.
     /// The return value tells the view to re-present the next step after dismissal.
     func dismissOnboardingIntroduction(showStamps: Bool = false) -> Bool {
         guard isCurrentOnboardingIntroduction else { return false }
-        if onboardingIntroduction == .widgets {
+        switch onboardingIntroduction {
+        case .widgets:
             continueOnboardingAfterWidgets()
             return true
+        case .habits:
+            continueOnboardingAfterHabits()
+            return true
+        case .stamps:
+            finishProfileOnboarding(showStamps: showStamps)
+            return false
         }
-        finishProfileOnboarding(showStamps: showStamps)
-        return false
     }
 
     func resumeOnboardingIntroduction(account: String?) {
         guard isCurrentOnboardingIntroduction, onboardingIntroductionAccount == account,
-              onboardingIntroduction == .stamps else { return }
+              onboardingIntroduction != .widgets else { return }
         onboardingIntroductionVisible = true
     }
 
@@ -1185,6 +1198,34 @@ final class AppModel {
     /// Open Stats → Activity after the introduction closes. Never changes training history.
     var profileActivityRequest: UUID?
 
+    var habitIntroductionVisible = false
+    private(set) var habitIntroductionAnswered = true
+    var badHabitStatsRequest: UUID?
+
+    private var habitIntroductionPending: Bool {
+        !habitIntroductionAnswered && quickTrainingLogEnabled && quickLogHabitsAvailable && privateReflectionsAvailable
+    }
+
+    var shouldIntroduceHabits: Bool {
+        habitIntroductionPending && isSignedIn && !me.name.isEmpty && contactDiscoveryReadyForAnnouncements
+            && !phoneDiscoveryAnnouncementPending && !calendarStampAnnouncementPending && !announcedThisLaunch
+            && path.isEmpty && tab == .activity && !busy && !onboardingRollCall && !showDemoPanel
+            && !editingMonkey && !phoneDiscoveryPromptVisible && !calendarStampPromptVisible
+            && !monkeyPromptVisible && !extrasPromptVisible && !widgetPromptVisible && widgetQuickLogRequest == nil
+    }
+
+    func finishHabitIntroduction(showStats: Bool) {
+        habitIntroductionAnswered = true
+        if isLive, let monkeyAccount {
+            UserDefaults.standard.set(true, forKey: Self.habitIntroductionKey(monkeyAccount))
+        }
+        guard showStats, tab == .activity, path.isEmpty else { return }
+        profileActivityRequest = nil
+        widgetProfileSectionRequest = nil
+        badHabitStatsRequest = UUID()
+        setTab(.profile)
+    }
+
     private var calendarStampAnnouncementPending: Bool {
         !calendarStampPromptAnswered
     }
@@ -1259,7 +1300,7 @@ final class AppModel {
         isSignedIn && !me.name.isEmpty && me.monkey == nil && !monkeyPromptAnswered
             && path.isEmpty && tab == .activity && !editingMonkey && !announcedThisLaunch
             && contactDiscoveryReadyForAnnouncements && !phoneDiscoveryAnnouncementPending
-            && !calendarStampAnnouncementPending
+            && !calendarStampAnnouncementPending && !habitIntroductionPending
     }
 
     /// Ask once, on Activity with nothing pushed, if their monkey has no extras yet.
@@ -1269,7 +1310,7 @@ final class AppModel {
             && path.isEmpty && tab == .activity && !editingMonkey && !monkeyPromptVisible
             && !announcedThisLaunch
             && contactDiscoveryReadyForAnnouncements && !phoneDiscoveryAnnouncementPending
-            && !calendarStampAnnouncementPending
+            && !calendarStampAnnouncementPending && !habitIntroductionPending
     }
 
     /// Existing members (or an interrupted setup) hear about Your rhythm after the monkey
@@ -1282,7 +1323,7 @@ final class AppModel {
             && (me.monkey?.hasExtras != false || extrasPromptAnswered)
             && path.isEmpty && tab == .activity && !editingMonkey && !onboardingRollCall
             && !monkeyPromptVisible && !extrasPromptVisible
-            && !calendarStampAnnouncementPending
+            && !calendarStampAnnouncementPending && !habitIntroductionPending
     }
 
     private static func monkeyPromptKey(_ account: String) -> String { "matmonkeys.monkeyPrompt.\(account)" }
@@ -1291,6 +1332,7 @@ final class AppModel {
     // Give eligible members one invitation again, then persist their answer here.
     private static func extrasPromptKey(_ account: String) -> String { "matmonkeys.extrasPrompt.v2.\(account)" }
     private static func widgetPromptKey(_ account: String) -> String { "matmonkeys.widgetPrompt.\(account)" }
+    private static func habitIntroductionKey(_ account: String) -> String { "matmonkeys.badHabitIntroduction.v1.\(account)" }
     private static func calendarStampPromptKey(_ account: String) -> String { "matmonkeys.profileStampPrompt.v1.\(account)" }
     private static func phoneDiscoveryPromptKey(_ account: String) -> String { "matmonkeys.phoneDiscoveryPrompt.v1.\(account)" }
     private static func openMatsWaitlistKey(_ account: String) -> String { "matmonkeys.openMatsWaitlist.\(account)" }
@@ -1305,10 +1347,11 @@ final class AppModel {
         extrasPromptAnswered = UserDefaults.standard.bool(forKey: Self.extrasPromptKey(account))
         widgetPromptAnswered = UserDefaults.standard.bool(forKey: Self.widgetPromptKey(account))
         calendarStampPromptAnswered = UserDefaults.standard.bool(forKey: Self.calendarStampPromptKey(account))
+        habitIntroductionAnswered = UserDefaults.standard.bool(forKey: Self.habitIntroductionKey(account))
         phoneDiscoveryPromptAnswered = UserDefaults.standard.bool(forKey: Self.phoneDiscoveryPromptKey(account))
         openMatsWaitlisted = UserDefaults.standard.bool(forKey: Self.openMatsWaitlistKey(account))
         loadFollowSuggestionState(account: account)
-        // Someone setting up meets extras in the builder, then widgets and stamps.
+        // Someone setting up meets extras in the builder, then widgets, bad habits and stamps.
         // Suppress what's-new sheets while that onboarding flow is in progress.
         if settingUp { answerExtrasPrompt(); announcedThisLaunch = true }
     }
@@ -2593,13 +2636,16 @@ final class AppModel {
         calendarStampPromptVisible = false
         calendarStampPromptAnswered = true
         profileActivityRequest = nil
+        habitIntroductionVisible = false
+        habitIntroductionAnswered = true
+        badHabitStatsRequest = nil
         openMatBoard = OpenMatBoard(); openMatCity = nil; openMatCityGym = nil; savingOpenMat = false; openMatPreviewSeeded = false
     }
 
     /// Deep links from the web prototype's review panel (`index.html#…`).
     enum Preset: String, CaseIterable, Identifiable {
         case welcome, activity, training, create, complete, friends, qr, profile, notifications
-        case people, person, monkeyExtras, widgetAnnouncement, calendarStampAnnouncement, onboardingRollCall
+        case people, person, monkeyExtras, widgetAnnouncement, calendarStampAnnouncement, habitIntroduction, onboardingRollCall
         case monthReview
         case empty, firstSession, awaitingPhoto, focusPlan, participantPhotos, invite, active, broken, scan, post
         var id: String { rawValue }
@@ -2661,6 +2707,9 @@ final class AppModel {
             extrasPromptAnswered = true
             widgetPromptAnswered = false
             hasRhythmWidget = false
+            setTab(.activity)
+        case .habitIntroduction:
+            habitIntroductionAnswered = false
             setTab(.activity)
         case .calendarStampAnnouncement:
             monkeyPromptAnswered = true

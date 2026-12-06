@@ -35,7 +35,7 @@ import java.time.*
     val snapshot by model.snapshot.collectAsStateWithLifecycle()
     val owner by model.owner.collectAsStateWithLifecycle()
     val current = kind ?: return
-    if (current !in setOf("phone", "widget", "stamps", "monkey")) return
+    if (current !in setOf("phone", "widget", "habits", "stamps", "monkey")) return
     key(current, owner) {
         if (current == "phone") {
             PhoneDiscoveryIntroduction(model, owner)
@@ -46,6 +46,14 @@ import java.time.*
                 { model.answerAnnouncement(current) },
                 onboarding = model.isOnboardingIntroduction,
             )
+        } else if (current == "habits") {
+            val advance = {
+                if (model.owner.value == owner && model.announcement.value == current) model.answerAnnouncement(current)
+            }
+            val me = snapshot?.person(owner.orEmpty())
+            MMSheet(onDismissRequest = advance, skipPartiallyExpanded = true, containerColor = MMColor.bgApp) {
+                BadHabitIntroduction(me?.text("monkey").orEmpty(), me?.text("monkey_extras").orEmpty(), advance)
+            }
         } else MMSheet(onDismissRequest = { model.answerAnnouncement(current) }) {
             if (current == "widget") {
                 WidgetIntroduction(onDone = { model.answerAnnouncement(current) })

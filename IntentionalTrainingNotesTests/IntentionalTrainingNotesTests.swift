@@ -5457,6 +5457,56 @@ final class MonkeyTests: XCTestCase {
         }
     }
 
+    func testHabitIntroductionWaitsForBothTrackingPathsAndRemembersDismissal() {
+        withWhatsNewAccount { account in
+            let ui = liveWhatsNewModel(account: account, calendarStampAnswered: false)
+            XCTAssertFalse(ui.shouldIntroduceHabits)
+            ui.quickLogHabitsAvailable = true
+            ui.privateReflectionsAvailable = true
+            XCTAssertFalse(ui.shouldIntroduceHabits, "Stamps have priority")
+            ui.answerCalendarStampPrompt()
+            XCTAssertTrue(ui.shouldIntroduceHabits)
+            XCTAssertFalse(ui.shouldAnnounceExtras)
+            ui.quickLogHabitsAvailable = false
+            XCTAssertFalse(ui.shouldIntroduceHabits)
+            ui.quickLogHabitsAvailable = true
+            ui.privateReflectionsAvailable = false
+            XCTAssertFalse(ui.shouldIntroduceHabits)
+            ui.privateReflectionsAvailable = true
+            ui.setTab(.training)
+            XCTAssertFalse(ui.shouldIntroduceHabits)
+            ui.setTab(.activity)
+            ui.noteAnnouncementShown()
+            ui.finishHabitIntroduction(showStats: false)
+            XCTAssertEqual(ui.tab, .activity)
+            XCTAssertNil(ui.badHabitStatsRequest)
+            let reopened = liveWhatsNewModel(account: account)
+            reopened.quickLogHabitsAvailable = true
+            reopened.privateReflectionsAvailable = true
+            XCTAssertFalse(reopened.shouldIntroduceHabits)
+            withWhatsNewAccount { otherAccount in
+                let other = liveWhatsNewModel(account: otherAccount)
+                other.quickLogHabitsAvailable = true
+                other.privateReflectionsAvailable = true
+                XCTAssertTrue(other.shouldIntroduceHabits)
+            }
+        }
+    }
+
+    func testFinishingHabitIntroductionOpensStatsWithoutSavingSampleData() {
+        let ui = AppModel(live: false)
+        ui.run(.habitIntroduction)
+        XCTAssertTrue(ui.shouldIntroduceHabits)
+        let originalLogs = ui.quickLogs
+        let originalHabits = ui.badHabits
+        ui.finishHabitIntroduction(showStats: true)
+        XCTAssertEqual(ui.tab, .profile)
+        XCTAssertNotNil(ui.badHabitStatsRequest)
+        XCTAssertEqual(ui.quickLogs, originalLogs)
+        XCTAssertEqual(ui.badHabits, originalHabits)
+        XCTAssertTrue(ui.privateReflections.isEmpty)
+    }
+
     func testCalendarStampIntroductionTakesPriorityWithoutStackingAnnouncements() {
         withWhatsNewAccount { account in
             let ui = liveWhatsNewModel(account: account, calendarStampAnswered: false)
@@ -5525,7 +5575,7 @@ final class MonkeyTests: XCTestCase {
     func testOnboardingMonkeyStampPreviewAndDestinationInUIKitHost() async throws {
         let account = "onboarding-stamp-host-\(UUID().uuidString)"
         defer {
-            for prefix in ["widgetPrompt", "profileStampPrompt.v1", "extrasPrompt.v2"] {
+            for prefix in ["widgetPrompt", "profileStampPrompt.v1", "extrasPrompt.v2", "badHabitIntroduction.v1"] {
                 UserDefaults.standard.removeObject(forKey: "matmonkeys.\(prefix).\(account)")
             }
         }
@@ -5552,7 +5602,14 @@ final class MonkeyTests: XCTestCase {
         }
         XCTAssertNotNil(host.presentedViewController, "Widget setup appears directly after profile setup")
         try await Task.sleep(for: .milliseconds(500))
-        // A widget swipe must lead to the stamp step through the real sheet dismissal callback.
+        // Follow both swipe dismissals through the real sheet presenter.
+        ui.onboardingIntroductionVisible = false
+        let habitDeadline = Date().addingTimeInterval(5)
+        while (ui.onboardingIntroduction != .habits || !ui.onboardingIntroductionVisible
+               || host.presentedViewController == nil || host.presentedViewController?.isBeingPresented == true), Date() < habitDeadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(ui.onboardingIntroduction, .habits)
         ui.onboardingIntroductionVisible = false
         let stampDeadline = Date().addingTimeInterval(5)
         while (ui.onboardingIntroduction != .stamps || !ui.onboardingIntroductionVisible
@@ -5600,6 +5657,11 @@ final class MonkeyTests: XCTestCase {
             XCTAssertTrue(ui.onboardingIntroductionVisible)
             ui.continueOnboardingAfterWidgets()
             XCTAssertTrue(ui.widgetPromptAnswered)
+            XCTAssertEqual(ui.onboardingIntroduction, .habits)
+            ui.continueOnboardingAfterHabits()
+            XCTAssertTrue(ui.habitIntroductionAnswered)
+            XCTAssertTrue(ui.badHabits.isEmpty)
+            XCTAssertTrue(ui.quickLogs.isEmpty)
             XCTAssertEqual(ui.onboardingIntroduction, .stamps)
             ui.beginOnboardingIntroductions()
             XCTAssertEqual(ui.onboardingIntroduction, .stamps, "A repeated start cannot restart widget setup")
@@ -5615,6 +5677,7 @@ final class MonkeyTests: XCTestCase {
             let nextLaunch = liveWhatsNewModel(account: account, calendarStampAnswered: false)
             XCTAssertFalse(nextLaunch.shouldAnnounceCalendarStamp)
             XCTAssertFalse(nextLaunch.shouldAnnounceWidget)
+            XCTAssertTrue(nextLaunch.habitIntroductionAnswered)
         }
     }
 
@@ -5624,7 +5687,12 @@ final class MonkeyTests: XCTestCase {
             ui.onboardingRollCall = true
             ui.beginOnboardingIntroductions()
             ui.onboardingIntroductionVisible = false
-            XCTAssertTrue(ui.dismissOnboardingIntroduction(), "Re-present stamps after the widget swipe settles")
+            XCTAssertTrue(ui.dismissOnboardingIntroduction(), "Re-present habits after the widget swipe settles")
+            XCTAssertEqual(ui.onboardingIntroduction, .habits)
+            ui.resumeOnboardingIntroduction(account: ui.quickLogAccount)
+            ui.onboardingIntroductionVisible = false
+            XCTAssertTrue(ui.dismissOnboardingIntroduction(), "Skipping habits still leads to stamps")
+            XCTAssertTrue(ui.habitIntroductionAnswered)
             XCTAssertEqual(ui.onboardingIntroduction, .stamps)
             XCTAssertTrue(ui.onboardingRollCall)
             XCTAssertFalse(ui.calendarStampPromptAnswered)
@@ -5709,7 +5777,7 @@ final class MonkeyTests: XCTestCase {
     private func withWhatsNewAccount(_ body: (String) -> Void) {
         let account = "whats-new-test-\(UUID().uuidString)"
         defer {
-            for prefix in ["monkeyPrompt", "extrasPrompt", "extrasPrompt.v2", "widgetPrompt", "calendarStampPrompt.v1", "profileStampPrompt.v1", "phoneDiscoveryPrompt.v1"] {
+            for prefix in ["monkeyPrompt", "extrasPrompt", "extrasPrompt.v2", "widgetPrompt", "calendarStampPrompt.v1", "profileStampPrompt.v1", "phoneDiscoveryPrompt.v1", "badHabitIntroduction.v1"] {
                 UserDefaults.standard.removeObject(forKey: "matmonkeys.\(prefix).\(account)")
             }
         }
@@ -7323,8 +7391,9 @@ extension TrainingCalendarTests {
     @MainActor func testFailedUntrackRestoresLogsAndHitsAndAllowsRetry() async throws {
         let (ui, runtime) = liveQuickLogModel()
         let day = Date()
-        ui.quickLogs = [QuickLog(id: "saved", loggedOn: TrainingCalendar.key(day), loggedAt: day, timezone: "UTC")]
-        ui.quickLogHitsByID["saved"] = [QuickLogHit(id: "heel-hook", name: "Heel hook", count: 2)]
+        let log = QuickLog(id: "saved", loggedOn: TrainingCalendar.key(day), loggedAt: day, timezone: "UTC",
+                           hits: [QuickLogHit(id: "heel-hook", name: "Heel hook", count: 2)])
+        ui.applyServerQuickLogs([log], serverDetailsAuthoritative: true)
         runtime.command = { _, _ in false }
         let removal = try XCTUnwrap(ui.untrackQuickLogDayNow(day))
         XCTAssertTrue(ui.dayLogs(day).isEmpty)

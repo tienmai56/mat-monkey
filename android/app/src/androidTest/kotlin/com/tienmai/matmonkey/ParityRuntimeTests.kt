@@ -714,6 +714,24 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         tap("Maybe later")
         waitFor("Stamp introduction dismissed")
     }
+    fun testOnboardingHabitExampleCanBeCorrectedOrLeftUntracked() {
+        launch("habit-onboarding")
+        tap("Try a check-in")
+        tap("Planned session")
+        waitFor("Gi fundamentals")
+        tap("Corrected it")
+        tap("See my example")
+        waitFor("5 of 6 sessions tracked")
+        tap("Previous step")
+        tap("Quick log")
+        waitFor("This week")
+        tap("Corrected it")
+        tap("See my example")
+        waitFor("4 of 6 sessions tracked")
+        tap("Continue to stamps")
+        waitFor("Stamp introduction")
+    }
+
     fun testWidgetIntroductionProgressesToVisualAndroidStepsAtLargeText() {
         launch("widget-prompt", 1.3f)
         waitFor("The Your rhythm widget, with a Log training button")

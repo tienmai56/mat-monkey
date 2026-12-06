@@ -2275,21 +2275,6 @@ struct TrainingWeekCard: View {
     private func names(_ s: Session) -> String { s.going.filter { $0 != "me" }.map { mm.person($0).firstName }.joined(separator: " and ") }
 }
 
-struct TrainingCountBadge: View {
-    let count: Int
-
-    var body: some View {
-        Text("x\(count)")
-            .mmFont(.body, 11, .bold, lineHeight: 1)
-            .foregroundStyle(.white)
-            .lineLimit(1).minimumScaleFactor(0.5)
-            .contentTransition(.numericText())
-            .padding(.horizontal, 3)
-            .frame(minWidth: 18, minHeight: 18)
-            .background(MMColor.ink900, in: Capsule())
-    }
-}
-
 /// Touch-down feedback for a day: it dips as soon as a finger lands, before any data changes.
 private struct DayPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
