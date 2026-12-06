@@ -1191,7 +1191,7 @@ final class AppModel {
     var badHabitStatsRequest: UUID?
 
     private var habitIntroductionPending: Bool {
-        !habitIntroductionAnswered && quickTrainingLogEnabled && quickLogHabitsAvailable
+        !habitIntroductionAnswered && quickTrainingLogEnabled && quickLogHabitsAvailable && privateReflectionsAvailable
     }
 
     var shouldIntroduceHabits: Bool {

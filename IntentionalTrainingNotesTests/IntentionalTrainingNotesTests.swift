@@ -5462,6 +5462,7 @@ final class MonkeyTests: XCTestCase {
             let ui = liveWhatsNewModel(account: account, calendarStampAnswered: false)
             XCTAssertFalse(ui.shouldIntroduceHabits)
             ui.quickLogHabitsAvailable = true
+            ui.privateReflectionsAvailable = true
             XCTAssertFalse(ui.shouldIntroduceHabits, "Stamps have priority")
             ui.answerCalendarStampPrompt()
             XCTAssertTrue(ui.shouldIntroduceHabits)
@@ -5469,6 +5470,9 @@ final class MonkeyTests: XCTestCase {
             ui.quickLogHabitsAvailable = false
             XCTAssertFalse(ui.shouldIntroduceHabits)
             ui.quickLogHabitsAvailable = true
+            ui.privateReflectionsAvailable = false
+            XCTAssertFalse(ui.shouldIntroduceHabits)
+            ui.privateReflectionsAvailable = true
             ui.setTab(.training)
             XCTAssertFalse(ui.shouldIntroduceHabits)
             ui.setTab(.activity)
@@ -5478,10 +5482,12 @@ final class MonkeyTests: XCTestCase {
             XCTAssertNil(ui.badHabitStatsRequest)
             let reopened = liveWhatsNewModel(account: account)
             reopened.quickLogHabitsAvailable = true
+            reopened.privateReflectionsAvailable = true
             XCTAssertFalse(reopened.shouldIntroduceHabits)
             withWhatsNewAccount { otherAccount in
                 let other = liveWhatsNewModel(account: otherAccount)
                 other.quickLogHabitsAvailable = true
+                other.privateReflectionsAvailable = true
                 XCTAssertTrue(other.shouldIntroduceHabits)
             }
         }
