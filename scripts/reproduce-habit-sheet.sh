@@ -3,7 +3,9 @@ set -euo pipefail
 component=android/core/designsystem/src/main/kotlin/com/tienmai/matmonkey/design/Components.kt
 test_name=com.tienmai.matmonkey.ParityRuntimeTests#testSheetDoesNotReopenWhenSavingChangesDismissalGuard
 cd android
+trap 'cp -r app/build/outputs/androidTest-results/connected /tmp/habit-sheet-fixed 2>/dev/null || true' EXIT
 ./gradlew --no-daemon :app:connectedStagingDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$test_name"
+trap - EXIT
 cp -r app/build/outputs/androidTest-results/connected /tmp/habit-sheet-fixed
 cd ..
 # The fixture and test stay identical; only the production sheet reverts.

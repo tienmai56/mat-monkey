@@ -231,6 +231,7 @@ fun MMSheet(
         onDismissRequest = { if (dismissEnabled) onDismissRequest() },
         modifier = modifier,
         sheetState = sheetState,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = dismissEnabled),
         shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl),
         containerColor = containerColor,
         contentColor = MMColor.textPrimary,
