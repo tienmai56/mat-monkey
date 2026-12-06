@@ -177,23 +177,37 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("0 parts")
         waitFor("Single leg finish")
     }
-    private fun discoverySwitch(): AccessibilityNodeInfo {
+    private fun discoverySwitch(expected: Boolean? = null): AccessibilityNodeInfo {
         fun search(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
             if (node == null) return null
-            if (node.isCheckable && node.contentDescription?.toString() == "Find me by number") return node
+            if (node.isCheckable && node.isEnabled && node.contentDescription?.toString() == "Find me by number" &&
+                (expected == null || node.isChecked == expected)) return node
             for (i in 0 until node.childCount) search(node.getChild(i))?.let { return it }
             return null
         }
-        return search(instrumentation.uiAutomation.rootInActiveWindow) ?: throw AssertionError("Missing discovery switch")
+        val deadline = System.currentTimeMillis() + 60_000
+        while (System.currentTimeMillis() < deadline) {
+            search(instrumentation.uiAutomation.rootInActiveWindow)?.let { return it }
+            Thread.sleep(150)
+        }
+        throw AssertionError("Missing ready discovery switch (expected=$expected)")
     }
     private fun enterPhoneText(label: String, value: String) {
-        fun search(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
-            if (node == null) return null
-            if (node.isEditable && node.contentDescription?.toString() == label) return node
-            for (i in 0 until node.childCount) search(node.getChild(i))?.let { return it }
-            return null
+        fun fields(node: AccessibilityNodeInfo?): List<AccessibilityNodeInfo> {
+            if (node == null) return emptyList()
+            if (node.isEditable && node.isEnabled && node.isVisibleToUser) return listOf(node)
+            return (0 until node.childCount).flatMap { fields(node.getChild(it)) }
         }
-        val field = search(instrumentation.uiAutomation.rootInActiveWindow) ?: throw AssertionError("Missing editable $label")
+        waitFor(label)
+        val deadline = System.currentTimeMillis() + 60_000
+        var field: AccessibilityNodeInfo? = null
+        while (field == null && System.currentTimeMillis() < deadline) {
+            // OutlinedTextField exposes the label on its parent semantics node;
+            // each phone-confirmation step has exactly one visible editable field.
+            field = fields(instrumentation.uiAutomation.rootInActiveWindow).singleOrNull()
+            if (field == null) Thread.sleep(150)
+        }
+        checkNotNull(field) { "Missing editable $label" }
         val args = android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value) }
         assertTrue(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))
         instrumentation.waitForIdleSync()
@@ -224,18 +238,28 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         screenshot("phone-discovery-settings-on")
         assertTrue(discoverySwitch().performAction(AccessibilityNodeInfo.ACTION_CLICK))
         instrumentation.waitForIdleSync()
-        Thread.sleep(300)
-        assertFalse(discoverySwitch().isChecked)
+        assertFalse(discoverySwitch(expected = false).isChecked)
         assertTrue(discoverySwitch().performAction(AccessibilityNodeInfo.ACTION_CLICK))
-        Thread.sleep(300)
-        assertTrue(discoverySwitch().isChecked)
+        assertTrue(discoverySwitch(expected = true).isChecked)
         tap("Change")
         waitFor("Add your number")
         tap("Cancel")
         waitFor("Number ending 2671")
         assertTrue(discoverySwitch().isChecked)
     }
-    fun testPhoneDiscoveryCancelPrivacyAndDifferentNumberAtLargeText() {
+    private fun withPhoneFontScale(scale: Float, action: () -> Unit) {
+        val previous = instrumentation.targetContext.resources.configuration.fontScale
+        fun apply(value: Float) {
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                instrumentation.uiAutomation.executeShellCommand("settings put system font_scale $value"),
+            ).use { it.readBytes() }
+            val deadline = System.currentTimeMillis() + 20_000
+            while (instrumentation.targetContext.resources.configuration.fontScale != value && System.currentTimeMillis() < deadline) Thread.sleep(100)
+            assertEquals(value, instrumentation.targetContext.resources.configuration.fontScale)
+        }
+        try { apply(scale); action() } finally { apply(previous) }
+    }
+    fun testPhoneDiscoveryCancelPrivacyAndDifferentNumberAtLargeText() = withPhoneFontScale(1.3f) {
         launch("phone-discovery-setting", 1.3f)
         waitFor("Find me by number")
         tap("About finding you by number")

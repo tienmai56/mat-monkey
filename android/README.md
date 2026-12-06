@@ -67,3 +67,5 @@ For the isolated emulator acceptance suite, select its class explicitly. The leg
 ```sh
 ./gradlew :app:connectedStagingDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.tienmai.matmonkey.ParityRuntimeTests
 ```
+
+The December 5 Find me by number correction matches the production iOS Account confirmation flow. See [phone settings verification](../docs/android-phone-settings-verification.md) for the APK hash, five passing device checks, screenshots, new debug-certificate fingerprints and installation/OAuth requirements.
