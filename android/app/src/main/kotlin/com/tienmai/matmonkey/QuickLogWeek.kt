@@ -42,9 +42,6 @@ import java.time.format.DateTimeFormatter
     val logsByDay = remember(snapshot.quick_logs) {
         snapshot.quick_logs.orEmpty().groupBy { it.text("logged_on") }
     }
-    val trainedDays = remember(snapshot, owner, today) {
-        snapshot.trainingStampHistory(owner).mapTo(mutableSetOf()) { it.day }
-    }
     MMCard(color = MMColor.ink900) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(when (week) { 0 -> "This week"; -1 -> "Last week"; else -> "Earlier week" }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MMColor.paper)
@@ -59,19 +56,18 @@ import java.time.format.DateTimeFormatter
             detectHorizontalDragGestures(onDragStart = { drag = 0f }, onDragEnd = { if (kotlin.math.abs(drag) > 50.dp.toPx()) page(if (drag > 0) -1 else 1) }) { _, amount -> drag += amount }
         }, horizontalArrangement = Arrangement.SpaceBetween) {
             days.forEach { day ->
-                val logs = logsByDay[day.toString()].orEmpty()
-                val trained = day in trainedDays
+                val tracked = !logsByDay[day.toString()].isNullOrEmpty()
                 val removing = day.toString() in removingDays
                 val planned = snapshot.upcoming(owner, Instant.now()).any { it.instant("starts_at")?.atZone(ZoneId.systemDefault())?.toLocalDate() == day }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(day.dayOfWeek.name.take(1), style = MaterialTheme.typography.bodySmall, color = MMColor.ink300)
                     Box(Modifier.size(52.dp).semantics {
-                        contentDescription = "${day.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))}, ${if (logs.isNotEmpty()) "tracked" else "not tracked"}${if (planned) ", planned session" else ""}"
-                        stateDescription = if (logs.isNotEmpty()) "Tracked" else "Not tracked"
-                    }.clickable(enabled = !removing && day <= today && day >= today.minusYears(1), onClickLabel = if (logs.isNotEmpty()) "Untrack day" else "Track day") { followUp = onToggle(day) }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(40.dp).background(if (trained) MMColor.sun100 else MMColor.ink700, CircleShape), contentAlignment = Alignment.Center) {
-                            if (trained && !me?.text("monkey").isNullOrBlank()) MMMonkey(me!!.text("monkey"), 28.dp, me.text("monkey_extras"))
-                            else Text(day.dayOfMonth.toString(), color = if (trained) MMColor.ink900 else if (day > today) MMColor.ink400 else MMColor.paper)
+                        contentDescription = "${day.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))}, ${if (tracked) "tracked" else "not tracked"}${if (planned) ", planned session" else ""}"
+                        stateDescription = if (tracked) "Tracked" else "Not tracked"
+                    }.clickable(enabled = !removing && day <= today && day >= today.minusYears(1), onClickLabel = if (tracked) "Untrack day" else "Track day") { followUp = onToggle(day) }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(40.dp).background(if (tracked) MMColor.sun100 else MMColor.ink700, CircleShape), contentAlignment = Alignment.Center) {
+                            if (tracked && !me?.text("monkey").isNullOrBlank()) MMMonkey(me!!.text("monkey"), 28.dp, me.text("monkey_extras"))
+                            else Text(day.dayOfMonth.toString(), color = if (tracked) MMColor.ink900 else if (day > today) MMColor.ink400 else MMColor.paper)
                         }
                         if (planned) MMIcon("calendar", null, Modifier.size(12.dp).align(Alignment.BottomEnd), tint = MMColor.paper)
                     }

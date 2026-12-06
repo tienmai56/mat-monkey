@@ -7392,7 +7392,10 @@ extension TrainingCalendarTests {
             QuickLog(id: "other", loggedOn: TrainingCalendar.key(otherDay), loggedAt: otherDay, timezone: "UTC"),
         ]
         ui.setQuickLogHits("old", counts: ["heel-hook": 2])
+        XCTAssertTrue(ui.isQuickLogDayTracked(day))
         let removal = try XCTUnwrap(ui.untrackQuickLogDayNow(day))
+        XCTAssertFalse(ui.isQuickLogDayTracked(day), "The Quick Log stamp clears immediately, even with attendance")
+        XCTAssertTrue(ui.isTrainedDay(day, planDays: []), "Attendance still counts in Stats")
         XCTAssertTrue(ui.dayLogs(day).isEmpty, "One tap clears all quick logs immediately")
         XCTAssertEqual(ui.dayLogs(otherDay).map(\.id), ["other"])
         let saved = await removal.value
@@ -7402,6 +7405,7 @@ extension TrainingCalendarTests {
         XCTAssertEqual(ui.daySessions(day).map(\.id), [attended.id])
         XCTAssertFalse(ui.isUntrackingQuickLogDay(day))
         XCTAssertNotNil(ui.logTrainingNow(day), "The cleared day can be tracked again")
+        XCTAssertTrue(ui.isQuickLogDayTracked(day))
         XCTAssertEqual(ui.dayLogs(day).count, 1)
     }
 

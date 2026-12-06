@@ -2768,7 +2768,11 @@ extension AppModel {
             .filter { seen.insert($0.id).inserted }
     }
     func dayLogs(_ date: Date) -> [QuickLog] { quickLogs.filter { $0.loggedOn == TrainingCalendar.key(date) } }
-    /// The same confirmed records feed the home log and the profile stamps.
+    func isQuickLogDayTracked(_ date: Date) -> Bool {
+        let day = TrainingCalendar.key(date)
+        return quickLogs.contains { $0.loggedOn == day }
+    }
+    /// Confirmed sessions contribute to training history.
     var confirmedTrainingSessions: [Session] {
         calendarSessions.filter { $0.startsAt != nil && $0.people.contains { $0.id == "me" && $0.attended } }
     }
@@ -3307,7 +3311,7 @@ extension AppModel {
     }
     func canRemoveQuickLog(on date: Date) -> Bool {
         quickTrainingLogEnabled && trainingTap(date) != .disabled
-            && !removingQuickLogDays.contains(TrainingCalendar.key(date)) && !dayLogs(date).isEmpty
+            && !removingQuickLogDays.contains(TrainingCalendar.key(date)) && isQuickLogDayTracked(date)
     }
     func isUntrackingQuickLogDay(_ date: Date) -> Bool {
         removingQuickLogDays.contains(TrainingCalendar.key(date))
