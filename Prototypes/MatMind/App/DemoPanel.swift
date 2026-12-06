@@ -47,6 +47,7 @@ struct DemoPanel: View {
         (.broken, "Broken streak"), (.scan, "Scan → instant friends"), (.post, "Post detail + comments"),
         (.monkeyExtras, "Monkey extras · new-gear sheet for existing members"),
         (.widgetAnnouncement, "Log training widget · what's-new sheet"),
+        (.habitIntroduction, "Bad habits · Interactive introduction"),
         (.calendarStampAnnouncement, "Calendar stamps · Stats Activity monkey stamps"),
         (.monthReview, "A month in review · entry on Activity"),
         (.onboardingRollCall, "Onboarding · home-screen widgets → stamps"),

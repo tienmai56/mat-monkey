@@ -120,6 +120,8 @@ private struct MonkeyPresentation: ViewModifier {
     @State private var showCalendarAfterPrompt = false
     @State private var phoneDiscoveryAccount: String?
     @State private var calendarStampAccount: String?
+    @State private var habitIntroductionAccount: String?
+    @State private var showHabitsAfterPrompt = false
     // The installed app uses UIKit's SceneDelegate + UIHostingController. Its SwiftUI
     // scenePhase may remain inactive, so use UIApplication for presentation readiness.
     @State private var applicationActive = false
@@ -174,6 +176,27 @@ private struct MonkeyPresentation: ViewModifier {
                     onLater: { mm.calendarStampPromptVisible = false }
                 )
                 // Count an announcement only when SwiftUI actually presents its content.
+                .onAppear { mm.noteAnnouncementShown() }
+            }
+            .task(id: mm.shouldIntroduceHabits && applicationActive) {
+                guard mm.shouldIntroduceHabits, applicationActive else { return }
+                do { try await Task.sleep(for: .seconds(1.2)) } catch { return }
+                guard mm.shouldIntroduceHabits, applicationActive else { return }
+                habitIntroductionAccount = mm.quickLogAccount
+                mm.habitIntroductionVisible = true
+            }
+            .sheet(isPresented: $mm.habitIntroductionVisible, onDismiss: {
+                let showStats = showHabitsAfterPrompt
+                showHabitsAfterPrompt = false
+                guard mm.isSignedIn, mm.quickLogAccount == habitIntroductionAccount else { return }
+                mm.finishHabitIntroduction(showStats: showStats)
+            }) {
+                BadHabitIntroductionSheet(monkey: mm.me.monkey, onClose: {
+                    mm.habitIntroductionVisible = false
+                }, onShowStats: {
+                    showHabitsAfterPrompt = true
+                    mm.habitIntroductionVisible = false
+                })
                 .onAppear { mm.noteAnnouncementShown() }
             }
             .task(id: mm.shouldAskForMonkey) {

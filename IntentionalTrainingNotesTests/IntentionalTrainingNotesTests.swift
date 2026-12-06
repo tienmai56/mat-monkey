@@ -5457,6 +5457,50 @@ final class MonkeyTests: XCTestCase {
         }
     }
 
+    func testHabitIntroductionWaitsForBothTrackingPathsAndRemembersDismissal() {
+        withWhatsNewAccount { account in
+            let ui = liveWhatsNewModel(account: account, calendarStampAnswered: false)
+            XCTAssertFalse(ui.shouldIntroduceHabits)
+            ui.quickLogHabitsAvailable = true
+            XCTAssertFalse(ui.shouldIntroduceHabits, "Stamps have priority")
+            ui.answerCalendarStampPrompt()
+            XCTAssertTrue(ui.shouldIntroduceHabits)
+            XCTAssertFalse(ui.shouldAnnounceExtras)
+            ui.quickLogHabitsAvailable = false
+            XCTAssertFalse(ui.shouldIntroduceHabits)
+            ui.quickLogHabitsAvailable = true
+            ui.setTab(.training)
+            XCTAssertFalse(ui.shouldIntroduceHabits)
+            ui.setTab(.activity)
+            ui.noteAnnouncementShown()
+            ui.finishHabitIntroduction(showStats: false)
+            XCTAssertEqual(ui.tab, .activity)
+            XCTAssertNil(ui.badHabitStatsRequest)
+            let reopened = liveWhatsNewModel(account: account)
+            reopened.quickLogHabitsAvailable = true
+            XCTAssertFalse(reopened.shouldIntroduceHabits)
+            withWhatsNewAccount { otherAccount in
+                let other = liveWhatsNewModel(account: otherAccount)
+                other.quickLogHabitsAvailable = true
+                XCTAssertTrue(other.shouldIntroduceHabits)
+            }
+        }
+    }
+
+    func testFinishingHabitIntroductionOpensStatsWithoutSavingSampleData() {
+        let ui = AppModel(live: false)
+        ui.run(.habitIntroduction)
+        XCTAssertTrue(ui.shouldIntroduceHabits)
+        let originalLogs = ui.quickLogs
+        let originalHabits = ui.badHabits
+        ui.finishHabitIntroduction(showStats: true)
+        XCTAssertEqual(ui.tab, .profile)
+        XCTAssertNotNil(ui.badHabitStatsRequest)
+        XCTAssertEqual(ui.quickLogs, originalLogs)
+        XCTAssertEqual(ui.badHabits, originalHabits)
+        XCTAssertTrue(ui.privateReflections.isEmpty)
+    }
+
     func testCalendarStampIntroductionTakesPriorityWithoutStackingAnnouncements() {
         withWhatsNewAccount { account in
             let ui = liveWhatsNewModel(account: account, calendarStampAnswered: false)
@@ -5709,7 +5753,7 @@ final class MonkeyTests: XCTestCase {
     private func withWhatsNewAccount(_ body: (String) -> Void) {
         let account = "whats-new-test-\(UUID().uuidString)"
         defer {
-            for prefix in ["monkeyPrompt", "extrasPrompt", "extrasPrompt.v2", "widgetPrompt", "calendarStampPrompt.v1", "profileStampPrompt.v1", "phoneDiscoveryPrompt.v1"] {
+            for prefix in ["monkeyPrompt", "extrasPrompt", "extrasPrompt.v2", "widgetPrompt", "calendarStampPrompt.v1", "profileStampPrompt.v1", "phoneDiscoveryPrompt.v1", "badHabitIntroduction.v1"] {
                 UserDefaults.standard.removeObject(forKey: "matmonkeys.\(prefix).\(account)")
             }
         }

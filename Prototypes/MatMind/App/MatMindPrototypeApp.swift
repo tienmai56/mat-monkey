@@ -29,6 +29,9 @@ struct MatMindPrototypeApp: App {
         if ProcessInfo.processInfo.arguments.contains("--calendar-stamp-review") {
             preview.run(.calendarStampAnnouncement)
         }
+        if ProcessInfo.processInfo.arguments.contains("--bad-habit-introduction") {
+            preview.run(.habitIntroduction)
+        }
         if mediaReview { preview.enterDemo() }
         if mediaReview, let session = preview.toComplete {
             let sources = ["roll-gi", "group-class", "coach-help"]
