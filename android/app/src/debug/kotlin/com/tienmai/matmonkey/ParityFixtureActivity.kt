@@ -13,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -24,6 +26,11 @@ import java.time.*
 
 /** Isolated, non-exported debug fixtures; never an authentication path or release screen. */
 class ParityFixtureActivity : ComponentActivity() {
+    var sheetDismissAllowed by mutableStateOf(true)
+    @Volatile var sheetTop = Float.NaN
+    @Volatile var sheetBaseline = Float.NaN
+    @Volatile var sheetMaxDrift = 0f
+    @Volatile var sheetDismissed = false
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -33,6 +40,24 @@ class ParityFixtureActivity : ComponentActivity() {
                     androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MMColor.bgApp) {
                     val fixture = intent.getStringExtra("fixture")
                     when (fixture) {
+                        "sheet-saving-transition" -> {
+                            var open by remember { mutableStateOf(true) }
+                            if (open) MMSheet(
+                                onDismissRequest = { sheetDismissed = true; open = false },
+                                dismissEnabled = sheetDismissAllowed,
+                                skipPartiallyExpanded = true,
+                            ) {
+                                Column(Modifier.fillMaxWidth().height(300.dp).padding(24.dp)) {
+                                    Text("Bad habits saving regression", Modifier.onGloballyPositioned { coordinates ->
+                                        sheetTop = coordinates.positionInWindow().y
+                                        if (!sheetBaseline.isNaN()) {
+                                            sheetMaxDrift = maxOf(sheetMaxDrift, kotlin.math.abs(sheetTop - sheetBaseline))
+                                        }
+                                    })
+                                    Text(if (sheetDismissAllowed) "Ready" else "Saving…")
+                                }
+                            }
+                        }
                         "retired-extras" -> {
                             val model = viewModel<MatMonkeyViewModel> { MatMonkeyViewModel(application as MatMonkeyApplication) }
                             val announcement by model.announcement.collectAsState()

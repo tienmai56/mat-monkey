@@ -65,6 +65,37 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         try { File(directory, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         finally { image.recycle() }
     }
+    fun testSheetDoesNotReopenWhenSavingChangesDismissalGuard() {
+        launch("sheet-saving-transition")
+        waitForVisible("Bad habits saving regression")
+        Thread.sleep(600) // Let the initial opening animation finish.
+        val fixture = activity as ParityFixtureActivity
+        assertFalse(fixture.sheetTop.isNaN())
+        instrumentation.runOnMainSync {
+            fixture.sheetBaseline = fixture.sheetTop
+            fixture.sheetMaxDrift = 0f
+            fixture.sheetDismissAllowed = false
+        }
+        waitFor("Saving…")
+        Thread.sleep(600)
+        assertTrue("Sheet moved or reopened when saving started: ${fixture.sheetMaxDrift}px", fixture.sheetMaxDrift < 2f)
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        instrumentation.waitForIdleSync()
+        Thread.sleep(400)
+        assertFalse("Saving must still block dismissal", fixture.sheetDismissed)
+        instrumentation.runOnMainSync {
+            fixture.sheetMaxDrift = 0f
+            fixture.sheetDismissAllowed = true
+        }
+        waitFor("Ready")
+        Thread.sleep(600)
+        assertTrue("Sheet moved or reopened when saving finished: ${fixture.sheetMaxDrift}px", fixture.sheetMaxDrift < 2f)
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        instrumentation.waitForIdleSync()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!fixture.sheetDismissed && System.currentTimeMillis() < deadline) Thread.sleep(50)
+        assertTrue("Dismissal must use the latest enabled value", fixture.sheetDismissed)
+    }
     fun testRetiredExtrasAnnouncementLeavesMonkeyEditorAvailable() {
         launch("retired-extras")
         waitForVisible("Retired announcement loaded")

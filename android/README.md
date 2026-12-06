@@ -20,6 +20,8 @@ The separate staging backend is `kwqqglnpoqresgqttkbr` in `us-east-1`. Its authe
 
 Profile **Follow** uses the same username-bound connection command as Search and suggestions, so a teammate found through their username, contacts or home gym can be followed without an existing mutual training connection. Unfollow keeps its confirmation and removes the connection for both people. This fix requires a new Android build; no backend migration is needed.
 
+Modal sheets retain their state when saving temporarily blocks dismissal. This prevents the quick-log **Bad habits** sheet from replaying its opening animation when a check-in is saved. This fix requires a new Android build; no backend migration is needed.
+
 ## Configuration
 
 `config/staging.properties.example` supplies safe public defaults so `stagingDebug` works from a clean checkout. To override a staging value locally, copy that file to the ignored `config/staging.properties` and edit the copy. `config/prod.properties` remains ignored and has no bundled defaults. Register Android OAuth clients for each package/signing-certificate SHA-1 and configure Supabase Google Auth with the same web client ID. Enable **Places API (New)** in Google Cloud and set `GOOGLE_PLACES_API_KEY` to an Android-restricted key for the matching package and signing-certificate SHA-1. Gym autocomplete uses Google Places when configured and falls back to Android's system geocoder when it is not. Credential Manager receives a hashed nonce; Supabase receives the original nonce. Cancellation returns to Welcome.
@@ -69,3 +71,5 @@ For the isolated emulator acceptance suite, select its class explicitly. The leg
 ```sh
 ./gradlew :app:connectedStagingDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.tienmai.matmonkey.ParityRuntimeTests
 ```
+
+The focused `ParityRuntimeTests#testSheetDoesNotReopenWhenSavingChangesDismissalGuard` regression checks that the rendered sheet stays in place across both saving transitions, blocks Back while saving, and allows dismissal afterward.

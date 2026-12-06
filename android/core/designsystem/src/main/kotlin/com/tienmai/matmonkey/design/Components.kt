@@ -219,14 +219,21 @@ fun MMSheet(
     containerColor: Color = MMColor.white,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val currentDismissEnabled by rememberUpdatedState(dismissEnabled)
+    // Material 3 keys SheetState on this callback. Keep it stable across saves
+    // so changing the dismissal guard does not recreate and reopen the sheet.
+    val confirmValueChange: (SheetValue) -> Boolean = remember {
+        { currentDismissEnabled || it != SheetValue.Hidden }
+    }
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = skipPartiallyExpanded,
-        confirmValueChange = { dismissEnabled || it != SheetValue.Hidden },
+        confirmValueChange = confirmValueChange,
     )
     ModalBottomSheet(
         onDismissRequest = { if (dismissEnabled) onDismissRequest() },
         modifier = modifier,
         sheetState = sheetState,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = dismissEnabled),
         shape = RoundedCornerShape(topStart = MMRadius.radiusXl, topEnd = MMRadius.radiusXl),
         containerColor = containerColor,
         contentColor = MMColor.textPrimary,
