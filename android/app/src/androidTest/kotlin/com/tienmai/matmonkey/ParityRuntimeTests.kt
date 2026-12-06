@@ -769,6 +769,29 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         tap("Done")
         waitFor("Review confirmation closed")
     }
+    fun testPlannerDescriptionUsesWhiteSurfaceAndRetainsMultilineText() {
+        launch("training-planner")
+        waitForVisible("Plan a training")
+        waitForVisible("Create session")
+        reveal("Session description")
+        val field = waitForVisible("Session description")
+        val bounds = android.graphics.Rect().also(field::getBoundsInScreen)
+        val shot = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+        try {
+            assertEquals("The description uses the white iOS input surface", android.graphics.Color.WHITE,
+                shot.getPixel(bounds.right - bounds.width() / 5, bounds.centerY()))
+        } finally { shot.recycle() }
+        screenshot("training-planner-description")
+        val note = "Bring a gi.\nWork on entries."
+        val args = android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, note) }
+        assertTrue(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))
+        waitFor(note)
+        reveal("Who can join")
+        tap("Anyone with link")
+        waitFor("Friends can see this upcoming plan in Activity and join. Others can join using your invitation link.")
+        screenshot("training-planner-invitations")
+    }
+
     fun testTrainingFocusUsesOneCompactChecklistInsteadOfBreakItDownFields() {
         launch("training-focus")
         waitFor("What are we working on?")

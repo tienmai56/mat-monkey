@@ -1,5 +1,11 @@
 # Android synchronization with main
 
+## Plan a training form
+
+The Android planner follows the production SwiftUI form at `501551cee2b4ff89392c305ce8ea205cab7955d4`. Location and Description use white rounded inputs on the paper canvas. Description has a three-line editing area, an inline placeholder, a coral focus border and a persistent accessibility label. The form uses a centered title, compact calendar, time and goal chips, a rounded focus checkbox, photo or initial invite tiles with streak badges, and a 56 dp sticky action. An empty friend list still shows the invitation hint. The client uses the existing session, goal and avatar data.
+
+[Build and device verification](android-sync-verification.md#training-planner-form)
+
 ## December 5 — Find me by number settings
 
 Compared production iOS at `34df1237f63db76db91f2950e085973ce51687aa`; Android implementation `120865fcc4b79af042f37a63b2b24b4a7dfc91cb`. Account now opens the same separate two-step number-confirmation sheet, uses the coral/warm 52×32 switch, privacy sheet, helper and confirmed-number row, and enables the switch only after verified server opt-in. Cancel, changing numbers, inline errors and retry after an accepted OTP preserve the correct state. ViewModel-owned saves survive closing Account or rotation; reopening refreshes server state and older loads cannot overwrite a successful save. No backend deployment or contract change.

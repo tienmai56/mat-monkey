@@ -9,6 +9,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -74,7 +78,9 @@ val MonoFont = FontFamily(Font(R.font.jetbrains_mono))
         }
     }
 }
-enum class MMButtonSize { Small, Medium }
+enum class MMButtonSize(val minHeight: Dp, val iconSize: Dp) {
+    Small(36.dp, 16.dp), Medium(48.dp, 18.dp), Large(56.dp, 20.dp)
+}
 
 @Composable fun MMButton(
     text: String,
@@ -89,32 +95,39 @@ enum class MMButtonSize { Small, Medium }
 ) {
     val content = foreground ?: if (primary) MMColor.textOnAccent else MMColor.ink900
     val small = size == MMButtonSize.Small
-    val minHeight = if (small) 36.dp else 48.dp
+    val large = size == MMButtonSize.Large
     val padding = if (small) PaddingValues(horizontal = 14.dp, vertical = 0.dp) else ButtonDefaults.ContentPadding
-    val smallTextStyle = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold)
-    val iconSize = if (small) 16.dp else 18.dp
+    val textStyle = when (size) {
+        MMButtonSize.Small -> MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold)
+        MMButtonSize.Medium -> MaterialTheme.typography.labelLarge
+        MMButtonSize.Large -> MaterialTheme.typography.labelLarge.copy(fontSize = 17.sp)
+    }
     if (primary) Button(
         onClick,
-        modifier.heightIn(min = minHeight),
+        modifier.heightIn(min = size.minHeight).drawBehind {
+            if (large && enabled) drawRoundRect(MMColor.accentShade, topLeft = Offset(0f, 3.dp.toPx()),
+                size = this.size, cornerRadius = CornerRadius(this.size.height / 2))
+        },
         enabled = enabled,
         shape = RoundedCornerShape(MMRadius.radiusPill),
         contentPadding = padding,
         colors = ButtonDefaults.buttonColors(
             containerColor = container ?: MMColor.accent,
             contentColor = content,
-            disabledContentColor = content.copy(alpha = .48f),
+            disabledContainerColor = if (large) MMColor.ink100 else Color.Unspecified,
+            disabledContentColor = if (large) MMColor.textDisabled else content.copy(alpha = .48f),
         ),
     ) {
         if (iconLeft != null) {
-            MMIcon(iconLeft, null, Modifier.size(iconSize), content)
+            MMIcon(iconLeft, null, Modifier.size(size.iconSize), LocalContentColor.current)
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = if (small) smallTextStyle else LocalTextStyle.current,
+        Text(text, style = textStyle,
             maxLines = if (small) 1 else Int.MAX_VALUE, overflow = if (small) TextOverflow.Ellipsis else TextOverflow.Clip)
     }
     else OutlinedButton(
         onClick,
-        modifier.heightIn(min = minHeight),
+        modifier.heightIn(min = size.minHeight),
         enabled = enabled,
         shape = RoundedCornerShape(MMRadius.radiusPill),
         contentPadding = padding,
@@ -126,10 +139,10 @@ enum class MMButtonSize { Small, Medium }
         ),
     ) {
         if (iconLeft != null) {
-            MMIcon(iconLeft, null, Modifier.size(iconSize), content)
+            MMIcon(iconLeft, null, Modifier.size(size.iconSize), LocalContentColor.current)
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = if (small) smallTextStyle else LocalTextStyle.current,
+        Text(text, style = textStyle,
             maxLines = if (small) 1 else Int.MAX_VALUE, overflow = if (small) TextOverflow.Ellipsis else TextOverflow.Clip)
     }
 }
@@ -394,25 +407,36 @@ fun MMMenuItem(
     label: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    compact: Boolean = false,
+    icon: String? = null,
 ) {
     val background = if (selected) MMColor.ink900 else MMColor.white
     val foreground = if (selected) MMColor.paper else if (enabled) MMColor.textPrimary else MMColor.textDisabled
     Surface(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 40.dp),
+        modifier = modifier.heightIn(min = if (compact) 32.dp else 40.dp),
         enabled = enabled,
         shape = CircleShape,
         color = background,
         border = if (selected) null else BorderStroke(1.5.dp, MMColor.ink900.copy(alpha = 0.12f)),
     ) {
-        Box(Modifier.padding(horizontal = 16.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
-            Text(label, style = MaterialTheme.typography.labelLarge, color = foreground, maxLines = 1)
+        Row(Modifier.padding(horizontal = if (compact) 12.dp else 16.dp, vertical = if (compact) 4.dp else 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) MMIcon(icon, null, Modifier.size(14.dp), foreground)
+            Text(label, style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.labelLarge,
+                fontWeight = if (compact) FontWeight.SemiBold else null, color = foreground, maxLines = 1)
         }
     }
 }
-@Composable fun MMCard(modifier: Modifier = Modifier, color: Color = MMColor.surfaceCard, content: @Composable ColumnScope.() -> Unit) {
+@Composable fun MMCard(
+    modifier: Modifier = Modifier,
+    color: Color = MMColor.surfaceCard,
+    contentPadding: PaddingValues = PaddingValues(MMSpacing.space6),
+    spacing: Dp = MMSpacing.space5,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(MMRadius.radiusLg), color = color, shadowElevation = 2.dp) {
-        Column(Modifier.padding(MMSpacing.space6), verticalArrangement = Arrangement.spacedBy(MMSpacing.space5), content = content)
+        Column(Modifier.padding(contentPadding), verticalArrangement = Arrangement.spacedBy(spacing), content = content)
     }
 }
 @Composable fun MMInput(value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier, singleLine: Boolean = true) {
@@ -430,6 +454,7 @@ fun MMMenuItem(
     rows: Int = 3,
     accessibilityLabel: String? = null,
     compact: Boolean = false,
+    iconLeft: String? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(MMRadius.radiusMd)
@@ -458,6 +483,10 @@ fun MMMenuItem(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (singleLine) 0.dp else verticalPadding.dp),
                 verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
             ) {
+                if (iconLeft != null) {
+                    MMIcon(iconLeft, null, Modifier.size(18.dp), MMColor.textTertiary)
+                    Spacer(Modifier.width(10.dp))
+                }
                 Box(Modifier.weight(1f), contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart) {
                     if (value.isEmpty()) Text(placeholder, style = textStyle, color = if (compact) MMColor.ink900.copy(alpha = .35f) else MMColor.textTertiary)
                     field()
