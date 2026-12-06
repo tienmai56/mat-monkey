@@ -685,23 +685,34 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("No photos yet from sessions with you or your training partners.")
     }
     fun testStampIntroductionOpensCalendarAtLargeText() {
-        launch("stamps", 1.3f)
-        waitFor("Your monkey. Every mat memory.")
+        launch("stamps", 1.5f)
+        waitForVisible("Track your training with a quick stamp everyday")
+        assertNull(find("Your monkey. Every mat memory."))
+        assertNull(find("Your training memories now wear your monkey. Browse each month in Stats → Activity, and tap a stamp to revisit that day's sessions."))
+        waitForVisible("See my stamps")
+        waitForVisible("Maybe later")
         screenshot("stamp-introduction")
-        repeat(5) {
-            if (find("See my stamps") == null) {
-                val root = instrumentation.uiAutomation.rootInActiveWindow
-                fun scroll(node: AccessibilityNodeInfo?): Boolean {
-                    if (node == null) return false
-                    if (node.isScrollable && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
-                    return (0 until node.childCount).any { scroll(node.getChild(it)) }
-                }
-                scroll(root); Thread.sleep(200)
-            }
+        fun scroll(node: AccessibilityNodeInfo?): Boolean {
+            if (node == null) return false
+            if (node.isScrollable && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
+            return (0 until node.childCount).any { scroll(node.getChild(it)) }
         }
+        scroll(instrumentation.uiAutomation.rootInActiveWindow)
+        instrumentation.waitForIdleSync()
+        waitForVisible("See my stamps")
+        waitForVisible("Maybe later")
         screenshot("stamp-introduction-actions")
         tap("See my stamps")
         waitFor("Stats Activity opened")
+    }
+    fun testStampOnboardingCanBeDismissedAtLargeText() {
+        launch("stamps-onboarding", 1.5f)
+        waitForVisible("Your training story")
+        waitForVisible("Track your training with a quick stamp everyday")
+        waitForVisible("See my stamps")
+        waitForVisible("Maybe later")
+        tap("Maybe later")
+        waitFor("Stamp introduction dismissed")
     }
     fun testOnboardingHabitExampleCanBeCorrectedOrLeftUntracked() {
         launch("habit-onboarding")

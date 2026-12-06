@@ -39,6 +39,13 @@ import java.time.*
     key(current, owner) {
         if (current == "phone") {
             PhoneDiscoveryIntroduction(model, owner)
+        } else if (current == "stamps") {
+            StampIntroductionSheet(
+                snapshot?.person(owner.orEmpty())?.text("monkey").orEmpty(),
+                { model.answerAnnouncement(current); model.showStatsActivity.value = true },
+                { model.answerAnnouncement(current) },
+                onboarding = model.isOnboardingIntroduction,
+            )
         } else if (current == "habits") {
             val advance = {
                 if (model.owner.value == owner && model.announcement.value == current) model.answerAnnouncement(current)
@@ -52,17 +59,13 @@ import java.time.*
                 WidgetIntroduction(onDone = { model.answerAnnouncement(current) })
             } else {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    if (current == "stamps") {
-                        StampIntroduction(snapshot?.person(owner.orEmpty())?.text("monkey").orEmpty(), { model.answerAnnouncement(current); model.showStatsActivity.value = true }, { model.answerAnnouncement(current) }, onboarding = model.isOnboardingIntroduction)
-                    } else {
-                        Text("Your monkey's waiting", style = MaterialTheme.typography.headlineMedium)
-                        Text("Give your training partners a little you. Pick a mood, a fur color, and a haircut.")
-                        MMButton("Build my monkey", {
-                            model.answerAnnouncement(current)
-                            editMonkey()
-                        }, Modifier.fillMaxWidth())
-                        MMButton("Maybe later", { model.answerAnnouncement(current) }, Modifier.fillMaxWidth(), primary = false)
-                    }
+                    Text("Your monkey's waiting", style = MaterialTheme.typography.headlineMedium)
+                    Text("Give your training partners a little you. Pick a mood, a fur color, and a haircut.")
+                    MMButton("Build my monkey", {
+                        model.answerAnnouncement(current)
+                        editMonkey()
+                    }, Modifier.fillMaxWidth())
+                    MMButton("Maybe later", { model.answerAnnouncement(current) }, Modifier.fillMaxWidth(), primary = false)
                 }
             }
         }
@@ -244,18 +247,31 @@ import java.time.*
     Box(modifier)
 }
 
+@Composable internal fun StampIntroductionSheet(monkey: String, show: () -> Unit, later: () -> Unit, onboarding: Boolean = false) {
+    MMSheet(onDismissRequest = later, skipPartiallyExpanded = true) {
+        StampIntroduction(monkey, show, later, onboarding)
+    }
+}
+
 @Composable fun StampIntroduction(monkey: String, show: () -> Unit, later: () -> Unit, onboarding: Boolean = false) {
-    Text(if (onboarding) "Your training story" else "What's new", color = MMColor.accent, style = MaterialTheme.typography.labelLarge)
-    Text("Your monkey. Every mat memory.", style = MaterialTheme.typography.headlineMedium)
-    Text("Your training memories now wear your monkey. Browse each month in Stats → Activity, and tap a stamp to revisit that day's sessions.")
     val now = LocalDate.now()
     val owner = "stamp-preview"
     val snapshot = remember(now, monkey) { SocialSnapshot(profiles = listOf(jsonObject("id" to owner, "name" to "Your monkey", "monkey" to monkey)), posts = listOf(1L, 3L, 4L, 5L).map { offset ->
         val day = now.withDayOfMonth(maxOf(1, now.dayOfMonth - offset.toInt()))
         jsonObject("id" to "preview-$offset", "author" to owner, "occurred_at" to day.atStartOfDay(ZoneId.systemDefault()).toInstant().toString(), "title" to "Training memory")
     }.distinctBy { it.text("occurred_at") }) }
-    ProfileActivityCalendar(snapshot, owner, own = false) {}
-    Text("An example month with your monkey. Tap a stamp to try it.", style = MaterialTheme.typography.bodySmall, color = MMColor.textSecondary)
-    MMButton("See my stamps", show, Modifier.fillMaxWidth())
-    MMButton("Maybe later", later, Modifier.fillMaxWidth(), primary = false)
+    Column(Modifier.fillMaxWidth().fillMaxHeight()) {
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(top = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(if (onboarding) "Your training story" else "What's new", color = MMColor.accent, style = MaterialTheme.typography.labelLarge)
+            Text("Track your training with a quick stamp everyday", style = MaterialTheme.typography.headlineMedium)
+            ProfileActivityCalendar(snapshot, owner, own = false) {}
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MMButton("See my stamps", show, Modifier.fillMaxWidth())
+            MMButton("Maybe later", later, Modifier.fillMaxWidth(), primary = false)
+        }
+    }
 }
