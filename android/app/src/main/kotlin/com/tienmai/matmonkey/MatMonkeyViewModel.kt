@@ -442,28 +442,53 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         }
         return id
     }
+    fun toggleQuickLogDay(day: LocalDate): String? {
+        if (day.toString() in removingQuickLogDays.value) return null
+        if (snapshot.value?.quick_logs == null || day > LocalDate.now() || day < LocalDate.now().minusYears(1)) return null
+        val logs = snapshot.value?.quick_logs.orEmpty().filter { it.text("logged_on") == day.toString() }
+        if (logs.isEmpty()) return quickLog(day)
+        removeQuickLogs(logs)
+        return null
+    }
+
     fun undoQuickLog(id: String) {
+        val log = snapshot.value?.quick_logs.orEmpty().firstOrNull { it.id == id } ?: return
+        removeQuickLogs(listOf(log))
+    }
+
+    /** Untracking clears legacy duplicates too, without touching plans or attendance. */
+    private fun removeQuickLogs(logs: List<JsonObject>) {
         val uid = owner.value ?: return
-        val old = snapshot.value?.quick_logs.orEmpty().firstOrNull { it.id == id }
-        val day = old?.text("logged_on")?.takeIf(String::isNotBlank) ?: return
+        val day = logs.firstOrNull()?.text("logged_on")?.takeIf(String::isNotBlank) ?: return
         if (day in removingQuickLogDays.value) return
         removingQuickLogDays.value = removingQuickLogDays.value + day
-        repository.hideLog(id); undoLog.value = activityUndo.removed(id, android.os.SystemClock.elapsedRealtime())
+        logs.forEach { log ->
+            repository.hideLog(log.id)
+            undoLog.value = activityUndo.removed(log.id, android.os.SystemClock.elapsedRealtime())
+            if (techniqueLog.value == log.id) techniqueLog.value = null
+            if (habitLog.value == log.id) habitLog.value = null
+        }
         background {
             try {
-                logSaves[id]?.join()
-                if (owner.value != uid) return@background
-                repository.command("delete_quick_log", jsonObject("id" to id), "delete-quick:$id")
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                if (owner.value == uid) old?.let(repository::optimisticLog)
-                if (owner.value == uid) {
-                    if (error is CloudError && error.sessionExpired) repository.clearSession()
-                    else message.value = "Couldn't undo. Try again."
+                for (log in logs) {
+                    try {
+                        logSaves[log.id]?.join()
+                        if (owner.value != uid) return@background
+                        repository.command("delete_quick_log", jsonObject("id" to log.id), "delete-quick:${log.id}")
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        if (owner.value == uid) {
+                            repository.optimisticLog(log)
+                            if (error is CloudError && error.sessionExpired) { repository.clearSession(); return@background }
+                            else message.value = "Couldn't untrack the day. Try again."
+                        }
+                    } finally {
+                        // Keep successful deletions hidden from snapshots started before this tap.
+                        repository.finishLog(log.id, clearDeletion = false)
+                    }
                 }
             } finally {
-                repository.finishLog(id)
                 if (owner.value == uid) removingQuickLogDays.value = removingQuickLogDays.value - day
                 TrainingWidgets.update(app)
             }

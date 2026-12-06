@@ -2,6 +2,17 @@
 
 Database migration `20261105212524_quick_training_log.sql` is deployed to Mat Mind. The source and regression suite match the validated deployment.
 
+## Current day-toggle acceptance (December 5, 2026)
+
+These checks replace the older repeated-add/count-badge behavior described below for Activity on iOS and Android.
+
+- Current and older weeks: tap an elapsed untracked day to track it immediately; tap that same day again to untrack it; tap again after saving to track it once. No count, X or checkmark badge appears on a day. Future days remain disabled.
+- The instruction reads **Tap to track a day. Tap again to untrack.** Older weeks retain their range and explain both taps. VoiceOver/TalkBack announce tracked/not tracked and the matching track/untrack action, without a session count or separate removal control.
+- Untracking clears every private quick log on that date, including historical duplicates and their technique hits. Other dates, plans, confirmed attendance and published memories remain. A plan's calendar badge stays decorative. Stats can still show a trained day from independent attendance or a started plan.
+- The optional habit follow-up disappears with its removed log. Undo still removes its targeted newly added log. The cleared day can be tracked again.
+- Delay create, then untrack: the filled state clears immediately and deletion waits for creation. A stale snapshot cannot restore a deleted log. During untracking, repeat taps on that day do nothing; other days remain usable. Failed deletes restore the failed logs and hits, show an error and allow retry.
+- Added iOS regression cases cover historical duplicates, unrelated plans/attendance, pending creates, stale snapshots, repeat removal and failure/retry. Android's isolated runtime case now checks track → untrack → track → Undo in current and older weeks. Native execution is still required: this Cloud workspace has no Xcode/Android SDK or emulator, and Gradle bootstrap fails with `UnknownHostException: services.gradle.org`. Generated-token and whitespace checks passed.
+
 ## Automated checks
 
 On macOS, build the mock and run the app tests with an installed iPhone simulator:

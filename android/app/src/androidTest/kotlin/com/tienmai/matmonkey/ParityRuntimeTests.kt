@@ -561,18 +561,26 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         tap("Repeat"); tap("Doesn't repeat"); waitFor("Interval: 0")
         assertNull(find("Add an end date (optional)"))
     }
-    fun testOlderWeeksLogRepeatedlyAndUndoOneAtATime() {
+    fun testQuickLogDaysToggleInCurrentAndOlderWeeks() {
         launch("quick-log")
+        waitFor("Tap to track a day. Tap again to untrack.")
+        val today = java.time.LocalDate.now()
+        fun toggleDay(day: java.time.LocalDate) {
+            val label = day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d"))
+            tap("$label, not tracked"); waitFor("Private logs: 1")
+            waitFor("$label, tracked")
+            waitFor("Track a bad habit")
+            assertNull(find("Remove one quick log from ${day.format(java.time.format.DateTimeFormatter.ofPattern("MMMM d"))}"))
+            tap("$label, tracked"); waitFor("Private logs: 0")
+            waitFor("$label, not tracked")
+            assertNull(find("Track a bad habit"))
+            tap("$label, not tracked"); waitFor("Private logs: 1")
+            tap("Undo"); waitFor("Private logs: 0")
+        }
+        toggleDay(today)
         tap("Previous week"); waitFor("Last week")
-        val day = com.tienmai.matmonkey.model.CalendarWindow.monday(java.time.LocalDate.now()).minusWeeks(1)
-        val label = day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d"))
-        tap("$label, 0 training logs"); waitFor("Private logs: 1")
-        val dayBounds = android.graphics.Rect().also { waitFor("$label, 1 training logs").getBoundsInScreen(it) }
-        val removeBounds = android.graphics.Rect().also { waitFor("Remove one quick log from ${day.format(java.time.format.DateTimeFormatter.ofPattern("MMMM d"))}").getBoundsInScreen(it) }
-        assertFalse("The remove target must not intercept the center of the quick-log day", removeBounds.contains(dayBounds.centerX(), dayBounds.centerY()))
-        tap("$label, 1 training logs"); waitFor("Private logs: 2")
-        screenshot("older-week-logs")
-        tap("Undo"); waitFor("Private logs: 1"); tap("Undo"); waitFor("Private logs: 0")
+        toggleDay(com.tienmai.matmonkey.model.CalendarWindow.monday(today).minusWeeks(1))
+        screenshot("older-week-toggle")
         tap("Today"); waitFor("This week")
     }
     fun testTechniqueLoggerMatchesIOSHierarchyAndImmediateCounters() {

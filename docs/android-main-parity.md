@@ -1,5 +1,12 @@
 # Android synchronization with main
 
+## December 5 Quick Log day toggle
+
+Implemented for both native clients and integrated with main `321409d4`, preserving yellow monkey stamps, confirmed-attendance history and private habit check-ins. Activity's current and older week dates now toggle a private tracked day instead of adding another session. Day count/removal badges are gone; accessibility describes tracked state and the matching action. Untracking clears historical duplicate quick logs on that date while preserving plans, attendance and posts. Per-day removal guards, pending-create ordering, optimistic rollback and deletion tombstones protect persistence. Existing create/delete contracts are reused; no backend change or deployment is needed.
+
+The isolated Android runtime regression now covers track/untrack/retrack and Undo in current and older weeks. Generated-token and whitespace checks pass. Native verification is incomplete: this workspace has JDK 21 but no Android SDK/emulator or Xcode; Gradle cannot bootstrap because `services.gradle.org` fails DNS resolution, including with network access requested. No new APK, signature/hash or runtime result is claimed for this change.
+
+
 ## Your rhythm calendar annotations
 
 Stats → Progress now uses the 17-week, Monday-first heatmap from the production iOS `TrainingRhythm` and `ProfileTrainingHeatmap` views at `6d4ec114`. The header shows the first Monday as a localized date. The first visible week and each change of month are labeled above their columns. A fixed weekday axis, compact cells, future-day outlines and a legend keep the chart readable. Quick-log availability controls the explanatory copy. The chart uses existing private training history and remains read-only.
