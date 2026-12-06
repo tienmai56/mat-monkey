@@ -144,21 +144,18 @@ struct SessionTicket: View {
     private var cardActions: some View {
         if completionStatus != nil {
             if let onShareMemory {
-                cardAction("Share a memory", label: "Share a memory from \(session.title)", variant: .soft, action: onShareMemory)
+                cardAction("Share a memory", label: "Share a memory from \(session.title)", variant: .primary, action: onShareMemory)
             }
             if let onCheckIn {
-                cardAction("Check in", label: "Check in on bad habits for \(session.title)", variant: .neutral, action: onCheckIn)
+                cardAction("Check in", label: "Check in on bad habits for \(session.title)", variant: .secondary, action: onCheckIn)
             }
         } else if let onComplete {
-            cardAction("Complete & Share", label: "Complete and share \(session.title)", variant: .soft, action: onComplete)
+            cardAction("Complete & Share", label: "Complete and share \(session.title)", variant: .primary, action: onComplete)
         }
     }
 
-    private func cardAction(_ title: String, label: String, variant: MMBadgeVariant, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            MMBadge(title, variant: variant)
-        }
-        .buttonStyle(.plain)
+    private func cardAction(_ title: String, label: String, variant: MMButtonVariant, action: @escaping () -> Void) -> some View {
+        MMButton(title, variant: variant, size: .sm, action: action)
         .frame(minHeight: MMLayout.tapTarget)
         .contentShape(Rectangle())
         .fixedSize(horizontal: true, vertical: false)
