@@ -222,8 +222,11 @@ struct BadHabitDetailScreen: View {
                             .foregroundStyle(MMColor.textSecondary)
                             .padding(.top, MMLayout.sectionGap)
                     } else {
-                        pattern(entries)
-                            .padding(.top, MMSpace.s7)
+                        let tracked = entries.filter { $0.outcome != .untracked }
+                        if !tracked.isEmpty {
+                            pattern(tracked)
+                                .padding(.top, MMSpace.s7)
+                        }
                         MMEyebrow("Session history", topPadding: MMLayout.sectionGap)
                             .padding(.horizontal, -MMLayout.gutter)
                         VStack(alignment: .leading, spacing: MMSpace.s7) {
@@ -346,8 +349,8 @@ struct PatternProgressCard: View {
 
     var body: some View {
         let entries = mm.habitSessionHistory(habit)
-        let count = entries.filter { $0.outcome != .untracked }.count
-        let countLabel = "\(count) of \(entries.count) \(entries.count == 1 ? "session" : "sessions") tracked"
+        let tracked = entries.filter { $0.outcome != .untracked }
+        let countLabel = "\(tracked.count) of \(entries.count) \(entries.count == 1 ? "session" : "sessions") tracked"
         Button(action: action) {
             VStack(alignment: .leading, spacing: MMSpace.s5) {
                 HStack(alignment: .firstTextBaseline, spacing: MMSpace.s4) {
@@ -361,10 +364,12 @@ struct PatternProgressCard: View {
                 if entries.isEmpty {
                     MMMeta("No check-ins yet")
                 } else {
-                    MMFlowLayout(spacing: MMSpace.s3, lineSpacing: MMSpace.s3) {
-                        ForEach(Array(entries.prefix(18).reversed())) { entry in
-                            entry.outcome.mark(RoundedRectangle(cornerRadius: MMRadius.xs, style: .continuous))
-                                .frame(width: 24, height: 30)
+                    if !tracked.isEmpty {
+                        MMFlowLayout(spacing: MMSpace.s3, lineSpacing: MMSpace.s3) {
+                            ForEach(Array(tracked.prefix(18).reversed())) { entry in
+                                entry.outcome.mark(RoundedRectangle(cornerRadius: MMRadius.xs, style: .continuous))
+                                    .frame(width: 24, height: 30)
+                            }
                         }
                     }
                     MMMeta(countLabel)
@@ -408,7 +413,7 @@ extension BadHabitOutcome {
 struct HabitOutcomeLegend: View {
     var body: some View {
         MMFlowLayout(spacing: MMSpace.s6, lineSpacing: MMSpace.s3) {
-            ForEach(BadHabitOutcome.allCases, id: \.self) { outcome in
+            ForEach(BadHabitOutcome.checkInChoices, id: \.self) { outcome in
                 HStack(spacing: MMSpace.s3) {
                     outcome.mark(Circle()).frame(width: 7, height: 7)
                     Text(outcome.title)

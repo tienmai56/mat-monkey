@@ -334,7 +334,7 @@ fun BadHabitStatsSection(
 @Composable
 internal fun HabitLegend() {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(MMSpacing.space6), verticalArrangement = Arrangement.spacedBy(MMSpacing.space3)) {
-        BadHabitOutcome.entries.forEach { outcome ->
+        BadHabitOutcome.checkInChoices.forEach { outcome ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MMSpacing.space3)) {
                 HabitMark(outcome, Modifier.size(7.dp), circle = true)
                 Text(outcome.title, style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
@@ -356,8 +356,8 @@ internal fun HabitMark(outcome: BadHabitOutcome, modifier: Modifier, circle: Boo
 @Composable
 private fun PatternProgressCard(snapshot: SocialSnapshot, owner: String, habit: BadHabit, open: () -> Unit) {
     val entries = snapshot.habitHistory(owner, habit)
-    val tracked = entries.count { it.outcome != BadHabitOutcome.Untracked }
-    val label = "$tracked of ${entries.size} ${if (entries.size == 1) "session" else "sessions"} tracked"
+    val tracked = entries.filter { it.outcome != BadHabitOutcome.Untracked }
+    val label = "${tracked.size} of ${entries.size} ${if (entries.size == 1) "session" else "sessions"} tracked"
     MMCard(Modifier.clickable(onClick = open).semantics { contentDescription = "${habit.title}, ${if (entries.isEmpty()) "No check-ins yet" else label}" }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(habit.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MMColor.textPrimary)
@@ -365,8 +365,10 @@ private fun PatternProgressCard(snapshot: SocialSnapshot, owner: String, habit: 
         }
         if (entries.isEmpty()) Text("No check-ins yet", style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
         else {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(MMSpacing.space3), verticalArrangement = Arrangement.spacedBy(MMSpacing.space3)) {
-                entries.take(18).reversed().forEach { HabitMark(it.outcome, Modifier.size(width = 24.dp, height = 30.dp)) }
+            if (tracked.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(MMSpacing.space3), verticalArrangement = Arrangement.spacedBy(MMSpacing.space3)) {
+                    tracked.take(18).reversed().forEach { HabitMark(it.outcome, Modifier.size(width = 24.dp, height = 30.dp)) }
+                }
             }
             Text(label, style = MaterialTheme.typography.bodySmall, color = MMColor.textTertiary)
         }
@@ -408,12 +410,15 @@ fun BadHabitDetailScreen(
         Text(habit.title, Modifier.padding(top = MMSpacing.space4), style = MaterialTheme.typography.headlineMedium, color = MMColor.textPrimary)
         if (entries.isEmpty()) Text("No check-ins yet", Modifier.padding(top = MMSpacing.sectionGap), color = MMColor.textSecondary)
         else {
-            FlowRow(
-                Modifier.padding(top = MMSpacing.space7),
-                horizontalArrangement = Arrangement.spacedBy(MMSpacing.space3),
-                verticalArrangement = Arrangement.spacedBy(MMSpacing.space3),
-            ) { entries.take(24).reversed().forEach { HabitMark(it.outcome, Modifier.size(width = 26.dp, height = 34.dp)) } }
-            HabitLegend()
+            val tracked = entries.filter { it.outcome != BadHabitOutcome.Untracked }
+            if (tracked.isNotEmpty()) {
+                FlowRow(
+                    Modifier.padding(top = MMSpacing.space7),
+                    horizontalArrangement = Arrangement.spacedBy(MMSpacing.space3),
+                    verticalArrangement = Arrangement.spacedBy(MMSpacing.space3),
+                ) { tracked.take(24).reversed().forEach { HabitMark(it.outcome, Modifier.size(width = 26.dp, height = 34.dp)) } }
+                HabitLegend()
+            }
             Text("SESSION HISTORY", Modifier.padding(top = MMSpacing.sectionGap), style = MaterialTheme.typography.labelMedium, color = MMColor.textTertiary)
             entries.forEach { entry ->
                 Row(Modifier.fillMaxWidth().padding(vertical = MMSpacing.space4), verticalAlignment = Alignment.CenterVertically) {

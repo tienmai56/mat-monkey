@@ -479,7 +479,7 @@ class ParityRuntimeTests : InstrumentationTestCase() {
         waitFor("1 of 1 session tracked")
         waitFor("Repeated it")
         waitFor("Corrected it")
-        waitFor("Not tracked")
+        assertNull(find("Not tracked"))
         screenshot("bad-habit-stats-progress")
         tap("Looking away")
         waitFor("Bad habit")

@@ -115,7 +115,7 @@ struct BadHabitIntroductionSheet: View {
         case .name: "Name something you want to fix on the mat. Check in over time to see what changes."
         case .checkIn where path == "Quick log": "Tap a day in Activity. Once it’s logged, you can track a habit."
         case .checkIn: "Complete a planned session. You can track a habit before you share a memory."
-        case .history: "In Stats → Progress, each block is one session. See when the habit repeats and when you correct it."
+        case .history: "In Stats → Progress, each block is a session where you tracked this habit. See when the habit repeats and when you correct it."
         }
     }
 
@@ -179,19 +179,19 @@ struct BadHabitIntroductionSheet: View {
 
     private var history: some View {
         let outcomes: [BadHabitOutcome] = [.didAgain, .didAgain, .untracked, .caughtMyself, .caughtMyself, outcome ?? .untracked]
-        let count = outcomes.filter { $0 != .untracked }.count
+        let trackedIndices = outcomes.indices.filter { outcomes[$0] != .untracked }
         return VStack(alignment: .leading, spacing: MMSpace.s5) {
             MMMeta("Example history")
             VStack(alignment: .leading, spacing: MMSpace.s5) {
                 Text(habitTitle).mmFont(.display, 18)
                 MMFlowLayout(spacing: MMSpace.s3, lineSpacing: MMSpace.s3) {
-                    ForEach(outcomes.indices, id: \.self) { index in
+                    ForEach(trackedIndices, id: \.self) { index in
                         outcomes[index].mark(RoundedRectangle(cornerRadius: MMRadius.xs, style: .continuous))
                             .frame(width: 24, height: 30)
                             .accessibilityLabel("Session \(index + 1), \(outcomes[index].title)")
                     }
                 }
-                MMMeta("\(count) of \(outcomes.count) sessions tracked")
+                MMMeta("\(trackedIndices.count) of \(outcomes.count) sessions tracked")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(MMSpace.s6)

@@ -50,7 +50,7 @@ internal fun BadHabitIntroduction(monkey: String, extras: String, onContinue: ()
                     0 -> "Name something you want to fix on the mat. Check in over time to see what changes."
                     1 -> if (path == 0) "Tap a day in Activity. Once it’s logged, you can track a habit."
                          else "Complete a planned session. You can track a habit before you share a memory."
-                    else -> "In Stats → Progress, each block is one session. See when the habit repeats and when you correct it."
+                    else -> "In Stats → Progress, each block is a session where you tracked this habit. See when the habit repeats and when you correct it."
                 }
                 Text(description, style = MaterialTheme.typography.bodyLarge, color = MMColor.textSecondary, textAlign = TextAlign.Center)
                 when (step) {
@@ -111,15 +111,16 @@ internal fun BadHabitIntroduction(monkey: String, extras: String, onContinue: ()
 @Composable private fun ExampleHabitHistory(name: String, latest: BadHabitOutcome) {
     val outcomes = listOf(BadHabitOutcome.Repeated, BadHabitOutcome.Repeated, BadHabitOutcome.Untracked,
         BadHabitOutcome.Corrected, BadHabitOutcome.Corrected, latest)
+    val tracked = outcomes.filter { it != BadHabitOutcome.Untracked }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(MMSpacing.space5)) {
         Text("Example history", style = MaterialTheme.typography.labelMedium)
         MMCard {
             Text(name, style = MaterialTheme.typography.titleMedium)
-            Row(Modifier.clearAndSetSemantics { contentDescription = outcomes.joinToString { it.title } },
+            Row(Modifier.clearAndSetSemantics { contentDescription = tracked.joinToString { it.title } },
                 horizontalArrangement = Arrangement.spacedBy(MMSpacing.space3)) {
-                outcomes.forEach { HabitMark(it, Modifier.size(24.dp, 30.dp)) }
+                tracked.forEach { HabitMark(it, Modifier.size(24.dp, 30.dp)) }
             }
-            Text("${outcomes.count { it != BadHabitOutcome.Untracked }} of 6 sessions tracked", style = MaterialTheme.typography.bodySmall)
+            Text("${tracked.size} of ${outcomes.size} sessions tracked", style = MaterialTheme.typography.bodySmall)
         }
         HabitLegend()
         Text("First two sessions · ${BadHabitOutcome.Repeated.title}", style = MaterialTheme.typography.bodyMedium)
