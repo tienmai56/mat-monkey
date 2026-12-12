@@ -87,7 +87,6 @@ struct ProfileScreen: View {
         }
         .onAppear { openRequestedSection() }
         // Admins see Open mat review in Account.
-        .task(id: mm.me.gym) { await mm.loadOpenMats() }
         .onChange(of: mm.widgetProfileSectionRequest) { _, _ in openRequestedSection() }
         .onChange(of: mm.badHabitStatsRequest) { _, _ in openRequestedSection() }
         .onChange(of: mm.profileActivityRequest) { _, _ in openRequestedSection() }

@@ -162,7 +162,6 @@ struct MMTabBar: View {
                         }
                     }
                     .offset(y: on ? -1 : 0)
-                    .animation(MMMotion.bounce(MMMotion.base), value: on)
                 Text(item.label).mmFont(.display, 11, on ? .extraBold : .semibold, tracking: 0, lineHeight: 1)
             }
             .foregroundStyle(on ? MMColor.textPrimary : MMColor.ink400)

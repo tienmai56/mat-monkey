@@ -50,7 +50,7 @@ struct GoalsScreen: View {
                         .foregroundStyle(MMColor.textTertiary)
                         .padding(.horizontal, 20)
                 } else {
-                    VStack(spacing: 10) {
+                    LazyVStack(spacing: 10) {
                         ForEach(goals) { g in
                             WorkingOnGoalCard(goal: g) { mm.go(.goal(id: g.id)) }
                         }

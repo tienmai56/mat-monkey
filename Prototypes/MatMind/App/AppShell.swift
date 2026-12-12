@@ -1,4 +1,5 @@
 import SwiftUI
+import os.signpost
 
 struct MMAppShell: View {
     @Environment(AppModel.self) private var mm
@@ -9,6 +10,7 @@ struct MMAppShell: View {
             if mm.isSignedIn {
                 NavigationStack(path: $mm.path) {
                     TabRoot()
+                        .id(mm.quickLogAccount)
                         .navigationDestination(for: Route.self) { route in
                             destination(route)
                         }
@@ -266,15 +268,23 @@ private struct MonkeyPresentation: ViewModifier {
 struct TabRoot: View {
     @Environment(AppModel.self) private var mm
 
+    private static let latencyLog = OSLog(subsystem: "MatMonkey", category: "Navigation")
+
     var body: some View {
-        ZStack {
-            switch mm.tab {
-            case .activity: ActivityScreen()
-            case .training: TrainingScreen()
-            case .goals: GoalsScreen()
-            case .profile: ProfileScreen()
+        @Bindable var mm = mm
+        TabView(selection: $mm.tab) {
+            ForEach(AppTab.allCases, id: \.self) { tab in
+                destination(tab)
+                    .toolbar(.hidden, for: .tabBar)
+                    .onAppear {
+                        os_signpost(.event, log: Self.latencyLog, name: "Tab appeared", "%{public}@", tab.rawValue)
+                    }
+                    .tabItem { Text(tab.rawValue) }
+                    .tag(tab)
             }
         }
+        // Activity and Stats share this board. Warm it once across tab changes.
+        .task(id: mm.me.gym) { await mm.loadOpenMats() }
         .overlay(alignment: .bottom) {
             MMTabBar(
                 items: [
@@ -288,8 +298,9 @@ struct TabRoot: View {
                     get: { mm.tab.rawValue },
                     set: {
                         let tab = AppTab(rawValue: $0) ?? .activity
-                        mm.runtime?.track("navigation_clicked", screen: tab == .profile ? "stats" : tab.rawValue, properties: ["tab_id": tab == .profile ? "stats" : tab.rawValue])
+                        os_signpost(.event, log: Self.latencyLog, name: "Tab tapped", "%{public}@", tab.rawValue)
                         mm.setTab(tab)
+                        mm.runtime?.track("navigation_clicked", screen: tab == .profile ? "stats" : tab.rawValue, properties: ["tab_id": tab == .profile ? "stats" : tab.rawValue])
                     }
                 ),
                 centerAction: { mm.go(.create()) }
@@ -299,6 +310,16 @@ struct TabRoot: View {
         }
         .toolbar(.hidden, for: .navigationBar)
     }
+    @ViewBuilder
+    private func destination(_ tab: AppTab) -> some View {
+        switch tab {
+        case .activity: ActivityScreen()
+        case .training: TrainingScreen()
+        case .goals: GoalsScreen()
+        case .profile: ProfileScreen()
+        }
+    }
+
 }
 
 // Pushed screens hide the system navigation bar (they draw their own headers),

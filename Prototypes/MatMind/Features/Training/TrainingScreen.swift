@@ -159,8 +159,7 @@ struct TrainingScreen: View {
         let list = mm.trainingSessions(past: past, relativeTo: now).filter {
             $0.status(of: "me") != .invited && (!past || !mm.isRetiredTrainingCard($0, now: now))
         }
-        let rest = list
-        let prepareIDs = past ? [] : Array(list.filter { $0.organizer == "me" && !mm.isCompleted($0) }.prefix(4).map(\.id))
+        let prepareIDs = past ? [] : Array(list.lazy.filter { $0.organizer == "me" && !self.mm.isCompleted($0) }.prefix(4).map(\.id))
         return MMScreen(tabPadding: true) {
             MMHeader(title: "Training", large: true, trailing: {
                 MMHeaderActions()
@@ -180,21 +179,25 @@ struct TrainingScreen: View {
                     EmptyTraining()
                 }
             }
-            if !rest.isEmpty {
+            if !list.isEmpty {
                 if past {
                     MMEyebrow("Past training", topPadding: MMSpace.s4)
                 }
-                VStack(spacing: 16) {
-                    ForEach(rest) { s in sessionCard(s, now: now) }
+                LazyVStack(spacing: 16) {
+                    ForEach(list) { s in sessionCard(s, now: now) }
                 }
                 .padding(.horizontal, 16)
             }
         }
         .animation(MMMotion.easeOut(), value: list.map(\.id))
         .task(id: prepareIDs) {
-            for id in prepareIDs {
-                guard !Task.isCancelled else { return }
-                await mm.prepareSessionInvitation(id)
+            await withTaskGroup(of: Void.self) { group in
+                for id in prepareIDs {
+                    group.addTask { @MainActor in
+                        guard !Task.isCancelled else { return }
+                        await self.mm.prepareSessionInvitation(id)
+                    }
+                }
             }
         }
     }

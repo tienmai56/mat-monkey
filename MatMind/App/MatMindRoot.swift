@@ -75,14 +75,17 @@ struct MatMindRoot: View {
                 }
 #endif
                 await model.start()
-                await ProductTelemetry.shared.lifecycle(active: true, screen: model.userID == nil ? "welcome" : "activity")
-                Task { await model.backend.flushTelemetry() }
                 services.syncIfNeeded()
                 Task { await CalendarSync.retryPendingCleanup(excluding: model.userID) }
                 // Reveal a resolved signed-out state or this account's cached content.
                 // With no cache, keep the loading screen until the first read finishes.
                 if model.userID == nil || model.snapshotOwner == model.userID {
                     restoringSession = false
+                }
+                let launchScreen = model.userID == nil ? "welcome" : "activity"
+                Task {
+                    await ProductTelemetry.shared.lifecycle(active: true, screen: launchScreen)
+                    await model.backend.flushTelemetry()
                 }
                 // Download cached feed photos while the server refresh is in flight.
                 if !restoringSession { openNotification() }

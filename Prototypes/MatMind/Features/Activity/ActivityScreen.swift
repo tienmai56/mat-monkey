@@ -95,7 +95,6 @@ struct ActivityScreen: View {
         }
         .task(id: mm.quickLogAccount) { await mm.syncContactSuggestions() }
         .task(id: mm.me.gym) { await mm.loadFollowSuggestions() }
-        .task(id: mm.me.gym) { await mm.loadOpenMats() }
     }
 }
 

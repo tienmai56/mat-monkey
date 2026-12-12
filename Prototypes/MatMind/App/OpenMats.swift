@@ -311,22 +311,23 @@ extension AppModel {
     /// Finds your city from your home gym, then loads the board. Live, from open_mat_board;
     /// the preview keeps a local board.
     func loadOpenMats() async {
+        let account = quickLogAccount
         let gym = me.gym.trimmingCharacters(in: .whitespacesAndNewlines)
-        if gym != openMatCityGym {
+        if gym != openMatCityGym || (!gym.isEmpty && openMatCity == nil) {
             openMatCityGym = gym
-            if gym.isEmpty {
-                openMatCity = nil
-            } else if isLive {
+            openMatCity = nil
+            if !gym.isEmpty && isLive {
                 let city = await PlaceCity.lookup(gym)
                 // The home gym may have changed while Maps answered.
-                guard openMatCityGym == gym else { return }
+                guard !Task.isCancelled, quickLogAccount == account, openMatCityGym == gym else { return }
                 openMatCity = city
-            } else {
+            } else if !gym.isEmpty {
                 openMatCity = "San Francisco"
             }
         }
         if isLive {
-            guard let runtime, let board = await runtime.openMatBoard(city: openMatCity ?? "") else { return }
+            guard let runtime, let board = await runtime.openMatBoard(city: openMatCity ?? ""),
+                  !Task.isCancelled, quickLogAccount == account, openMatCityGym == gym else { return }
             remember(board)
             openMatBoard = board
             await saveHomeCity(gym: gym, saved: board.homeCity)
