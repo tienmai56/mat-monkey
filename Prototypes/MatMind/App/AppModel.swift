@@ -2919,7 +2919,7 @@ extension AppModel {
     private func undoQuickLogNow(_ logID: String) -> Task<Void, Never> {
         if quickLogDayAvailable, let log = quickLogs.first(where: { $0.id == logID }),
            quickLogs.lazy.filter({ $0.loggedOn == log.loggedOn }).prefix(2).count == 1,
-           let date = TrainingCalendar.dayFormatter().date(from: log.loggedOn) {
+           let date = TrainingCalendar.dayFormatter(calendar: TrainingCalendar.calendar).date(from: log.loggedOn) {
             _ = toggleQueuedDay(date, undo: true)
             return dayWorkers[log.loggedOn] ?? Task {}
         }
