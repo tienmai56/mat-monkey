@@ -1669,7 +1669,8 @@ final class LiveMatMindRuntime: AppRuntime, QuickLogDayRuntime {
         for job in await publishQueue.pending(owner: owner) {
             guard model.userID == owner else { return }
             if !sendingMemories.insert(job.session).inserted { continue }
-            _ = await sendMemory(job)
+            // Another sender may have finished or replaced this job since enumeration.
+            if let current = await publishQueue.current(job) { _ = await sendMemory(current) }
             if model.userID == owner { sendingMemories.remove(job.session) }
         }
     }
@@ -2071,7 +2072,7 @@ private actor TrainingPhotoFiles {
 }
 
 /// A job becomes eligible to send only after the complete manifest and its local files are durable.
-private actor MemoryPublishQueue {
+actor MemoryPublishQueue {
     struct Job: Codable {
         let id: UUID
         let owner: String
@@ -2118,7 +2119,9 @@ private actor MemoryPublishQueue {
             do { try fm.linkItem(at: source, to: dest) } catch { try fm.copyItem(at: source, to: dest) }
         }
         try JSONEncoder().encode(job).write(to: manifest, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        for file in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where file != manifest && !files.contains(file.lastPathComponent) {
+        // Directory enumeration can return a different URL representation of the same file.
+        let retainedNames = Set(files + [manifest.lastPathComponent])
+        for file in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where !retainedNames.contains(file.lastPathComponent) {
             try? fm.removeItem(at: file)
         }
         return job
@@ -2130,6 +2133,15 @@ private actor MemoryPublishQueue {
         current.knownIDs[index] = mediaID
         try JSONEncoder().encode(current).write(to: manifest, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
-    func complete(_ job: Job) { try? fm.removeItem(at: directory(job.owner, job.session)) }
+    func current(_ job: Job) -> Job? {
+        let manifest = directory(job.owner, job.session).appendingPathComponent("manifest")
+        guard let bytes = try? Data(contentsOf: manifest),
+              let saved = try? JSONDecoder().decode(Job.self, from: bytes), saved.id == job.id else { return nil }
+        return saved
+    }
+    func complete(_ job: Job) {
+        guard current(job) != nil else { return }
+        try? fm.removeItem(at: directory(job.owner, job.session))
+    }
     func clear(owner: String) { try? fm.removeItem(at: root.appendingPathComponent(owner)) }
 }

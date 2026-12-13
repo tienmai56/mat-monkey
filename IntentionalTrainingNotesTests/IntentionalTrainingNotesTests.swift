@@ -6,6 +6,33 @@ import AuthenticationServices
 @testable import IntentionalTrainingNotes
 
 final class IntentionalTrainingNotesTests: XCTestCase {
+    func testMemoryManifestSurvivesGalleryReplacementAndUploadCheckpoint() async throws {
+        let queue = MemoryPublishQueue()
+        let owner = UUID().uuidString
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent(owner + ".jpg")
+        defer { try? FileManager.default.removeItem(at: source) }
+        try Data([1, 2, 3]).write(to: source)
+        do {
+            let original = try await queue.stage(owner: owner, session: "session", media: [source.path],
+                                                 knownIDs: [nil], caption: "First", attendees: [])
+            let replacement = try await queue.stage(owner: owner, session: "session", media: [source.path],
+                                                    knownIDs: [nil], caption: "Edited", attendees: [])
+            let oldPaths = await queue.paths(original)
+            let newPaths = await queue.paths(replacement)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(oldPaths.first)))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(newPaths.first)))
+            await queue.complete(original)
+            try await queue.record(replacement, index: 0, mediaID: "uploaded")
+            let pending = await MemoryPublishQueue().pending(owner: owner)
+            XCTAssertEqual(pending.map(\.id), [replacement.id])
+            XCTAssertEqual(pending.first?.knownIDs, ["uploaded"])
+        } catch {
+            await queue.clear(owner: owner)
+            throw error
+        }
+        await queue.clear(owner: owner)
+    }
+
     func testCompletedSessionMediaVisibilityUsesSavedContributionsIncludingLoadingAndLegacyMedia() {
         var session = Session(id: "media-visibility", title: "Training", day: "Tue", date: 1,
                               month: "Dec", time: "12:15 PM", gym: "Academy", organizer: "me", people: [])
