@@ -609,6 +609,34 @@ import os
             }
             persistCache()
             if reload { Task { [weak self] in await self?.refresh(force: true) } }
+        } else if operation == "save_private_reflection", let session = result["session_id"]?.string,
+           let note = payload["note"] as? String, let habits = payload["new_habits"] as? [[String: String]],
+           let checks = payload["check_ins"] as? [[String: String]] {
+            refreshRequest?.task.cancel()
+            refreshRequest = nil
+            let now = Date()
+            let timestamp = ArchiveValue.string(ISO8601DateFormatter().string(from: now))
+            for habit in habits {
+                if let id = habit["id"], let title = habit["title"] {
+                    applyConfirmedBadHabit(id: id, title: title, now: now)
+                }
+            }
+            snapshot.private_reflections = (snapshot.private_reflections ?? []).filter { $0.text("session_id") != session }
+            if let id = result["id"]?.string {
+                snapshot.private_reflections?.append(SocialRow(values: [
+                    "id": .string(id), "session_id": .string(session), "note": .string(note), "updated_at": timestamp
+                ]))
+            }
+            snapshot.bad_habit_check_ins = (snapshot.bad_habit_check_ins ?? []).filter { $0.text("session_id") != session }
+            snapshot.bad_habit_check_ins?.append(contentsOf: checks.compactMap { check -> SocialRow? in
+                guard let habit = check["habit_id"], let outcome = check["outcome"] else { return nil }
+                return SocialRow(values: [
+                    "id": .string("\(session):\(habit)"), "session_id": .string(session), "habit_id": .string(habit),
+                    "outcome": .string(outcome), "created_at": timestamp
+                ])
+            })
+            persistCache()
+            if reload { Task { [weak self] in await self?.refresh(force: true) } }
         } else if reload { await refresh(force: true) }
         if receipt || operation.hasPrefix("delete_") { await finishCacheWrite() }
         guard generation == epoch else { return nil }

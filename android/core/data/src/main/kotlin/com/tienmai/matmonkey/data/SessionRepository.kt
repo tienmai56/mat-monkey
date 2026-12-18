@@ -282,6 +282,8 @@ class SessionRepository(val backend: BackendClient, private val dao: LocalDao, p
             val result = backend.command(operation, payload, key, expectedOwner = owner, trainingReceipt = useReceipt)
             if (epoch != generation.get() || backend.identity != owner) throw CloudError.expired()
             if (operation.contains("habit") || operation.contains("reflection") || operation == "delete_completed_session") {
+                // Discard any account snapshot fetched before this private write.
+                writeRevision.incrementAndGet()
                 privateRevision.incrementAndGet()
                 historyReadAt = 0
             }

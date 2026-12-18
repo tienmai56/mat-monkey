@@ -588,7 +588,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
         val id = result.text("id")
         if (id.isBlank()) return false
         repository.confirmBadHabit(jsonObject("id" to id, "title" to clean, "created_at" to Instant.now().toString()))
-        refreshConfirmed(uid)
+        background { if (owner.value == uid) refreshConfirmed(uid) }
         return true
     }
 
@@ -628,7 +628,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             repository.confirmBadHabit(jsonObject("id" to it.id, "title" to it.title, "created_at" to it.createdAt.toString()))
         }
         repository.confirmQuickLogHabits(logID, result["log"] as? JsonObject, result["outcomes"] as? JsonObject ?: JsonObject(emptyMap()))
-        refreshConfirmed(uid)
+        background { if (owner.value == uid) refreshConfirmed(uid) }
         return true
     }
 
@@ -661,7 +661,7 @@ class MatMonkeyViewModel(val app: MatMonkeyApplication) : ViewModel() {
             outcomes = outcomes.mapValues { it.value.wireName },
             newHabits = newHabits.map { jsonObject("id" to it.id, "title" to it.title) },
         )
-        refreshConfirmed(uid)
+        background { if (owner.value == uid) refreshConfirmed(uid) }
         return true
     }
 

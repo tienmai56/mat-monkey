@@ -4033,6 +4033,32 @@ final class BackendSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testReflectionCheckInIsVisibleWhileRefreshIsPending() async throws {
+        let started = expectation(description: "Reflection reconciliation started")
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(), snapshotStarted: started, holdSnapshots: true)
+        let credential = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
+        let (client, _) = try makeClient(credential: credential, fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        model.userID = "owner"
+        let returned = expectation(description: "Save returned before the account refresh")
+        let write = Task {
+            let result = await model.perform("save_private_reflection", [
+                "session_id": "session", "note": "Stayed focused",
+                "new_habits": [["id": "habit", "title": "Late frames"]],
+                "check_ins": [["habit_id": "habit", "outcome": "caught_myself"]]
+            ])
+            XCTAssertEqual(result?["id"]?.string, "reflection")
+            returned.fulfill()
+        }
+        await fulfillment(of: [started, returned], timeout: 5)
+        XCTAssertEqual(model.snapshot.private_reflections?.first?.text("note"), "Stayed focused")
+        XCTAssertEqual(model.snapshot.bad_habits?.first?.id, "habit")
+        XCTAssertEqual(model.snapshot.bad_habit_check_ins?.first?.text("outcome"), "caught_myself")
+        await fixture.releaseSnapshots()
+        await write.value
+    }
+
+    @MainActor
     func testFailedBadHabitDoesNotPublishOrRefresh() async throws {
         let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(), badHabitStatus: 409)
         let credential = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: "owner"))
@@ -4824,6 +4850,9 @@ private actor BackendHTTPFixture {
                let sessionID = payload["session_id"] as? String {
                 completedSessions.insert(sessionID)
                 return (200, Data("{}".utf8))
+            }
+            if command["operation"] as? String == "save_private_reflection" {
+                return (200, Data(#"{"session_id":"session","id":"reflection"}"#.utf8))
             }
             if command["operation"] as? String == "add_bad_habit", let payload = command["payload"] as? [String: Any],
                let title = payload["title"] as? String {

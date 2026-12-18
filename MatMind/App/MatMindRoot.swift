@@ -1293,11 +1293,25 @@ final class LiveMatMindRuntime: AppRuntime, QuickLogDayRuntime {
             }
             scheduleQuickLogRefresh()
         }
-        var reconcileBadHabit = false
+        // The snapshot observer reconciles the rest of the app. The editor only
+        // needs the confirmed habit and this log's complete outcome map to close.
+        if operation == "save_quick_log_habits", let id = result?["id"]?.string,
+           let index = ui.quickLogs.firstIndex(where: { $0.id == id }),
+           case .object(let outcomes)? = result?["outcomes"] {
+            ui.quickLogs[index].habitOutcomes = outcomes.compactMapValues { value in
+                value.string.flatMap(BadHabitOutcome.init(rawValue:))
+            }
+            if let habit = body["new_habit"] as? [String: String], let habitID = habit["id"] {
+                publishConfirmedHabit(habitID)
+            }
+            return true
+        }
         if addingBadHabit, let id = result?["id"]?.string,
            let title = body["title"] as? String {
             model.applyConfirmedBadHabit(id: id, title: title)
-            reconcileBadHabit = true
+            publishConfirmedHabit(id)
+            scheduleBadHabitRefresh()
+            return true
         }
         // On failure the post or comment comes back and the error alert explains why.
         if let deleting { deletingPosts.remove(deleting) }
@@ -1307,8 +1321,16 @@ final class LiveMatMindRuntime: AppRuntime, QuickLogDayRuntime {
             deletingComments.remove(deletingComment)
         }
         sync()
-        if reconcileBadHabit { scheduleBadHabitRefresh() }
         return result != nil
+    }
+    private func publishConfirmedHabit(_ id: String) {
+        guard let row = model.snapshot.bad_habits?.first(where: { $0.id == id }) else { return }
+        let habit = BadHabit(id: id, title: row.text("title"), createdAt: row.date("created_at") ?? .distantPast)
+        if let index = ui.badHabits.firstIndex(where: { $0.id == id }) {
+            ui.badHabits[index] = habit
+        } else {
+            ui.badHabits.append(habit)
+        }
     }
     private func scheduleQuickLogRefresh() {
         quickLogRefresh?.cancel()
