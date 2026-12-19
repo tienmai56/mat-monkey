@@ -339,8 +339,6 @@ final class LiveMatMindRuntime: AppRuntime, QuickLogDayRuntime {
     private var avatarUploadPhoto: Data?
     /// Photos of goals shared with you: object key → downloaded file.
     private var goalPhotos: [String: String] = [:]
-    /// Your own goal photos already in the goal-media bucket (named by content).
-    private var uploadedGoalPhotos: Set<String> = []
     /// Posts deleted on this device whose delete is still in flight: hidden right away so the
     /// card leaves without waiting for the command and the follow-up snapshot refresh.
     private var deletingPosts: Set<String> = []
@@ -444,7 +442,6 @@ final class LiveMatMindRuntime: AppRuntime, QuickLogDayRuntime {
             avatarPhotos = [:]
             listAvatars = [:]
             goalPhotos = [:]
-            uploadedGoalPhotos = []
             mediaKeys = [:]; sendingMemories.removeAll()
             uploadedSessionPhotos = [:]
             presentedLogMatches = []
@@ -1018,7 +1015,6 @@ final class LiveMatMindRuntime: AppRuntime, QuickLogDayRuntime {
         let shareRows = model.snapshot.goal_shares ?? []
         let mine = goalRows.filter { $0.text("owner") == userID }
         ui.sharedGoalIDs = Dictionary(mine.map { ($0.text("client_id"), $0.id) }, uniquingKeysWith: { first, _ in first })
-        for row in mine { uploadedGoalPhotos.formUnion(row.values["media"]?.strings ?? []) }
         let mineIDs = Set(mine.map(\.id))
         var answers: [String: [String: String]] = [:]
         for row in shareRows where mineIDs.contains(row.text("goal_id")) {
@@ -1861,8 +1857,7 @@ final class LiveMatMindRuntime: AppRuntime, QuickLogDayRuntime {
     func publishGoal(_ goal: MatGoal) async -> String? {
         guard let owner = model.userID else { model.error = "Sign in to share goals."; return nil }
         do {
-            // Upload every photo at once rather than one after another, keeping their order.
-            let keys = try await uploadGoalPhotos(goal.allMedia, owner: owner)
+            let keys = try await uploadGoalAttachments(goal.allMedia, owner: owner)
             let photos = goal.photos.compactMap { keys[$0] }
             let parts: [[String: Any]] = goal.parts.map { part in
                 let notes = part.resolvedNotes
@@ -1882,7 +1877,7 @@ final class LiveMatMindRuntime: AppRuntime, QuickLogDayRuntime {
             // and must not be refused while another command is running.
             let result = try await model.backend.command("publish_goal", payload: [
                 "client_id": goal.id, "title": goal.title, "notes": goal.notes,
-                "links": goal.links, "photos": photos, "parts": parts])
+                "links": goal.links, "photos": photos, "parts": parts], expectedOwner: owner)
             guard model.userID == owner, let id = result["id"]?.string else { return nil }
             // Don't make the caller wait for a full reload; a share right after refreshes anyway.
             Task { await model.refresh(force: true); sync() }
@@ -1892,44 +1887,29 @@ final class LiveMatMindRuntime: AppRuntime, QuickLogDayRuntime {
             return nil
         }
     }
-    /// Uploads goal photos in parallel. Returns local file name → stored key; files missing
-    /// from this device are left out.
-    private func uploadGoalPhotos(_ files: [String], owner: String) async throws -> [String: String] {
-        try await withThrowingTaskGroup(of: (String, String?).self) { group in
+    private func uploadGoalAttachments(_ files: [String], owner: String) async throws -> [String: String] {
+        try await withThrowingTaskGroup(of: (String, String).self) { group in
             // Movies can be much larger than photos. Keep only three file bodies
             // in flight rather than loading every attachment into memory at once.
             var remaining = Array(Set(files)).makeIterator()
             for _ in 0..<3 {
                 if let file = remaining.next() {
-                    group.addTask { @MainActor in (file, try await self.uploadGoalPhoto(file, owner: owner)) }
+                    group.addTask { [backend = model.backend] in
+                        (file, try await backend.uploadGoalAttachment(MatGoal.photoRoot.appendingPathComponent(file), owner: owner))
+                    }
                 }
             }
             var keys: [String: String] = [:]
             for try await (file, key) in group {
-                if let key { keys[file] = key }
+                keys[file] = key
                 if let next = remaining.next() {
-                    group.addTask { @MainActor in (next, try await self.uploadGoalPhoto(next, owner: owner)) }
+                    group.addTask { [backend = model.backend] in
+                        (next, try await backend.uploadGoalAttachment(MatGoal.photoRoot.appendingPathComponent(next), owner: owner))
+                    }
                 }
             }
             return keys
         }
-    }
-    /// Uploads one goal photo, named by its content, so re-saves and retries reuse it.
-    /// Files missing from this device (none in the installed app) are left out.
-    private func uploadGoalPhoto(_ photo: String, owner: String) async throws -> String? {
-        guard let data = try? Data(contentsOf: MatGoal.photoRoot.appendingPathComponent(photo)) else { return nil }
-        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        let ext = URL(fileURLWithPath: photo).pathExtension.lowercased()
-        let type = ext == "mov" ? "video/quicktime" : ext == "mp4" ? "video/mp4" : ext == "m4v" ? "video/x-m4v" : "image/jpeg"
-        let key = "\(owner.lowercased())/\(digest).\(ext)"
-        if uploadedGoalPhotos.contains(key) { return key }
-        do { try await model.backend.upload(data, objectKey: key, bucket: "goal-media", contentType: type) }
-        catch {
-            // Already there from an earlier save or a lost response: same name, same photo.
-            guard let existing = try? await model.backend.image(key: key, bucket: "goal-media"), existing == data else { throw error }
-        }
-        uploadedGoalPhotos.insert(key)
-        return key
     }
     func copyGoalLink(_ sharedID: String) async -> Bool {
         // Making a link changes nothing on screen, so skip the lock and the full reload.

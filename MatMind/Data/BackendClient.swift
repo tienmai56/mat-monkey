@@ -532,20 +532,59 @@ actor BackendClient {
         guard credential?.user.id == owner else { throw CancellationError() }
         _ = try await request(path: "storage/v1/object/authenticated/\(bucket)/" + key, body: nil, downloadTo: target)
     }
-    func upload(file: URL, objectKey: String, contentType: String, owner: String) async throws {
+    /// Content-addressed objects survive interrupted shares and app restarts. Check
+    /// Storage before sending bytes, including when the final response was lost.
+    func uploadGoalAttachment(_ file: URL, owner: String) async throws -> String {
+        guard credential?.user.id == owner else { throw CancellationError() }
+        let reader = try FileHandle(forReadingFrom: file)
+        defer { try? reader.close() }
+        var hash = SHA256()
+        while let chunk = try reader.read(upToCount: 65536), !chunk.isEmpty {
+            try Task.checkCancellation()
+            hash.update(data: chunk)
+        }
+        let ext = file.pathExtension.lowercased()
+        let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
+        let key = "\(owner.lowercased())/\(digest).\(ext)"
+        let type = ["mov": "video/quicktime", "mp4": "video/mp4", "m4v": "video/x-m4v"][ext] ?? "image/jpeg"
+        func alreadyUploaded() async throws -> Bool {
+            do {
+                _ = try await request(path: "storage/v1/object/goal-media/" + key, body: nil,
+                                      method: "HEAD", expectedOwner: owner)
+                return true
+            } catch let error as CloudError where error.status == 400 || error.status == 404 {
+                return false
+            }
+        }
+        if try await alreadyUploaded() { return key }
+        for attempt in 0...1 {
+            do {
+                try await upload(file: file, objectKey: key, contentType: type, owner: owner, bucket: "goal-media")
+                return key
+            } catch {
+                try Task.checkCancellation()
+                if (try? await alreadyUploaded()) == true { return key }
+                guard attempt == 0, let interruption = error as? ResumableUploadInterruption,
+                      interruption.canRetry else { throw error }
+                // Reopen the saved transfer and ask Storage which bytes it received.
+            }
+        }
+        throw URLError(.cannotCompleteRequest)
+    }
+    func upload(file: URL, objectKey: String, contentType: String, owner: String, bucket: String = "session-photos") async throws {
         guard credential?.user.id == owner else { throw CancellationError() }
         if contentType.hasPrefix("video/"), let length = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-           length > Self.uploadChunkSize {
+           length > Self.uploadChunkSize || (bucket == "goal-media" && length > 0) {
             do {
-                if try await resumableUpload(file: file, objectKey: objectKey, contentType: contentType, owner: owner, length: length) { return }
+                if try await resumableUpload(file: file, objectKey: objectKey, contentType: contentType, owner: owner, length: length, bucket: bucket) { return }
             } catch let error as CloudError where [400, 409].contains(error.status ?? 0) {
                 throw error
             } catch {
                 throw ResumableUploadInterruption(underlying: error)
             }
         }
-        _ = try await request(path: "storage/v1/object/session-photos/" + objectKey, body: nil,
-                              contentType: contentType, method: "POST", file: file)
+        _ = try await request(path: "storage/v1/object/\(bucket)/" + objectKey, body: nil,
+                              contentType: contentType, method: "POST", file: file, expectedOwner: owner)
     }
     func image(key: String, bucket: String = "session-photos") async throws -> Data {
         try await request(path:"storage/v1/object/authenticated/\(bucket)/" + key, body:nil)
@@ -1001,6 +1040,13 @@ private final class UploadRedirectDelegate: NSObject, URLSessionTaskDelegate, @u
 
 struct ResumableUploadInterruption: LocalizedError {
     let underlying: Error
+    var canRetry: Bool {
+        if let network = underlying as? URLError {
+            return [.timedOut, .networkConnectionLost, .cannotConnectToHost].contains(network.code)
+        }
+        guard let status = (underlying as? CloudError)?.status else { return false }
+        return status == 408 || (500...599).contains(status)
+    }
     var errorDescription: String? { underlying.localizedDescription }
 }
 
@@ -1012,7 +1058,7 @@ private extension BackendClient {
             .appendingPathComponent("PendingUploadOffsets", isDirectory: true).appendingPathComponent(owner, isDirectory: true)
     }
 
-    func resumableUpload(file: URL, objectKey: String, contentType: String, owner: String, length: Int) async throws -> Bool {
+    func resumableUpload(file: URL, objectKey: String, contentType: String, owner: String, length: Int, bucket: String) async throws -> Bool {
         guard let configuration else { throw CloudError(message: "Cloud services are unavailable.") }
         let endpoint = configuration.url.appendingPathComponent("storage/v1/upload/resumable")
         func trustedLocation(_ location: String) -> URL? {
@@ -1025,6 +1071,7 @@ private extension BackendClient {
         }
 
         var directory = Self.uploadReceiptDirectory(owner)
+        if bucket != "session-photos" { directory.appendPathComponent(bucket, isDirectory: true) }
         let fm = FileManager.default
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         var attributes = URLResourceValues()
@@ -1086,7 +1133,7 @@ private extension BackendClient {
             }
         }
         if target == nil {
-            let metadata = [("bucketName", "session-photos"), ("objectName", objectKey), ("contentType", contentType)]
+            let metadata = [("bucketName", bucket), ("objectName", objectKey), ("contentType", contentType)]
                 .map { $0.0 + " " + Data($0.1.utf8).base64EncodedString() }.joined(separator: ",")
             let opened = try await send("POST", endpoint, headers: ["Upload-Length": String(length), "Upload-Metadata": metadata])
             if [404, 405, 501].contains(opened.statusCode) { return false }
