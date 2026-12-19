@@ -549,10 +549,11 @@ actor BackendClient {
         let type = ["mov": "video/quicktime", "mp4": "video/mp4", "m4v": "video/x-m4v"][ext] ?? "image/jpeg"
         func alreadyUploaded() async throws -> Bool {
             do {
-                _ = try await request(path: "storage/v1/object/goal-media/" + key, body: nil,
-                                      method: "HEAD", expectedOwner: owner)
+                _ = try await request(path: "storage/v1/object/info/goal-media/" + key, body: nil, expectedOwner: owner)
                 return true
-            } catch let error as CloudError where error.status == 400 || error.status == 404 {
+            } catch let error as CloudError where error.code == "NoSuchKey"
+                || (error.status == 404 && error.code == nil)
+                || (error.status == 400 && error.message.lowercased() == "object not found") {
                 return false
             }
         }

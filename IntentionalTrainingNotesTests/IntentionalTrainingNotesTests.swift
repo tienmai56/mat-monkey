@@ -4596,7 +4596,7 @@ final class BackendSessionTests: XCTestCase {
         let reused = try await reopened.uploadGoalAttachment(file, owner: owner)
         XCTAssertEqual(reused, key)
         let after = await fixture.requests
-        XCTAssertEqual(after.dropFirst(first.count).compactMap(\.httpMethod), ["HEAD"])
+        XCTAssertEqual(after.dropFirst(first.count).compactMap(\.httpMethod), ["GET"])
     }
 
     private func makeClient(credential: CloudCredential = CloudCredential(access_token: "old-token", refresh_token: "old-refresh", user: CloudUser(id: "owner")), fixture: BackendHTTPFixture) throws -> (BackendClient, BackendCredentialStore) {
@@ -4795,8 +4795,8 @@ private actor BackendHTTPFixture {
         if request.value(forHTTPHeaderField: "Authorization") != "Bearer fresh-token" || rejectFreshToken {
             return (failureStatus, failureBody)
         }
-        if request.url?.path.hasPrefix("/storage/v1/object/goal-media/") == true && request.httpMethod == "HEAD" {
-            return (goalVideoUploaded ? 200 : 404, Data())
+        if request.url?.path.hasPrefix("/storage/v1/object/info/goal-media/") == true && request.httpMethod == "GET" {
+            return goalVideoUploaded ? (200, Data("{}".utf8)) : (400, Data(#"{"code":"NoSuchKey","message":"Object not found"}"#.utf8))
         }
         if request.url?.path.hasPrefix("/storage/v1/upload/resumable") == true {
             switch request.httpMethod {
