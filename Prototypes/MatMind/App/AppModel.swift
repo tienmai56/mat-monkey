@@ -2462,7 +2462,10 @@ final class AppModel {
     /// reuse it (after any save still on its way) instead of uploading everything again.
     private func sharedCopy(_ goalID: String) async -> String? {
         if let shared = sharedGoalIDs[goalID] {
-            if let pending = goalPublishes[goalID] { return await pending.value ?? shared }
+            if let pending = goalPublishes[goalID] {
+                if let id = await pending.value { return id }
+                return await publishLatest(goalID)?.value
+            }
             return shared
         }
         return await publishLatest(goalID)?.value
@@ -2473,13 +2476,21 @@ final class AppModel {
     @discardableResult
     func shareGoal(_ goalID: String, with people: [String]) async -> Bool {
         let people = people.filter { $0 != "me" }
-        guard goal(goalID) != nil, !people.isEmpty else { return false }
+        guard let goal = goal(goalID), !people.isEmpty else { return false }
         let names = people.count == 1 ? person(people[0]).firstName : "\(people.count) training partners"
         if let runtime {
-            // The share sheet closes right away; this says it's on its way. Failures show the app's alert.
-            showToast("Sharing with \(names)…")
-            guard let shared = await sharedCopy(goalID),
-                  await runtime.perform("share_goal", ["goal_id": shared, "recipients": people]) else { return false }
+            let preparing = MMToastData(message: goal.allMedia.isEmpty ? "Preparing note…" : "Uploading attachments…")
+            toast = preparing
+            guard let shared = await sharedCopy(goalID) else {
+                if toast?.id == preparing.id { toast = nil }
+                return false
+            }
+            let inviting = MMToastData(message: "Sharing with \(names)…")
+            toast = inviting
+            guard await runtime.perform("share_goal", ["goal_id": shared, "recipients": people]) else {
+                if toast?.id == inviting.id { toast = nil }
+                return false
+            }
         } else {
             guard !isLive else { return false }
             sharedGoalIDs[goalID] = goalID

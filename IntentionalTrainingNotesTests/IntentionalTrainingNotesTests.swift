@@ -4576,6 +4576,29 @@ final class BackendSessionTests: XCTestCase {
         XCTAssertEqual(requests.last?.httpBody?.count, 5)
     }
 
+    func testGoalVideoResumesAndACompletedAttachmentIsReused() async throws {
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data())
+        let owner = UUID().uuidString
+        let credential = CloudCredential(access_token: "fresh-token", refresh_token: "refresh", user: CloudUser(id: owner))
+        let (client, _) = try makeClient(credential: credential, fixture: fixture)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(owner + ".mov")
+        try Data(repeating: 9, count: 6 * 1024 * 1024 + 5).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let key = try await client.uploadGoalAttachment(file, owner: owner)
+        let first = await fixture.requests
+        let transfers = first.filter { $0.url?.path.hasPrefix("/storage/v1/upload/resumable") == true }
+        XCTAssertEqual(transfers.compactMap(\.httpMethod), ["POST", "PATCH", "PATCH", "HEAD", "PATCH"])
+        let metadata = try XCTUnwrap(transfers.first?.value(forHTTPHeaderField: "Upload-Metadata"))
+        XCTAssertTrue(metadata.contains("bucketName " + Data("goal-media".utf8).base64EncodedString()))
+        XCTAssertTrue(metadata.contains("objectName " + Data(key.utf8).base64EncodedString()))
+        XCTAssertEqual(transfers.last?.httpBody?.count, 5)
+        let (reopened, _) = try makeClient(credential: credential, fixture: fixture)
+        let reused = try await reopened.uploadGoalAttachment(file, owner: owner)
+        XCTAssertEqual(reused, key)
+        let after = await fixture.requests
+        XCTAssertEqual(after.dropFirst(first.count).compactMap(\.httpMethod), ["GET"])
+    }
+
     private func makeClient(credential: CloudCredential = CloudCredential(access_token: "old-token", refresh_token: "old-refresh", user: CloudUser(id: "owner")), fixture: BackendHTTPFixture) throws -> (BackendClient, BackendCredentialStore) {
         let host = UUID().uuidString.lowercased() + ".example.com"
         BackendURLProtocol.register(host: host, fixture: fixture)
@@ -4603,6 +4626,7 @@ private final class BackendCredentialStore {
 }
 
 private actor BackendHTTPFixture {
+    private var goalVideoUploaded = false
     private(set) var requests: [URLRequest] = []
     let failureStatus: Int
     let failureBody: Data
@@ -4771,13 +4795,17 @@ private actor BackendHTTPFixture {
         if request.value(forHTTPHeaderField: "Authorization") != "Bearer fresh-token" || rejectFreshToken {
             return (failureStatus, failureBody)
         }
+        if request.url?.path.hasPrefix("/storage/v1/object/info/goal-media/") == true && request.httpMethod == "GET" {
+            return goalVideoUploaded ? (200, Data("{}".utf8)) : (400, Data(#"{"code":"NoSuchKey","message":"Object not found"}"#.utf8))
+        }
         if request.url?.path.hasPrefix("/storage/v1/upload/resumable") == true {
             switch request.httpMethod {
             case "POST": return (201, Data())
             case "HEAD": return (200, Data())
             case "PATCH":
                 let finalChunk = request.value(forHTTPHeaderField: "Upload-Offset") == "6291456"
-                let resumed = requests.contains { $0.httpMethod == "HEAD" }
+                let resumed = requests.contains { $0.httpMethod == "HEAD" && $0.url?.path.hasPrefix("/storage/v1/upload/resumable/") == true }
+                if finalChunk && resumed { goalVideoUploaded = true }
                 return (finalChunk && !resumed ? 503 : 204, Data())
             default: return (405, Data())
             }
@@ -5044,6 +5072,39 @@ final class GoalSharingTests: XCTestCase {
         XCTAssertFalse(nobody)
         ui.deleteGoal("g1")
         XCTAssertTrue(ui.recipients(ofGoal: "g1").isEmpty, "Deleting a goal stops sharing it")
+    }
+
+    @MainActor
+    func testInvitationWaitsForPublishedAttachmentsAndFailedPublishingCanRetry() async throws {
+        let ui = AppModel(live: false)
+        let runtime = TrainingRuntimeStub()
+        ui.runtime = runtime
+        let goal = try XCTUnwrap(ui.goals.first)
+        let expected = goal.allMedia.isEmpty ? "Preparing note…" : "Uploading attachments…"
+        var invites = 0
+        var canPublish = false
+        runtime.publishNote = { _ in
+            XCTAssertEqual(ui.toast?.message, expected)
+            return canPublish ? "published" : nil
+        }
+        runtime.command = { operation, payload in
+            XCTAssertEqual(operation, "share_goal")
+            XCTAssertEqual(payload["goal_id"] as? String, "published")
+            XCTAssertEqual(ui.toast?.message, "Sharing with 2 training partners…")
+            invites += 1
+            return true
+        }
+        ui.sharedGoalIDs[goal.id] = nil
+        let first = await ui.shareGoal(goal.id, with: ["one", "two"])
+        XCTAssertFalse(first)
+        XCTAssertEqual(invites, 0)
+        XCTAssertNil(ui.toast)
+        canPublish = true
+        let second = await ui.shareGoal(goal.id, with: ["one", "two"])
+        XCTAssertTrue(second)
+        XCTAssertEqual(invites, 1)
+        XCTAssertEqual(ui.toast?.message, "Shared with 2 training partners")
+        ui.runtime = nil
     }
 
     @MainActor
@@ -6291,7 +6352,8 @@ private final class TrainingRuntimeStub: AppRuntime, QuickLogDayRuntime {
     var focusSave: @MainActor (String, [TrainingFocus]) async -> Bool = { _, _ in false }
     func saveFocus(_ sessionID: String, _ items: [TrainingFocus]) async -> Bool { await focusSave(sessionID, items) }
     func editSession(_ sessionID: String, title: String, startsAt: Date, gym: String, note: String, focusItems: [TrainingFocus], addedGuests: [String], removedGuests: [String]) async -> Bool { false }
-    func publishGoal(_ goal: MatGoal) async -> String? { nil }
+    var publishNote: @MainActor (MatGoal) async -> String? = { _ in nil }
+    func publishGoal(_ goal: MatGoal) async -> String? { await publishNote(goal) }
     func copyGoalLink(_ sharedID: String) async -> Bool { false }
     func scannerView(found: @escaping (String) -> Void) -> AnyView { AnyView(EmptyView()) }
     func exportView() -> AnyView { AnyView(EmptyView()) }
