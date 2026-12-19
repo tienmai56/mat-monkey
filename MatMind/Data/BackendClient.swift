@@ -558,19 +558,20 @@ actor BackendClient {
             }
         }
         if try await alreadyUploaded() { return key }
-        for attempt in 0...1 {
+        var retried = false
+        while true {
             do {
                 try await upload(file: file, objectKey: key, contentType: type, owner: owner, bucket: "goal-media")
                 return key
             } catch {
                 try Task.checkCancellation()
                 if (try? await alreadyUploaded()) == true { return key }
-                guard attempt == 0, let interruption = error as? ResumableUploadInterruption,
+                guard !retried, let interruption = error as? ResumableUploadInterruption,
                       interruption.canRetry else { throw error }
                 // Reopen the saved transfer and ask Storage which bytes it received.
+                retried = true
             }
         }
-        throw URLError(.cannotCompleteRequest)
     }
     func upload(file: URL, objectKey: String, contentType: String, owner: String, bucket: String = "session-photos") async throws {
         guard credential?.user.id == owner else { throw CancellationError() }
