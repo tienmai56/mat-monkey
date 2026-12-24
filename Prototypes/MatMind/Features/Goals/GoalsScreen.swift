@@ -717,6 +717,13 @@ private struct GoalPartCard: View {
     @State private var isEditing = false
     @State private var confirmRemove = false
 
+    @State private var movingNote: String?
+    @State private var targetNote: String?
+
+    private var visibleIDs: [String] {
+        part.noteItems.filter { isEditing || !$0.isBlank }.map(\.id)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if isOpen {
@@ -737,19 +744,7 @@ private struct GoalPartCard: View {
                         .rotationEffect(.degrees(180))
                     noteMenu
                 }
-                ForEach($part.noteItems) { $note in
-                    let noteID = note.id
-                    let number = (part.noteItems.firstIndex { $0.id == note.id } ?? 0) + 1
-                    if isEditing || !note.isBlank {
-                        GoalNoteRow(note: $note, number: number, textFocus: $focusedNoteID, isEditing: $isEditing) {
-                            part.noteItems.removeAll { $0.id == noteID }
-                        }
-                        .transition(reduceMotion ? .identity : .asymmetric(
-                            insertion: .opacity.combined(with: .offset(y: -MMSpace.s4)),
-                            removal: .opacity
-                        ))
-                    }
-                }
+                noteList
                 if isEditing {
                     HStack {
                         GoalTextAction(title: "Add a note", icon: "plus", action: addNote)
@@ -803,6 +798,64 @@ private struct GoalPartCard: View {
         .onDisappear { pendingNoteFocusID = nil }
     }
 
+    private var noteList: some View {
+        let ids = visibleIDs
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach($part.noteItems) { $note in
+                let id = note.id
+                if let index = ids.firstIndex(of: id) {
+                    GoalNoteRow(note: $note, number: index + 1, textFocus: $focusedNoteID, isEditing: $isEditing) {
+                        part.noteItems.removeAll { $0.id == id }
+                    }
+                    .opacity(movingNote == id ? 0.55 : 1)
+                    .overlay(alignment: index < (ids.firstIndex(of: movingNote ?? "") ?? index) ? .top : .bottom) {
+                        if targetNote == id && movingNote != id {
+                            Rectangle().fill(MMColor.accent).frame(height: 2)
+                        }
+                    }
+                    .anchorPreference(key: NoteRowBounds.self, value: .bounds) { [id: $0] }
+                    .accessibilityActions {
+                        if !part.isLoadingMedia && index > 0 {
+                            Button("Move note up") { moveNote(id, to: ids[index - 1]) }
+                        }
+                        if !part.isLoadingMedia && index + 1 < ids.count {
+                            Button("Move note down") { moveNote(id, to: ids[index + 1]) }
+                        }
+                    }
+                    .transition(reduceMotion ? .identity : .asymmetric(
+                        insertion: .opacity.combined(with: .offset(y: -MMSpace.s4)),
+                        removal: .opacity
+                    ))
+                }
+            }
+        }
+        .overlayPreferenceValue(NoteRowBounds.self) { anchors in
+            if anchors.count > 1 && !part.isLoadingMedia {
+                GeometryReader { geometry in
+                    NoteReorderGesture(rows: anchors.mapValues { geometry[$0] }) { source, target, finished in
+                        movingNote = finished ? nil : source
+                        targetNote = finished ? nil : target
+                        if finished, let source, let target { moveNote(source, to: target) }
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
+        }
+        .onDisappear {
+            movingNote = nil
+            targetNote = nil
+        }
+    }
+
+    private func moveNote(_ id: String, to target: String) {
+        guard !part.isLoadingMedia, id != target,
+              let from = part.noteItems.firstIndex(where: { $0.id == id }),
+              let to = part.noteItems.firstIndex(where: { $0.id == target }) else { return }
+        withAnimation(reduceMotion ? nil : MMMotion.easeOut()) {
+            part.noteItems.move(fromOffsets: IndexSet(integer: from), toOffset: from < to ? to + 1 : to)
+        }
+    }
+
     private var noteMenu: some View {
         Menu {
             Button {
@@ -836,6 +889,128 @@ private struct GoalPartCard: View {
 
     private func requestRemove() {
         if part.isBlank { onRemove() } else { confirmRemove = true }
+    }
+}
+
+private struct NoteRowBounds: PreferenceKey {
+    static var defaultValue: [String: Anchor<CGRect>] { [:] }
+
+    static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
+    }
+}
+
+/// Observe touches on the scroll view so text fields, links and media stay interactive.
+/// One finger can grab a number. Two fingers can grab anywhere in a note.
+private struct NoteReorderGesture: UIViewRepresentable {
+    var rows: [String: CGRect]
+    var update: (String?, String?, Bool) -> Void
+
+    func makeUIView(context: Context) -> GestureView { GestureView() }
+
+    func updateUIView(_ view: GestureView, context: Context) {
+        view.rows = rows
+        view.update = update
+    }
+
+    final class GestureView: UIView, UIGestureRecognizerDelegate {
+        var rows: [String: CGRect] = [:]
+        var update: ((String?, String?, Bool) -> Void)?
+        private var source: String?
+        private weak var activePan: UIPanGestureRecognizer?
+        private var displayLink: CADisplayLink?
+        private lazy var handlePan = makePan(touches: 1)
+        private lazy var pinchPan = makePan(touches: 2)
+
+        private func makePan(touches: Int) -> UIPanGestureRecognizer {
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(drag(_:)))
+            pan.minimumNumberOfTouches = touches
+            pan.maximumNumberOfTouches = touches
+            pan.delegate = self
+            return pan
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            stopTracking()
+            var host = superview
+            while host != nil && !(host is UIScrollView) { host = host?.superview }
+            for pan in [handlePan, pinchPan] {
+                pan.view?.removeGestureRecognizer(pan)
+                if window != nil { host?.addGestureRecognizer(pan) }
+            }
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            let point = touch.location(in: self)
+            guard let row = rows.values.first(where: { $0.contains(point) }) else { return false }
+            return gestureRecognizer === pinchPan || (point.x <= row.minX + 26 && point.y <= row.minY + 48)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            guard let scroll = gestureRecognizer.view as? UIScrollView else { return false }
+            return other === scroll.panGestureRecognizer && gestureRecognizer === handlePan
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            // The scroll view may already be tracking the first finger when the second lands.
+            gestureRecognizer === pinchPan && other === (gestureRecognizer.view as? UIScrollView)?.panGestureRecognizer
+        }
+
+        @objc private func drag(_ pan: UIPanGestureRecognizer) {
+            let point = pan.location(in: self)
+            switch pan.state {
+            case .began:
+                let translation = pan.translation(in: self)
+                let start = CGPoint(x: point.x - translation.x, y: point.y - translation.y)
+                source = rows.first { $0.value.contains(start) }?.key
+                guard source != nil, let scroll = pan.view as? UIScrollView else { return }
+                if pan === pinchPan && scroll.panGestureRecognizer.isEnabled {
+                    // Cancel any one-finger scroll already in progress for these touches.
+                    scroll.panGestureRecognizer.isEnabled = false
+                    scroll.panGestureRecognizer.isEnabled = true
+                }
+                activePan = pan
+                let link = CADisplayLink(target: self, selector: #selector(scrollAtEdge(_:)))
+                displayLink = link
+                link.add(to: .main, forMode: .common)
+                update?(source, source, false)
+            case .changed:
+                guard pan === activePan else { return }
+                update?(source, rows.first { $0.value.contains(point) }?.key, false)
+            case .ended, .cancelled, .failed:
+                guard pan === activePan else { return }
+                let destination = pan.state == .ended ? rows.first { $0.value.contains(point) }?.key : nil
+                update?(source, destination, true)
+                stopTracking()
+            default: break
+            }
+        }
+
+        private func stopTracking() {
+            displayLink?.invalidate()
+            displayLink = nil
+            activePan = nil
+            source = nil
+        }
+
+        @objc private func scrollAtEdge(_ link: CADisplayLink) {
+            guard let pan = activePan, let scroll = pan.view as? UIScrollView else { return }
+            let y = pan.location(in: scroll).y - scroll.bounds.minY
+            let edge: CGFloat = 56
+            let strength = y < edge ? (y - edge) / edge : max(0, (y - scroll.bounds.height + edge) / edge)
+            guard strength != 0 else { return }
+            let step = min(1, max(-1, strength)) * 480 * CGFloat(link.targetTimestamp - link.timestamp)
+            let top = -scroll.adjustedContentInset.top
+            let bottom = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+            let offset = max(top, min(bottom, scroll.contentOffset.y + step))
+            guard offset != scroll.contentOffset.y else { return }
+            scroll.contentOffset.y = offset
+            let point = pan.location(in: self)
+            update?(source, rows.first { $0.value.contains(point) }?.key, false)
+        }
     }
 }
 
