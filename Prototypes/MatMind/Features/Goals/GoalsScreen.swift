@@ -1079,7 +1079,7 @@ private struct GoalNoteRow: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                        .mmFont(.body, 15, lineHeight: 1.45)
+                        .mmText(.bodyL)
                         .foregroundStyle(MMColor.textPrimary).tint(MMColor.accent)
                         .accessibilityLabel("Note \(number)")
                         .frame(maxWidth: .infinity, alignment: .leading)
