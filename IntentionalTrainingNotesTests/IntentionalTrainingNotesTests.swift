@@ -3761,6 +3761,21 @@ final class BackendSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testOfflineRefreshExplainsHowToRecover() async throws {
+        let fixture = BackendHTTPFixture(failureStatus: 403, failureBody: Data(), snapshotError: .notConnectedToInternet)
+        let (client, _) = try makeClient(fixture: fixture)
+        let model = SocialAppModel(backend: client)
+        model.userID = "owner"
+
+        await model.refresh()
+
+        XCTAssertEqual(model.error, "No internet connection. Reconnect and try again.")
+        model.reportRequestFailure(URLError(.cancelled))
+        model.reportRequestFailure(CancellationError())
+        XCTAssertEqual(model.error, SocialAppModel.offlineMessage)
+    }
+
+    @MainActor
     func testBackgroundRefreshStillReportsNetworkAndServerFailures() async throws {
         // A server message containing "cancelled" is a real failure, not an
         // NSURLErrorCancelled. Do not filter errors by their display text.

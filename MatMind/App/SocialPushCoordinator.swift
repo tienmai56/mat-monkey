@@ -36,7 +36,7 @@ import UserNotifications
             await uploadToken(in: app)
         } catch {
             log.error("Push permission request failed: \(error.localizedDescription, privacy: .public)")
-            app.error = "Could not register notifications: \(error.localizedDescription)"
+            app.reportRequestFailure(error, message: "Could not register notifications: \(error.localizedDescription)")
         }
     }
 
@@ -55,7 +55,7 @@ import UserNotifications
             log.info("Push token registered (\(environment, privacy: .public))")
         } catch {
             log.error("Push token upload failed: \(error.localizedDescription, privacy: .public)")
-            app.error = "Could not register notifications: \(error.localizedDescription)"
+            app.reportRequestFailure(error, message: "Could not register notifications: \(error.localizedDescription)")
         }
     }
 

@@ -290,7 +290,7 @@ private struct LiveProfileSetup: View {
             catch {
                 // A retry after a dropped response finds the earlier upload already stored.
                 guard let existing = try? await app.backend.image(key: key, bucket: "avatars"), existing == photo else {
-                    app.error = "Couldn't upload your photo: \(error.localizedDescription)"
+                    app.reportRequestFailure(error, message: "Couldn't upload your photo: \(error.localizedDescription)")
                     return false
                 }
             }
@@ -1609,7 +1609,7 @@ final class LiveMatMindRuntime: AppRuntime, QuickLogDayRuntime {
             photos[id] = photo
             sync()
             return true
-        } catch { if model.userID == owner { model.error = error.localizedDescription }; return false }
+        } catch { if model.userID == owner { model.reportRequestFailure(error) }; return false }
     }
 
     func postParticipantPhoto(_ sessionID: String, photo: String, comment: String = "", replacing photoID: String?) async -> Bool {
@@ -1630,7 +1630,7 @@ final class LiveMatMindRuntime: AppRuntime, QuickLogDayRuntime {
             sync()
             ui.showToast("Your photo is in the session", .success)
             return true
-        } catch { if model.userID == owner { model.error = error.localizedDescription }; return false }
+        } catch { if model.userID == owner { model.reportRequestFailure(error) }; return false }
     }
 
     func removeParticipantPhoto(_ sessionID: String, photoID: String) async -> Bool {
@@ -1657,7 +1657,7 @@ final class LiveMatMindRuntime: AppRuntime, QuickLogDayRuntime {
             for (id, source) in zip(ids, media) { photos[id] = source }
             sync()
             return true
-        } catch { if model.userID == owner { model.error = error.localizedDescription }; return false }
+        } catch { if model.userID == owner { model.reportRequestFailure(error) }; return false }
     }
 
     func publish(_ sessionID: String, photo: String?, caption: String, people: [String]) async -> PublishResult? {
@@ -1725,7 +1725,7 @@ final class LiveMatMindRuntime: AppRuntime, QuickLogDayRuntime {
                 return StreakTick(id: friend.id, from: old.streak, to: friend.streak, friendship: old)
             }
             return PublishResult(post: post, streaks: ticks)
-        } catch { model.error = error.localizedDescription; return nil }
+        } catch { model.reportRequestFailure(error); return nil }
     }
     func saveAvatar(_ jpeg: Data) async -> Bool {
         guard let userID = model.userID, let row = model.me else { model.error = "Sign in to change your photo."; return false }
@@ -1735,7 +1735,7 @@ final class LiveMatMindRuntime: AppRuntime, QuickLogDayRuntime {
         catch {
             // A retry after a dropped response finds the earlier upload already stored.
             guard let existing = try? await model.backend.image(key: key, bucket: "avatars"), existing == jpeg else {
-                model.error = "Couldn't upload your photo: \(error.localizedDescription)"
+                model.reportRequestFailure(error, message: "Couldn't upload your photo: \(error.localizedDescription)")
                 return false
             }
         }
@@ -1883,7 +1883,7 @@ final class LiveMatMindRuntime: AppRuntime, QuickLogDayRuntime {
             Task { await model.refresh(force: true); sync() }
             return id
         } catch {
-            if model.userID == owner { model.error = "Couldn't share \(goal.title): \(error.localizedDescription)" }
+            if model.userID == owner { model.reportRequestFailure(error, message: "Couldn't share \(goal.title): \(error.localizedDescription)") }
             return nil
         }
     }

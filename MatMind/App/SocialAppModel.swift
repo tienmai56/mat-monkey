@@ -108,9 +108,6 @@ import os
             if latest.private_history_deferred == true { loadPrivateHistoryIfNeeded() }
         } catch {
             guard generation == epoch, refreshRequest?.id == request.id else { return }
-            let failure = error as NSError
-            guard !(error is CancellationError),
-                  !(failure.domain == NSURLErrorDomain && failure.code == NSURLErrorCancelled) else { return }
             fail(error)
         }
     }
@@ -391,7 +388,7 @@ import os
             let code = ProductTelemetry.errorCode(error)
             await ProductTelemetry.shared.record("auth_failed", screen: "welcome", properties: ["auth_attempt_id": authAttempt.uuidString.lowercased(), "auth_provider": provider, "error_code": code])
             Task { await backend.flushTelemetry() }
-            if code != "cancelled" { self.error = error.localizedDescription }
+            if code != "cancelled" { reportRequestFailure(error) }
         }
     }
     /// Update the heart/count in the same tap, then serialize each post's writes.
@@ -643,10 +640,20 @@ import os
         message = "Saved."
         return result
     }
+    static let offlineMessage = "No internet connection. Reconnect and try again."
+
+    func reportRequestFailure(_ failure: Error, message: String? = nil) {
+        let urlError = failure as? URLError
+        if failure is CancellationError || urlError?.code == .cancelled { return }
+        error = urlError?.code == .notConnectedToInternet
+            ? Self.offlineMessage
+            : (message ?? failure.localizedDescription)
+    }
+
     /// Shows a failed request. A sign-in that can't be renewed ends the session, so the member
     /// lands on Welcome with one clear message instead of every save failing.
     private func fail(_ error: Error) {
-        guard (error as? CloudError)?.sessionExpired == true else { self.error = error.localizedDescription; return }
+        guard (error as? CloudError)?.sessionExpired == true else { reportRequestFailure(error); return }
         guard userID != nil else { return }
         Task {
             await logout()

@@ -220,7 +220,7 @@ struct SocialCompleteScreen: View {
             do {
                 guard let bytes = try await photo.loadTransferable(type:Data.self), let image = UIImage(data:bytes), let data = normalizedPhoto(image) else { throw CloudError(message:"Could not read photo.") }
                 draft.photo = data; draft.mediaKey = UUID()
-            } catch { app.error = error.localizedDescription }
+            } catch { app.reportRequestFailure(error) }
         }
         .sheet(isPresented:$camera) { TrainingCamera { image in if let image { draft.photo = normalizedPhoto(image); draft.mediaKey = UUID() }; camera = false } }
     }
@@ -243,7 +243,7 @@ struct SocialCompleteScreen: View {
                 payload["media_id"] = id
             }
             if await app.perform("complete_and_publish",payload,key:draft.key) != nil { app.clearDraft(key:draftKey); published = true }
-        } catch { app.error = "Could not publish: \(error.localizedDescription). Your draft is saved for retry." }
+        } catch { app.reportRequestFailure(error, message: "Could not publish: \(error.localizedDescription). Your draft is saved for retry.") }
     }
 }
 private struct TrainingCamera: UIViewControllerRepresentable {
