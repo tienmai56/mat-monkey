@@ -578,6 +578,7 @@ enum SessionDetailSectionVisibility {
 struct SessionDetailScreen: View {
     @Environment(AppModel.self) private var mm
     let id: String
+    var initialFocus: SessionDetailFocus? = nil
 
     @State private var showAdd = false
     @State private var showDeleteSession = false
@@ -664,6 +665,26 @@ struct SessionDetailScreen: View {
     }
 
     private func detail(_ s: Session) -> some View {
+        ScrollViewReader { proxy in
+            sessionDetail(s)
+                .onChange(of: scrollTarget(in: s), initial: true) { _, target in
+                    if let target { proxy.scrollTo(target, anchor: .top) }
+                }
+        }
+    }
+
+    private func scrollTarget(in session: Session) -> SessionDetailFocus? {
+        guard session.organizer == "me", let initialFocus else { return nil }
+        guard case let .attendee(id) = initialFocus,
+              session.people.contains(where: { $0.id == id }) else { return .guestList }
+        // Keep the organizer visible when the reply is directly below them.
+        if session.people.first(where: { $0.id != session.organizer })?.id == id {
+            return .guestList
+        }
+        return .attendee(id)
+    }
+
+    private func sessionDetail(_ s: Session) -> some View {
         let isOrganizer = s.organizer == "me"
         let completed = mm.isCompleted(s) || s.people.contains { $0.id == "me" && $0.attended }
         let hasFocus = !TrainingFocusTree.optionalOutline(s.focusItems).isEmpty
@@ -765,10 +786,12 @@ struct SessionDetailScreen: View {
                 Text("Who's coming").mmFont(.display, 18)
                     .padding(.top, MMSpace.s9)
                     .padding(.bottom, 10)
+                    .id(SessionDetailFocus.guestList)
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
                         AttendeeRow(session: s, attendee: row, canRemove: isOrganizer && row.id != "me",
                                     showsDeclineNote: isOrganizer, divider: i < rows.count - 1)
+                            .id(SessionDetailFocus.attendee(row.id))
                     }
                 }
                 .padding(.horizontal, 14)

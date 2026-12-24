@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UserNotifications
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
@@ -15,6 +16,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let window = UIWindow(windowScene: windowScene)
         let model = SocialAppModel()
         self.model = model
+        if let response = connectionOptions.notificationResponse {
+            SocialPushCoordinator.pending = response.notification.request.content.userInfo
+        }
         window.rootViewController = UIHostingController(rootView: MatMindRoot(model: model))
         if let url = connectionOptions.urlContexts.first?.url { model.handle(url) }
         if let url = connectionOptions.userActivities.first?.webpageURL { model.handle(url) }

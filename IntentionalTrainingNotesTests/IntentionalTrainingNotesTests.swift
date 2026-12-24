@@ -492,7 +492,7 @@ final class IntentionalTrainingNotesTests: XCTestCase {
     func testNotificationDestinationsUseTheirOwnEntityIDs() {
         let cases: [(AppNotification.Kind, Route)] = [
             (.invite, .session(id: "target")), (.joined, .session(id: "target")),
-            (.declined, .session(id: "target")), (.sessionPhoto, .session(id: "target")),
+            (.declined, .session(id: "target", focus: .attendee("actor"))), (.sessionPhoto, .session(id: "target")),
             (.comment, .post(id: "target")), (.published, .post(id: "target")),
             (.like, .post(id: "target")), (.mention, .post(id: "target")),
             (.friend, .friend(id: "actor")), (.goalShare, .sharedGoal(id: "target")),
@@ -501,7 +501,7 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         for (kind, expected) in cases {
             let note = AppNotification(id: "notification", kind: kind, who: "actor", session: "target", time: "now")
             XCTAssertEqual(note.destination, expected, "Incorrect destination for \(kind)")
-            XCTAssertEqual(AppNotification.destination(kind: kind, entityID: kind == .friend ? "actor" : "target"), expected,
+            XCTAssertEqual(AppNotification.destination(kind: kind, entityID: kind == .friend ? "actor" : "target", actorID: "actor"), expected,
                            "Push and in-app destinations must agree")
         }
         let first = AppNotification(id: "first", kind: .like, who: "actor", session: "first-post", time: "now")
@@ -511,7 +511,8 @@ final class IntentionalTrainingNotesTests: XCTestCase {
     }
 
     func testNotificationsWithoutTargetsNeverFallBackToAnotherActivity() {
-        for kind: AppNotification.Kind in [.invite, .joined, .sessionPhoto, .comment, .published, .like, .mention, .friend, .goalShare, .goalUpdate] {
+        XCTAssertEqual(AppNotification.destination(kind: .declined, entityID: "session"), .session(id: "session", focus: .guestList))
+        for kind: AppNotification.Kind in [.invite, .joined, .declined, .sessionPhoto, .comment, .published, .like, .mention, .friend, .goalShare, .goalUpdate] {
             for entityID: String? in [nil, "", "  "] {
                 XCTAssertNil(AppNotification.destination(kind: kind, entityID: entityID))
             }
@@ -530,7 +531,7 @@ final class IntentionalTrainingNotesTests: XCTestCase {
                 let post = ui.post(id)
                 XCTAssertNotNil(post)
                 if let photo = note.photo { XCTAssertEqual(photo, post?.photo) }
-            case .session(let id): XCTAssertNotNil(ui.findSession(id))
+            case .session(let id, _): XCTAssertNotNil(ui.findSession(id))
             case .sharedGoal(let id): XCTAssertNotNil(ui.sharedGoal(id))
             default: break
             }
@@ -750,7 +751,7 @@ final class IntentionalTrainingNotesTests: XCTestCase {
         XCTAssertEqual(note.kind, .declined)
         XCTAssertEqual(note.text, "can't make Leg-lock study group")
         XCTAssertEqual(note.quote, "Nursing an injury.")
-        XCTAssertEqual(note.destination, .session(id: "s-cloud"))
+        XCTAssertEqual(note.destination, .session(id: "s-cloud", focus: .attendee("lena-id")))
     }
 
     @MainActor

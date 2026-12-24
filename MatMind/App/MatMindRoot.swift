@@ -115,7 +115,7 @@ struct MatMindRoot: View {
             .task(id: ui.path.last) {
                 guard let route = ui.path.last else { return }
                 switch route {
-                case .session(let id), .complete(let id):
+                case .session(let id, _), .complete(let id):
                     if model.snapshot.mobile_latency_v1 == true, model.session(id) == nil { await model.hydrateTraining(id) }
                 default: break
                 }
@@ -248,7 +248,7 @@ struct MatMindRoot: View {
         SocialPushCoordinator.pending = nil
         guard let rawKind = info["kind"] as? String,
               let kind = AppNotification.Kind(rawValue: rawKind),
-              let destination = AppNotification.destination(kind: kind, entityID: id) else { return }
+              let destination = AppNotification.destination(kind: kind, entityID: id, actorID: info["actor"] as? String) else { return }
         ui.go(destination)
     }
 }
@@ -855,7 +855,7 @@ final class LiveMatMindRuntime: AppRuntime, QuickLogDayRuntime {
         let selectedSession: String?
         switch ui.path.last {
         case .post(let id, _, _): selectedSession = model.snapshot.posts.first { $0.id == id }?.text("session_id")
-        case .session(let id), .complete(let id): selectedSession = id
+        case .session(let id, _), .complete(let id): selectedSession = id
         default: selectedSession = nil
         }
         let viewportFeed = usesProductionLoader && model.snapshot.mobile_latency_v1 == true && ui.tab == .activity && ui.path.isEmpty

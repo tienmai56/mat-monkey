@@ -47,6 +47,7 @@ for (const note of [
         const payload = JSON.parse(options.body);
         assert.equal(payload.kind, note.kind);
         assert.equal(payload.entity_id, note.entity_id);
+        assert.equal(payload.actor, "sarah");
         assert.equal(payload.aps['thread-id'], note.kind);
         assert.equal(payload.aps.alert.body, note.quote ? `Sarah ${note.message} · “${note.quote}”` : `Sarah ${note.message}`);
         return new Response(null, { status: 200 });

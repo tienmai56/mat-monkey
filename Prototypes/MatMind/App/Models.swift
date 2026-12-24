@@ -254,14 +254,17 @@ struct AppNotification: Identifiable, Hashable {
 
     /// `session` stores the entity id: a session, post, or shared goal depending on kind.
     var destination: Route? {
-        Self.destination(kind: kind, entityID: kind == .friend ? who : session)
+        Self.destination(kind: kind, entityID: kind == .friend ? who : session, actorID: who)
     }
 
     /// Shared by in-app rows, their thumbnails, and push notifications.
-    static func destination(kind: Kind, entityID: String?) -> Route? {
+    static func destination(kind: Kind, entityID: String?, actorID: String? = nil) -> Route? {
         guard let id = entityID, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         switch kind {
-        case .invite, .joined, .declined, .sessionPhoto, .sessionToday, .sessionCancelled: return .session(id: id)
+        case .declined:
+            let focus = actorID.flatMap { $0.isEmpty ? nil : SessionDetailFocus.attendee($0) } ?? .guestList
+            return .session(id: id, focus: focus)
+        case .invite, .joined, .sessionPhoto, .sessionToday, .sessionCancelled: return .session(id: id)
         case .comment, .published, .like, .mention: return .post(id: id)
         case .friend: return .friend(id: id)
         case .goalShare, .goalUpdate: return .sharedGoal(id: id)
@@ -330,10 +333,15 @@ struct PrivateReflection: Identifiable, Hashable {
     var checkIns: [BadHabitCheckIn]
 }
 
+enum SessionDetailFocus: Hashable {
+    case guestList
+    case attendee(String)
+}
+
 /// Pushed screens. The tab bar only shows on the tab roots.
 enum Route: Hashable {
     case post(id: String, menu: Bool = false, focus: Bool = false)
-    case session(id: String)
+    case session(id: String, focus: SessionDetailFocus? = nil)
     case create(past: Bool = false, friend: String? = nil, focus: [TrainingFocus] = [])
     case complete(id: String)
     /// After recording attendance, finish on the saved session.

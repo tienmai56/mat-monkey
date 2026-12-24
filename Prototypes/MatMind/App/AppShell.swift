@@ -42,7 +42,7 @@ struct MMAppShell: View {
     private func destination(_ route: Route) -> some View {
         switch route {
         case let .post(id, menu, focus): PostDetailScreen(id: id, openMenu: menu, focusComment: focus)
-        case let .session(id): SessionDetailScreen(id: id)
+        case let .session(id, focus): SessionDetailScreen(id: id, initialFocus: focus)
         case let .create(past, friend, focus): CreateScreen(startPast: past, friend: friend, initialFocus: focus)
         case let .complete(id): CompleteScreen(id: id)
         case let .reflection(id, afterCompletion): PrivateReflectionScreen(id: id, afterCompletion: afterCompletion)
