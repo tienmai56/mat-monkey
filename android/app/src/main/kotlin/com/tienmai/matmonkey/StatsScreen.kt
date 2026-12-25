@@ -1,29 +1,45 @@
 package com.tienmai.matmonkey
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.tienmai.matmonkey.design.MMAvatar
 import com.tienmai.matmonkey.design.MMBelt
@@ -39,6 +55,7 @@ import com.tienmai.matmonkey.model.SocialSnapshot
 import com.tienmai.matmonkey.model.gallery
 import com.tienmai.matmonkey.model.id
 import com.tienmai.matmonkey.model.number
+import com.tienmai.matmonkey.model.periodTrends
 import com.tienmai.matmonkey.model.profileHistory
 import com.tienmai.matmonkey.model.text
 import com.tienmai.matmonkey.model.trainedDays
@@ -55,43 +72,84 @@ fun StatsScreen(
     section: Int,
     onSection: (Int) -> Unit,
 ) {
-    ScreenContent(
-        title = "Stats",
-        action = {
+    val today = rememberStatsDay()
+    var monthly by rememberSaveable(owner, section) { mutableStateOf(false) }
+    val trends = if (section == 0) {
+        val stored by model.techniques.collectAsStateWithLifecycle()
+        val logs = snapshot.quick_logs.orEmpty()
+        remember(owner, stored.hitsByID, logs, today, monthly) { stored.periodTrends(logs, today, monthly) }
+    } else emptyList()
+
+    Column(Modifier.fillMaxSize()) {
+        TopLevelHeader("Stats", showMark = false) {
             HeaderIconButton("settings", "Settings", filled = true) { nav.navigate(Settings) }
-        },
-        horizontalPadding = 0.dp,
-        showMark = false,
-    ) {
-        StatsProfileHeader(
-            snapshot = snapshot,
-            owner = owner,
-            onEditMonkey = { nav.navigate(EditMonkey) },
-            onFriends = { nav.navigate(Friends) },
-        )
-        MMSectionTabs(
-            items = listOf(
-                MMSectionTab("Progress", "chart-column"),
-                MMSectionTab("Activity", "activity"),
-                MMSectionTab("Gallery", "images"),
-            ),
-            selectedIndex = section,
-            onSelect = onSection,
-        )
-        when (section) {
-            1 -> Column(Modifier.padding(horizontal = MMSpacing.gutterScreen)) {
-                ProfileActivityCalendar(snapshot, owner) { nav.navigate(PostDetail(it)) }
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().imePadding(),
+            contentPadding = PaddingValues(bottom = MMSpacing.space8),
+            verticalArrangement = Arrangement.spacedBy(MMSpacing.space6),
+        ) {
+            item(key = "profile") {
+                StatsProfileHeader(
+                    snapshot = snapshot,
+                    owner = owner,
+                    onEditMonkey = { nav.navigate(EditMonkey) },
+                    onFriends = { nav.navigate(Friends) },
+                )
             }
-            2 -> StatsGallery(model, snapshot, owner) { nav.navigate(PostDetail(it)) }
-            else -> Column(
-                Modifier.padding(horizontal = MMSpacing.gutterScreen),
-                verticalArrangement = Arrangement.spacedBy(MMSpacing.space8),
-            ) {
-                ProfileRhythm(snapshot, owner)
-                TechniqueStats(model, snapshot)
+            item(key = "sections") {
+                MMSectionTabs(
+                    items = listOf(
+                        MMSectionTab("Progress", "chart-column"),
+                        MMSectionTab("Activity", "activity"),
+                        MMSectionTab("Gallery", "images"),
+                    ),
+                    selectedIndex = section,
+                    onSelect = onSection,
+                )
+            }
+            when (section) {
+                1 -> item(key = "activity") {
+                    Column(Modifier.padding(horizontal = MMSpacing.gutterScreen)) {
+                        ProfileActivityCalendar(snapshot, owner) { nav.navigate(PostDetail(it)) }
+                    }
+                }
+                2 -> item(key = "gallery") {
+                    StatsGallery(model, snapshot, owner) { nav.navigate(PostDetail(it)) }
+                }
+                else -> {
+                    item(key = "rhythm") {
+                        Column(Modifier.padding(horizontal = MMSpacing.gutterScreen)) {
+                            ProfileRhythm(snapshot, owner)
+                        }
+                    }
+                    techniqueStats(trends, today, monthly, snapshot.quick_logs != null,
+                        onPeriodChange = { monthly = it },
+                        onLogHits = { model.techniqueLog.value = NEW_TECHNIQUE_LOG })
+                }
             }
         }
     }
+}
+
+@Composable
+private fun rememberStatsDay(): LocalDate {
+    val context = LocalContext.current
+    var day by remember { mutableStateOf(LocalDate.now()) }
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) { day = LocalDate.now() }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        day = LocalDate.now()
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+    return day
 }
 
 @Composable

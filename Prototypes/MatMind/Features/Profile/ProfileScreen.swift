@@ -27,7 +27,6 @@ struct ProfileScreen: View {
 
     var body: some View {
         let me = mm.me
-        let galleryHistory = ProfileHistory(posts: mm.posts.filter { $0.participants.contains("me") })
         let history = mm.trainingStampHistory()
         MMScreen(tabPadding: true) {
             MMHeader(title: "Stats", large: true, showMark: false, trailing: {
@@ -76,7 +75,8 @@ struct ProfileScreen: View {
             switch section {
             case .progress: ProfileProgressSection()
             case .activity: ProfileActivitySection(history: history).accessibilityIdentifier("profile-activity-calendar")
-            case .gallery: ProfileGallerySection(history: galleryHistory)
+            case .gallery:
+                ProfileGallerySection(history: ProfileHistory(posts: mm.posts.filter { $0.participants.contains("me") }))
             }
         }
         .onAppear { openRequestedSection() }

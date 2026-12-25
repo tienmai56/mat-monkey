@@ -2490,6 +2490,13 @@ extension AppModel {
                 .map { startDate(of: $0) }
         return Set(dates.filter { $0 <= now }.map { calendar.startOfDay(for: $0) })
     }
+    func quickLogRhythm(now: Date = Date()) -> ProfileRhythmHistory {
+        let calendar = TrainingCalendar.calendar
+        let confirmedDays = confirmedTrainingSessions.compactMap(\.startsAt).map { calendar.startOfDay(for: $0) }
+        let sessionDays = rhythmPlanDays(now: now).union(confirmedDays)
+        return ProfileRhythmHistory(dates: Array(sessionDays), now: now,
+                                    calendar: calendar, loggedDays: Set(quickLogs.map(\.loggedOn)))
+    }
     /// A quick log, a confirmed session or a started planned session each make a trained day.
     func isTrainedDay(_ date: Date, planDays: Set<Date>) -> Bool {
         entryCount(date) > 0 || planDays.contains(TrainingCalendar.calendar.startOfDay(for: date))

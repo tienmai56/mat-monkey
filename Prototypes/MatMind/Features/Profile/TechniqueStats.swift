@@ -5,13 +5,50 @@ import Charts
 /// The same cards work below the interactive and read-only rhythm heatmaps.
 struct TechniqueStatsSection: View {
     @Environment(AppModel.self) private var mm
-    @State private var loggingDate: Date?
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var now = Date()
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { context in
-            let history = TechniqueTrendHistory(logs: mm.quickLogs, hitsByID: mm.quickLogHitsByID, now: context.date)
+        let calendar = TrainingCalendar.calendar
+        TechniqueHistoryView(logs: mm.quickLogs, hitsByID: mm.quickLogHitsByID,
+                             day: calendar.startOfDay(for: now), calendar: calendar)
+            .equatable()
+            .id(mm.quickLogAccount)
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                if phase == .active { now = Date() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in now = Date() }
+            .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in now = Date() }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in now = Date() }
+    }
+}
+
+/// Only changes to the aggregation inputs need to rebuild history.
+private struct TechniqueHistoryView: View, Equatable {
+    let logs: [QuickLog]
+    let hitsByID: [String: [QuickLogHit]]
+    let day: Date
+    let calendar: Calendar
+
+    var body: some View {
+        TechniqueTrendList(history: TechniqueTrendHistory(logs: logs, hitsByID: hitsByID, now: day, calendar: calendar))
+    }
+}
+
+private struct TechniqueTrendList: View {
+    @Environment(AppModel.self) private var mm
+    @State private var loggingDate: Date?
+    @State private var selectedPeriods: [String: String] = [:]
+    let history: TechniqueTrendHistory
+
+    private func selection(for id: String) -> Binding<String> {
+        Binding(get: { selectedPeriods[id] ?? "Weekly" }, set: { selectedPeriods[id] = $0 })
+    }
+
+    var body: some View {
+        Group {
             if !history.trends.isEmpty || mm.quickTrainingLogEnabled {
-                VStack(alignment: .leading, spacing: MMSpace.s5) {
+                LazyVStack(alignment: .leading, spacing: MMSpace.s5) {
                     Text("Techniques").mmFont(.display, 18).foregroundStyle(MMColor.textPrimary)
                     if history.trends.isEmpty {
                         MMEmptyState(artwork: .techniques,
@@ -25,7 +62,8 @@ struct TechniqueStatsSection: View {
                     } else {
                         ForEach(history.trends) { trend in
                             TechniqueTrendCard(trend: trend, currentDayIndex: history.currentDayIndex,
-                                               currentMonthDayIndex: history.currentMonthDayIndex)
+                                               currentMonthDayIndex: history.currentMonthDayIndex,
+                                               period: selection(for: trend.id))
                         }
                     }
                 }
@@ -45,7 +83,7 @@ private struct TechniqueTrendCard: View {
     let trend: TechniqueTrend
     let currentDayIndex: Int
     let currentMonthDayIndex: Int
-    @State private var period = "Weekly"
+    @Binding var period: String
 
     private var isMonthly: Bool { period == "Monthly" }
     private var current: [Int] { isMonthly ? trend.thisMonth : trend.thisWeek }

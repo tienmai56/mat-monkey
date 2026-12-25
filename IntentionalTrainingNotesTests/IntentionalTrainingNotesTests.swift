@@ -6538,6 +6538,17 @@ final class ProfileHeatmapTests: XCTestCase {
         XCTAssertTrue(history.isFuture(date("2026-11-05T20:00:00Z")))
         XCTAssertFalse(history.isFuture(date("2026-11-04T23:00:00Z")))
     }
+    func testLoggedDayKeysAndSessionsShareTheSameVisibleSquares() {
+        // After the DST change, early Nov 2 UTC is still Nov 1 in Los Angeles.
+        let now = date("2026-11-02T06:30:00Z")
+        let history = ProfileRhythmHistory(dates: [date("2026-11-01T09:30:00Z")], now: now, calendar: calendar,
+                                           loggedDays: ["2026-10-31", "2026-11-01", "2026-11-02", "2025-10-31", "invalid"])
+        XCTAssertTrue(history.isTrained(date("2026-11-01T04:00:00Z")), "The Oct 31 quick log fills its local day")
+        XCTAssertTrue(history.isTrained(now))
+        XCTAssertFalse(history.isTrained(date("2026-11-02T20:00:00Z")))
+        XCTAssertEqual(history.visibleCount, 2, "A session and a log on the same day count once")
+    }
+
     func testCalendarDaysSurviveDaylightSavingAndYearBoundary() {
         let history = ProfileRhythmHistory(dates: [date("2026-11-01T08:30:00Z"), date("2026-11-01T09:30:00Z")], now: date("2026-11-03T20:00:00Z"), calendar: calendar)
         XCTAssertEqual(history.visibleCount, 1, "The repeated DST hour is still one local day")
@@ -6713,6 +6724,11 @@ extension TrainingCalendarTests {
         XCTAssertTrue(ui.isTrainedDay(twoDaysAgo, planDays: planDays), "A quick log counts")
         XCTAssertFalse(planDays.contains(calendar.startOfDay(for: twoDaysAgo)), "An unanswered invitation is not a plan of yours")
         XCTAssertFalse(ui.isTrainedDay(tomorrow, planDays: planDays), "A future plan has not been trained yet")
+        let rhythm = ui.quickLogRhythm(now: now)
+        XCTAssertTrue(rhythm.isTrained(yesterday))
+        XCTAssertTrue(rhythm.isTrained(twoDaysAgo))
+        XCTAssertFalse(rhythm.isTrained(tomorrow))
+        XCTAssertEqual(rhythm.visibleCount, 2)
     }
 }
 

@@ -2375,17 +2375,12 @@ private struct QuickLogFollowUpRow: View {
 
 struct TrainingRhythm: View {
     @Environment(AppModel.self) private var mm
-    private var weeks: [[Date]] {
-        let c = TrainingCalendar.calendar
-        return (-16...0).map { TrainingCalendar.week(c.date(byAdding: .weekOfYear, value: $0, to: Date())!) }
-    }
     var body: some View {
-        // Quick logs and planned sessions (once started) both make a trained day.
-        let planDays = mm.rhythmPlanDays()
+        let history = mm.quickLogRhythm()
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Your rhythm").mmFont(.display, 18); Spacer()
-                Text("Since \(weeks[0][0].formatted(.dateTime.month(.abbreviated).day()))").mmFont(.body, 12).foregroundStyle(MMColor.textTertiary)
+                Text("Since \(history.weeks[0][0].formatted(.dateTime.month(.abbreviated).day()))").mmFont(.body, 12).foregroundStyle(MMColor.textTertiary)
             }
             Text("Quick taps and planned sessions both fill a day. Rest is part of training.").mmFont(.body, 13).foregroundStyle(MMColor.textSecondary)
             HStack(alignment: .top, spacing: 4) {
@@ -2395,7 +2390,7 @@ struct TrainingRhythm: View {
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 4) {
-                        ForEach(0..<17) { i in weekColumn(i, planDays: planDays) }
+                        ForEach(history.weeks.indices, id: \.self) { i in weekColumn(i, history: history) }
                     }
                 }
             }
@@ -2408,18 +2403,18 @@ struct TrainingRhythm: View {
         }.padding(16).mmCardSurface()
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isImage)
-        .accessibilityLabel("Your rhythm, last 17 weeks, \(weeks.reduce(0) { $0 + mm.trainedDays($1, planDays: planDays) }) trained days. Monday to Sunday, oldest week first. Coral means trained; paper means no entry; outlines are future days.")
+        .accessibilityLabel("Your rhythm, last 17 weeks, \(history.visibleCount) trained days. Monday to Sunday, oldest week first. Coral means trained; paper means no entry; outlines are future days.")
     }
-    private func weekColumn(_ i: Int, planDays: Set<Date>) -> some View {
-        let week = weeks[i]
-        let month = i == 0 || TrainingCalendar.calendar.component(.month, from: week[0]) != TrainingCalendar.calendar.component(.month, from: weeks[i-1][0])
+    private func weekColumn(_ i: Int, history: ProfileRhythmHistory) -> some View {
+        let week = history.weeks[i]
+        let month = i == 0 || history.calendar.component(.month, from: week[0]) != history.calendar.component(.month, from: history.weeks[i-1][0])
         return VStack(alignment: .leading, spacing: 4) {
             Text(month ? week[0].formatted(.dateTime.month(.abbreviated)) : "").mmFont(.body, 10)
                 .fixedSize().frame(width: 14, height: 16, alignment: .leading)
             VStack(spacing: 4) {
                 ForEach(week, id: \.self) { date in
-                    let future = TrainingCalendar.calendar.startOfDay(for: date) > TrainingCalendar.calendar.startOfDay(for: Date())
-                    RoundedRectangle(cornerRadius: 4).fill(future ? .clear : mm.isTrainedDay(date, planDays: planDays) ? MMColor.accent : MMColor.paper3)
+                    let future = history.isFuture(date)
+                    RoundedRectangle(cornerRadius: 4).fill(future ? .clear : history.isTrained(date) ? MMColor.accent : MMColor.paper3)
                         .frame(width: 14, height: 14).overlay { if future { RoundedRectangle(cornerRadius: 4).stroke(MMColor.borderDefault, lineWidth: 1) } }
                 }
             }

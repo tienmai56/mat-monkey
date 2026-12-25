@@ -2,6 +2,8 @@ package com.tienmai.matmonkey
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -287,22 +289,47 @@ private data class RemovedTechnique(val technique: QuickTechnique, val index: In
     ) { Box(contentAlignment = Alignment.Center) { MMIcon(icon, description, Modifier.size(20.dp), tint) } }
 }
 
-@Composable fun TechniqueStats(model: MatMonkeyViewModel, snapshot: SocialSnapshot) {
-    val stored by model.techniques.collectAsStateWithLifecycle()
-    val today = LocalDate.now()
-    var monthly by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    val trends = stored.periodTrends(snapshot.quick_logs.orEmpty(), today, monthly)
-    Text("Techniques", style = MaterialTheme.typography.titleLarge)
-    if (trends.isEmpty() && snapshot.quick_logs != null) MMIllustratedEmptyState(
-        artwork = MMEmptyArtwork.Techniques,
-        title = "What did you hit?",
-        message = "Your technique charts start with one log.",
-        actionTitle = "Log hits",
-        actionIcon = "plus",
-        onAction = { model.techniqueLog.value = NEW_TECHNIQUE_LOG },
+internal fun LazyListScope.techniqueStats(
+    trends: List<TechniquePeriod>,
+    today: LocalDate,
+    monthly: Boolean,
+    supportsQuickLogs: Boolean,
+    onPeriodChange: (Boolean) -> Unit,
+    onLogHits: () -> Unit,
+) {
+    val rowModifier = Modifier.padding(
+        start = MMSpacing.gutterScreen,
+        end = MMSpacing.gutterScreen,
+        top = MMSpacing.space8 - MMSpacing.space6,
     )
-    if (trends.isNotEmpty()) MMTabs(listOf("Weekly", "Monthly"), if (monthly) 1 else 0, { monthly = it == 1 })
-    trends.forEach { trend -> MMCard {
+    item(key = "techniques-heading") {
+        Text("Techniques", modifier = rowModifier, style = MaterialTheme.typography.titleLarge)
+    }
+    if (trends.isEmpty()) {
+        if (supportsQuickLogs) item(key = "techniques-empty") {
+            MMIllustratedEmptyState(
+                artwork = MMEmptyArtwork.Techniques,
+                title = "What did you hit?",
+                message = "Your technique charts start with one log.",
+                actionTitle = "Log hits",
+                actionIcon = "plus",
+                onAction = onLogHits,
+                modifier = rowModifier,
+            )
+        }
+    } else {
+        item(key = "techniques-period") {
+            MMTabs(listOf("Weekly", "Monthly"), if (monthly) 1 else 0, { onPeriodChange(it == 1) }, rowModifier)
+        }
+        items(trends, key = { "technique-${it.name.trim().lowercase()}" }, contentType = { "technique" }) { trend ->
+            TechniqueChartCard(trend, today, monthly, rowModifier)
+        }
+    }
+}
+
+@Composable
+private fun TechniqueChartCard(trend: TechniquePeriod, today: LocalDate, monthly: Boolean, modifier: Modifier) {
+    MMCard(modifier) {
         Text(trend.name, style = MaterialTheme.typography.titleMedium)
         Text(if (monthly) "${trend.current.sum()} hits this month · ${trend.previous.sum()} last month" else "${trend.current.sum()} hits this week · ${trend.previous.sum()} last week", style = MaterialTheme.typography.bodySmall)
         Canvas(Modifier.fillMaxWidth().height(132.dp).semantics {
@@ -321,5 +348,5 @@ private data class RemovedTechnique(val technique: QuickTechnique, val index: In
             drawCircle(MMColor.accent, 4.dp.toPx(), Offset(size.width * day / (maxOf(trend.current.size, trend.previous.size) - 1), size.height - 8 - trend.current[day] / peak * (size.height - 16)))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { (if (monthly) listOf("1", "8", "15", "22", trend.current.size.toString()) else listOf("M", "T", "W", "T", "F", "S", "S")).forEach { Text(it, style = MaterialTheme.typography.bodySmall) } }
-    } }
+    }
 }
