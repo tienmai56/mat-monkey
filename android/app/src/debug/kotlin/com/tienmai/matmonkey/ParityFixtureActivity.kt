@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
@@ -284,9 +285,12 @@ class ParityFixtureActivity : ComponentActivity() {
                             )
                             NavHost(nav, startDestination = Home) {
                                 composable<Home> {
-                                    ScreenContent("Stats") {
-                                        ProfileRhythm(snapshot, "me")
-                                        BadHabitStatsSection(model, snapshot, "me") { nav.navigate(BadHabitDetail(it)) }
+                                    Column(Modifier.fillMaxSize()) {
+                                        TopLevelHeader("Stats")
+                                        LazyColumn {
+                                            item { ProfileRhythm(snapshot, "me") }
+                                            badHabitStatsSection(model, snapshot, "me") { nav.navigate(BadHabitDetail(it)) }
+                                        }
                                     }
                                 }
                                 composable<BadHabitDetail> { entry ->

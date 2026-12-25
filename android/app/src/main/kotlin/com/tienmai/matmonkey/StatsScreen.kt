@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
@@ -67,44 +70,58 @@ fun StatsScreen(
     if (accountOpen) AccountSheet(model, snapshot, owner, dismiss = { accountOpen = false },
         editMonkey = { nav.navigate(EditMonkey()) }, review = { nav.navigate(OpenMatReview) },
         blocked = { nav.navigate(BlockedPeople) })
-    ScreenContent(
-        title = "Stats",
-        action = {
+    Column(Modifier.fillMaxSize()) {
+        TopLevelHeader("Stats", showMark = false) {
             HeaderIconButton("settings", "Settings", filled = true) { accountOpen = true }
-        },
-        horizontalPadding = 0.dp,
-        showMark = false,
-    ) {
-        StatsProfileHeader(
-            snapshot = snapshot,
-            owner = owner,
-            onEditMonkey = { nav.navigate(EditMonkey()) },
-            onFriends = { nav.navigate(Friends) },
-        )
-        MMSectionTabs(
-            items = listOf(
-                MMSectionTab("Progress", "chart-column"),
-                MMSectionTab("Activity", "activity"),
-                MMSectionTab("Gallery", "images"),
-            ),
-            selectedIndex = section,
-            onSelect = onSection,
-        )
-        when (section) {
-            1 -> Column(Modifier.padding(horizontal = MMSpacing.gutterScreen).padding(top = 2.dp)) {
-                ProfileActivityCalendar(snapshot, owner,
-                    showTitle = false,
-                    openQuickLog = { if (snapshot.quickLogHabitsAvailable) model.habitLog.value = it },
-                    openSession = { nav.navigate(TrainingDetail(it)) },
-                ) { nav.navigate(PostDetail(it)) }
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().imePadding(),
+            contentPadding = PaddingValues(bottom = MMSpacing.space8),
+        ) {
+            item(key = "profile") {
+                StatsProfileHeader(
+                    snapshot = snapshot,
+                    owner = owner,
+                    onEditMonkey = { nav.navigate(EditMonkey()) },
+                    onFriends = { nav.navigate(Friends) },
+                )
             }
-            2 -> StatsGallery(model, snapshot, owner) { nav.navigate(PostDetail(it)) }
-            else -> Column(
-                Modifier.padding(horizontal = MMSpacing.gutterScreen),
-                verticalArrangement = Arrangement.spacedBy(MMSpacing.space8),
-            ) {
-                ProfileRhythm(snapshot, owner)
-                BadHabitStatsSection(model, snapshot, owner) { nav.navigate(BadHabitDetail(it)) }
+            item(key = "sections") {
+                Column(Modifier.padding(top = MMSpacing.space6)) {
+                    MMSectionTabs(
+                        items = listOf(
+                            MMSectionTab("Progress", "chart-column"),
+                            MMSectionTab("Activity", "activity"),
+                            MMSectionTab("Gallery", "images"),
+                        ),
+                        selectedIndex = section,
+                        onSelect = onSection,
+                    )
+                }
+            }
+            when (section) {
+                1 -> item(key = "activity") {
+                    Column(Modifier.padding(horizontal = MMSpacing.gutterScreen).padding(top = MMSpacing.space6 + 2.dp)) {
+                        ProfileActivityCalendar(snapshot, owner,
+                            showTitle = false,
+                            openQuickLog = { if (snapshot.quickLogHabitsAvailable) model.habitLog.value = it },
+                            openSession = { nav.navigate(TrainingDetail(it)) },
+                        ) { nav.navigate(PostDetail(it)) }
+                    }
+                }
+                2 -> item(key = "gallery") {
+                    Column(Modifier.padding(top = MMSpacing.space6)) {
+                        StatsGallery(model, snapshot, owner) { nav.navigate(PostDetail(it)) }
+                    }
+                }
+                else -> {
+                    item(key = "rhythm") {
+                        Column(Modifier.padding(horizontal = MMSpacing.gutterScreen).padding(top = MMSpacing.space6)) {
+                            ProfileRhythm(snapshot, owner)
+                        }
+                    }
+                    badHabitStatsSection(model, snapshot, owner) { nav.navigate(BadHabitDetail(it)) }
+                }
             }
         }
     }

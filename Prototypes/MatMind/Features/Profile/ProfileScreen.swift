@@ -27,7 +27,6 @@ struct ProfileScreen: View {
 
     private func profile(_ proxy: ScrollViewProxy) -> some View {
         let me = mm.me
-        let galleryHistory = ProfileHistory(posts: mm.posts.filter { $0.participants.contains("me") })
         let history = mm.trainingStampHistory()
         return MMScreen(tabPadding: true) {
             MMHeader(title: "Stats", large: true, showMark: false, trailing: {
@@ -82,7 +81,8 @@ struct ProfileScreen: View {
                         mm.badHabitStatsRequest = nil
                     }
             case .activity: ProfileActivitySection(history: history).accessibilityIdentifier("profile-activity-calendar")
-            case .gallery: ProfileGallerySection(history: galleryHistory)
+            case .gallery:
+                ProfileGallerySection(history: ProfileHistory(posts: mm.posts.filter { $0.participants.contains("me") }))
             }
         }
         .onAppear { openRequestedSection() }
@@ -581,7 +581,7 @@ private struct PatternStatsSection: View {
                 }
             } else if !mm.badHabits.isEmpty {
                 HabitOutcomeLegend()
-                VStack(spacing: 10) {
+                LazyVStack(spacing: 10) {
                     ForEach(mm.badHabits) { habit in
                         PatternProgressCard(habit: habit) {
                             mm.go(.badHabit(id: habit.id))

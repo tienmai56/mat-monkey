@@ -820,9 +820,15 @@ enum TrainingCalendar {
         return formatter
     }
     static func key(_ date: Date, timezone: TimeZone = .current) -> String {
-        let f = DateFormatter(); f.calendar = calendar; f.timeZone = timezone
-        f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: date)
+        dayKeyFormatter(timezone: timezone).string(from: date)
+    }
+    static func dayKeyFormatter(timezone: TimeZone) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = calendar
+        formatter.timeZone = timezone
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
     }
     static func week(_ date: Date) -> [Date] {
         let start = calendar.dateInterval(of: .weekOfYear, for: date)!.start
@@ -869,7 +875,7 @@ struct ProfileRhythmHistory {
     let weeks: [[Date]]
     let trained: Set<Date>
 
-    init(dates: [Date], now: Date = Date(), calendar: Calendar = .current) {
+    init(dates: [Date], now: Date = Date(), calendar: Calendar = .current, loggedDays: Set<String> = []) {
         var c = calendar; c.firstWeekday = 2; c.minimumDaysInFirstWeek = 4
         self.calendar = c; self.now = now
         let currentMonday = c.dateInterval(of: .weekOfYear, for: now)!.start
@@ -877,7 +883,15 @@ struct ProfileRhythmHistory {
             let monday = c.date(byAdding: .weekOfYear, value: offset, to: currentMonday)!
             return (0..<7).map { c.date(byAdding: .day, value: $0, to: monday)! }
         }
-        trained = Set(dates.filter { $0 <= now }.map { c.startOfDay(for: $0) })
+        var trainedDays = Set(dates.filter { $0 <= now }.map { c.startOfDay(for: $0) })
+        if !loggedDays.isEmpty {
+            // Quick logs store the selected local day, regardless of where the log was saved.
+            let formatter = TrainingCalendar.dayKeyFormatter(timezone: c.timeZone)
+            for day in weeks.joined() where day <= now && loggedDays.contains(formatter.string(from: day)) {
+                trainedDays.insert(c.startOfDay(for: day))
+            }
+        }
+        trained = trainedDays
     }
     func isTrained(_ date: Date) -> Bool { trained.contains(calendar.startOfDay(for: date)) }
     func isFuture(_ date: Date) -> Bool { calendar.startOfDay(for: date) > calendar.startOfDay(for: now) }

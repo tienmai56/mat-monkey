@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -262,23 +264,44 @@ fun PrivateReflectionScreen(
     }
 }
 
-@Composable
-fun BadHabitStatsSection(
+internal fun LazyListScope.badHabitStatsSection(
     model: MatMonkeyViewModel,
     snapshot: SocialSnapshot,
     owner: String,
-    open: (String) -> Unit,
+    onOpenHabit: (String) -> Unit,
 ) {
     if (!snapshot.privateReflectionsAvailable) return
-    val busy by model.busy.collectAsStateWithLifecycle()
     val habits = snapshot.badHabits()
+    val inset = Modifier.padding(horizontal = MMSpacing.gutterScreen)
+    item(key = "habits-heading") {
+        Text("Bad habits", inset.padding(top = MMSpacing.space8), style = MaterialTheme.typography.titleMedium, color = MMColor.textPrimary)
+    }
+    if (habits.isNotEmpty()) {
+        item(key = "habits-legend") {
+            Box(inset.padding(top = MMSpacing.space5)) { HabitLegend() }
+        }
+        itemsIndexed(habits, key = { _, habit -> "habit-${habit.id}" }, contentType = { _, _ -> "habit" }) { index, habit ->
+            Box(inset.padding(top = if (index == 0) MMSpacing.space5 else 10.dp)) {
+                PatternProgressCard(snapshot, owner, habit) { onOpenHabit(habit.id) }
+            }
+        }
+    }
+    item(key = "habits-editor") {
+        Box(inset.padding(top = MMSpacing.space5)) {
+            BadHabitStatsEditor(model, owner, empty = habits.isEmpty())
+        }
+    }
+}
+
+@Composable
+private fun BadHabitStatsEditor(model: MatMonkeyViewModel, owner: String, empty: Boolean) {
+    val busy by model.busy.collectAsStateWithLifecycle()
     var adding by rememberSaveable(owner) { mutableStateOf(false) }
     var title by rememberSaveable(owner) { mutableStateOf("") }
     var error by rememberSaveable(owner) { mutableStateOf<String?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(MMSpacing.space5)) {
-        Text("Bad habits", style = MaterialTheme.typography.titleMedium, color = MMColor.textPrimary)
-        if (habits.isEmpty() && !adding) {
+        if (empty && !adding) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MMSpacing.space5)) {
                 Box(Modifier.size(width = 112.dp, height = 66.dp), contentAlignment = Alignment.Center) {
                     MMTechniqueCardArtwork(Modifier.graphicsLayer { scaleX = .4f; scaleY = .4f })
@@ -287,12 +310,6 @@ fun BadHabitStatsSection(
                     Text("Track bad habits and observe your progress over time", style = MaterialTheme.typography.bodyMedium, color = MMColor.textSecondary)
                     ReflectionTextAction("Add a bad habit", !busy) { adding = true }
                 }
-            }
-        }
-        if (habits.isNotEmpty()) {
-            HabitLegend()
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                habits.forEach { habit -> PatternProgressCard(snapshot, owner, habit) { open(habit.id) } }
             }
         }
         if (adding) {
@@ -327,7 +344,7 @@ fun BadHabitStatsSection(
                     }
                 },
             )
-        } else if (habits.isNotEmpty()) ReflectionTextAction("Add a bad habit", !busy) { adding = true }
+        } else if (!empty) ReflectionTextAction("Add a bad habit", !busy) { adding = true }
     }
 }
 
